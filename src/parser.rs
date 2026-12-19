@@ -698,12 +698,14 @@ impl<'s> Parser<'s> {
         if self.peek() != Symbol(")") {
             loop {
                 args.push(Argument {
+                    start: self.current().span.start,
                     range_end: false,
                     marker: self.eat(Word("mut")),
                     value: self.expr(0, depth)?,
                 });
                 if args.len() == 1 && name.text == "view" && self.eat(Symbol("..")).is_some() {
                     args.push(Argument {
+                        start: self.current().span.start,
                         range_end: true,
                         marker: None,
                         value: self.expr(0, depth)?,

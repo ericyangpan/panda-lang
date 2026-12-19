@@ -150,6 +150,8 @@ pub struct Parameter {
 
 #[derive(Debug, Clone)]
 pub struct Argument {
+    /// Before any parentheses around the argument expression.
+    pub start: usize,
     pub range_end: bool,
     pub marker: Option<Span>,
     pub value: Expr,

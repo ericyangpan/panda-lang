@@ -385,3 +385,75 @@ fn lint_respects_implicit_variant_uses_and_limits_warnings_to_the_root() {
     panda(&app, &["lint", "--deny-warnings", "--locked"], 0);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
 }
+
+#[test]
+fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
+    let set = "pub fn set(mut n: Int)\n  n = 4";
+    for arg in ["n", "(n)", "((n))"] {
+        let main = format!(
+            "use ops.set\nfn work() -> Int\n  mut n = 0\n  set({arg})\n  n\ndo print(work())"
+        );
+        let (_temp, p) = program(&[("ops", set), ("main", &main)]);
+        let app = p.directory();
+        let issue = &json_output(app, &["check", "--json"], 1)["diagnostics"][0];
+        assert_eq!(issue["code"], "E0401");
+        assert_eq!(issue["requiredAccess"], "mut");
+        assert_eq!(issue["enclosingFunction"]["name"], "demo.main.work");
+        assert_eq!(
+            field(&issue["reviewImpact"], "from"),
+            ["demo.main.<script>"]
+        );
+        assert_eq!(
+            issue["related"][0]["location"]["startByte"],
+            set.find("n: Int").unwrap()
+        );
+        assert!(
+            issue["related"][0]["location"]["file"]
+                .as_str()
+                .unwrap()
+                .ends_with("ops.panda")
+        );
+        assert_eq!(issue["suggestions"][0]["applicability"], "review");
+        let insert = &issue["suggestions"][0]["edits"][0];
+        let start = insert["startByte"].as_u64().unwrap() as usize;
+        assert!(main[start..].starts_with(arg));
+        let file = app.join("src/main.panda");
+        panda(app, &["fix", "--safe"], 1);
+        assert_eq!(fs::read_to_string(&file).unwrap(), main);
+        let mut updated = main;
+        updated.insert_str(start, insert["text"].as_str().unwrap());
+        fs::write(file, updated).unwrap();
+        assert_eq!(panda(app, &["run", "--locked"], 0).stdout, b"4\n");
+    }
+    let (_temp, p) = program(&[("ops", set), ("main", "use ops.set\nn = 0\nset(n)")]);
+    let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
+    assert!(issue.get("suggestions").is_none());
+    assert_eq!(
+        field(&issue["related"], "message"),
+        ["immutable binding declared here", "parameter declared here"]
+    );
+}
+
+#[test]
+fn diagnostics_keep_failure_types_and_propagation_decisions_explicit() {
+    for (contract, can_propagate) in [("", false), ("  fails Overflow\n", true)] {
+        let main = format!("fn compute()\n{contract}  1 + Int.max");
+        let (_temp, p) = program(&[("main", &main)]);
+        let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
+        assert_eq!(issue["code"], "E0601");
+        assert_eq!(issue["failureTypes"], json!(["Overflow"]));
+        assert_eq!(issue["canPropagate"], can_propagate);
+        assert_eq!(
+            issue["reviewOptions"],
+            json!(["match", "try", "passResult"])
+        );
+        assert!(issue.get("suggestions").is_none());
+    }
+    let (_temp, p) = program(&[("main", "fn run() -> Int\n  try (1 + 2)\ndo print(run())")]);
+    let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
+    assert_eq!(issue["missingFailures"], json!(["Overflow"]));
+    assert_eq!(
+        field(&issue["reviewImpact"], "from"),
+        ["demo.main.<script>"]
+    );
+}

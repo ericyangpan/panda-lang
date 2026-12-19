@@ -318,14 +318,16 @@ impl Project {
             }
             incoming.entry(r.to.clone()).or_default().push(r);
         }
-        Ok(Index {
+        let mut index = Index {
             project: self,
             symbols,
             incoming,
             problem,
             memory: analyses,
             requirements,
-        })
+        };
+        index.annotate();
+        Ok(index)
     }
 }
 

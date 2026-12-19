@@ -66,6 +66,8 @@ impl Span {
 #[derive(Debug, Default)]
 struct Details {
     fields: Value,
+    function: Option<(String, Span)>,
+    extra: Vec<(Span, String)>,
     insertions: Vec<(usize, &'static str)>,
 }
 
@@ -92,6 +94,19 @@ impl Diagnostic {
         self
     }
 
+    pub(crate) fn enclosing(mut self, name: String, span: Span) -> Self {
+        self.details.get_or_insert_with(Default::default).function = Some((name, span));
+        self
+    }
+
+    pub(crate) fn suggest_mut(mut self, start: usize) -> Self {
+        self.details
+            .get_or_insert_with(Default::default)
+            .insertions
+            .push((start, "mut "));
+        self
+    }
+
     pub(crate) fn suggest_marker(mut self, chain_end: Option<usize>) -> Self {
         let edits = &mut self.details.get_or_insert_with(Default::default).insertions;
         if let Some(end) = chain_end {
@@ -113,10 +128,19 @@ impl Diagnostic {
             "code":self.code.0, "kind":self.code.1, "severity":"error",
             "message":self.message, "primary":location(self.span),
         });
-        if let Some((span, message)) = &self.related {
-            item["related"] = json!([{"location":location(*span),"message":message}]);
+        let related: Vec<_> = self
+            .related
+            .iter()
+            .chain(self.details.iter().flat_map(|details| &details.extra))
+            .map(|(span, message)| json!({"location":location(*span),"message":message}))
+            .collect();
+        if !related.is_empty() {
+            item["related"] = Value::Array(related);
         }
         if let Some(details) = &self.details {
+            if let Some((name, at)) = &details.function {
+                item["enclosingFunction"] = json!({"name":name,"location":location(*at)});
+            }
             if let Some(fields) = details.fields.as_object() {
                 item.as_object_mut().unwrap().extend(fields.clone());
             }
@@ -140,7 +164,14 @@ impl Diagnostic {
     }
 
     pub(crate) fn note(mut self, span: Span, message: impl Into<String>) -> Self {
-        self.related = Some((span, message.into()));
+        if self.related.is_none() {
+            self.related = Some((span, message.into()));
+        } else {
+            self.details
+                .get_or_insert_with(Default::default)
+                .extra
+                .push((span, message.into()));
+        }
         self
     }
 
@@ -181,6 +212,11 @@ impl Diagnostic {
         label(self.span, "error", &self.message);
         if let Some((span, message)) = &self.related {
             label(*span, "note", message);
+        }
+        if let Some(details) = &self.details {
+            for (span, message) in &details.extra {
+                label(*span, "note", message);
+            }
         }
         out
     }

@@ -20,6 +20,7 @@ struct Signature {
     success: Type,
     effects: Effects,
     span: Option<Span>,
+    param_spans: Vec<Span>,
 }
 
 impl Signature {
@@ -79,6 +80,7 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
                 failures,
                 effects: Effects::new(),
                 span: None,
+                param_spans: vec![],
             },
         );
     };
@@ -191,6 +193,7 @@ fn lower_inner(
             failures: None,
             effects: effects::console(),
             span: None,
+            param_spans: vec![],
         },
     );
     collections(&mut types, &mut signatures);
@@ -213,6 +216,11 @@ fn lower_inner(
                 failures: None,
                 effects: Effects::new(),
                 span: Some(span),
+                param_spans: module.records[index]
+                    .fields
+                    .iter()
+                    .map(|(n, _)| n.span)
+                    .collect(),
             },
         );
     }
@@ -243,6 +251,7 @@ fn lower_inner(
             result: failures.map_or(result, |set| types.outcome(result, set)),
             effects: aliases.expand(&f.effects)?,
             span: Some(f.name.span),
+            param_spans: f.params.iter().map(|p| p.name.span).collect(),
         };
         signature.check_layout(&types, f.name.span)?;
         if let Some(previous) = signatures.insert(key(f), signature) {
@@ -272,7 +281,10 @@ fn lower_inner(
             redundant.as_deref_mut(),
             sites.as_deref_mut().map(|s| (index, s)),
         );
-        match checker.function(f, sig) {
+        match checker
+            .function(f, sig)
+            .map_err(|e| e.enclosing(key(f), f.name.span))
+        {
             Ok(function) => functions.push(function),
             Err(e) if sites.is_some() => {
                 first_error.get_or_insert(e);
@@ -334,6 +346,7 @@ fn join(
                     types.describe(y)
                 ),
             )
+            .with(json!({"expected":types.describe(x),"actual":types.describe(y)}))
             .note(
                 a.0.last().unwrap().span,
                 format!("this branch produces {}", types.describe(x)),
@@ -428,6 +441,7 @@ impl<'a> Checker<'a> {
                         self.types.describe(ty)
                     ),
                 )
+                .with(json!({"expected":self.types.label(result),"actual":self.types.describe(ty)}))
                 .note(f.name.span, "function declared here"));
         }
         Ok(ir::Function {
@@ -542,10 +556,24 @@ impl<'a> Checker<'a> {
         Ok(body)
     }
 
+    fn unhandled(&self, id: usize, at: Span, message: String) -> crate::Diagnostic {
+        let errors = &self.types.error_sets[self.types.outcomes[id].errors];
+        let names: Vec<_> = errors.iter().map(|&e| &self.types.enums[e].name).collect();
+        let propagate = errors.iter().all(|id| self.fails.contains(id));
+        at.issue(Code::UNHANDLED, message).with(json!({
+            "failureTypes":names, "canPropagate":propagate,
+            "reviewOptions":["match","try","passResult"],
+        }))
+    }
+
     fn finish(&self) -> Result<()> {
         if let Some((&slot, &span)) = self.pending.first_key_value() {
-            return Err(span.issue(
-                Code::UNHANDLED,
+            let Outcome(id) = self.locals[slot] else {
+                unreachable!("only results are pending");
+            };
+            return Err(self.unhandled(
+                id,
+                span,
                 format!(
                     "unhandled {}: this result is never used",
                     self.types.label(self.locals[slot])
@@ -556,9 +584,10 @@ impl<'a> Checker<'a> {
     }
 
     fn require_handled(&self, ty: Ty, span: Span) -> Result<()> {
-        if let Value(Outcome(_)) = ty {
-            return Err(span.issue(
-                Code::UNHANDLED,
+        if let Value(Outcome(id)) = ty {
+            return Err(self.unhandled(
+                id,
+                span,
                 format!(
                     "unhandled {}: match it, propagate with try or pass it as a Result",
                     self.types.describe(ty)
@@ -622,7 +651,7 @@ impl<'a> Checker<'a> {
             .collect::<Vec<_>>();
         if !missing.is_empty() {
             return Err(span.issue(Code::PROPAGATION, format!("propagation requires 'fails {}' on a named function or local handling with match",missing.join(", ")))
-                .with(json!({"missingFailures":missing})));
+                .with(json!({"missingFailures":missing,"reviewOptions":["match","reviewFailures"]})));
         }
         Ok(())
     }
@@ -895,6 +924,97 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
+    // Keep error construction outside the stack frames retained while
+    // recursively checking receivers and arguments.
+    fn call_effects(
+        &mut self,
+        sig: &Signature,
+        key: &str,
+        name: &Name,
+        site: Span,
+        marker: Option<Span>,
+        chain_end: Option<usize>,
+    ) -> Result<()> {
+        match (!sig.effects.is_empty(), marker) {
+            (true, None) => {
+                return Err(site
+                    .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
+                    .with(json!({"requiredEffects":sig.effects}))
+                    .suggest_marker(chain_end));
+            }
+            (false, Some(at)) if self.redundant.is_some() => {
+                self.redundant.as_mut().unwrap().push(at);
+            }
+            (false, Some(at)) => {
+                return Err(at.issue(
+                    Code::PURE,
+                    format!("pure call to '{}' cannot use do", name.text),
+                ));
+            }
+            _ => {}
+        }
+        if !sig.effects.is_subset(&self.effects) {
+            let missing = sig
+                .effects
+                .difference(&self.effects)
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut issue = name
+                .span
+                .issue(
+                    Code::EFFECT,
+                    format!(
+                        "call to '{}' requires 'uses {}' on the enclosing function",
+                        name.text,
+                        missing.join(", ")
+                    ),
+                )
+                .with(json!({"requiredEffects":sig.effects,"missingEffects":missing,"callerEffects":self.effects,"callee":key,"reviewOptions":["reviewCall","reviewEffects"]}));
+            if let Some(at) = sig.span {
+                issue = issue.note(at, "effectful function declared here");
+            }
+            return Err(issue);
+        }
+        Ok(())
+    }
+
+    fn argument_access(&self, arg: &ast::Argument, access: Access, i: usize) -> Result<()> {
+        let mutable = access == Access::Mut;
+        let taking = matches!(arg.value.kind, ast::Kind::Take(_));
+        if taking != (access == Access::Take) {
+            let message = if taking {
+                "unexpected take on a non-consuming argument"
+            } else {
+                "consuming argument requires take"
+            };
+            return Err(arg.value.span.issue(Code::TAKE, message));
+        }
+        if mutable != arg.marker.is_some() {
+            let msg = if mutable {
+                "mutable argument requires mut"
+            } else {
+                "unexpected mut on a value argument"
+            };
+            let mut issue = arg
+                .marker
+                .unwrap_or(arg.value.span)
+                .issue(Code::MUTATION, msg)
+                .with(json!({"argument":i,"requiredAccess":if mutable {"mut"}else{"value"}}));
+            if mutable
+                && let ast::Kind::Name(name) = &arg.value.kind
+                && let Some(local) = self.lookup(name)
+            {
+                if local.mutable {
+                    issue = issue.suggest_mut(arg.start);
+                } else {
+                    issue = issue.note(local.declared, "immutable binding declared here");
+                }
+            }
+            return Err(issue);
+        }
+        Ok(())
+    }
+
     fn call(
         &mut self,
         site: Span,
@@ -972,71 +1092,25 @@ impl<'a> Checker<'a> {
                 )
                 .with(json!({"expected":params.len(),"actual":args.len()})));
         }
-        match (!sig.effects.is_empty(), marker) {
-            (true, None) => {
-                return Err(site
-                    .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
-                    .with(json!({"requiredEffects":sig.effects}))
-                    .suggest_marker(chain_end));
-            }
-            (false, Some(at)) if self.redundant.is_some() => {
-                self.redundant.as_mut().unwrap().push(at);
-            }
-            (false, Some(at)) => {
-                return Err(at.issue(
-                    Code::PURE,
-                    format!("pure call to '{}' cannot use do", name.text),
-                ));
-            }
-            _ => {}
-        }
-        if !sig.effects.is_subset(&self.effects) {
-            let missing = sig
-                .effects
-                .difference(&self.effects)
-                .cloned()
-                .collect::<Vec<_>>();
-            let mut issue = name
-                .span
-                .issue(
-                    Code::EFFECT,
-                    format!(
-                        "call to '{}' requires 'uses {}' on the enclosing function",
-                        name.text,
-                        missing.join(", ")
-                    ),
-                )
-                .with(json!({"requiredEffects":sig.effects,"missingEffects":missing}));
-            if let Some(at) = sig.span {
-                issue = issue.note(at, "effectful function declared here");
-            }
-            return Err(issue);
-        }
-        for (arg, &(ty, access)) in args.iter().zip(params) {
+        self.call_effects(sig, &key, name, site, marker, chain_end)?;
+        let receiver_count = values.len();
+        for (i, (arg, &(ty, access))) in args.iter().zip(params).enumerate() {
+            let parameter = |issue: crate::Diagnostic| match sig.param_spans.get(i + receiver_count)
+            {
+                Some(&at) => issue.note(at, "parameter declared here"),
+                None => issue,
+            };
+            self.argument_access(arg, access, i).map_err(parameter)?;
             let mutable = access == Access::Mut;
-            let taking = matches!(arg.value.kind, ast::Kind::Take(_));
-            if taking != (access == Access::Take) {
-                let message = if taking {
-                    "unexpected take on a non-consuming argument"
+            let mut value = self.expect(&arg.value, ty).map_err(|e| {
+                if e.code == Code::TYPE && e.related.is_none() {
+                    parameter(e)
                 } else {
-                    "consuming argument requires take"
-                };
-                return Err(arg.value.span.issue(Code::TAKE, message));
-            }
-            if mutable != arg.marker.is_some() {
-                let msg = if mutable {
-                    "mutable argument requires mut"
-                } else {
-                    "unexpected mut on a value argument"
-                };
-                return Err(arg
-                    .marker
-                    .unwrap_or(arg.value.span)
-                    .issue(Code::MUTATION, msg));
-            }
-            let mut value = self.expect(&arg.value, ty)?;
+                    e
+                }
+            })?;
             if mutable {
-                self.borrow(&value, arg.value.span)?;
+                self.borrow(&value, arg.value.span).map_err(parameter)?;
                 if ty == BufferInt {
                     value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
                 }

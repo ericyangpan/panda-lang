@@ -153,6 +153,24 @@ impl Index<'_> {
         result
     }
 
+    pub(super) fn annotate(&mut self) {
+        if let Some(mut problem) = self.problem.take() {
+            if let Some(id) = problem.diagnostic["enclosingFunction"]["name"].as_str() {
+                let affected = self
+                    .affected(id)
+                    .into_iter()
+                    .map(|(r, depth)| {
+                        let mut item = self.reference(r);
+                        item["depth"] = json!(depth);
+                        item
+                    })
+                    .collect();
+                problem.diagnostic["reviewImpact"] = Value::Array(affected);
+            }
+            self.problem = Some(problem);
+        }
+    }
+
     fn answer(&self, mut text: String, mut data: Value) -> Answer {
         let diagnostics: Vec<_> = self.problem.iter().map(|p| &p.diagnostic).collect();
         if let Some(p) = &self.problem {
@@ -170,6 +188,15 @@ impl Index<'_> {
 }
 
 impl Project {
+    /// A failed project check can still show which callers to review before
+    /// changing a declaration. Never treat a partial index as success.
+    pub fn diagnose(&self) -> Result<()> {
+        match self.index(true, false)?.problem {
+            Some(problem) => Err(problem),
+            None => Ok(()),
+        }
+    }
+
     pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
         let index = self.index(query != Query::Memory, query == Query::Memory)?;
         let id = index.id(name)?;

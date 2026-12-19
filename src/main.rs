@@ -216,7 +216,12 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
         Action::Check => {
-            Input::read(&input, policy)?.check()?;
+            let program = Input::read(&input, policy)?;
+            if json && let Input::Project(p) = &program {
+                p.diagnose()?;
+            } else {
+                program.check()?;
+            }
             if json {
                 print_line(project::report(None))?;
             }
