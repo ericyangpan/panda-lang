@@ -179,13 +179,19 @@ fn tail(block: &ir::Block) -> Ty {
     block.last().map_or(Value(Unit), |e| e.ty)
 }
 
-fn join(span: Span, a: (&ast::Block, &ir::Block), b: (&ast::Block, &ir::Block)) -> Result<Ty> {
+fn join(
+    types: &Types,
+    span: Span,
+    a: (&ast::Block, &ir::Block),
+    b: (&ast::Block, &ir::Block),
+) -> Result<Ty> {
     match (tail(a.1), tail(b.1)) {
         (Never, t) | (t, Never) => Ok(t),
         (x, y) if x == y => Ok(x),
-        (x, _) if b.0.is_empty() => {
-            Err(span.issue(Code::CONTROL, format!("an if producing {x} requires else")))
-        }
+        (x, _) if b.0.is_empty() => Err(span.issue(
+            Code::CONTROL,
+            format!("an if producing {} requires else", types.describe(x)),
+        )),
         (x, y) => Err(b
             .0
             .last()
@@ -193,11 +199,15 @@ fn join(span: Span, a: (&ast::Block, &ir::Block), b: (&ast::Block, &ir::Block)) 
             .span
             .issue(
                 Code::TYPE,
-                format!("incompatible branch results: {x} and {y}"),
+                format!(
+                    "incompatible branch results: {} and {}",
+                    types.describe(x),
+                    types.describe(y)
+                ),
             )
             .note(
                 a.0.last().unwrap().span,
-                format!("this branch produces {x}"),
+                format!("this branch produces {}", types.describe(x)),
             )),
     }
 }
@@ -368,7 +378,7 @@ impl<'a> Checker<'a> {
                 Code::PROPAGATION,
                 format!(
                     "{keyword} requires a fallible expression, found {}",
-                    expr.ty
+                    self.types.describe(expr.ty)
                 ),
             ));
         };
@@ -523,7 +533,11 @@ impl<'a> Checker<'a> {
                     .span
                     .issue(
                         Code::TYPE,
-                        format!("incompatible loop results: {ty} and {natural}"),
+                        format!(
+                            "incompatible loop results: {} and {}",
+                            self.types.describe(ty),
+                            self.types.describe(natural)
+                        ),
                     )
                     .note(at, "break result here"));
             }
@@ -580,6 +594,7 @@ impl<'a> Checker<'a> {
 
     fn call(
         &mut self,
+        site: Span,
         receiver: Option<&ast::Expr>,
         name: &Name,
         marker: Option<Span>,
@@ -627,8 +642,7 @@ impl<'a> Checker<'a> {
         }
         match (!sig.effects.is_empty(), marker) {
             (true, None) => {
-                return Err(name
-                    .span
+                return Err(site
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
                     .with(json!({"requiredEffects":sig.effects})));
             }
@@ -795,7 +809,10 @@ impl<'a> Checker<'a> {
         if left.ty != Value(operand) {
             return Err(span.issue(
                 Code::TYPE,
-                format!("expected {operand:?} operand, found {}", left.ty),
+                format!(
+                    "expected {operand:?} operand, found {}",
+                    self.types.describe(left.ty)
+                ),
             ));
         }
         let right = self.expect(right, operand)?;
@@ -836,7 +853,11 @@ impl<'a> Checker<'a> {
                 return Err(span
                     .issue(
                         Code::TYPE,
-                        format!("incompatible break results: {previous} and {ty}"),
+                        format!(
+                            "incompatible break results: {} and {}",
+                            self.types.describe(previous),
+                            self.types.describe(ty)
+                        ),
                     )
                     .note(at, "first break here"));
             }
@@ -856,7 +877,7 @@ impl<'a> Checker<'a> {
         let condition = Box::new(self.expect(condition, Bool)?);
         let yes = self.block(then)?;
         let no = self.block(otherwise)?;
-        let ty = join(span, (then, &yes), (otherwise, &no))?;
+        let ty = join(self.types, span, (then, &yes), (otherwise, &no))?;
         Ok(Expr::new(
             ty,
             Kind::If {
@@ -896,7 +917,7 @@ impl<'a> Checker<'a> {
             .transpose()?;
         let no = self.block(err)?;
         self.scopes.pop();
-        let ty = join(span, (ok, &yes), (err, &no))?;
+        let ty = join(self.types, span, (ok, &yes), (err, &no))?;
         Ok(Expr::new(
             ty,
             Kind::Match {
@@ -930,7 +951,7 @@ impl<'a> Checker<'a> {
                 marker,
                 name,
                 args,
-            } => return self.call(receiver.as_deref(), name, *marker, args),
+            } => return self.call(span, receiver.as_deref(), name, *marker, args),
             A::Try(inner) => return self.try_expr(span, inner),
             A::Fail(error) => return self.fail(span, error),
             A::Loop {

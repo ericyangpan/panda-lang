@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 use std::fmt::Write;
+use unicode_width::UnicodeWidthStr;
 
 /// Stable names and codes for tools, independent of the human wording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,16 +115,23 @@ impl Diagnostic {
             let prefix = &source[..span.start];
             let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
             let start = prefix.rfind('\n').map_or(0, |i| i + 1);
-            let col = source[start..span.start].chars().count() + 1;
+            let preceding = &source[start..span.start];
+            let col = preceding.chars().count() + 1;
             let text = source[start..].lines().next().unwrap_or("");
             let width = source[span.start..span.end]
                 .lines()
                 .next()
-                .map_or(1, |s| s.chars().count().max(1));
+                .map_or(1, |s| s.width().max(1));
             writeln!(out, "{path}:{line}:{col}: {kind}: {message}").unwrap();
             if !text.is_empty() {
                 writeln!(out, "  {text}").unwrap();
-                writeln!(out, "  {}{}", " ".repeat(col - 1), "^".repeat(width)).unwrap();
+                writeln!(
+                    out,
+                    "  {}{}",
+                    " ".repeat(preceding.width()),
+                    "^".repeat(width)
+                )
+                .unwrap();
             }
         };
         label(self.span, "error", &self.message);

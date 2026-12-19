@@ -322,3 +322,30 @@ fn stored_results_require_explicit_handling() {
         rejected(program, reason);
     }
 }
+
+#[test]
+fn review_edit_precedes_the_entire_method_receiver() {
+    let prefix =
+        "type Item\n  n: Int\nextend Item\n  fn show()\n    uses Console\n    do print(@n)\n";
+    for call in [
+        "Item(3).show()",
+        "(Item(4)).show()",
+        "值 = Item(2)\n值.show()",
+        "extend Item\n  fn emit()\n    uses Console\n    @show()",
+    ] {
+        let mut source = format!("{prefix}{call}");
+        let report = check(&source).unwrap_err().json("input.panda");
+        let edit = &report["suggestions"][0]["edits"][0];
+        let offset = edit["startByte"].as_u64().unwrap() as usize;
+        source.insert_str(offset, edit["text"].as_str().unwrap());
+        check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.panda", &source)));
+    }
+}
+
+#[test]
+fn caret_uses_terminal_width_while_columns_count_scalars() {
+    let source = "值 = 2\ndo print(值 < 3)";
+    let report = check(source).unwrap_err().render("input.panda", source);
+    assert!(report.contains("input.panda:2:12:"));
+    assert_eq!(report.lines().nth(2).unwrap().find('^'), Some(14));
+}

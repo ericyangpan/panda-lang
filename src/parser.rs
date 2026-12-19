@@ -587,16 +587,22 @@ impl<'s> Parser<'s> {
     }
 
     fn prefix(&mut self, depth: usize) -> Result<Expr> {
+        let start = self.current().span;
         let mut value = self.atom(depth)?;
         while self.eat(Symbol(".")).is_some() {
             let name = self.name()?;
-            value = self.member(value, name, depth)?;
+            value = self.member(start, value, name, depth)?;
         }
         Ok(value)
     }
 
-    fn member(&mut self, receiver: Expr, name: Name, depth: usize) -> Result<Expr> {
-        let span = name.span;
+    fn member(&mut self, start: Span, receiver: Expr, name: Name, depth: usize) -> Result<Expr> {
+        // A missing do belongs before the entire call, including its receiver.
+        let span = if self.peek() == Symbol("(") {
+            start.through(name.span)
+        } else {
+            name.span
+        };
         let kind = if self.peek() == Symbol("(") {
             self.call(Some(Box::new(receiver)), name, depth)?
         } else {
@@ -737,7 +743,7 @@ impl<'s> Parser<'s> {
         };
         if matches!(self.peek(), Word(_)) {
             let name = self.name()?;
-            return self.member(receiver, name, depth);
+            return self.member(span, receiver, name, depth);
         }
         Ok(receiver)
     }
