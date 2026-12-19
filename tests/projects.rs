@@ -698,3 +698,48 @@ mod queries;
 
 #[path = "projects/workspace.rs"]
 mod workspace;
+
+#[test]
+fn project_guide_commands_and_source_snippets_stay_executable() {
+    let guide = include_str!("../docs/compiler/projects.md");
+    let blocks = |tag: &'static str| {
+        guide.split("```").skip(1).step_by(2).filter_map(move |s| {
+            let (lang, body) = s.split_once('\n')?;
+            (lang == tag).then_some(body)
+        })
+    };
+    let temp = Temp::new();
+    let mut output = vec![];
+    for block in blocks("sh") {
+        let mut dir = temp.0.clone();
+        for line in block.lines() {
+            let args: Vec<_> = line
+                .split_ascii_whitespace()
+                .map(|s| s.trim_matches('\''))
+                .collect();
+            match args.as_slice() {
+                ["cd", name] if matches!(*name, "demo" | "app") => dir.push(name),
+                ["panda", rest @ ..] => output.push(panda(&dir, rest, 0).stdout),
+                _ => panic!("unrecognized quick start line {line}"),
+            }
+        }
+    }
+    assert!(output.contains(&b"144\n".to_vec()));
+    assert_eq!(
+        blocks("panda").next().unwrap(),
+        fs::read_to_string(temp.0.join("demo/src/main.panda")).unwrap()
+    );
+    assert!(
+        fs::read_to_string(temp.0.join("demo/API.md"))
+            .unwrap()
+            .contains("demo.math.square")
+    );
+    assert_eq!(
+        blocks("toml").next().unwrap(),
+        include_str!("../examples/0.4/report/Panda.toml")
+    );
+    assert_eq!(
+        fs::read_to_string(temp.0.join("demo/.gitattributes")).unwrap(),
+        include_str!("../.gitattributes")
+    );
+}

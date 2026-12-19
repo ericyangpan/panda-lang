@@ -52,7 +52,7 @@ Assume `stamp` is pure. Both file operations declare `FileError` and a successfu
 
 ## Constraints and tools · Draft
 
-The script has an implicit entry point and may print. Named functions must declare their effects. The checker rejects cycles in aliases. A future analysis could report unused capabilities and distinguish the declared upper bound from actual requirements. Expanding a declaration, an alias or another caller's permissions requires review.
+The script has an implicit entry point and may print. Named functions must declare their effects. The checker rejects cycles in aliases. The [0.4 tools](../tooling/agent-interface.md) compare a declaration with the capabilities required by calls in its body and report unused capabilities. Expanding a declaration, an alias or another caller's permissions requires review.
 
 The host controls runtime permissions such as accessible paths and endpoints. A `Network` declaration alone says nothing about a particular address or whether a transmission is appropriate.
 

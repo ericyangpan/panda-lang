@@ -6,9 +6,9 @@ Ordinary values are logically independent. As long as an original value is obser
 
 Application code should work without explicit lifetimes. Code with strict allocation, copy or layout constraints needs verifiable controls. `mut` and receiver `!` authorize changes to logical values. They make no promise about unique storage, address stability or zero allocation.
 
-## Current implementation · 0.3
+## Current implementation · 0.4
 
-[Ownership and native code](../compiler/ownership.md) specifies explicit `take`, read-only `View[Int]`, exclusive `Buffer[Int]`, mutable arrays, last-use transfers and the checks on failure after in-place writes. [Storage measurements](../compiler/memory-report.md) cover equal workloads with different numbers of retained values. The remaining designs below include future capabilities.
+[Ownership and native code](../compiler/ownership.md) specifies explicit `take`, read-only `View[Int]`, exclusive `Buffer[Int]`, mutable arrays, last-use transfers and the checks on failure after in-place writes. [Storage measurements](../compiler/memory-report.md) cover equal workloads with different numbers of retained values. The [agent interface](../tooling/agent-interface.md) reports storage operations and measures allocations and copies by source location. The remaining designs below include future capabilities.
 
 ## Storage strategies · Draft
 

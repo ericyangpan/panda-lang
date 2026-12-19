@@ -1,6 +1,6 @@
 # Panda roadmap
 
-The compiler implements the [0.1 core](compiler/wasm-mvp.md), [0.2 function contracts](compiler/contracts.md) and [0.3 ownership checks and native code](compiler/ownership.md). Later milestones describe planned capabilities and acceptance criteria.
+The compiler implements the [0.1 core](compiler/wasm-mvp.md), [0.2 function contracts](compiler/contracts.md), [0.3 ownership checks and native code](compiler/ownership.md) and [0.4 projects and agent tools](compiler/projects.md). Additional language design areas below have no scheduled version.
 
 ## 0.1 · Source to WebAssembly
 
@@ -28,9 +28,9 @@ Acceptance includes semantic and failure regressions plus [measured allocation a
 
 ## 0.4 · Projects and agent tools
 
-A unified CLI supports project creation, builds, checking, formatting, tests, documentation and dependencies. Manifests, lockfiles, visibility and version resolution precede public package distribution. Expand [semantic queries, diagnostics, fixes, cross-module contract differences and memory analysis](tooling/agent-interface.md).
+The [project CLI](compiler/projects.md) supports package creation, locked builds, checking, formatting, tests, documentation and local dependencies. Modules have explicit imports and public declarations. The [agent interface](tooling/agent-interface.md) provides semantic queries, diagnostics, linting, reviewable fixes, cross-module contract differences and memory analysis. Public distribution is outside this milestone.
 
-A new project must build reproducibly. Changes to a public function or effect alias must expose affected callers. Automatic fixes must preserve permissions.
+Acceptance includes identical Wasm builds in separate directories, affected callers after changing a public function or effect alias, and automatic repairs that preserve permissions. The [report application](../examples/0.4/report/src/main.panda) and [project tests](../tests/projects.rs) exercise these guarantees.
 
 ## Open design areas
 
@@ -40,7 +40,7 @@ A new project must build reproducibly. Changes to a public function or effect al
 | Collections and generics | Literals, indexing, ranges, constraints, persistent and contiguous storage |
 | Polymorphism | Interfaces, type identity, method resolution and operator ownership |
 | Closures and patterns | Capture, borrowing, effect polymorphism, destructuring and error unions |
-| Modules and packages | Public contracts, private fields, extension imports, conflicts and compatibility |
+| Modules and packages | Private fields, extension imports, compatibility and package distribution |
 | Concurrency | Structured concurrency, cancellation, thread sharing and borrows across suspension |
 | Host interfaces | Browser bindings, WASI, native ABI, effects and permissions |
 | Metaprogramming | Costs and benefits of compile-time evaluation, macros and reflection |

@@ -1,0 +1,115 @@
+# Panda 0.4 · Projects
+
+A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.panda) uses the [calibration library](../../examples/0.4/calibration/src/sensor.panda) to demonstrate a recoverable failure across a package boundary.
+
+## Start a project
+
+Run these commands in a directory that has no `demo` child. The [quick start](../../README.md#quick-start) puts the compiler on PATH.
+
+```sh
+panda new demo
+cd demo
+panda check --locked
+panda fmt --check
+panda lint --deny-warnings --locked
+panda test --locked
+panda build --locked
+panda run --locked
+panda doc -o API.md
+```
+
+The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
+
+`panda new demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts. The directory must be new. A hyphen in the directory name becomes an underscore in the package name.
+
+| Path | Purpose |
+| --- | --- |
+| `Panda.toml` | Package name, version and direct dependencies |
+| `Panda.lock` | Exact versions, dependency edges and content hashes |
+| `src/main.panda` | Optional script and application declarations |
+| `src/math.panda` | Public function and private test functions |
+| `target/` | Generated Wasm and native builds |
+
+With no input path the compiler uses `Panda.toml` in the current directory. Pass a project directory to operate elsewhere. Passing a source file to `check`, `run` or `build` selects the [single-file language](wasm-mvp.md) with its [0.2](contracts.md) and [0.3](ownership.md) extensions. It does not load surrounding project modules.
+
+## Imports and visibility
+
+The generated `src/main.panda` imports a public function from a sibling module.
+
+```panda
+use math.square
+
+match square(12)
+  Ok(value) -> do print(value)
+  Err(_) -> do print(-1)
+```
+
+A file in the same package can import `use module.symbol`. A direct dependency adds one more segment, as in `use calibration.sensor.calibrate`. Names resolve across the entire package graph before any body executes.
+
+- Package names and module stems are Unicode identifiers. A leading underscore is allowed. A single `_` is reserved. Package and module names have no `?` or `!` suffix.
+- A module has one namespace for its types, free functions, effect aliases and imports. Declarations are private by default. `pub fn`, `pub type` and `pub effects` expose a declaration. Private names can repeat in different modules.
+- Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
+- An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
+- Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
+- Only `src/main.panda` in the root package may contain executable top-level lines. A package without a script has an empty entry point. Importing a package never runs a script.
+
+## Local dependencies
+
+The [report manifest](../../examples/0.4/report/Panda.toml) declares one dependency.
+
+```toml
+[package]
+name = "report"
+version = "0.1.0"
+
+[dependencies]
+calibration = { path = "../calibration", version = "^0.1" }
+```
+
+A package declares an exact semantic version. A dependency declares a relative directory and a SemVer requirement. For example, `^0.1` accepts stable versions from `0.1.0` up to but excluding `0.2.0`. `=0.1.0` requires that version. Prerelease versions require an explicit matching prerelease comparator.
+
+The resolver checks the package found at the path against every incoming requirement. A single canonical directory can satisfy multiple edges. Two directories claiming the same package name, name mismatches, dependency cycles and chains deeper than 64 packages are rejected. Unknown manifest keys, linked source directories and symlinked input files are rejected. Resolution reads local files only. The CLI has no public registry, installation hooks or publishing command.
+
+Run the following in a fresh directory to manage a local package.
+
+```sh
+panda new app
+panda new numbers --lib
+cd app
+panda add numbers --path ../numbers --version '^0.1'
+panda check --locked
+panda remove numbers
+panda check --locked
+```
+
+`add` defaults to the requirement `*`. The dependency must exist before the command runs. Both commands validate the proposed graph before replacing the manifest and lockfile. They preserve unrelated manifest comments. Remove any imports that referred to a removed package before checking the source again.
+
+## Reproducible builds
+
+Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the UTF-8 module stem and source text. Each field is preceded by its byte length as a little-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
+
+The lock excludes machine paths and timestamps. Moving a package without changing its identity, dependency graph or source bytes preserves the resolution. A change to dependency source bytes, including a line ending, changes the digest. The lock checks consistency with the selected local inputs. It does not authenticate a package author.
+
+| Command | Lock behavior |
+| --- | --- |
+| `new`, `lock`, `add`, `remove` | Write the resolved graph |
+| `build`, `run`, `test` | Refresh a missing or outdated lock by default |
+| `check`, `lint`, `doc`, semantic queries and contract diffs | Read current sources without modifying the lock |
+| `--locked` with either of the two preceding groups | Require an exact lock. For a diff, check both roots. |
+| `fmt` and `fix --safe` | Operate on root sources and leave the lock unchanged |
+
+Use `panda lock` to regenerate the lock explicitly. Review the changes before committing. With the same compiler and inputs, a normal Wasm build produces identical bytes across directories. Native binary bytes can depend on the host and Rust toolchain. Failed compilation leaves an existing build artifact intact.
+
+## Tests and documentation
+
+`panda test` checks the full program, then runs root-package free functions whose names start with `test_`. Each must take no parameters, return `Bool` and have no declared effects or escaping failures. A test may handle recoverable failures internally. Returning `true` passes. Returning `false` or trapping fails the test. Each test runs in a fresh Wasm instance. The application script and dependency test suites do not run. Run `panda test` separately on dependencies to exercise their suites.
+
+`panda test --json` returns the test names, pass flags and optional runtime errors. A failed test produces exit code 1. Missing checks, permissions and other compile errors use the [diagnostic envelope](../tooling/agent-interface.md). Test-only exports appear only in the in-memory test module.
+
+`panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
+
+## Acceptance
+
+The [project tests](../../tests/projects.rs) compare clean builds and check dependency conflicts, visibility, diagnostics, formatter stability and edit safety. [Query tests](../../tests/projects/queries.rs) check the impact of changes to functions, methods and effect aliases. [Cross-package tests](../../tests/projects/workspace.rs) relocate the report application, compare its Wasm on two hosts with its native output and check rollback. [Source mutation tests](../../src/project/tests.rs) exercise source mapping, partial queries and formatting without executing mutated programs.
+
+Run `cargo test --locked --test projects` from the compiler repository. See the [agent interface](../tooling/agent-interface.md) for semantic queries, review boundaries, storage profiles and examples.

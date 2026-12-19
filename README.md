@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.3** compiles single files to WebAssembly and native executables. It supports value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.panda).
+**Panda 0.4** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.panda).
 
 ```panda
 fn square(x: Int) -> Int
@@ -32,7 +32,23 @@ panda build examples/0.1/square.panda -o target/square.wasm
 panda run --profile memory examples/0.3/exclusive.panda
 ```
 
-Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md). Without `-o`, `build` writes a sibling `.wasm` file. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
+Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md). Without `-o`, `build` writes a sibling `.wasm` file for a single source and uses `target/` for a project. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
+
+## Projects and agent tools
+
+Try the [report project](examples/0.4/report/src/main.panda) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
+
+```sh
+panda build examples/0.4/report --locked
+panda test examples/0.4/report --locked
+panda run examples/0.4/report --locked
+panda impact Output --project examples/0.4/report
+panda inspect normalize --memory --project examples/0.4/report
+```
+
+To create a project, run `panda new demo` in a directory with no `demo` child. From inside the new package, `panda run --locked` prints `144`. `panda fmt --check` previews formatting changes, `panda lint` reports unused permissions, and `panda doc` prints the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
+
+## Native builds and verification
 
 For native builds, put `rustc` and the platform linker on PATH. Native output runs on the build host.
 
@@ -52,7 +68,7 @@ cargo clippy --locked --all-targets -- -D warnings
 node tools/memory-workloads.mjs
 ```
 
-The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md) and [0.3 ownership and native targets](docs/compiler/ownership.md) for the exact language subset and acceptance cases.
+The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md), [0.3 ownership and native targets](docs/compiler/ownership.md) and [0.4 projects](docs/compiler/projects.md) for the exact language subset and acceptance cases.
 
 ## Design principles
 
@@ -72,11 +88,11 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [roadmap](docs/roadmap.md) separates implemented features from planned milestones. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [roadmap](docs/roadmap.md) lists compiler capabilities and open language design areas. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Core and simplifications](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
 - [Basic types](docs/language/types.md) · [Numeric conversions](docs/language/numeric-conversions.md) · [Arithmetic](docs/language/arithmetic.md)
 - [Type identity](docs/language/type-identity.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
 - [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)
 - [Wasm target](docs/compiler/wasm-mvp.md) · [Function contracts](docs/compiler/contracts.md) · [Ownership and native builds](docs/compiler/ownership.md) · [Memory measurements](docs/compiler/memory-report.md)
-- [Tooling and agent interface](docs/tooling/agent-interface.md)
+- [Projects, imports and builds](docs/compiler/projects.md) · [Tooling and agent interface](docs/tooling/agent-interface.md)

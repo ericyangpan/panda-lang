@@ -52,3 +52,23 @@ panda build examples/0.3/views.panda --target native -o target/views
 ```
 
 The profiler writes its [storage counters](../docs/compiler/memory-report.md) to standard error. The executable prints one integer per line.
+## 0.4 projects
+
+The [report application](0.4/report/src/main.panda) passes three batches through the [normalizer](0.4/report/src/batch.panda). The [calibration package](0.4/calibration/src/sensor.panda) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
+
+| Input | Lines printed | Outcome |
+| --- | --- | --- |
+| `[41, 0]` | `42`, `1` | Both updates commit |
+| `[7, Int.max]` | `-2`, `7`, `9223372036854775807` | Overflow on the second reading preserves the first input |
+| `[-5]` | `-1`, `-5` | Negative input is reported separately |
+
+```sh
+panda test examples/0.4/calibration --locked
+panda test examples/0.4/report --locked
+panda run examples/0.4/report --locked
+panda build examples/0.4/report --locked
+node tools/run-wasm.mjs examples/0.4/report/target/report.wasm
+panda impact Output --project examples/0.4/report
+```
+
+The two packages have independent [manifests and locks](../docs/compiler/projects.md). See the [agent guide](../docs/tooling/agent-interface.md) for an example comparing a permission change against a separate copy.
