@@ -6,6 +6,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../examples/0.1/square.panda"),
     include_str!("../examples/0.1/fibonacci.panda"),
     include_str!("../examples/0.1/countdown.panda"),
+    include_str!("../examples/0.2/readings.panda"),
     include_str!("../examples/design/first-positive.panda"),
     include_str!("../examples/design/rectangle.panda"),
     include_str!("../examples/design/transfer.panda"),

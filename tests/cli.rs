@@ -615,3 +615,16 @@ do print(consume(attempt(Int.max)))",
         "-1\n9\n-2\n",
     );
 }
+
+#[test]
+fn readings_resume_after_domain_and_arithmetic_failures() {
+    let source = include_str!("../examples/0.2/readings.panda");
+    both_hosts(source, "42\n-1\n-2\n1\n");
+    let p = Project::new(&source.replace("        Overflow -> do print(-2)\n", ""));
+    let result = p.panda(&["check", "--json", "program.panda"]);
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(diagnostic["code"], "E0304");
+    assert_eq!(diagnostic["missingCases"], serde_json::json!(["Overflow"]));
+}

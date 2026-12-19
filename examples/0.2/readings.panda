@@ -1,0 +1,25 @@
+type ReadingError
+  NegativeReading
+
+effects Report = Console
+
+fn calibrate(raw: Int) -> Int
+  fails ReadingError, Overflow
+
+  if raw < 0
+    fail NegativeReading
+  try (raw + 1)
+
+fn report(reading: Result[Int, ReadingError | Overflow])
+  uses Report
+
+  match reading
+    Ok(value) -> do print(value)
+    Err(problem) ->
+      match problem
+        NegativeReading -> do print(-1)
+        Overflow -> do print(-2)
+
+for raw in [41, -5, Int.max, 0]
+  reading = calibrate(raw)
+  do report(reading)
