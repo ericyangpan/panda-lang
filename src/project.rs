@@ -1,8 +1,9 @@
 //! Local packages, reproducible resolution and multi-file source locations.
 mod files;
+mod link;
 mod manifest;
 
-use crate::Diagnostic;
+use crate::{Diagnostic, Span, ir};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -99,5 +100,43 @@ impl Project {
             }
         }
         Ok(())
+    }
+}
+
+impl Project {
+    fn locate(&self, span: Span) -> (&Source, Span) {
+        let i = self.sources.partition_point(|f| f.base <= span.start) - 1;
+        let file = &self.sources[i];
+        (
+            file,
+            Span {
+                start: span.start - file.base,
+                end: span.end - file.base,
+            },
+        )
+    }
+
+    fn location(&self, span: Span) -> Value {
+        let (file, span) = self.locate(span);
+        json!({"file":file.path.to_string_lossy(), "startByte":span.start, "endByte":span.end})
+    }
+
+    fn problem(&self, e: Diagnostic) -> Problem {
+        Problem {
+            rendered: e.render_mapped(|span| {
+                let (file, span) = self.locate(span);
+                (file.path.to_str().unwrap_or("<source>"), &file.text, span)
+            }),
+            diagnostic: e.json_mapped(|span| self.location(span)),
+        }
+    }
+
+    pub fn check(&self, last_use: bool) -> Result<ir::Module> {
+        let linked = self.link().map_err(|e| self.problem(e))?;
+        self.lower(&linked, last_use).map_err(|e| self.problem(e))
+    }
+
+    pub fn compile(&self, profile: bool, last_use: bool) -> Result<Vec<u8>> {
+        crate::emit_checked(&self.check(last_use)?, profile).map_err(|e| self.problem(e))
     }
 }

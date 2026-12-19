@@ -51,7 +51,7 @@ impl Signature {
 
 type Signatures = HashMap<String, Signature>;
 
-fn key(f: &ast::Function) -> String {
+pub(crate) fn key(f: &ast::Function) -> String {
     match &f.owner {
         Some(owner) => format!("{}.{}", owner.text, f.name.text),
         None => f.name.text.clone(),

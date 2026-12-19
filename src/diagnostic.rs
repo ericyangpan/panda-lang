@@ -12,6 +12,8 @@ impl Code {
     pub const LITERAL: Self = Self("E0101", "literal_out_of_range");
     pub const UNKNOWN: Self = Self("E0201", "unknown_name");
     pub const DUPLICATE: Self = Self("E0202", "duplicate_name");
+    pub const PRIVATE: Self = Self("E0203", "private_declaration");
+    pub const IMPORT: Self = Self("E0204", "invalid_import");
     pub const TYPE: Self = Self("E0301", "type_mismatch");
     pub const ARITY: Self = Self("E0302", "argument_count");
     pub const CONTROL: Self = Self("E0303", "invalid_control_flow");
@@ -103,8 +105,10 @@ impl Diagnostic {
 
     /// One diagnostic inside the versioned check response.
     pub fn json(&self, path: &str) -> Value {
-        let location =
-            |span: Span| json!({"file":path, "startByte":span.start, "endByte":span.end});
+        self.json_mapped(|span| json!({"file":path, "startByte":span.start, "endByte":span.end}))
+    }
+
+    pub(crate) fn json_mapped(&self, location: impl Fn(Span) -> Value) -> Value {
         let mut item = json!({
             "code":self.code.0, "kind":self.code.1, "severity":"error",
             "message":self.message, "primary":location(self.span),
@@ -142,8 +146,16 @@ impl Diagnostic {
 
     /// Format locations as one-based lines and Unicode scalar columns.
     pub fn render(&self, path: &str, source: &str) -> String {
+        self.render_mapped(|span| (path, source, span))
+    }
+
+    pub(crate) fn render_mapped<'a>(
+        &self,
+        resolve: impl Fn(Span) -> (&'a str, &'a str, Span),
+    ) -> String {
         let mut out = String::new();
         let mut label = |span: Span, kind: &str, message: &str| {
+            let (path, source, span) = resolve(span);
             let prefix = &source[..span.start];
             let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
             let start = prefix.rfind('\n').map_or(0, |i| i + 1);

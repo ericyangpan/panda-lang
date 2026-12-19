@@ -49,7 +49,11 @@ pub fn compile_configured(
     profile: bool,
     last_use: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    let bytes = wasm::emit(&lower(source, last_use)?, profile);
+    emit_checked(&lower(source, last_use)?, profile)
+}
+
+fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {
+    let bytes = wasm::emit(module, profile);
     wasmi::Module::validate(&wasmi::Engine::default(), &bytes).map_err(|error| {
         Span { start: 0, end: 0 }.issue(Code::BACKEND, format!("Wasm validation failed: {error}"))
     })?;

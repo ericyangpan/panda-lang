@@ -184,3 +184,175 @@ fn symlinked_inputs_are_not_followed() {
     );
     Project::open(&other, Lock::Locked).unwrap();
 }
+
+fn program(files: &[(&str, &str)]) -> (Temp, Project) {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for &(name, text) in files {
+        fs::write(app.join("src").join(format!("{name}.panda")), text).unwrap();
+    }
+    let project = Project::open(&app, Lock::Locked).unwrap();
+    (temp, project)
+}
+
+#[test]
+fn two_clean_projects_build_byte_for_byte_and_run() {
+    let mut wasm = vec![];
+    for _ in 0..2 {
+        let (_temp, p) = program(&[]);
+        let bytes = p.compile(false, true).unwrap();
+        let mut out = vec![];
+        panda_lang::execute(&bytes, &mut out).unwrap();
+        assert_eq!(out, b"144\n");
+        wasm.push(bytes);
+    }
+    assert_eq!(wasm[0], wasm[1]);
+}
+
+#[test]
+fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
+    let (_temp, p) = program(&[
+        (
+            "data",
+            "pub type Item\n  n: Int\n\nextend Item\n  pub fn number() -> Int\n    @n\n\npub type Problem\n  Negative\n  TooLarge\n\npub effects Report = Console\n\nfn local() -> Int\n  11\n\npub fn read(n: Int) -> Item\n  fails Problem\n  if n < 0\n    fail Negative\n  Item(local())",
+        ),
+        (
+            "second",
+            "fn local() -> Int\n  22\n\npub fn other() -> Int\n  local()",
+        ),
+        (
+            "main",
+            "use data.Item\nuse data.Problem\nuse data.Report\nuse data.read\nuse second.other\n\nfn show(n: Int)\n  uses Report\n  match read(n)\n    Ok(value) -> do print(value.number())\n    Err(problem) ->\n      match problem\n        Negative -> do print(-1)\n        TooLarge -> do print(-2)\n\ndo show(7)\ndo show(-1)\ndo print(other())\ndo print(Item(33).number())",
+        ),
+    ]);
+    let bytes = p.compile(false, true).unwrap();
+    let mut out = vec![];
+    panda_lang::execute(&bytes, &mut out).unwrap();
+    assert_eq!(out, b"11\n-1\n22\n33\n");
+}
+
+#[test]
+fn visibility_checks_names_signatures_receivers_and_effects() {
+    let data = "pub type Item\n  n: Int\n\nextend Item\n  fn secret() -> Int\n    @n\n\nfn local() -> Int\n  0\n\neffects Hidden = Network";
+    for (file, main, reason) in [
+        (data, "use data.local\nlocal()", "private"),
+        (data, "local()", "unknown function"),
+        (data, "use data.Item\ndo print(Item(1).secret())", "private"),
+        (
+            data,
+            "use data.Item\nextend Item\n  fn extra() -> Int\n    @n",
+            "declared in this module",
+        ),
+        (
+            data,
+            "fn bypass()\n  uses demo.data.Hidden\n  ()",
+            "import an effect",
+        ),
+        (data, "use data.Item\nuse data.Item", "duplicate"),
+        (
+            "type Item\n  n: Int\npub fn expose() -> Item\n  Item(1)",
+            "",
+            "exposes private",
+        ),
+        (
+            "type Item\n  n: Int\npub type Pair\n  child: Item",
+            "",
+            "exposes private",
+        ),
+        ("do print(3)", "", "only the root"),
+        (
+            "pub effects Report = Console",
+            "use data.Hidden",
+            "unknown import",
+        ),
+        (
+            "pub type Mood\n  Happy",
+            "use data.Mood\nHappy = 1",
+            "variant",
+        ),
+        (
+            "pub type Mood\n  Happy",
+            "use data.Mood\nfn f(Happy: Int)\n  ()",
+            "variant",
+        ),
+    ] {
+        let (_temp, p) = program(&[("data", file), ("main", main)]);
+        let e = p.check(true).unwrap_err();
+        assert!(e.rendered.contains(reason), "{file} {main}\n{e}");
+    }
+}
+
+#[test]
+fn project_diagnostics_map_each_primary_related_and_review_edit_to_its_own_file() {
+    let action = "pub fn 显示()\n  uses Console\n  do print(2)";
+    let main = "# 🐼\nuse data.显示\nfn invoke()\n  do 显示()";
+    let (_temp, p) = program(&[("data", action), ("main", main)]);
+    let e = p.check(true).unwrap_err();
+    assert!(e.rendered.contains("main.panda:4:6: error:"), "{e}");
+    assert!(e.rendered.contains("data.panda:1:8: note:"), "{e}");
+    assert_eq!(
+        e.diagnostic["primary"]["startByte"],
+        main.rfind('显').unwrap()
+    );
+    assert_eq!(
+        e.diagnostic["related"][0]["location"]["startByte"],
+        action.find('显').unwrap()
+    );
+    let main = "# 🐼\nuse data.显示\n显示()";
+    let (_temp, p) = program(&[("data", action), ("main", main)]);
+    let e = p.check(true).unwrap_err();
+    let edit = &e.diagnostic["suggestions"][0]["edits"][0];
+    assert_eq!(edit["startByte"], main.rfind('显').unwrap());
+    assert!(edit["file"].as_str().unwrap().ends_with("main.panda"));
+    let (_temp, p) = program(&[("main", "use bad\n")]);
+    assert_eq!(
+        p.check(true).unwrap_err().diagnostic["primary"]["startByte"],
+        4
+    );
+    let (_temp, p) = program(&[("zzz", "fn 🐼")]);
+    let e = p.check(true).unwrap_err();
+    assert!(e.rendered.contains("zzz.panda:1:4: error:"));
+    assert_eq!(e.diagnostic["primary"]["endByte"], 7);
+}
+
+#[test]
+fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    let lib = temp.package("lib", true);
+    let transit = temp.package("transit", true);
+    edit_dependency(&lib, "transit", Some(("../transit", "*"))).unwrap();
+    fs::write(
+        transit.join("src/data.panda"),
+        "pub type Item\n  n: Int\npub fn make() -> Item\n  Item(3)",
+    )
+    .unwrap();
+    fs::write(
+        lib.join("src/api.panda"),
+        "use transit.data.make\npub fn call() -> Int\n  make().n",
+    )
+    .unwrap();
+    edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
+    let main = app.join("src/main.panda");
+    fs::write(&main, "use lib.api.call\ndo print(call())").unwrap();
+    let p = || Project::open(&app, Lock::Locked).unwrap();
+    let mut output = vec![];
+    panda_lang::execute(&p().compile(false, true).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"3\n");
+    fs::write(&main, "use transit.data.make").unwrap();
+    assert!(
+        p().check(true)
+            .unwrap_err()
+            .rendered
+            .contains("direct dependency")
+    );
+    edit_dependency(&app, "transit", Some(("../transit", "*"))).unwrap();
+    fs::write(
+        main,
+        "use transit.data.make\ntype Item\n  n: Int\nfn consume(x: Item)\n  ()\nconsume(make())",
+    )
+    .unwrap();
+    let e = p().check(true).unwrap_err();
+    assert_eq!(e.diagnostic["expected"], "app.main.Item");
+    assert_eq!(e.diagnostic["actual"], "transit.data.Item");
+}

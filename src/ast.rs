@@ -2,7 +2,7 @@
 
 use crate::Span;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Module {
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,

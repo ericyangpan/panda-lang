@@ -44,6 +44,12 @@ pub(super) struct Package {
     checksum: Option<String>,
 }
 
+impl Package {
+    pub(super) fn depends_on(&self, name: &str) -> bool {
+        self.dependencies.contains_key(name)
+    }
+}
+
 #[derive(Serialize)]
 struct Resolution<'a> {
     format: u32,

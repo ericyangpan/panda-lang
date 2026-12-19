@@ -6,7 +6,29 @@ use crate::{
 };
 
 pub fn parse(source: &str) -> Result<Module> {
-    let tokens = lex(source)?;
+    Ok(parse_at(source, 0, false)?.module)
+}
+
+pub(crate) struct Unit {
+    pub module: Module,
+    pub public: std::collections::BTreeSet<usize>,
+    pub imports: Vec<Vec<Name>>,
+}
+
+/// Offset tokens before parsing so all spans, including insertion points
+/// and related declarations, belong to the project's disjoint source map.
+pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit> {
+    let mut tokens = lex(source).map_err(|mut e| {
+        e.span.start += base;
+        e.span.end += base;
+        e
+    })?;
+    for token in &mut tokens {
+        token.span.start += base;
+        token.span.end += base;
+    }
+    let mut imports = vec![];
+    let mut public = std::collections::BTreeSet::new();
     let mut parser = Parser {
         tokens: &tokens,
         pos: 0,
@@ -17,6 +39,26 @@ pub fn parse(source: &str) -> Result<Module> {
     let mut functions = vec![];
     let mut script = vec![];
     while parser.peek() != Eof {
+        if project && parser.eat(Word("use")).is_some() {
+            let mut path = vec![parser.path_name()?];
+            while parser.eat(Symbol(".")).is_some() {
+                path.push(parser.path_name()?);
+            }
+            parser.expect(Newline)?;
+            if !(2..=3).contains(&path.len()) {
+                return Err(path[0]
+                    .span
+                    .error("expected use module.name or use package.module.name"));
+            }
+            imports.push(path);
+            continue;
+        }
+        if project && let Some(span) = parser.eat(Word("pub")) {
+            if !matches!(parser.peek(), Word("fn" | "type" | "effects")) {
+                return Err(span.error("pub requires fn, type or effects"));
+            }
+            public.insert(parser.tokens[parser.pos + 1].span.start);
+        }
         if parser.eat(Word("fn")).is_some() {
             functions.push(parser.function(None)?);
         } else if parser.eat(Word("effects")).is_some() {
@@ -51,7 +93,11 @@ pub fn parse(source: &str) -> Result<Module> {
             parser.expect(Newline)?;
             parser.expect(Indent)?;
             while parser.peek() != Dedent {
+                let exported = project && parser.eat(Word("pub")).is_some();
                 parser.expect(Word("fn"))?;
+                if exported {
+                    public.insert(parser.current().span.start);
+                }
                 functions.push(parser.function(Some(owner.clone()))?);
             }
             parser.expect(Dedent)?;
@@ -59,12 +105,16 @@ pub fn parse(source: &str) -> Result<Module> {
             script.push(parser.line()?);
         }
     }
-    Ok(Module {
-        effects,
-        enums,
-        records,
-        functions,
-        script,
+    Ok(Unit {
+        imports,
+        public,
+        module: Module {
+            effects,
+            enums,
+            records,
+            functions,
+            script,
+        },
     })
 }
 
@@ -96,6 +146,18 @@ impl<'s> Parser<'s> {
             self.current()
                 .span
                 .error(format!("expected {kind}, found {}", self.peek()))
+        })
+    }
+
+    fn path_name(&mut self) -> Result<Name> {
+        let Token { kind, span } = self.current();
+        let Word(word) = kind else {
+            return Err(span.error("expected a name in use path"));
+        };
+        self.pos += 1;
+        Ok(Name {
+            text: word.to_owned(),
+            span,
         })
     }
 
