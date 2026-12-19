@@ -5,7 +5,7 @@ use crate::{
     Code, Span,
     ast::Access,
     diagnostic::Result,
-    ir::{self, Block, Expr, Function, Kind, Loop},
+    ir::{self, Block, Collection, Expr, Function, Kind, Loop, Target, Type},
 };
 use std::collections::BTreeSet;
 
@@ -15,6 +15,8 @@ type Id = usize;
 enum Event {
     Load(ir::Place),
     Read(usize),
+    Write(usize),
+    Fail,
     Move(usize),
     Define(usize),
     Branch,
@@ -28,6 +30,7 @@ struct Node {
 }
 
 struct Flow<'a> {
+    module: &'a ir::Module,
     function: &'a Function,
     nodes: Vec<Node>,
     loops: Vec<(Id, Id)>,
@@ -37,15 +40,20 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
     let mut cleanups = vec![];
     for function in module.functions.iter().chain([&module.script]) {
         let mut flow = Flow {
+            module,
             function,
             nodes: vec![],
             loops: vec![],
         };
         let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
-        flow.block(&function.body, end);
+        let entry = flow.block(&function.body, end);
+        flow.atomicity(entry)?;
         let moves = flow.moves(module, last_use)?;
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
+            if borrowed_buffer(function, slot) {
+                continue;
+            }
             for (offset, &ty) in module.scalars(local).iter().enumerate() {
                 if ty.managed() {
                     drops.push(ir::Place { slot, offset, ty });
@@ -74,6 +82,11 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn borrowed_buffer(f: &Function, slot: usize) -> bool {
+    f.locals[slot] == Type::BufferInt
+        && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))
 }
 
 impl Flow<'_> {
@@ -112,21 +125,14 @@ impl Flow<'_> {
                 let right = self.expr(right, next);
                 self.expr(left, right)
             }
-            Kind::Call { args, writes, .. } => {
-                let mut start = next;
-                // A write-back still needs the original value if the call
-                // fails. Its destination stays live across every argument.
-                for place in writes {
-                    start = self.add(Event::Read(place.slot), span, vec![start]);
-                }
-                for arg in args.iter().rev() {
-                    start = self.expr(arg, start);
-                }
-                start
+            Kind::Call { .. } => self.call(expr, next, None),
+            Kind::Field(inner, _) => self.expr(inner, next),
+            Kind::Try(value) => {
+                let fail = self.add(Event::Fail, span, vec![]);
+                self.outcome(value, next, fail)
             }
-            Kind::Field(inner, _) | Kind::Try(inner) => self.expr(inner, next),
             Kind::Fail(value) => {
-                let fail = self.add(Event::Exit, span, vec![]);
+                let fail = self.add(Event::Fail, span, vec![]);
                 self.expr(value, fail)
             }
             Kind::If {
@@ -166,8 +172,7 @@ impl Flow<'_> {
                 if let Some(slot) = error_slot {
                     no = self.add(Event::Define(*slot), span, vec![no]);
                 }
-                let branch = self.add(Event::Branch, span, vec![yes, no]);
-                self.expr(value, branch)
+                self.outcome(value, yes, no)
             }
             Kind::Loop {
                 control,
@@ -208,12 +213,111 @@ impl Flow<'_> {
         }
     }
 
+    fn outcome(&mut self, value: &Expr, yes: Id, no: Id) -> Id {
+        if matches!(value.kind, Kind::Call { .. }) {
+            return self.call(value, yes, Some(no));
+        }
+        let branch = self.add(Event::Branch, value.span, vec![yes, no]);
+        self.expr(value, branch)
+    }
+
+    fn call(&mut self, expr: &Expr, next: Id, failure: Option<Id>) -> Id {
+        let Kind::Call {
+            target,
+            args,
+            writes,
+        } = &expr.kind
+        else {
+            unreachable!()
+        };
+        // A fallible operation writes only on success. A function returning
+        // an ordinary Result commits on *both* result variants.
+        let conditional = match target {
+            Target::Collection(Collection::Write) => true,
+            Target::Function(i) => self.module.functions[*i].fails,
+            _ => false,
+        };
+        let mut start = next;
+        if let Some(err) = failure
+            && !conditional
+        {
+            start = self.add(Event::Branch, expr.span, vec![start, err]);
+        }
+        for place in writes {
+            start = self.add(Event::Write(place.slot), expr.span, vec![start]);
+        }
+        if let Some(err) = failure
+            && conditional
+        {
+            start = self.add(Event::Branch, expr.span, vec![start, err]);
+        }
+        // An input stays live while later arguments are evaluated. A
+        // failure edge also needs the original value for conditional calls.
+        for place in writes {
+            start = self.add(Event::Read(place.slot), expr.span, vec![start]);
+        }
+        for arg in args.iter().rev() {
+            start = self.expr(arg, start);
+        }
+        start
+    }
+
+    fn atomicity(&self, entry: Id) -> Result<()> {
+        // Value parameters are protected by success-only write-back. An
+        // exclusive buffer aliases its caller and cannot be snapshotted.
+        if !self.function.fails
+            || !self
+                .function
+                .mutable_params
+                .iter()
+                .any(|&slot| self.function.locals[slot] == Type::BufferInt)
+        {
+            return Ok(());
+        }
+        let mut visited = vec![[false; 2]; self.nodes.len()];
+        let mut pending = vec![(entry, None)];
+        while let Some((id, mut first)) = pending.pop() {
+            let state = &mut visited[id][usize::from(first.is_some())];
+            if *state {
+                continue;
+            }
+            *state = true;
+            let node = &self.nodes[id];
+            match node.event {
+                Event::Write(slot) if borrowed_buffer(self.function, slot) => {
+                    first.get_or_insert(node.span);
+                }
+                Event::Fail => {
+                    if let Some(at) = first {
+                        return Err(node.span.issue(Code::ATOMICITY,
+                        "failure can escape after modifying a borrowed buffer")
+                        .note(at,"first possible in-place write, check all failures before this point"));
+                    }
+                }
+                _ => {}
+            }
+            pending.extend(node.next.iter().map(|&child| (child, first)));
+        }
+        Ok(())
+    }
+
     fn moves(&self, module: &ir::Module, optimize: bool) -> Result<BTreeSet<(usize, usize)>> {
         let mut visited = vec![0; self.nodes.len()];
         let mut pending = Vec::new();
         let mut moves = BTreeSet::new();
         for (index, node) in self.nodes.iter().enumerate().rev() {
             let (slot, explicit) = match node.event {
+                Event::Define(slot) | Event::Move(slot) if borrowed_buffer(self.function, slot) => {
+                    return Err(node
+                        .span
+                        .issue(Code::BORROW, "cannot replace or move a borrowed buffer"));
+                }
+                Event::Load(p) if module.scalars(&p.ty).contains(&Type::BufferInt) => {
+                    return Err(node.span.issue(
+                        Code::TAKE,
+                        "an exclusive buffer cannot be copied, use take to transfer it",
+                    ));
+                }
                 Event::Move(slot) => (slot, true),
                 Event::Load(p) if optimize && module.scalars(&p.ty).iter().any(|t| t.managed()) => {
                     (p.slot, false)
@@ -241,7 +345,7 @@ impl Flow<'_> {
                 let used = match later.event {
                     Event::Define(s) if s == slot => continue,
                     Event::Load(p) => p.slot == slot,
-                    Event::Read(s) | Event::Move(s) => s == slot,
+                    Event::Read(s) | Event::Move(s) | Event::Write(s) => s == slot,
                     _ => false,
                 };
                 if used {

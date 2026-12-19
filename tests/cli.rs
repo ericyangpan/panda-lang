@@ -656,3 +656,11 @@ for n in back
     let exports: Vec<_> = module.exports().map(|e| e.name()).collect();
     assert_eq!(exports, ["_start"]);
 }
+
+#[test]
+fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
+    both_hosts(
+        include_str!("../examples/0.3/exclusive.panda"),
+        "1\n-1\n0\n42\n0\n",
+    );
+}

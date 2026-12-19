@@ -263,3 +263,66 @@ for n in select(true, original)
     assert_eq!(metrics["retains"], 1);
     assert_eq!(metrics["copiedBytes"], 0);
 }
+
+#[test]
+fn owned_buffers_transfer_return_freeze_and_borrow_without_copying() {
+    let source = "fn edit(take input: Buffer[Int]) -> Buffer[Int]
+  mut data = take input
+  data.fill!(3)
+  take data
+fn inspect(data: Buffer[Int]) -> Int
+  data.length()
+fn change(mut data: Buffer[Int])
+  fails Bounds
+  try data.set!(1, 5)
+data = Buffer(2, 0)
+mut next = edit(take data)
+do print(inspect(next))
+match change(mut next)
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+for n in next
+  do print(n)
+frozen = Array(take next)
+for n in frozen
+  do print(n)";
+    let m = measured(source, "2\n3\n5\n3\n5\n");
+    assert_eq!(m["copiedBytes"], 0);
+    assert_eq!(m["allocations"], 1);
+    assert_eq!(m["retains"], 0);
+}
+
+#[test]
+fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
+    let source = "saved = Array(2, 7)
+mut buf = Buffer(saved)
+buf.fill!(1)
+for n in buf
+  do print(n)
+for n in saved
+  do print(n)";
+    let m = measured(source, "1\n1\n7\n7\n");
+    assert_eq!(m["copiedBytes"], 16);
+    let unique = measured(
+        "a = Array(2, 7)\nb = Buffer(a)\ndo print(b.length())",
+        "2\n",
+    );
+    assert_eq!(unique["copiedBytes"], 0);
+}
+
+#[test]
+fn consumed_buffer_is_destroyed_on_a_failed_call_even_in_a_loop() {
+    let m = measured(
+        "fn consume(take data: Buffer[Int])
+  fails Overflow
+  fail Overflow
+for n in [1,2,3]
+  own = Buffer(1000, n)
+  match consume(take own)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(n)",
+        "1\n2\n3\n",
+    );
+    assert_eq!(m["allocations"], 1);
+    assert_eq!(m["poolHits"], 2);
+}

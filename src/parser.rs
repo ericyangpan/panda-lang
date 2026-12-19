@@ -119,6 +119,7 @@ impl<'s> Parser<'s> {
                 | "continue"
                 | "in"
                 | "Array"
+                | "Buffer"
                 | "Result"
                 | "match"
                 | "do"
@@ -158,11 +159,17 @@ impl<'s> Parser<'s> {
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
         }
-        if self.eat(Word("Array")).is_some() {
+        if matches!(self.peek(), Word("Array" | "Buffer")) {
+            let array = self.peek() == Word("Array");
+            self.pos += 1;
             self.expect(Symbol("["))?;
             self.expect(Word("Int"))?;
             self.expect(Symbol("]"))?;
-            return Ok(Type::ArrayInt);
+            return Ok(if array {
+                Type::ArrayInt
+            } else {
+                Type::BufferInt
+            });
         }
         let ty = match self.peek() {
             Word("Int") => Type::Int,
@@ -663,12 +670,12 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Bool(kind == Word("true"))
             }
-            Word("Array") => {
+            Word(word @ ("Array" | "Buffer")) => {
                 self.pos += 1;
                 self.call(
                     None,
                     Name {
-                        text: "Array".into(),
+                        text: word.into(),
                         span,
                     },
                     depth,

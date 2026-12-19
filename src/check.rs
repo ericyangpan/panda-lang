@@ -82,33 +82,49 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
             },
         );
     };
-    builtin("Array", New, vec![int, int], ArrayInt, false);
+    for (name, ty) in [("Array", ArrayInt), ("Buffer", BufferInt)] {
+        builtin(name, New, vec![int, int], ty, false);
+        builtin(
+            &format!("{name}[Int].length"),
+            Length,
+            vec![(ty, Input)],
+            Int,
+            false,
+        );
+        builtin(
+            &format!("{name}[Int].get"),
+            Read,
+            vec![(ty, Input), int],
+            Int,
+            true,
+        );
+        builtin(
+            &format!("{name}[Int].set!"),
+            Write,
+            vec![(ty, Mut), int, int],
+            Unit,
+            true,
+        );
+        builtin(
+            &format!("{name}[Int].fill!"),
+            Fill,
+            vec![(ty, Mut), int],
+            Unit,
+            false,
+        );
+    }
     builtin(
-        "Array[Int].length",
-        Length,
-        vec![(ArrayInt, Input)],
-        Int,
+        "Array.from",
+        Freeze,
+        vec![(BufferInt, Access::Take)],
+        ArrayInt,
         false,
     );
     builtin(
-        "Array[Int].get",
-        Read,
-        vec![(ArrayInt, Input), int],
-        Int,
-        true,
-    );
-    builtin(
-        "Array[Int].set!",
-        Write,
-        vec![(ArrayInt, Mut), int, int],
-        Unit,
-        true,
-    );
-    builtin(
-        "Array[Int].fill!",
-        Fill,
-        vec![(ArrayInt, Mut), int],
-        Unit,
+        "Buffer.from",
+        Thaw,
+        vec![(ArrayInt, Input)],
+        BufferInt,
         false,
     );
 }
@@ -315,6 +331,7 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
     active_writes: Vec<(Place, Span)>,
+    active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
 }
 
@@ -335,6 +352,7 @@ impl<'a> Checker<'a> {
             scopes: vec![HashMap::new()],
             loops: vec![],
             active_writes: vec![],
+            active_reads: vec![],
             pending: BTreeMap::new(),
         }
     }
@@ -600,11 +618,26 @@ impl<'a> Checker<'a> {
         otherwise: &ast::Block,
     ) -> Result<Expr> {
         self.scopes.push(HashMap::new());
+        let reads = self.active_reads.len();
         let control = match control {
             ast::Loop::Forever => ir::Loop::Forever,
             ast::Loop::While(test) => ir::Loop::While(Box::new(self.expect(test, Bool)?)),
             ast::Loop::For(name, source) => {
-                let array = self.expect(source, ArrayInt)?;
+                let mut array = self.value(source)?;
+                match array.ty {
+                    Value(ArrayInt) => {}
+                    Value(BufferInt) => {
+                        if matches!(array.kind, Kind::Get(_)) {
+                            self.shared(&mut array, source.span)?;
+                        }
+                    }
+                    _ => {
+                        return Err(source.span.issue(
+                            Code::TYPE,
+                            "expected Array[Int] or Buffer[Int] for iteration",
+                        ));
+                    }
+                }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
                 let slot = self.declare(name, Int, false)?;
                 ir::Loop::For(slot, Box::new(array))
@@ -615,6 +648,7 @@ impl<'a> Checker<'a> {
         let body = self.block(body)?;
         self.require_handled(tail(&body), last)?;
         let exit = self.loops.pop().unwrap();
+        self.active_reads.truncate(reads);
         self.scopes.pop();
         let fallback = self.block(otherwise)?;
         let natural = if matches!(control, ir::Loop::Forever) {
@@ -665,6 +699,7 @@ impl<'a> Checker<'a> {
         let Kind::Get(place) = value.kind else {
             return Err(at.issue(Code::MUTATION, "mut requires a writable binding or field"));
         };
+        self.unlocked(place.slot, at)?;
         let local = self
             .scopes
             .iter()
@@ -680,6 +715,33 @@ impl<'a> Checker<'a> {
                 .note(local.declared, "immutable binding declared here"));
         }
         Ok(place)
+    }
+
+    fn unlocked(&self, slot: usize, at: Span) -> Result<()> {
+        if let Some((_, first)) = self.active_reads.iter().find(|(p, _)| p.slot == slot) {
+            return Err(at
+                .issue(Code::BORROW, "cannot change or move a borrowed value")
+                .note(*first, "shared borrow starts here"));
+        }
+        Ok(())
+    }
+
+    fn shared(&mut self, value: &mut Expr, at: Span) -> Result<()> {
+        let Kind::Get(place) = value.kind else {
+            return Err(at.issue(Code::BORROW, "borrow requires a named value"));
+        };
+        if let Some((_, first)) = self
+            .active_writes
+            .iter()
+            .find(|(p, _)| p.slot == place.slot)
+        {
+            return Err(at
+                .issue(Code::BORROW, "cannot borrow a mutable argument")
+                .note(*first, "mutable argument here"));
+        }
+        self.active_reads.push((place, at));
+        value.kind = Kind::Borrow(place);
+        Ok(())
     }
 
     fn borrow(&mut self, value: &Expr, at: Span) -> Result<()> {
@@ -708,18 +770,23 @@ impl<'a> Checker<'a> {
         args: &[ast::Argument],
     ) -> Result<Expr> {
         let before = self.active_writes.len();
+        let reads = self.active_reads.len();
         let mut values = Vec::new();
         let key = if let Some(source) = receiver {
-            let value = self.value(source)?;
+            let mut value = self.value(source)?;
             let Value(ty) = value.ty else {
                 return Err(source.span.issue(Code::TYPE, "missing receiver value"));
             };
             let key = format!("{}.{}", self.types.label(ty), name.text);
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
+            } else if ty == BufferInt && matches!(value.kind, Kind::Get(_)) {
+                self.shared(&mut value, source.span)?;
             }
             values.push(value);
             key
+        } else if matches!(name.text.as_str(), "Array" | "Buffer") && args.len() == 1 {
+            format!("{}.from", name.text)
         } else {
             name.text.clone()
         };
@@ -806,9 +873,14 @@ impl<'a> Checker<'a> {
                     .unwrap_or(arg.value.span)
                     .issue(Code::MUTATION, msg));
             }
-            let value = self.expect(&arg.value, ty)?;
+            let mut value = self.expect(&arg.value, ty)?;
             if mutable {
                 self.borrow(&value, arg.value.span)?;
+                if ty == BufferInt {
+                    value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
+                }
+            } else if ty == BufferInt && access == Access::Value {
+                self.shared(&mut value, arg.value.span)?;
             }
             values.push(value);
         }
@@ -828,6 +900,7 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        self.active_reads.truncate(reads);
         let writes = self
             .active_writes
             .drain(before..)
@@ -979,6 +1052,7 @@ impl<'a> Checker<'a> {
                 .span
                 .issue(Code::TAKE, "take requires a local binding"));
         };
+        self.unlocked(place.slot, span)?;
         if let Some((_, first)) = self
             .active_writes
             .iter()

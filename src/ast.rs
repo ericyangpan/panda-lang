@@ -39,6 +39,7 @@ pub enum Type {
     Result(Span, Box<Type>, Vec<Name>),
     Named(Name),
     ArrayInt,
+    BufferInt,
     Int,
     Bool,
     Unit,

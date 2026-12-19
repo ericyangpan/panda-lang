@@ -32,7 +32,9 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
         .iter()
         .filter_map(|t| match t {
             Type::Int => Some(I64),
-            Type::Bool | Type::ArrayInt | Type::Enum(_) | Type::Errors(_) => Some(I32),
+            Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_) => {
+                Some(I32)
+            }
             Type::Unit => None,
             Type::Record(_) | Type::Outcome(_) => unreachable!("record layout must be flat"),
         })
@@ -45,9 +47,9 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
         Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
         Ty::Value(Type::Int) => BlockType::Result(I64),
-        Ty::Value(Type::Bool | Type::ArrayInt | Type::Enum(_) | Type::Errors(_)) => {
-            BlockType::Result(I32)
-        }
+        Ty::Value(
+            Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_),
+        ) => BlockType::Result(I32),
         Ty::Value(Type::Unit) | Ty::Never => BlockType::Empty,
         Ty::Value(Type::Outcome(id)) => {
             BlockType::FunctionType(FIRST_RECORD_TYPE + (program.records.len() + id) as u32)
@@ -344,8 +346,11 @@ impl Body<'_> {
                 .i32_add()
                 .local_tee(ptr);
             self.w.i32_add().local_set(end);
-            self.pending.push(root);
-            Some((ptr, end, root))
+            let owned = !matches!(array.kind, Kind::Borrow(_));
+            if owned {
+                self.pending.push(root);
+            }
+            Some((ptr, end, owned.then_some(root)))
         } else {
             None
         };
@@ -363,7 +368,7 @@ impl Body<'_> {
             self.w.if_(BlockType::Empty);
             // Natural completion handles break/continue in the *outer* scope.
             self.depth = outer + 3;
-            if let Some((_, _, root)) = cursor {
+            if let Some((_, _, Some(root))) = cursor {
                 self.release_local(root);
                 self.w.i32_const(0).local_set(root);
             }
@@ -382,7 +387,7 @@ impl Body<'_> {
         self.block(body, false);
         self.w.br(0).end().unreachable().end();
         self.depth = outer;
-        if let Some((_, _, root)) = cursor {
+        if let Some((_, _, Some(root))) = cursor {
             self.pending.pop();
             self.release_local(root);
         }

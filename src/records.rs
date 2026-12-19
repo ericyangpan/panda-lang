@@ -84,6 +84,12 @@ impl Types {
                         .issue(Code::DUPLICATE, format!("duplicate field '{}'", name.text))
                         .note(prev, "first field here"));
                 }
+                if matches!(ty, ast::Type::BufferInt) {
+                    return Err(name.span.issue(
+                        Code::ESCAPE,
+                        "an exclusive Buffer cannot be stored in a record",
+                    ));
+                }
                 fields.push(Field {
                     name: name.text.clone(),
                     ty: types.resolve(ty)?,
@@ -114,6 +120,7 @@ impl Types {
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
             ast::Type::ArrayInt => Type::ArrayInt,
+            ast::Type::BufferInt => Type::BufferInt,
             ast::Type::Named(name) => *self.ids.get(&name.text).ok_or_else(|| {
                 name.span
                     .issue(Code::UNKNOWN, format!("unknown type '{}'", name.text))
@@ -168,6 +175,7 @@ impl Types {
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
+            Type::BufferInt => "Buffer[Int]",
             Type::Record(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",

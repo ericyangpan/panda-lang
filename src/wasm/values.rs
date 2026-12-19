@@ -134,7 +134,7 @@ impl Body<'_> {
         }
         for &place in writes.iter().rev() {
             for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
-                if scalar.managed() {
+                if *scalar == Type::ArrayInt {
                     if conditional {
                         self.w
                             .local_get(self.status)
@@ -166,6 +166,11 @@ impl Body<'_> {
         self.ensure_memory();
         self.expr(&args[0]);
         match op {
+            Collection::Freeze => {}
+            Collection::Thaw => {
+                self.w.i32_const(1);
+                self.heap(HeapOp::Unique);
+            }
             Collection::New => {
                 self.expr(&args[1]);
                 self.heap(HeapOp::New);
@@ -173,7 +178,10 @@ impl Body<'_> {
             Collection::Read | Collection::Length => {
                 let root = self.temp(I32);
                 self.w.local_set(root);
-                self.pending.push(root);
+                let owned = !matches!(args[0].kind, Kind::Borrow(_));
+                if owned {
+                    self.pending.push(root);
+                }
                 if op == Collection::Read {
                     self.w.local_get(root).i32_const(HEADER).i32_add();
                     self.w.local_get(root).i32_load(storage::ELEMENT);
@@ -185,8 +193,10 @@ impl Body<'_> {
                         .i32_load(storage::ELEMENT)
                         .i64_extend_i32_u();
                 }
-                self.pending.pop();
-                self.release_local(root);
+                if owned {
+                    self.pending.pop();
+                    self.release_local(root);
+                }
             }
             Collection::Write | Collection::Fill => {
                 for arg in &args[1..] {
