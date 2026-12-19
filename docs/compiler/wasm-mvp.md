@@ -1,58 +1,66 @@
-# Panda 0.1 · 首个 Wasm 目标
+# Panda 0.1 · WebAssembly
 
-**里程碑目标**是从独立的 Panda 源文件生成可验证的 Wasm 模块，并由宿主实例化执行。第一个程序为 [square.panda](../../examples/0.1/square.panda)。以下命令和编译器约定均为草案。
+## Commands
 
-```sh
-panda run examples/0.1/square.panda
-```
-
-标准输出应为一行 `144`，进程成功退出。该程序只依赖整数乘法、函数、顶层脚本和控制台。第一阶段不依赖堆分配、字符串运行时、包管理器或原生后端。
-
-## 语言范围
-
-| 能力 | 最小范围 |
+| Command | Observable behavior |
 | --- | --- |
-| 源码 | UTF-8，缩进块，换行分隔，示例使用两个空格 |
-| 类型 | `Int`、`Bool`、`Unit`，局部推断，函数参数和非空结果写明类型 |
-| 表达式 | 十进制整数、名称、括号、`+`、`-`、`*`、`<`、`>`、`==` |
-| 函数 | 模块内具名函数、递归、固定参数数量、尾表达式 |
-| 绑定 | 默认不可变，`mut`、赋值和 `-=` |
-| 控制流 | 有值的 `if / else`、普通无结果的 `while` |
-| 效果 | 内置 `print(Int)` 需要 `Console`，检查 `do`、具名函数的 `uses Console` 和脚本入口效果 |
+| `panda check file.panda` | Parse the entire file and check every function and the script without executing it. |
+| `panda build file.panda [-o path] [--target wasm]` | Compile and validate the module. The default output replaces the source extension with `.wasm`. |
+| `panda run file.panda` | Compile and validate, then execute the entry point in the embedded Wasmi host. |
 
-首个程序在有符号 32 位与 64 位上均可表示。按[默认 64 位草案](../language/types.md)，增加两个候选边界用例。把参数改为 `50000` 应输出 `2500000000`，直接执行 `do print(9007199254740993)` 应原样输出该整数，覆盖算术和宿主打印两个边界。浮点与十进制算术、数组迭代、`match`、可失败调用、方法、泛型和所有权优化均不阻塞首个 Wasm 目标。
+The commands exit with 0 on success, 1 on a source, file or runtime error, and 2 on a usage error. Only `run` writes program output. Diagnostics go to standard error with a filename, one-based line and column, source excerpt and a related location where applicable. A compilation failure cannot execute any part of the script or replace an existing module.
 
-## 编译器与宿主边界
+## Source language
 
-候选实现采用 Rust 编写编译器，从类型已确定的中间表示直接生成 Wasm。具体实现语言、编码库、整数宽度和宿主接口仍待确定。
+- Files are UTF-8. LF and CRLF separate lines. Indentation uses spaces. Each dedent must return to an enclosing indentation level. Blank lines and `#` comments do not affect layout. Examples use two spaces. Names use Unicode identifier characters, may start with `_` and may end with `?`. The parser bounds block and expression nesting at 64 and allows 256 tokens per line.
+- `Int` is a signed 64-bit integer. Decimal integer literals include the full negative range. `Int.min` and `Int.max` name its limits. A literal outside that range is a compile error. `Bool` has `true` and `false`. `()` is the single `Unit` value.
+- Parentheses group expressions. Prefix `try` and negation bind more tightly than `*`, then `+` and `-`, then `<` and `>`, then `==`. Binary operators associate to the left. Comparisons are signed. Equality accepts two integers or two booleans.
+- `name = value` introduces an immutable local when the name is fresh. `mut name = value` introduces a mutable one. Assignment to an existing name requires a mutable binding of the same type. An inner block can update an outer binding. Shadowing a visible binding is rejected. Parameters are immutable. A function has no access to the script's locals.
+- `fn` declares a module function. Parameters and non-Unit results require explicit types. The body ends in a success expression, and omission of `-> T` means `Unit`. Signatures are collected before bodies, including for recursive and forward calls. Calls have fixed arity, parentheses and left-to-right argument evaluation.
+- `if` and `while` require `Bool`. A value-producing `if` requires `else`. Branch results must agree on all paths that complete normally. `while` produces `Unit` and discards the value at the end of each iteration.
+- `print(Int)` is a built-in function returning `Unit`. Functions that call it directly or indirectly must declare `uses Console`. The top-level script can use Console. Each effectful call requires `do`. A pure call rejects `do`.
+
+## Recoverable arithmetic
+
+Each integer addition, subtraction, multiplication and nonliteral negation can produce `Overflow`. The type is independent of the optimizer and the arguments used at particular call sites. Each operation must be handled with `match` or propagated with `try`. A propagating function declares `fails Overflow` before any `uses Console`. The same contract permits explicit `fail Overflow`. `try x -= y` has the effect of `x = try (x - y)`. It only writes on success.
+
+A `match` in 0.1 handles an immediate fallible computation. It requires one `Ok(name)` or `Ok(_)` arm and one `Err(_)` arm, in either order. The success binding is local to its arm. Each arm can be a single line or an indented block. The script handles failures locally. See [arithmetic](../language/arithmetic.md) and [errors](../language/errors.md).
+
+## Compiler and host
 
 ```text
-.panda → tokens → AST → typed IR → .wasm → host
+.panda → layout tokens → syntax tree → checked IR → .wasm → host
 ```
 
-1. 词法与语法分析保留源文件位置，生成缩进和退格标记，拒绝无法匹配的缩进层级。
-2. 收集函数签名，解析名称，再检查调用、可变性、控制流结果和效果。递归调用可见自己的签名。
-3. 将有值分支降低为能产生结果的 Wasm 控制流，将顶层脚本降低为入口。源码中的 `print` 映射到宿主提供的整数打印函数。
-4. 宿主只提供本阶段明确支持的导入，验证模块后执行入口。编译失败时不得实例化或执行任何用户代码。
+The Rust compiler retains byte spans, resolves calls and local slots, and emits Wasm binary sections with `wasm-encoder`. Branches use typed Wasm `if` instructions. Loops use `block` and `loop`. There is no required heap, string runtime or package manager in the target.
 
-## 验收条件
+The 0.1 module imports `panda.print(i64) -> ()` and exports `_start() -> ()`. The host calls `_start` after instantiation. The module has no automatic start section. `Int` maps to `i64` and `Bool` to `i32`. `Unit` takes no slot. A fallible function appends an `i32` status to its normal results. Zero means success and one means overflow. A failed payload is inaccessible to Panda code. The [independent host](../../tools/run-wasm.mjs) uses JavaScript BigInt for integer output.
 
-| 验收项 | 可观察结果 |
+## Acceptance
+
+Run `cargo test --locked` with Node.js on PATH. The [CLI tests](../../tests/cli.rs) check exact output bytes, independently validate and execute generated modules, and exercise recompilation. [Wasm tests](../../tests/wasm.rs) compare signed boundaries against checked Rust arithmetic.
+
+| Source or edit | Standard output, one number per line |
 | --- | --- |
-| 首个程序 | [square](../../examples/0.1/square.panda) 输出 `144`，末尾换行，无额外标准输出 |
-| 重新编译 | 将实参改成 7 得到 `49`，将函数体改成 `x + x` 且保留 12 得到 `24` |
-| 实际 Wasm 产物 | 可单独取得生成的模块，用兼容的独立 Wasm 宿主验证并执行，打印结果与 CLI 一致 |
-| 分支与递归 | [fibonacci](../../examples/0.1/fibonacci.panda) 分行输出 `0`、`1`、`55` |
-| 循环 | [countdown](../../examples/0.1/countdown.panda) 分行输出 `3`、`2`、`1` 后正常结束 |
-| 失败路径 | 以下反例均在执行前被拒绝，非零退出，错误定位到相关源码，标准输出为空 |
+| [Square](../../examples/0.1/square.panda) | `144` |
+| Replace 12 with 7 | `49` |
+| Replace `x * x` with `x + x`, retaining 12 | `24` |
+| Replace 12 with 50000 | `2500000000` |
+| `do print(9007199254740993)` | `9007199254740993` |
+| Square 3037000499 and 3037000500 in separate runs | `9223372030926249001` and the example's failure marker `-1` |
+| [Fibonacci](../../examples/0.1/fibonacci.panda) | `0`, `1`, `55` |
+| [Countdown](../../examples/0.1/countdown.panda) | `3`, `2`, `1` |
 
-### 反例
+Each rejection case must fail before execution, produce no standard output and locate the problem.
 
-- 把 `square(12)` 改为 `square()` 或 `square(1 < 2)`。分别报告参数数量错误和 `Int` 与 `Bool` 冲突。
-- 把 `do print(square(12))` 改为 `print(square(12))`。指出调用处缺少 `do`。
-- 在 `square` 的乘法前插入 `do print(x)`。指出具名函数缺少 `uses Console`，不能因顶层允许打印而放宽函数契约。
-- 在 `square` 调用前增加 `do`，形成 `do print(do square(12))`。内层是纯调用，应拒绝内层标记。
-- 删除倒计时程序里的 `mut`。同时定位写入点与原绑定。
-- 将斐波那契函数的第一个结果改为 `n < 1`。指出两个分支的结果类型不兼容。
+| Invalid edit | Required diagnosis |
+| --- | --- |
+| `square()` or `square(1 < 2)` | Wrong arity or `Int` versus `Bool` |
+| Remove `do` before `print` | Missing effect marker |
+| Insert `do print(x)` before the multiplication | Missing `uses Console` on the named function |
+| Add `do` before `square(12)` | A pure call rejects the marker |
+| Delete `mut` from countdown | Point to the write and the immutable declaration |
+| Change the first Fibonacci result to `n < 1` | Incompatible branch results |
+| Remove `fails Overflow`, `try` or the error arm from square | Undeclared propagation, an unhandled failure or a non-exhaustive match |
 
-0.1 验收只覆盖以上范围。完整机器诊断与跨模块影响分析见[工具链规划](../tooling/agent-interface.md)。
+General error types, user-defined values, methods, arrays, advanced ownership checks and machine-readable diagnostics are outside this milestone.

@@ -1,12 +1,10 @@
-# 语言核心与简化建议
+# Language core and simplifications
 
-**设计评估 · 草案。** 以下建议按[设计原则](../../README.md)区分语言必须检查的保证、可以复用的规则和适合交给库的策略。已确认的语义以各专题规范为准。
+**Design notes · Draft.** The [principles](../../README.md) favor a small core. The subject guides identify accepted guarantees.
 
-## 最值得重新审视的已确认写法
+## Binding syntax
 
-### 声明与赋值
-
-目前普通绑定写作 `name = value`，可变绑定写作 `mut name = value`。给已有变量赋值也使用 `=`。[作用域与遮蔽规则](core.md)仍待定。
+The current spelling is `name = value` for immutable bindings and `mut name = value` for mutable bindings. Reassignment also uses `=`.
 
 ```panda
 mut total = 0
@@ -15,9 +13,9 @@ if ready
 total
 ```
 
-如果未绑定的名字自动引入局部变量，拼错的 `totla` 就是合法声明。未使用绑定检查能发现这个例子，但若后面也读了 `totla`，检查就失效了。另一个风险是将一段代码移入有同名可变绑定的作用域，原来引入局部值的语句可能改为写入外层值。
+An unknown target introduces a binding, so the typo is legal. An unused-binding check can catch the example, but a later read of `totla` would defeat that check. Moving code inside a scope with an existing mutable binding can also turn a declaration into a write.
 
-**建议优先比较显式声明方案。** 用 `let` 声明不可变绑定，保留 `mut` 声明可变绑定，裸名字赋值只能写入已存在的可变绑定。
+One candidate uses explicit `let` for immutable declarations, keeps `mut` for mutable declarations and reserves bare assignment for existing mutable bindings.
 
 ```panda
 let initial = 0
@@ -27,11 +25,11 @@ if ready
 total
 ```
 
-代价是每个不可变声明多一个词。收益是解析时就能区分声明与写入，未知赋值目标必定报错。仍需单独决定是否允许显式遮蔽。诊断可以指出相近的名字，但不应自动将写入重定向到另一个变量。
+This costs one word per immutable declaration and makes the target category syntactically visible. Shadowing remains a separate decision. Diagnostics may suggest similar names. They must never silently redirect a write.
 
-### 循环结果
+## Loop results
 
-[已确认的循环](control-flow.md)允许 `break value`，其中 `for` 和 `while` 还需要 `else` 覆盖自然结束路径。若把这两种循环都限定为 `Unit`，查找函数仍然可以写成以下形式。
+The [loop design](control-flow.md) allows `break value`. A `for` or `while` also covers natural completion with `else`. Restricting those loops to `Unit` would still permit this alternative when a hit should exit the entire function.
 
 ```panda
 fn first_positive(values: Array[Int], fallback: Int) -> Int
@@ -41,47 +39,35 @@ fn first_positive(values: Array[Int], fallback: Int) -> Int
   fallback
 ```
 
-这个替代写法只适用于命中后应当退出整个函数的情形。如果命中与未命中都要继续使用结果，`return` 会跳过后续步骤，需要提取函数或引入可变临时值。**建议保留循环结果**，让所有循环复用同一条规则，即所有正常出口都应产生兼容的值。自然结束也是一个出口。
+Code that continues after either outcome would need a helper or a mutable temporary. Keeping loop results lets one rule cover all normal exits, including natural completion.
 
-## 已确认设计中可以共用的规则
+## Shared checks
 
-| 设计 | 建议共用的规则 | 必须保留的区别 |
+| Feature | Common rule | Distinction |
 | --- | --- | --- |
-| [方法与普通函数](core.md) | 方法体的 `@` 对应接收者参数，`!` 与参数 `mut` 共用写权限检查 | 接收者和其他实参分别授权。内部共用检查不开放第二种调用写法 |
-| [效果](effects.md)与[失败](errors.md) | 展开别名、去重、检查集合包含、报告新增项 | `do` 标记外部交互，`try` 传播失败。局部处理错误不能消除外部交互 |
-| [别名与名义类型](type-identity.md) | 所有类型位置都展开透明别名，遇到名义类型停止 | `type` 创建独立身份，`alias` 不创建。泛型错误参数也遵守同一规则 |
-| [运算符](core.md) | 复用函数参数、结果、纯度和失败契约检查 | 语言固定优先级和可重载集合。重载不能增加写权限或外部效果 |
-| [数值转换](numeric-conversions.md) | 按值传参、返回和分支合并均检查整个源值域能否精确表示 | 字面量可依上下文定型。可变位置还要保证写回类型一致 |
-| [默认值语义](memory.md) | 用修改后其他值仍保持独立这一条保证检验各种实现 | 共享、移动和复制属于实现选择。需要零复制承诺时另行检查 |
+| [Methods and functions](core.md) | Treat `@` as a receiver parameter. Share write checks for `!` and `mut`. | Authorize each argument separately. Preserve one call form. |
+| [Effects](effects.md) and [failures](errors.md) | Expand aliases, deduplicate and check set inclusion. | `do` marks interaction. `try` propagates failure. Local handling preserves effect requirements. |
+| [Aliases](type-identity.md) | Expand transparent aliases up to the first nominal declaration. | `type` introduces identity. Apply this inside generic errors too. |
+| [Operators](core.md) | Reuse parameter, result, purity and failure checks. | Fix precedence and the operator set. Forbid writes and external effects. |
+| [Conversions](numeric-conversions.md) | Check the entire source domain for values, returns and branch joins. | Literals may take a contextual type. Mutable storage must support write-back. |
+| [Values](memory.md) | Preserve every other observable value after a write. | Sharing and copying are implementation choices. Check explicit cost promises separately. |
 
-`type` 与 `extend` 分开、调用必须带括号、字段读取不调用 getter、拒绝完整 UFCS，均能从局部写法判断可用操作。建议保持这些限制。
+Separate `type` and `extend` declarations, mandatory call parentheses and direct field access keep operations visible.
 
-## 可以直接收紧的草案
+## Candidate simplifications
 
-| 领域 | 建议 | 代价或边界 |
-| --- | --- | --- |
-| [精化验证](validation-errors.md) | 统一用标准库的 `Invalid[T]`。业务分类用普通函数和显式错误类型 | 同一类型的两个字段具有相同错误身份。需要字段信息时在调用处补充 |
-| [局部错误处理](errors.md) | 原样传播用 `try`，处理结果用 `match`。省去绑定专用的 `else` | 简单兜底也写出成功与失败两支。循环的 `else` 语义不变 |
-| [区间证明](refinements.md) | 首版只依赖声明范围、字面量和有限的区间运算。普通谓词只做验证 | 一些实际安全的表达式仍需显式检查。优化等级不改变类型 |
-| [失败原子性](memory.md) | 优先支持先计算、后写入。无法证明失败时保留原值的程序给出诊断 | 部分算法要显式准备临时值。无需默认快照或自动撤销外部操作 |
+- [Validation](validation-errors.md) can use one generic `Invalid[T]`. Ordinary functions supply domain categories and distinguish fields with the same type.
+- [Local recovery](errors.md) can use `try` for propagation and `match` for handling. A fallback then spells out both branches. Loop `else` keeps its own meaning.
+- [Interval proofs](refinements.md) can start with declared domains, literals and bounded interval operations. Predicate validation need not prove arbitrary properties. Optimization levels cannot affect types.
+- [Failure atomicity](memory.md) can start with checking all new values before writing. Explicit temporaries avoid implicit snapshots and cannot undo external operations.
 
-## 需要在首个 Wasm 目标前解决的算术问题
+## Arithmetic boundaries
 
-[算术草案](arithmetic.md)允许一次 `try` 传播一整段连续内置算术的失败。假设 `x`、`y`、`z` 都是普通 `Int`，且溢出可恢复。
-
-```panda
-try (x * y + z)
-```
-
-若提取 `product = x * y`，按[结果值草案](errors.md)，`product` 的类型将是 `Result[Int, Overflow]`。它不能直接参与下一次加法。把乘法换成可失败的普通函数也会打断连续算术的特殊规则。
-
-**建议先让每个可能失败的运算遵守普通调用规则。** 未排除溢出时，显式传播两次。
+In [0.1](../compiler/wasm-mvp.md) every potentially failing operation follows the call rule.
 
 ```panda
 product = try (x * y)
 try (product + z)
 ```
 
-这样，内置运算、重载和普通函数的传播边界一致。代价是长公式需要更多中间绑定或嵌套的 `try`。应分别用普通整数、已证明安全的区间值和用户重载检验可读性。
-
-这一选择与是否把溢出纳入 `fails` 可以分开决定。只要采用可恢复溢出，[0.1 的 square](../../examples/0.1/square.panda) 就必须对完整的 `Int` 输入域负责。建议保留平方验收目标，提前支持最小的失败声明、传播与入口匹配。若坚持[当前 0.1 范围](../compiler/wasm-mvp.md)，可先用无需可失败算术的程序验证 Wasm 调用链。两条路线都不需要临时改变整数溢出语义。
+A competing draft would treat `try (x * y + z)` as one propagation boundary. Extracting the multiplication would then yield a result value that cannot directly participate in addition. Replacing the multiplication with a fallible call would also change propagation. The per-operation rule costs additional markers, with the benefit that extraction preserves the contract. [Square](../../examples/0.1/square.panda) covers the entire input domain even when the script passes only 12.

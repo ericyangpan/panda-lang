@@ -1,52 +1,50 @@
-# Panda 路线图
+# Panda roadmap
 
-**规划草案**。版本号表示目标范围，不代表已有发布。第一项可执行验收是 [Panda 0.1](compiler/wasm-mvp.md)。后续能力以满足依赖为前提。
+Versions describe milestones. The [0.1 specification](compiler/wasm-mvp.md) defines the first executable subset. Later goals depend on their prerequisites.
 
-## 0.1 · 从源文件到 Wasm
+## 0.1 · Source to WebAssembly
 
-目标是 `panda run examples/0.1/square.panda` 输出 `144`。词法分析、解析、名称与类型检查、基础效果检查和 Wasm 生成应贯通。宿主提供最小的 Console 接口。
+The compiler parses and checks a single file, including names, types, Console effects and recoverable overflow. It emits a module with an integer printing interface. `panda run examples/0.1/square.panda` prints `144`.
 
-**完成条件**包括独立验证并运行 Wasm、执行分支和循环样例、拒绝非法输入。具体范围和反例见[首版验收表](compiler/wasm-mvp.md)。
+Acceptance includes independent Wasm validation and execution, recompilation after edits, recursive branches, loops, boundary arithmetic and rejection of invalid programs before execution. See the [test matrix](compiler/wasm-mvp.md).
 
-## 0.2 · 可以检查的函数契约
+## 0.2 · Checkable function contracts
 
-- 值类型、枚举、构造、`extend`、`@`、`?`、`!`、参数 `mut`，以及普通值的独立修改。
-- `match` 穷尽性、`loop` 和带自然结束分支的循环，支持样例所需的最小数组与迭代能力。
-- `fails`、`fail`、`try`，效果组合、传播与错误定位。支持最小结果类型及其匹配。
-- 提供可供工具读取的单文件诊断。人类提示与机器字段来自同一检查结果。
+- Value types, enums, constructors, `extend`, `@`, `?`, `!`, `mut` parameters and independent modification of ordinary values.
+- Exhaustive `match`, `loop` and loops with natural-exit branches. Provide the minimum array and iteration support needed by the examples.
+- `fails`, `fail`, `try`, effect composition and propagation, and locations for errors. Support a minimal result type and matching.
+- Single-file diagnostics for tools, with human-readable messages and machine fields derived from the same checks.
 
-**完成条件**包括 [Rectangle](../examples/design/rectangle.panda) 保留原值、[首次命中](../examples/design/first-positive.panda) 覆盖空集合、[转账](../examples/design/transfer.panda) 先检查后提交，以及拒绝错误的修改权限、传播和非穷尽匹配。一般化的失败原子性检查属于后续目标。
+[Rectangle](../examples/design/rectangle.panda) must preserve the original value. [First positive](../examples/design/first-positive.panda) must handle empty input. [Transfer](../examples/design/transfer.panda) must check both updates before committing them. Reject missing mutation permission, invalid propagation and incomplete matches. General failure atomicity analysis belongs to a later milestone.
 
-## 0.3 · 所有权与性能
+## 0.3 · Ownership and performance
 
-- 引入能表达移动、借用和销毁的中间表示。检验最后使用分析、唯一存储复用、引用计数消除和写时复制。
-- 引入 `take`、视图和独占缓冲区。验证非法逃逸、重叠可变访问和移动后使用的诊断。
-- 验证[失败原子性草案](language/memory.md)，优先静态拒绝无法保证输入值安全的路径。测试嵌套调用及跨迭代写入。
-- 原生后端为本阶段候选目标，可评估 LLVM。与 Wasm 共享前端和语义测试。保留显式的宿主差异。
+- Represent moves, borrows and destruction in IR. Measure last-use analysis, storage reuse, reference-count elimination and copy-on-write.
+- Introduce `take`, views and exclusive buffers. Diagnose invalid escapes, overlapping mutable access and use after move.
+- Evaluate [failure atomicity](language/memory.md), favoring static rejection when input preservation cannot be established. Cover nested calls and writes across iterations.
+- Evaluate a native backend such as LLVM. Share the front end and semantic tests with Wasm and document host differences.
 
-**完成条件**包括语义回归测试、失败路径测试，以及独占、共享和历史快照三种负载的分配与复制报告。性能目标以同算法、同数据和同结果校验下的测量为准。
+Acceptance includes semantic and failure regressions plus allocation and copy reports for exclusive, shared and snapshot-heavy workloads. Performance comparisons require the same algorithms, data and output verification.
 
-## 0.4 · 工程与 Agent 工具
+## 0.4 · Projects and agent tools
 
-统一 CLI 覆盖创建项目、构建、检查、格式化、测试、文档和依赖管理。包清单、锁文件、模块可见性与版本解析规则先于公开包发布能力。扩展语义查询、诊断修复、跨模块契约差异和内存分析。详见[工具链接口](tooling/agent-interface.md)。
+A unified CLI supports project creation, builds, checking, formatting, tests, documentation and dependencies. Manifests, lockfiles, visibility and version resolution precede public package distribution. Expand [semantic queries, diagnostics, fixes, cross-module contract differences and memory analysis](tooling/agent-interface.md).
 
-**完成条件**包括新项目可复现构建，修改一个公共函数或效果别名后能列出受影响调用者，自动修复不擅自扩大权限。
+A new project must build reproducibly. Changes to a public function or effect alias must expose affected callers. Automatic fixes must preserve permissions.
 
-## 尚未排期的设计问题
+## Open design areas
 
-| 主题 | 需要明确的约束 |
+| Topic | Constraints |
 | --- | --- |
-| [基础类型](language/types.md) | 数字位宽、溢出、转换、Unicode、空值 |
-| 集合与泛型 | 字面量、索引、范围、泛型约束、持久化与连续存储 |
-| 多态 | 接口、类型身份、方法解析、运算符归属 |
-| 闭包与匹配 | 捕获、借用、效果多态、解构、错误联合 |
-| 模块与包 | 公开契约、私有字段、扩展导入、冲突与版本兼容 |
-| 并发 | 结构化并发、取消、跨线程共享、异步挂起点的借用 |
-| 宿主互操作 | 浏览器绑定、WASI、原生 ABI、外部效果和权限边界 |
-| 元编程 | 编译期求值、宏与反射是否值得引入 |
+| [Basic types](language/types.md) | Numeric widths, conversions, Unicode, missing values |
+| Collections and generics | Literals, indexing, ranges, constraints, persistent and contiguous storage |
+| Polymorphism | Interfaces, type identity, method resolution and operator ownership |
+| Closures and patterns | Capture, borrowing, effect polymorphism, destructuring and error unions |
+| Modules and packages | Public contracts, private fields, extension imports, conflicts and compatibility |
+| Concurrency | Structured concurrency, cancellation, thread sharing and borrows across suspension |
+| Host interfaces | Browser bindings, WASI, native ABI, effects and permissions |
+| Metaprogramming | Costs and benefits of compile-time evaluation, macros and reflection |
 
-长期目标覆盖应用、浏览器、插件和性能敏感的原生程序。JavaScript 后端保留为生态互操作选项。跨目标一致性需验证数值行为、字符串、资源生命周期和宿主能力缺失时的行为。
+Longer-term targets include applications, browsers, plugins and performance-sensitive native programs. A JavaScript backend remains an interoperability option. Cross-target tests must cover numeric behavior, strings, resource lifetimes and missing host capabilities.
 
-## 示例扩展
-
-在[现有样例](../examples/README.md)之外，候选验收程序包括 Hello World 和 FizzBuzz（字符串与格式化）、词频统计（集合）、JSON 解析（递归类型）、向量运算（重载）、文件复制和音频处理（所有权与复制）、HTTP 服务（并发）以及受限宿主中的 Agent 工具（效果与权限）。
+Further candidate examples include Hello World and FizzBuzz for formatting, word counts for collections, JSON parsing for recursive types, vector arithmetic for overloading, file copying and audio processing for ownership, HTTP services for concurrency and agent tools in restricted hosts.

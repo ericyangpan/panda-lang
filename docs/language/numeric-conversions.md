@@ -1,56 +1,54 @@
-# Int、Float 与 Decimal 的转换
+# Numeric conversions
 
-## 七条规则 · 已确认
+## Accepted rules
 
-1. 隐式转换必须精确覆盖源类型的整个值域。
-2. 整数字面量可以根据上下文直接定型，前提是目标类型能精确表示该整数。
-3. 无后缀的小数字面量采用 `Float`。`d` 后缀选择 `Decimal`。
-4. `Int` 可以隐式转换为 `Decimal`。
-5. `Float` 与 `Decimal` 之间禁止隐式转换。
-6. 可能失败的精确转换通过 `fails` 声明，可以用 `try` 传播。
-7. 允许损失精度时，必须显式表达舍入意图。
+1. An implicit conversion must preserve every value of the source type exactly.
+2. An integer literal can take a contextual type that represents it exactly.
+3. Unsuffixed fractional literals select `Float`. A `d` suffix selects `Decimal`.
+4. `Int` may implicitly convert to `Decimal`.
+5. No implicit conversion exists between `Float` and `Decimal`.
+6. Potentially failing exact conversions declare `fails` and can propagate with `try`.
+7. A permitted loss of precision requires explicit rounding intent.
 
-以下示例按[基础类型](types.md)中的有符号 64 位 `Int` 与 binary64 `Float` 草案推导。因此 `Decimal` 至少要能在小数位数为零时精确表示从 −9223372036854775808 到 9223372036854775807 的所有整数。具体存储布局待定。
+These rules describe the design beyond 0.1. Examples assume signed 64-bit `Int` and binary64 `Float`. `Decimal` must exactly cover −9223372036854775808 through 9223372036854775807 at scale zero. Its storage layout remains open.
 
-## 已定型的值
+## Typed values
 
-对普通值，隐式转换必须在源类型的整个值域上都有定义，并且精确保留数值。不得依赖运行时检查、隐式舍入、截断、饱和或溢出回绕。优化器是否知道变量当前的值，不影响程序是否通过类型检查。
+An implicit conversion must be total and exact. No runtime check, rounding, truncation, saturation or wrapping may be hidden in it. Optimizer knowledge of the current value cannot affect legality.
 
-| 从 | 到 | 隐式 | 检查依据 |
+| Source | Target | Implicit | Reason |
 | --- | --- | --- | --- |
-| Int | Decimal | 允许 | 十进制类型必须满足上述覆盖要求 |
-| Int | Float | 拒绝 | 并非所有 64 位整数都能由 binary64 精确表示 |
-| Float | Int | 拒绝 | 可能有小数、越界或非有限值 |
-| Decimal | Int | 拒绝 | 可能有小数或越界 |
-| Decimal | Float | 拒绝 | `0.1d` 无法精确表示为二进制浮点数 |
-| Float | Decimal | 拒绝 | 精确展开可能超出容量，非有限值也需要明确策略 |
+| Int | Decimal | Yes | Required domain coverage |
+| Int | Float | No | Some signed 64-bit integers have no exact binary64 value |
+| Float | Int | No | Fractional, out-of-range or nonfinite values |
+| Decimal | Int | No | Fractional or out-of-range values |
+| Decimal | Float | No | `0.1d` has no exact finite binary representation |
+| Float | Decimal | No | Exact expansion can exceed capacity. Nonfinite inputs need a policy. |
 
-## 兼容位置与字面量细则 · 草案
+## Compatibility and literals · Draft
 
-同类型不转换。在不同类型之间，`Int` 与 `Decimal` 可选取共同类型 `Decimal`，不从共同的十进制打印形式推断 `Float` 与 `Decimal` 等价。不通过多个转换步骤寻找隐式路径。
+Identical types need no conversion. `Int` and `Decimal` can share `Decimal`. Identical printed strings cannot establish compatibility between decimal and binary floats. Implicit conversion uses no multi-step search.
 
-- 普通值绑定、按值传参、返回、分支汇合、算术与比较采用同一套兼容规则。运算结果和失败类型由具体运算另行规定。
-- `mut` 实参及借用位置必须满足所要求的存储类型。禁止把 `mut Int` 位置隐式包装为 `mut Decimal` 再写回。可变集合整体也不能据此重新解释存储。
-- 对 `+=` 等复合赋值还要检查结果能否写回。若 `n: Int`，则 `n += 0.5d` 不合法。
-- 比较不通过舍入较精确的操作数来决定相等。第一版建议拒绝没有无损共同类型的混合比较，专用精确比较 API 可以另行评估。
+- Bindings, by-value arguments, returns, branch joins, arithmetic and comparisons share compatibility rules. Each operator specifies its result and failures separately.
+- Mutable and borrowed storage must satisfy the required storage type. A `mut Int` cannot be wrapped as `mut Decimal` and written back. The same restriction applies to mutable collections.
+- Compound assignment must also check write-back. For `n: Int`, `n += 0.5d` is invalid.
+- Reject mixed comparisons lacking a lossless common type. A dedicated exact comparison API is an option.
 
-### 字面量定型
+Keep an unsuffixed integer literal exact until its unambiguous target is known. The default is `Int`. Check the sign with the digits to admit the minimum integer. `1.0` rounds once from source to binary64. `1.0d` requires exact decimal representation. An unsupported literal is a compile error.
 
-未带后缀的**整数字面量**先保留精确整数。存在唯一明确的目标数值类型时，只有可精确表示才可直接定型。没有目标时默认为 `Int`。符号与数字一起检查，以允许最小负整数。`1.0` 这样的无后缀小数字面量选择 `Float`，按 binary64 规则从源码舍入一次。`1.0d` 选择 `Decimal`，超出可精确表示的范围时报告字面量错误。
-
-| 写法 | 结果 |
+| Expression | Expected behavior |
 | --- | --- |
-| `1 + 0.5` | 整数 1 可直接定型为 `Float`，结果为 1.5 |
-| `n = 1` 后使用 `n + 0.5` | 拒绝，`n` 已定为 `Int`。若本意是浮点数，在绑定处声明 `n: Float = 1` |
-| `price: Decimal = 19.99` | 拒绝，建议使用 `19.99d`，不根据赋值位置改变小数字面量的含义 |
-| `price = 19.99d` 与 `quantity: Int` 相乘 | 数量可无损转换，算术在十进制域内进行 |
-| `a = 1 / 2` 后尝试将 `a` 用于浮点运算 | 后续使用不会反向改变已定型表达式的运算语义，见[除法与溢出草案](arithmetic.md) |
+| `1 + 0.5` | Type the literal 1 as `Float` and produce 1.5 |
+| `n = 1` followed by `n + 0.5` | Reject a bound `Int`. Declare `n: Float = 1` if a float was intended. |
+| `price: Decimal = 19.99` | Reject and suggest `19.99d`. A target cannot reinterpret a fractional literal. |
+| `price = 19.99d` multiplied by `quantity: Int` | Convert quantity exactly and operate in decimal |
+| `a = 1 / 2` later used as a float | Later uses cannot change the [division](arithmetic.md) already selected |
 
-只允许字面量直接定型，不把任意常量折叠、分支范围分析或跨函数内联当作隐式转换的依据。将字面量提取为局部变量的重构应保留原有类型。
+Constant folding, branch analysis and cross-function inlining do not grant literal typing to expressions. Extracting a literal into a binding should preserve its original type.
 
-## 显式转换 API · 草案
+## Explicit conversion API · Draft
 
-候选写法为 `目标类型(值)`。省略舍入策略就要求精确，无法精确表示、输入非有限或越界时以[可恢复失败](errors.md)报告。需要舍入时显式传入 `rounding`。数值转换是纯计算，不使用 `do`。命名参数和舍入模式的拼写仍待定。
+`Target(value)` requests an exact conversion. Inexact, nonfinite or out-of-range inputs can produce a [recoverable failure](errors.md). A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. Named argument and mode spellings remain open.
 
 ```panda
 fn scale(count: Int, factor: Float) -> Float
@@ -65,20 +63,20 @@ approx = Float(count, rounding: HalfEven)
 units = try Int(amount, rounding: HalfEven)
 ```
 
-这里假设 `count: Int`、`amount: Decimal`。前者按最近值、居中取偶舍入到 binary64，所有 64 位整数都在其有限范围内。后者先按指定策略舍入，再检查 `Int` 边界。`try` 表示传播可能的失败，精确性由是否指定舍入决定。不得将精度损失的修复建议标为可自动应用。
+For `count: Int` all inputs fit the finite range of binary64. The first call rounds ties to even. For `amount: Decimal` the second call rounds before checking the integer range. `try` expresses propagation. Only the rounding argument permits precision loss. A lossy fix requires review.
 
-若采用[整数区间精化](refinements.md)，已声明为 `Pixel` 的值可在需要 `Float` 的位置直接使用，因为该类型的整个值域都可精确表示。普通 `Int` 绑定仍按完整值域检查。
+A declared [Pixel](refinements.md) domain can fit entirely in `Float`. An ordinary `Int` still requires checking its full domain.
 
-## 边界验收
+## Boundary cases
 
-| 输入与操作 | 预期 |
+| Conversion | Expected outcome |
 | --- | --- |
-| 将 9007199254740992、9007199254740993、9007199254740994 依次精确转为 `Float` | 成功、精度损失、成功。连续精确整数区间的端点不能当成最大可表示整数。 |
-| 将 −9223372036854775808 与 9223372036854775807 精确转为 `Float` | 前者精确，后者失败。不能用先转换再进行未检查的逆向整数转换来证明精确。 |
-| 将 `0.5d` 与 `0.1d` 精确转为 `Float` | 前者精确，后者失败，即使格式化的最短字符串看起来与输入相同 |
-| 将 `Float` 的 0.1 精确转为 `Decimal` | 精确表示其实际二进制数值，或因容量不足失败。不可声称得到精确的 `0.1d` |
-| 将 `3.0d`、`3.1d` 精确转为 `Int` | 3、精度损失 |
-| 将 NaN、正负无穷、浮点值 2⁶³ 精确转为 `Int` | 拒绝非有限值或报告越界 |
-| 比较已绑定的整数 9007199254740993 与浮点值 9007199254740992.0 | 拒绝隐式比较，不能静默判为相等 |
+| 9007199254740992, 9007199254740993 and 9007199254740994 to exact `Float` | Success, precision loss, success. Exact integers exist beyond the contiguous range. |
+| −9223372036854775808 and 9223372036854775807 to exact `Float` | Success and failure. An unchecked reverse cast cannot prove exactness. |
+| `0.5d` and `0.1d` to exact `Float` | Success and failure, even when the shortest printed strings agree |
+| Binary64 0.1 to exact `Decimal` | Preserve the actual binary value or fail for capacity. It differs from `0.1d`. |
+| `3.0d` and `3.1d` to exact `Int` | 3 and precision loss |
+| NaN, infinities and binary64 2⁶³ to `Int` | Nonfinite or out-of-range errors |
+| Compare bound integer 9007199254740993 and float 9007199254740992.0 | Reject implicit comparison |
 
-无损转换只保证操作数在转换点保留数值。即便操作数均精确，binary64 运算仍可能舍入，定容十进制运算仍可能溢出。算术失败、负零、十进制尾零、显式转换 API 名称以及扩展数值类型的提升规则待定。
+Lossless conversion guarantees values at the conversion point. Binary arithmetic can still round and fixed-capacity decimals can still overflow. Signed zero, trailing zeros, extended number types and API names remain open.

@@ -1,24 +1,24 @@
-# 内存与失败原子性
+# Memory and failure atomicity
 
-## 值语义 · 已确认
+## Value semantics · Accepted
 
-普通值必须保持逻辑独立。只要调用者仍能观察到原值，修改另一个值就不能改变原值。底层复制、借用、移动或共享的选择不得改变程序含义。应用开发不应要求手写生命周期。对分配、复制和布局有严格要求的代码需要可检查的控制手段。
+Ordinary values are logically independent. As long as an original value is observable, modifying another value must preserve the original. Copying, borrowing, moving and sharing storage must preserve program meaning.
 
-`mut` 和接收者的 `!` 允许修改逻辑值。它们不保证底层存储已经唯一，也不保证地址稳定或零分配。
+Application code should work without explicit lifetimes. Code with strict allocation, copy or layout constraints needs verifiable controls. `mut` and receiver `!` authorize changes to logical values. They make no promise about unique storage, address stability or zero allocation.
 
-## 存储策略 · 草案
+## Storage strategies · Draft
 
-核心目标是避免依赖追踪式 GC，优先由编译器处理所有权和借用。引用计数、写时复制及分配器都可能产生运行时成本。对照相同负载的原生实现测量吞吐、峰值内存、分配与复制量，单独衡量启动和尾延迟。
+Prefer compiler-managed ownership and borrowing without mandatory tracing garbage collection. Reference counts, copy-on-write and allocators have runtime costs. Compare throughput, peak memory, allocation and copying against native implementations on the same workload. Measure startup and tail latency separately.
 
-| 场景 | 候选实现 | 必须检查的边界 |
+| Workload | Candidate | Constraint |
 | --- | --- | --- |
-| 标量、短字符串、小型记录 | 寄存器、栈、内联存储 | 内存布局和逃逸 |
-| 只读调用 | 临时借用 | 参数是否被保存、捕获或跨越挂起点 |
-| 大值最后一次使用 | 自动移动，消除计数增减 | 所有分支的后续使用和已有共享 |
-| 保留多个普通集合值 | 引用计数与写时复制 | 共享后首次修改可能复制整个缓冲区 |
-| 嵌套集合修改 | 独占访问字段或元素 | 防止取值临时副本反复触发写时复制 |
-| 大量快照 | 分块或持久化结构共享 | 与连续存储、缓存局部性和互操作的取舍 |
-| 连续转换 | 内联、循环融合、唯一存储复用 | 元素布局、求值顺序、失败顺序和可观察效果 |
+| Scalars, short strings, small records | Registers, stack, inline storage | Layout and escape |
+| Read-only calls | Temporary borrows | Retention, capture and suspension |
+| Last use of a large value | Automatic move and reference count elimination | Later use on all paths and existing sharing |
+| Multiple collection values | Reference counting with copy-on-write | First mutation after sharing can copy a full buffer |
+| Nested collection update | Exclusive field or element access | Avoid repeated temporary copies triggering copy-on-write |
+| Many snapshots | Chunking or persistent sharing | Contiguity, locality and interoperability |
+| Chained transformations | Inlining, loop fusion and storage reuse | Layout, evaluation order, failure order and observable effects |
 
 ```panda
 original = load_data()
@@ -27,24 +27,24 @@ edited.append!(item)
 display(original)
 ```
 
-这里必须保留 `original`。去掉最后一行且没有其他使用时，编译器有机会转移所有权。只有底层存储确实唯一且容量足够时，追加才有机会完全原地完成。优化是否成功不能改变普通代码的合法性。
+The final line keeps the original observable. Without a subsequent use the compiler may transfer ownership. An in-place append also requires unique storage and enough capacity. Ordinary code validity cannot depend on successful optimization.
 
-## 渐进式控制 · 草案
+## Progressive control · Draft
 
-| 能力 | 候选形式 | 成本与语义 |
+| Capability | Candidate spelling | Contract |
 | --- | --- | --- |
-| 可长期持有的值 | `data.slice(0..100)` | 不依赖原绑定继续存活，允许复制 |
-| 借用视图 | `data.view(0..100)` | 不复制元素，不得越过其来源的有效期 |
-| 消费 | `compress(take data)` | 转移当前值，之后不可复用原绑定的旧值。共享存储未必唯一。 |
-| 独占连续缓冲区 | `Buffer[T]` | 禁止隐式深复制，约束别名和独占访问 |
-| 区域分配 | `Arena` | 批量释放，离开区域前将需要保留的数据转成独立值 |
-| 底层互操作 | 显式分配器、布局和 `unsafe` 边界 | 审查指针、释放和外部调用约束 |
+| Independent slice | `data.slice(0..100)` | May copy. Can outlive the original binding. |
+| Borrowed view | `data.view(0..100)` | No element copy. Bounded by source lifetime. |
+| Consumption | `compress(take data)` | Transfer the value and forbid reuse of its old binding. Storage may still be shared. |
+| Exclusive contiguous buffer | `Buffer[T]` | Restrict aliases and prohibit implicit deep copies |
+| Region allocation | `Arena` | Release together. Convert escaping data into independent values. |
+| Low-level interoperability | Explicit allocators, layout and `unsafe` boundaries | Audit pointers, deallocation and foreign calls |
 
-返回借用可考虑通过 `from text` 表达来源。不得返回指向函数局部临时缓冲区的视图。共享可变对象、循环引用、闭包捕获和跨线程共享需要独立规则，不能从普通值的写时复制直接推导。
+A returned borrow could name its source with `from text`. It cannot refer to a local temporary buffer. Shared mutable objects, cycles, closure capture and cross-thread sharing require additional rules.
 
-## 失败原子性 · 目标与首版草案
+## Failure atomicity · 0.3 proposal
 
-**目标**是可恢复失败返回时，调用者通过 `mut` 借出的普通值及可变接收者仍与调用前相同。首版候选方案采用静态检查，避免为任意大小的输入隐式建立整份快照。该能力属于 0.3 规划，0.2 只需让错误传播和修改权限分别可用。
+On a recoverable failure the caller should observe the original values of ordinary `mut` arguments and mutable receivers. Prefer a static check that avoids automatic whole-input snapshots. The 0.2 goal covers explicit propagation and mutation permissions.
 
 ```panda
 extend Account
@@ -57,36 +57,30 @@ extend Account
     @balance -= amount
 ```
 
-这个例子假设金额已验证，末尾的减法不会产生可恢复错误。所有失败路径都在写入前结束。
+Assume validated money and an infallible final subtraction. Every failure exits before writing.
 
-### 首版检查边界
+### Check boundary
 
-- 追踪借入的值与接收者，区分局部草稿、借入值的字段以及已有外部效果。
-- 只在可能以失败返回且原值已不可恢复时拒绝。局部临时变量的修改和完全在内部处理的错误不必一概禁止。
-- 在简化规则下，先验证并准备所有新值，最后连续写入。允许直接调用一个符合相同保证的可失败方法，它成功后的修改在后续失败路径上仍需检查。
-- 合法性基于稳定的静态规则。不能因为发布优化开关或编译器是否恰好内联而改变同一程序的编译结果。
-
-下例是必须诊断的风险形态，假设第二次调用可能因账户冻结而失败。
+- Track mutable loans and receivers separately from local drafts and completed external effects.
+- Diagnose paths where failure can escape after the original becomes unrecoverable. Local writes and fully handled errors can remain legal.
+- Prepare all values before committing writes. A conforming fallible call is allowed, but its successful writes must be checked against later failures.
+- Keep legality independent of release optimization and inlining.
 
 ```panda
 try from.withdraw!(amount)
 try to.deposit!(amount)
 ```
 
-第一次调用成功后，第二次调用的失败可能使外层函数只扣款而未入账。两个子调用各自满足失败保证，仍不足以证明外层函数满足保证。可先计算两个新余额，再完成两次不会失败的写入，见[双输入示例](../../examples/design/transfer.panda)。
+If the second call fails on a frozen account, the outer function could debit without crediting. Guarantees on both individual calls are insufficient for the whole operation. The [transfer example](../../examples/design/transfer.panda) computes both balances before either write.
 
-### 语义范围
-
-| 情况 | 目标行为 |
+| Situation | Target behavior |
 | --- | --- |
-| 一次调用修改多个普通输入后失败 | 所有受保护输入均保持调用前的逻辑值 |
-| 外层处理内层失败并继续 | 保留内层调用开始前已完成的外层修改 |
-| 消费 `take` 参数 | 不承诺撤销所有权转移 |
-| 文件、网络、支付、共享资源句柄 | 值的保护不撤销外部行为，持久化一致性由资源事务保证 |
-| 崩溃、进程终止、`panic` | 不承诺回滚 |
+| Failure after changing multiple inputs | Preserve all protected inputs |
+| Outer function handles an inner failure | Preserve outer changes completed before the inner call |
+| A consumed `take` parameter | No guarantee of reversed ownership transfer |
+| Files, networking, payments or shared handles | External consistency requires resource transactions |
+| Crash, termination or panic | No rollback guarantee |
 
-### 后续验证
+Possible techniques include delayed writes, field backups, sparse undo logs, chunked storage and failure-path liveness analysis. Restoring an observable, completely overwritten input needs enough information to recover it even when ownership is unique.
 
-延迟写入、字段备份、稀疏撤销日志、分块存储、失败路径上的存活性分析都可单独验证。失败返回时仍能观察原值，且任意输入已被完全覆盖时，恢复原值需要保存或重建足够的信息。唯一所有权本身不能解决这个问题。
-
-测试至少覆盖空输入、首次和末次失败、两个可变实参、循环回边、嵌套恢复、共享快照、稀疏写和整段覆盖。大型数据要报告最坏额外存储量。对零堆分配或禁止复制底层缓冲区的显式契约，无法证明时应给出诊断。契约拼写及具体证明规则待定。
+Test empty input, first and last failures, two mutable arguments, loop back edges, nested recovery, shared snapshots, sparse writes and full overwrites. Report worst-case additional storage on large inputs. Diagnose unproven explicit promises of zero allocation or no buffer copying. Precise contract syntax and proof rules remain open.

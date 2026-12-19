@@ -1,36 +1,30 @@
 # Panda by Example
 
-这些源码是语言设计样例与未来的验收输入。表中的数字是预期标准输出，依次分行打印，尚未由 Panda 编译器执行。
+## 0.1 programs
 
-## 0.1 目标程序
+Run `panda run examples/0.1/square.panda` from the repository root. The [Wasm acceptance tests](../docs/compiler/wasm-mvp.md) exercise all three programs on two hosts.
 
-| 源文件 | 预期输出 | 验证重点 |
+| File | Lines of output | Features |
 | --- | --- | --- |
-| [square.panda](0.1/square.panda) | `144` | 首个 Wasm 程序，函数调用、乘法与控制台 |
-| [fibonacci.panda](0.1/fibonacci.panda) | `0`、`1`、`55` | 分支结果、递归、参数顺序 |
-| [countdown.panda](0.1/countdown.panda) | `3`、`2`、`1` | 可变绑定、循环、复合赋值 |
+| [Square](0.1/square.panda) | `144` | Checked multiplication, `try`, `match` and the console |
+| [Fibonacci](0.1/fibonacci.panda) | `0`, `1`, `55` | Recursive calls, branch results and propagation |
+| [Countdown](0.1/countdown.panda) | `3`, `2`, `1` | A mutable local, `while`, checked subtraction and a fallible effectful call |
 
-完整的[编译和拒绝条件](../docs/compiler/wasm-mvp.md)定义了如何验收这些程序。
+## Design examples for 0.2
 
-## 后续设计样例
-
-| 源文件 | 预期输出 | 依赖 |
+| File | Expected lines | Features |
 | --- | --- | --- |
-| [rectangle.panda](design/rectangle.panda) | `12`、`48` | 数据与行为分离、构造、方法和独立的值 |
-| [first-positive.panda](design/first-positive.panda) | `4`、`7`、`7` | 数组、`for ... else`、命中与自然结束 |
-| [transfer.panda](design/transfer.panda) | `0`、`1000`、`500` | 两个可变参数、失败传播、先计算后写入 |
+| [Rectangle](design/rectangle.panda) | `12`, `48` | Construction, methods and independent values |
+| [First positive](design/first-positive.panda) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
+| [Transfer](design/transfer.panda) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
 
-转账示例仅描述两个内存值，假设整数运算在表示范围内。构造器、枚举成员的解析和 `Result` 匹配使用候选写法。示例没有外部支付或持久化行为。
+Transfer operates on two local values. It has no payment or persistence interface. Each case starts with balances 1000 and 500 and prints a success flag followed by both balances.
 
-### 转账的边界用例
+| Recipient frozen | Amount | Expected output | Outcome |
+| --- | --- | --- | --- |
+| Yes | 100 | `0, 1000, 500` | Credit rejected |
+| No | 100 | `1, 900, 600` | Both writes committed |
+| No | 0 | `0, 1000, 500` | Invalid amount |
+| No | 1001 | `0, 1000, 500` | Insufficient funds |
 
-每行都从余额 1000 和 500 开始。程序先输出成功标记，再输出两个余额。
-
-| 收款账户冻结 | 金额 | 预期输出 | 结果 |
-| --- | ---: | --- | --- |
-| 是 | 100 | `0, 1000, 500` | 收款检查失败，两个值都不变 |
-| 否 | 100 | `1, 900, 600` | 成功提交两个新余额 |
-| 否 | 0 | `0, 1000, 500` | 金额无效 |
-| 否 | 1001 | `0, 1000, 500` | 余额不足 |
-
-若把写入 `source.balance` 移到 `try target.after_credit(amount)` 前面，[静态失败检查草案](../docs/language/memory.md)要求编译器指出先写入的位置和随后可能失败的调用。
+The [failure atomicity proposal](../docs/language/memory.md) would diagnose moving the source write before a fallible credit check.

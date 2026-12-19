@@ -1,8 +1,8 @@
-# 值、绑定与调用
+# Values, bindings and calls
 
-## 默认值语义与可变性 · 已确认
+## Value semantics and mutation · Accepted
 
-Panda 采用静态强类型和局部类型推断。普通绑定默认不可变。赋值给新绑定会产生逻辑上独立的值，物理存储可以共享。
+Panda uses static types and local inference. An ordinary binding is immutable by default. Binding a value to another name creates a logically independent value. The implementation can share storage.
 
 ```panda
 original = [3, 1, 2]
@@ -10,13 +10,11 @@ mut sorted = original
 sorted.sort!()
 ```
 
-调用后 `original` 仍为 `[3, 1, 2]`，`sorted` 为 `[1, 2, 3]`。没有 `mut` 的绑定不能重新赋值，不能修改字段，也不能向调用者授予可变访问权。
+The values after the call are `[3, 1, 2]` and `[1, 2, 3]`. An immutable binding cannot be reassigned, have its fields changed or grant mutable access to a callee. `mut` grants permission. A compiler may suggest removing unused permissions. See [memory](memory.md) for physical copies.
 
-`mut` 声明权限，不承诺一定发生写入。编译器可以提示删除未使用的权限。实现是否需要复制见[内存模型](memory.md)。
+## Data and behavior · Accepted
 
-## 数据与行为 · 已确认
-
-`type` 描述数据，`extend` 定义方法，`fn` 定义操作。类型体中不定义方法，扩展不增加存储字段。
+`type` declares data, `extend` attaches behavior and `fn` defines an operation. Type bodies contain no methods. Extensions add no storage. This example shows the contract of a rectangle with checked lengths.
 
 ```panda
 type Rectangle
@@ -25,40 +23,44 @@ type Rectangle
 
 extend Rectangle
   fn area() -> Int
-    @width * @height
+    fails Overflow
+    try (@width * @height)
 
   fn square?() -> Bool
     @width == @height
 
   fn scale!(factor: Int)
-    @width *= factor
-    @height *= factor
+    fails Overflow
+    w = try (@width * factor)
+    h = try (@height * factor)
+    @width = w
+    @height = h
 ```
 
-`@` 表示当前接收者。字段写作 `@width`，方法写作 `@area()`，传递接收者本身可以写 `measure(@)`。裸标识符不会在查找失败后自动解析为接收者字段。没有 `self` 或 `this` 别名。
+`@` is the current receiver. Use `@width` for a field, `@area()` for a method and `measure(@)` to pass the receiver. Bare names never fall back to receiver fields. There is no `self` or `this` alias. `rect.width` reads a field without computation. `rect.area()` performs a call. There is no computed property syntax.
+
+In a propagating context, the following produces areas 12 and 48.
 
 ```panda
 mut rect = Rectangle(3, 4)
-before = rect.area()
-rect.scale!(2)
-after = rect.area()
+before = try rect.area()
+try rect.scale!(2)
+after = try rect.area()
 ```
 
-`before` 为 12，`after` 为 48。读取 `rect.width` 只访问字段。计算写成 `rect.area()`，当前设计不引入 `prop`。
+## Call permissions · Accepted
 
-## 调用与修改权限 · 已确认
+All calls require parentheses, including zero-argument predicates and mutable methods. A free function uses function syntax. A method uses receiver syntax. There is no general uniform function call syntax that converts between them.
 
-所有函数和方法调用都带括号，包括零参数谓词和可变方法。普通函数和方法各有一种公开调用方式，不提供把第一个实参自动改写成接收者的完整 UFCS。
-
-| 声明示意 | 合法调用 | 含义 |
+| Declaration | Call | Access |
 | --- | --- | --- |
-| `fn length(text: String) -> Int` | `length(text)` | 普通值参数 |
-| `fn swap(mut a: Int, mut b: Int)` | `swap(mut x, mut y)` | 两个实参均授予修改权限 |
-| `fn square?() -> Bool` | `rect.square?()` | 判断接收者的状态 |
-| `fn scale!(factor: Int)` | `rect.scale!(2)` | 允许修改接收者 |
-| `fn transfer!(mut target: Account, amount: Money)` | `alice.transfer!(mut bob, amount)` | 允许修改接收者和指定实参 |
+| `fn length(text: String) -> Int` | `length(text)` | Read the value |
+| `fn swap(mut a: Int, mut b: Int)` | `swap(mut x, mut y)` | Update both arguments |
+| `fn square?() -> Bool` | `rect.square?()` | Inspect the receiver |
+| `fn scale!(factor: Int)` | `rect.scale!(2)` | Update the receiver |
+| `fn transfer!(mut target: Account, amount: Money)` | `alice.transfer!(mut bob, amount)` | Update the receiver and a named argument |
 
-**`!` 是接收者的 `mut`。** 普通参数的修改权限要在声明处和调用处分别标明，接收者的修改权限由方法名末尾的 `!` 表达。重新赋值、字段赋值和复合赋值已经显式表达修改。
+These calls illustrate permissions. A fallible signature also requires failure handling. **`!` grants the receiver's write permission.** Ordinary mutable parameters require `mut` at the declaration and call. Assignment already expresses a write.
 
 ```panda
 fn swap(mut a: Int, mut b: Int)
@@ -71,18 +73,11 @@ mut y = 2
 swap(mut x, mut y)
 ```
 
-下列情况应拒绝编译。
+Reject removing `mut` from the binding of `x` or calling `swap(x, y)`. Reject writes to `@width` and calls to `@scale!(2)` in a read-only method. Reject `area(rect)` unless a separate free function named `area` exists.
 
-- 删除 `mut x = 1` 中的 `mut`，仍然调用 `swap(mut x, mut y)`。
-- 保留可变绑定，调用处写成 `swap(x, y)`。
-- 在只读方法中给 `@width` 赋值，或调用 `@scale!(2)`。
-- 将 `rect.area()` 写成 `area(rect)`，且作用域中没有独立的 `area` 函数。
+## Operators · Accepted constraints, draft syntax
 
-## 运算符 · 已确认
-
-支持受限运算符重载。运算只依赖操作数，不得修改操作数、读写外部状态或改变语言控制流。运算可以创建新值，纯度本身不保证零分配。
-
-## 运算符与扩展的细则 · 草案
+An overloaded operator must be a pure computation over its operands. It may construct a new value. It cannot grant write access, introduce an external effect or alter control flow. Purity allows a failure contract.
 
 ```panda
 type Vector2
@@ -91,13 +86,10 @@ type Vector2
 
 extend Vector2
   fn +(other: Vector2) -> Vector2
-    Vector2(@x + other.x, @y + other.y)
+    fails Overflow
+    Vector2(try (@x + other.x), try (@y + other.y))
 ```
 
-- 以 `fn` 定义语言预设的运算符。调用写成 `a + b`，不提供 `a.+(b)`。优先级和结合性由语言固定。
-- `a += b` 复用 `+` 的语义，左侧位置只求值一次。由 `==` 派生 `!=`。不开放赋值、短路逻辑或调用语法的重载。
-- 运算符实现应有唯一归属。外部扩展仅通过显式导入生效，不能覆盖已有实现，冲突由编译器报告。扩展不自动获得私有字段访问权。
+The language fixes precedence and the overloadable set. The declaration reuses parameter and return checks. Calls use infix syntax. Compound assignment reuses the operator, evaluates the target location once and checks the write-back. Derive `!=` from `==`. Assignment, short circuiting and control flow are reserved. Operator ownership must be unique and imported extensions must resolve without conflicts.
 
-## 待定
-
-声明新绑定与重新赋值的作用域规则、遮蔽、方法引用、闭包捕获、构造参数、可见性、扩展冲突范围、索引读写和具体可重载运算符集合仍需定义。基础数据类型见[类型议题](types.md)。
+Long-term questions include scope and shadowing, method references, default arguments, visibility, extension conflicts, indexing and the overloadable set. See the [0.1 scope](../compiler/wasm-mvp.md) for current local binding rules.
