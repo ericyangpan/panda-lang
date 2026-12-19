@@ -6,6 +6,8 @@ use std::fmt;
 #[derive(Debug)]
 pub struct Module {
     pub records: Vec<Record>,
+    pub enums: Vec<Enum>,
+    pub error_sets: Vec<Vec<usize>>,
     pub functions: Vec<Function>,
     pub script: Function,
 }
@@ -26,7 +28,7 @@ pub type Block = Vec<Expr>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
     Value(Type),
-    Fallible(Type),
+    Fallible(Type, usize),
     Never,
 }
 
@@ -34,7 +36,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Value(t) => write!(f, "{t:?}"),
-            Self::Fallible(t) => write!(f, "Result[{t:?}, Overflow]"),
+            Self::Fallible(t, _) => write!(f, "Result[{t:?}, _]"),
             Self::Never => write!(f, "Never"),
         }
     }
@@ -81,8 +83,15 @@ pub enum Kind {
         otherwise: Block,
     },
     Try(Box<Expr>),
-    Fail,
+    Tag(i32),
+    Fail(Box<Expr>),
+    Switch {
+        value: Box<Expr>,
+        arms: Vec<(i32, Block)>,
+        fallback: Block,
+    },
     Match {
+        error_slot: Option<usize>,
         value: Box<Expr>,
         slot: Option<usize>,
         ok: Block,
@@ -104,6 +113,8 @@ pub enum Type {
     Unit,
     ArrayInt,
     Record(usize),
+    Enum(usize),
+    Errors(usize),
 }
 
 #[derive(Debug)]
@@ -125,4 +136,10 @@ pub struct Place {
     pub slot: usize,
     pub offset: usize,
     pub ty: Type,
+}
+
+#[derive(Debug)]
+pub struct Enum {
+    pub name: String,
+    pub variants: Vec<(String, i32)>,
 }

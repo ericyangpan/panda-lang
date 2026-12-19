@@ -419,3 +419,97 @@ do print(p.a)",
         "2\n12\n8\n",
     );
 }
+
+#[test]
+fn transfer_checks_both_accounts_and_preserves_error_identity() {
+    let transfer = include_str!("../examples/design/transfer.panda");
+    both_hosts(transfer, "0\n1000\n500\n");
+    let details = transfer.replace(
+        "Err(_) -> do print(0)",
+        "Err(reason) ->
+    match reason
+      InvalidAmount -> do print(-1)
+      InsufficientBalance -> do print(-2)
+      AccountFrozen -> do print(-3)
+      Overflow -> do print(-4)",
+    );
+    for (amount, target, flag, left, right) in [
+        ("100", "500, false", 1, 900, 600),
+        ("100", "500, true", -3, 1000, 500),
+        ("0", "500, false", -1, 1000, 500),
+        ("-1", "500, false", -1, 1000, 500),
+        ("1001", "500, false", -2, 1000, 500),
+        ("1000", "500, false", 1, 0, 1500),
+        ("100", "Int.max, false", -4, 1000, i64::MAX),
+    ] {
+        let source = details
+            .replace("500, true", target)
+            .replace("mut bob, 100)", &format!("mut bob, {amount})"));
+        both_hosts(&source, &format!("{flag}\n{left}\n{right}\n"));
+    }
+}
+
+#[test]
+fn exhaustive_enums_and_caught_failures() {
+    both_hosts(
+        "type Status
+  Pending
+  Done
+  Cancelled
+type Job
+  status: Status
+fn code(status: Status) -> Int
+  match status
+    Pending -> 10
+    Done -> 20
+    _ -> 30
+fn result(s: Status) -> Int
+  fails Status
+  match s
+    Pending -> fail Pending
+    Cancelled -> fail Cancelled
+    Done -> 1
+fn forward(s: Status) -> Int
+  fails Status, Overflow
+  match result(s)
+    Ok(n) -> try (n + 1)
+    Err(e) -> fail e
+
+job = Job(Cancelled)
+do print(code(job.status))
+match forward(Pending)
+  Err(e) ->
+    match e
+      Cancelled -> do print(0)
+      Pending -> do print(1)
+      Done -> do print(2)
+      Overflow -> do print(3)
+  Ok(_) -> do print(4)
+match forward(Done)
+  Err(_) -> do print(-1)
+  Ok(n) -> do print(n)",
+        "30\n1\n2\n",
+    );
+}
+
+#[test]
+fn nested_match_and_loop_exit_targets() {
+    both_hosts(
+        "type Flag
+  Skip
+  Hit
+fn flag(n: Int) -> Flag
+  if n < 2
+    Skip
+  else
+    Hit
+value = for x in [1, 2, 3]
+  match flag(x)
+    Skip -> continue
+    Hit -> break x
+else
+  -1
+do print(value)",
+        "2\n",
+    );
+}

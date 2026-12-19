@@ -221,3 +221,46 @@ fn record_and_receiver_constraints() {
     rejected("type Bad\n  x: Int\n  x: Bool", "duplicate field");
     rejected("fn f(v: Absent)\n  ()", "unknown type");
 }
+
+#[test]
+fn enum_exhaustiveness_and_failure_sets() {
+    let source =
+        "type Problem\n  Missing\n  Invalid\nfn lookup() -> Int\n  fails Problem\n  fail Invalid\n";
+    for (suffix, message) in [
+        ("match Missing\n  Missing -> 0", "missing Invalid"),
+        (
+            "match Invalid\n  Invalid -> 1\n  Invalid -> 2",
+            "duplicate pattern",
+        ),
+        (
+            "match Invalid\n  Invalid -> 1\n  Missing -> true",
+            "incompatible branch",
+        ),
+        (
+            "match Invalid\n  _ -> 1\n  Missing -> 2",
+            "unreachable pattern",
+        ),
+        (
+            "match Invalid\n  Overflow -> 1",
+            "unexpected or duplicate pattern",
+        ),
+        (
+            "fn bad() -> Int\n  fails Overflow\n  try lookup()",
+            "fails Problem",
+        ),
+        (
+            "fn bad() -> Int\n  fails Problem\n  try (1 + 2)",
+            "fails Overflow",
+        ),
+        (
+            "fn bad()\n  fails Problem\n  fail Overflow",
+            "fails Overflow",
+        ),
+        ("fn bad()\n  fails Missing\n  ()", "error enum"),
+        ("fn bad()\n  fail 1", "error enum"),
+        ("type Other\n  Missing", "duplicate variant"),
+        ("type Problem\n  Again", "duplicate type"),
+    ] {
+        rejected(&format!("{source}{suffix}"), message);
+    }
+}

@@ -5,8 +5,15 @@ use crate::Span;
 #[derive(Debug, Clone)]
 pub struct Module {
     pub records: Vec<Record>,
+    pub enums: Vec<Enum>,
     pub functions: Vec<Function>,
     pub script: Block,
+}
+
+#[derive(Debug, Clone)]
+pub struct Enum {
+    pub name: Name,
+    pub variants: Vec<Name>,
 }
 
 #[derive(Debug, Clone)]
@@ -21,7 +28,7 @@ pub struct Function {
     pub name: Name,
     pub params: Vec<Parameter>,
     pub result: Type,
-    pub fails: bool,
+    pub fails: Vec<Name>,
     pub console: bool,
     pub body: Block,
 }
@@ -69,7 +76,7 @@ pub enum Kind {
         right: Box<Expr>,
     },
     Try(Box<Expr>),
-    Fail,
+    Fail(Box<Expr>),
     Assign {
         mutable: bool,
         target: Box<Expr>,
@@ -87,7 +94,12 @@ pub enum Kind {
         then: Block,
         otherwise: Block,
     },
+    Switch {
+        value: Box<Expr>,
+        arms: Vec<(Name, Block)>,
+    },
     Match {
+        error: Option<Name>,
         value: Box<Expr>,
         binding: Option<Name>,
         ok: Block,

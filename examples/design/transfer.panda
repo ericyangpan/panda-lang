@@ -9,7 +9,7 @@ type TransferError
 
 extend Account
   fn after_debit(amount: Int) -> Int
-    fails TransferError
+    fails TransferError, Overflow
 
     if amount <= 0
       fail InvalidAmount
@@ -17,18 +17,18 @@ extend Account
     if amount > @balance
       fail InsufficientBalance
 
-    @balance - amount
+    try (@balance - amount)
 
   fn after_credit(amount: Int) -> Int
-    fails TransferError
+    fails TransferError, Overflow
 
     if @frozen
       fail AccountFrozen
 
-    @balance + amount
+    try (@balance + amount)
 
 fn transfer(mut source: Account, mut target: Account, amount: Int)
-  fails TransferError
+  fails TransferError, Overflow
 
   debit = try source.after_debit(amount)
   credit = try target.after_credit(amount)

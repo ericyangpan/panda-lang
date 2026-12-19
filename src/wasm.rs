@@ -1,5 +1,5 @@
 //! Binary Wasm lowering. A fallible call leaves its success payload (if any)
-//! followed by an i32 tag: 0 for Ok, 1 for Overflow.
+//! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
 use crate::{
     ast::Op,
@@ -30,7 +30,7 @@ fn layout(ty: Type, records: &[Record]) -> Vec<ValType> {
         .iter()
         .filter_map(|t| match t {
             Type::Int => Some(I64),
-            Type::Bool | Type::ArrayInt => Some(I32),
+            Type::Bool | Type::ArrayInt | Type::Enum(_) | Type::Errors(_) => Some(I32),
             Type::Unit => None,
             Type::Record(_) => unreachable!("record layout must be flat"),
         })
@@ -43,9 +43,11 @@ fn block_type(ty: Ty) -> BlockType {
     match ty {
         Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
         Ty::Value(Type::Int) => BlockType::Result(I64),
-        Ty::Value(Type::Bool | Type::ArrayInt) => BlockType::Result(I32),
+        Ty::Value(Type::Bool | Type::ArrayInt | Type::Enum(_) | Type::Errors(_)) => {
+            BlockType::Result(I32)
+        }
         Ty::Value(Type::Unit) | Ty::Never => BlockType::Empty,
-        Ty::Fallible(_) => unreachable!("a fallible value cannot escape a branch"),
+        Ty::Fallible(..) => unreachable!("a fallible value cannot escape a branch"),
     }
 }
 
@@ -255,7 +257,7 @@ impl Body<'_> {
             }
         }
         self.write_back();
-        self.w.i32_const(1).return_();
+        self.w.local_get(self.status).return_();
     }
 
     fn branch(&mut self, ty: Ty, yes: &ir::Block, no: &ir::Block) {
@@ -398,7 +400,7 @@ impl Body<'_> {
                     Target::Print => PRINT,
                     Target::Function(i) => FIRST_USER + *i as u32,
                 });
-                let conditional = !writes.is_empty() && matches!(e.ty, Ty::Fallible(_));
+                let conditional = !writes.is_empty() && matches!(e.ty, Ty::Fallible(..));
                 if conditional {
                     self.w.local_set(self.status);
                 }
@@ -448,22 +450,57 @@ impl Body<'_> {
                 self.expr(condition);
                 self.branch(e.ty, then, otherwise);
             }
-            Kind::Fail => self.fail(),
+            Kind::Tag(code) => {
+                self.w.i32_const(*code);
+            }
+            Kind::Fail(error) => {
+                self.expr(error);
+                self.w.local_set(self.status);
+                self.fail();
+            }
+            Kind::Switch {
+                value,
+                arms,
+                fallback,
+            } => {
+                self.expr(value);
+                let tag = self.temp(I32);
+                self.w.local_set(tag).block(block_type(e.ty));
+                self.depth += 1;
+                for (code, block) in arms {
+                    self.w
+                        .local_get(tag)
+                        .i32_const(*code)
+                        .i32_eq()
+                        .if_(BlockType::Empty);
+                    self.depth += 1;
+                    self.block(block, true);
+                    self.depth -= 1;
+                    self.w.br(1).end();
+                }
+                self.block(fallback, true);
+                self.depth -= 1;
+                self.w.end();
+                if e.ty == Ty::Never {
+                    self.w.unreachable();
+                }
+            }
             Kind::Try(value) => {
                 self.expr(value);
                 // The if consumes the tag, leaving the success value on the stack.
-                self.w.if_(BlockType::Empty);
+                self.w.local_tee(self.status).if_(BlockType::Empty);
                 self.fail();
                 self.w.end();
             }
             Kind::Match {
+                error_slot,
                 value,
                 slot,
                 ok,
                 err,
             } => {
                 self.expr(value);
-                let Ty::Fallible(success) = value.ty else {
+                let Ty::Fallible(success, _) = value.ty else {
                     unreachable!()
                 };
                 self.w.local_set(self.status);
@@ -477,6 +514,9 @@ impl Body<'_> {
                     }
                 }
                 self.w.local_get(self.status);
+                if let Some(slot) = error_slot {
+                    self.w.local_tee(self.slots[*slot].start);
+                }
                 self.branch(e.ty, err, ok);
             }
         }

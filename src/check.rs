@@ -27,7 +27,7 @@ fn key(f: &ast::Function) -> String {
 }
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
-    let types = Types::collect(module)?;
+    let mut types = Types::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
         "print".into(),
@@ -74,10 +74,9 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                 .iter()
                 .map(|p| Ok((types.resolve(&p.ty)?, p.mutable)))
                 .collect::<Result<_>>()?,
-            result: if f.fails {
-                Fallible(result)
-            } else {
-                Value(result)
+            result: match types.errors(&f.fails)? {
+                Some(set) => Fallible(result, set),
+                None => Value(result),
             },
             console: f.console,
             span: Some(f.name.span),
@@ -98,7 +97,11 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     }
     let mut functions = Vec::new();
     for f in &module.functions {
-        let mut checker = Checker::new(&types, &signatures, f.fails, f.console);
+        let failures = match signatures[&key(f)].result {
+            Fallible(_, id) => &types.error_sets[id][..],
+            _ => &[],
+        };
+        let mut checker = Checker::new(&types, &signatures, failures, f.console);
         let result = types.resolve(&f.result)?;
         let mut mutable_params = vec![];
         for param in &f.params {
@@ -130,12 +133,12 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             params: f.params.len(),
             mutable_params,
             result,
-            fails: f.fails,
+            fails: !failures.is_empty(),
             body,
         });
     }
     // Script permissions never flow into a named function.
-    let mut entry = Checker::new(&types, &signatures, false, true);
+    let mut entry = Checker::new(&types, &signatures, &[], true);
     let body = entry.block(&module.script)?;
     let script = ir::Function {
         locals: entry.locals,
@@ -147,6 +150,8 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     };
     Ok(ir::Module {
         records: types.records,
+        enums: types.enums,
+        error_sets: types.error_sets,
         functions,
         script,
     })
@@ -189,7 +194,7 @@ struct Local {
 struct Checker<'a> {
     types: &'a Types,
     signatures: &'a Signatures,
-    fails: bool,
+    fails: &'a [usize],
     console: bool,
     locals: Vec<Type>,
     scopes: Vec<HashMap<String, Local>>,
@@ -198,7 +203,12 @@ struct Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
-    fn new(types: &'a Types, signatures: &'a Signatures, fails: bool, console: bool) -> Self {
+    fn new(
+        types: &'a Types,
+        signatures: &'a Signatures,
+        fails: &'a [usize],
+        console: bool,
+    ) -> Self {
         Self {
             types,
             signatures,
@@ -219,6 +229,12 @@ impl<'a> Checker<'a> {
     }
 
     fn declare(&mut self, name: &Name, ty: Type, mutable: bool) -> Result<usize> {
+        if self.types.variants.contains_key(&name.text) {
+            return Err(name.span.issue(
+                Code::DUPLICATE,
+                format!("'{}' is an enum variant", name.text),
+            ));
+        }
         if let Some(original) = self.lookup(name) {
             return Err(name
                 .span
@@ -258,9 +274,9 @@ impl<'a> Checker<'a> {
 
     fn value(&mut self, source: &ast::Expr) -> Result<Expr> {
         let expr = self.expr(source)?;
-        if matches!(expr.ty, Fallible(_)) {
+        if matches!(expr.ty, Fallible(..)) {
             return Err(source.span.issue(Code::UNHANDLED, format!(
-                "unhandled {}: use match or propagate with try in a function declaring 'fails Overflow'", expr.ty
+                "unhandled {}: use match or propagate with try in a function declaring the failure", self.types.describe(expr.ty)
             )));
         }
         Ok(expr)
@@ -282,9 +298,14 @@ impl<'a> Checker<'a> {
         Ok(expr)
     }
 
-    fn fallible(&mut self, source: &ast::Expr, span: Span, keyword: &str) -> Result<(Expr, Type)> {
+    fn fallible(
+        &mut self,
+        source: &ast::Expr,
+        span: Span,
+        keyword: &str,
+    ) -> Result<(Expr, Type, usize)> {
         let expr = self.expr(source)?;
-        let Fallible(ty) = expr.ty else {
+        let Fallible(ty, set) = expr.ty else {
             return Err(span.issue(
                 Code::PROPAGATION,
                 format!(
@@ -293,14 +314,109 @@ impl<'a> Checker<'a> {
                 ),
             ));
         };
-        Ok((expr, ty))
+        Ok((expr, ty, set))
     }
 
-    fn propagate(&self, span: Span) -> Result<()> {
-        if !self.fails {
-            return Err(span.issue(Code::PROPAGATION, "propagation requires 'fails Overflow' on a named function; handle the result with match here"));
+    fn propagate(&self, span: Span, errors: &[usize]) -> Result<()> {
+        let missing = errors
+            .iter()
+            .filter(|id| !self.fails.contains(id))
+            .map(|&id| self.types.enums[id].name.as_str())
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            return Err(span.issue(Code::PROPAGATION, format!("propagation requires 'fails {}' on a named function or local handling with match",missing.join(", ")))
+                .with(json!({"missingFailures":missing})));
         }
         Ok(())
+    }
+
+    fn switch(
+        &mut self,
+        source: &ast::Expr,
+        arms: &[(Name, ast::Block)],
+        span: Span,
+    ) -> Result<Expr> {
+        let value = self.value(source)?;
+        let ids = match value.ty {
+            Value(Enum(id)) => vec![id],
+            Value(Errors(id)) => self.types.error_sets[id].clone(),
+            _ => {
+                return Err(span.issue(Code::TYPE, "variant match requires an enum or error union"));
+            }
+        };
+        let mut missing = ids
+            .iter()
+            .flat_map(|&id| self.types.enums[id].variants.iter())
+            .map(|(name, tag)| (name.as_str(), *tag))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut branches = vec![];
+        let mut default = None;
+        let mut result = Never;
+        let mut first = span;
+        for (pattern, body) in arms {
+            if default.is_some() {
+                return Err(pattern
+                    .span
+                    .issue(Code::CONTROL, "unreachable pattern after wildcard"));
+            }
+            let checked = self.block(body)?;
+            let ty = tail(&checked);
+            if result == Never {
+                result = ty;
+                first = body.last().unwrap().span;
+            } else if ty != Never && result != ty {
+                return Err(body
+                    .last()
+                    .unwrap()
+                    .span
+                    .issue(
+                        Code::TYPE,
+                        format!(
+                            "incompatible branch results: {} and {}",
+                            self.types.describe(result),
+                            self.types.describe(ty)
+                        ),
+                    )
+                    .note(first, "first result here"));
+            }
+            if pattern.text == "_" {
+                if missing.is_empty() {
+                    return Err(pattern
+                        .span
+                        .issue(Code::CONTROL, "redundant wildcard after exhaustive match"));
+                }
+                default = Some(checked);
+            } else {
+                let Some(tag) = missing.remove(pattern.text.as_str()) else {
+                    return Err(pattern.span.issue(
+                        Code::TYPE,
+                        format!("unexpected or duplicate pattern '{}'", pattern.text),
+                    ));
+                };
+                branches.push((tag, checked));
+            }
+        }
+        let fallback = if let Some(default) = default {
+            default
+        } else if missing.is_empty() {
+            branches.pop().unwrap().1
+        } else {
+            let names: Vec<_> = missing.keys().copied().collect();
+            return Err(span
+                .issue(
+                    Code::EXHAUSTIVE,
+                    format!("non-exhaustive match: missing {}", names.join(", ")),
+                )
+                .with(json!({"missingCases":names})));
+        };
+        Ok(Expr {
+            ty: result,
+            kind: Kind::Switch {
+                value: Box::new(value),
+                arms: branches,
+                fallback,
+            },
+        })
     }
 
     fn loop_expr(
@@ -515,6 +631,12 @@ impl<'a> Checker<'a> {
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),
             A::Name(name) => {
+                if let Some(&(id, tag)) = self.types.variants.get(&name.text) {
+                    return Ok(Expr {
+                        ty: Value(Enum(id)),
+                        kind: Kind::Tag(tag),
+                    });
+                }
                 let Some(local) = self.lookup(name) else {
                     if self.signatures.contains_key(name.text.as_str()) {
                         return Err(span.issue(
@@ -600,7 +722,7 @@ impl<'a> Checker<'a> {
                     Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
                         (Int, Value(Bool))
                     }
-                    Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int)),
+                    Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int, 0)),
                 };
                 if left.ty != Value(operand) {
                     return Err(span.issue(
@@ -618,13 +740,22 @@ impl<'a> Checker<'a> {
                 args,
             } => return self.call(receiver.as_deref(), name, *marker, args),
             A::Try(inner) => {
-                let (expr, ty) = self.fallible(inner, span, "try")?;
-                self.propagate(span)?;
+                let (expr, ty, set) = self.fallible(inner, span, "try")?;
+                self.propagate(span, &self.types.error_sets[set])?;
                 (Value(ty), Kind::Try(Box::new(expr)))
             }
-            A::Fail => {
-                self.propagate(span)?;
-                (Never, Kind::Fail)
+            A::Fail(error) => {
+                let value = self.value(error)?;
+                match value.ty {
+                    Value(Enum(id)) => self.propagate(span, &[id])?,
+                    Value(Errors(set)) => self.propagate(span, &self.types.error_sets[set])?,
+                    _ => {
+                        return Err(error
+                            .span
+                            .issue(Code::TYPE, "fail requires an error enum value"));
+                    }
+                }
+                (Never, Kind::Fail(Box::new(value)))
             }
             A::Loop {
                 control,
@@ -680,13 +811,15 @@ impl<'a> Checker<'a> {
                     },
                 )
             }
+            A::Switch { value, arms } => return self.switch(value, arms, span),
             A::Match {
+                error,
                 value,
                 binding,
                 ok,
                 err,
             } => {
-                let (expr, success) = self.fallible(value, span, "match")?;
+                let (expr, success, set) = self.fallible(value, span, "match")?;
                 self.scopes.push(HashMap::new());
                 let slot = binding
                     .as_ref()
@@ -694,11 +827,22 @@ impl<'a> Checker<'a> {
                     .transpose()?;
                 let yes = self.block(ok)?;
                 self.scopes.pop();
+                self.scopes.push(HashMap::new());
+                let error_ty = match self.types.error_sets[set].as_slice() {
+                    [id] => Enum(*id),
+                    _ => Errors(set),
+                };
+                let error_slot = error
+                    .as_ref()
+                    .map(|name| self.declare(name, error_ty, false))
+                    .transpose()?;
                 let no = self.block(err)?;
+                self.scopes.pop();
                 let ty = join(span, (ok, &yes), (err, &no))?;
                 (
                     ty,
                     Kind::Match {
+                        error_slot,
                         value: Box::new(expr),
                         slot,
                         ok: yes,

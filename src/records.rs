@@ -4,13 +4,16 @@
 use crate::{
     Code, Span, ast,
     diagnostic::Result,
-    ir::{Field, Record, Type},
+    ir::{Enum, Field, Record, Ty, Type},
 };
 use std::collections::HashMap;
 
 pub(crate) struct Types {
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
+    pub enums: Vec<Enum>,
+    pub variants: HashMap<String, (usize, i32)>,
+    pub error_sets: Vec<Vec<usize>>,
 }
 
 impl Types {
@@ -18,15 +21,48 @@ impl Types {
         let mut ids = HashMap::new();
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
-            if ids.insert(name.text.clone(), Type::Record(index)).is_some() {
+            if name.text == "Overflow"
+                || ids.insert(name.text.clone(), Type::Record(index)).is_some()
+            {
                 return Err(name
                     .span
                     .issue(Code::DUPLICATE, format!("duplicate type '{}'", name.text)));
             }
         }
+        // Tag 0 means success. The arithmetic helpers return tag 1 on overflow.
+        ids.insert("Overflow".into(), Type::Enum(0));
+        let mut enums = vec![Enum {
+            name: "Overflow".into(),
+            variants: vec![("Overflow".into(), 1)],
+        }];
+        let mut variants = HashMap::from([("Overflow".to_string(), (0, 1))]);
+        for decl in &module.enums {
+            let id = enums.len();
+            if ids.insert(decl.name.text.clone(), Type::Enum(id)).is_some() {
+                return Err(decl.name.span.issue(Code::DUPLICATE, "duplicate type"));
+            }
+            let mut cases = vec![];
+            for variant in &decl.variants {
+                let tag = (variants.len() + 1) as i32;
+                if variants.insert(variant.text.clone(), (id, tag)).is_some() {
+                    return Err(variant.span.issue(
+                        Code::DUPLICATE,
+                        format!("duplicate variant '{}'", variant.text),
+                    ));
+                }
+                cases.push((variant.text.clone(), tag));
+            }
+            enums.push(Enum {
+                name: decl.name.text.clone(),
+                variants: cases,
+            });
+        }
         let mut types = Self {
             ids,
             records: vec![],
+            enums,
+            variants,
+            error_sets: vec![vec![0]],
         };
         for decl in &module.records {
             let mut names = HashMap::new();
@@ -77,6 +113,47 @@ impl Types {
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
             Type::Record(id) => &self.records[id].name,
+            Type::Enum(id) => &self.enums[id].name,
+            Type::Errors(_) => "error union",
+        }
+    }
+
+    pub fn errors(&mut self, names: &[ast::Name]) -> Result<Option<usize>> {
+        if names.is_empty() {
+            return Ok(None);
+        }
+        let mut set = vec![];
+        for name in names {
+            let Some(Type::Enum(id)) = self.ids.get(&name.text) else {
+                return Err(name.span.issue(
+                    Code::TYPE,
+                    format!("expected an error enum, found '{}'", name.text),
+                ));
+            };
+            set.push(*id);
+        }
+        set.sort_unstable();
+        set.dedup();
+        if let Some(id) = self.error_sets.iter().position(|s| s == &set) {
+            return Ok(Some(id));
+        }
+        self.error_sets.push(set);
+        Ok(Some(self.error_sets.len() - 1))
+    }
+
+    pub fn describe(&self, ty: Ty) -> String {
+        let errors = |id: usize| {
+            self.error_sets[id]
+                .iter()
+                .map(|&i| self.enums[i].name.as_str())
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        match ty {
+            Ty::Value(Type::Errors(id)) => errors(id),
+            Ty::Value(t) => self.label(t).to_string(),
+            Ty::Never => "Never".into(),
+            Ty::Fallible(t, id) => format!("Result[{}, {}]", self.label(t), errors(id)),
         }
     }
 

@@ -11,6 +11,7 @@ pub fn parse(source: &str) -> Result<Module> {
         tokens: &tokens,
         pos: 0,
     };
+    let mut enums = vec![];
     let mut records = vec![];
     let mut functions = vec![];
     let mut script = vec![];
@@ -21,6 +22,16 @@ pub fn parse(source: &str) -> Result<Module> {
             let name = parser.name()?;
             parser.expect(Newline)?;
             parser.expect(Indent)?;
+            if parser.tokens[parser.pos + 1].kind == Newline {
+                let mut variants = vec![];
+                while parser.peek() != Dedent {
+                    variants.push(parser.name()?);
+                    parser.expect(Newline)?;
+                }
+                parser.expect(Dedent)?;
+                enums.push(Enum { name, variants });
+                continue;
+            }
             let mut fields = vec![];
             while parser.peek() != Dedent {
                 let field = parser.name()?;
@@ -44,6 +55,7 @@ pub fn parse(source: &str) -> Result<Module> {
         }
     }
     Ok(Module {
+        enums,
         records,
         functions,
         script,
@@ -114,7 +126,6 @@ impl<'s> Parser<'s> {
                 | "Ok"
                 | "Err"
                 | "Console"
-                | "Overflow"
                 | "_"
         ) {
             return Err(span.error(format!("'{word}' is reserved")));
@@ -189,9 +200,14 @@ impl<'s> Parser<'s> {
         };
         self.expect(Newline)?;
         self.expect(Indent)?;
-        let fails = self.eat(Word("fails")).is_some();
-        if fails {
-            self.expect(Word("Overflow"))?;
+        let mut fails = vec![];
+        if self.eat(Word("fails")).is_some() {
+            loop {
+                fails.push(self.name()?);
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
             self.expect(Newline)?;
         }
         let console = self.eat(Word("uses")).is_some();
@@ -251,11 +267,11 @@ impl<'s> Parser<'s> {
             });
         }
         if self.eat(Word("fail")).is_some() {
-            self.expect(Word("Overflow"))?;
+            let error = Box::new(self.expr(0, 0)?);
             self.expect(Newline)?;
             return Ok(Expr {
                 span,
-                kind: Kind::Fail,
+                kind: Kind::Fail(error),
             });
         }
         // Assignment is a line form. Any writable target is a local or a
@@ -384,6 +400,32 @@ impl<'s> Parser<'s> {
         let value = Box::new(self.expr(0, 0)?);
         self.expect(Newline)?;
         self.expect(Indent)?;
+        if !matches!(self.peek(), Word("Ok" | "Err")) {
+            let mut arms = vec![];
+            while self.peek() != Dedent {
+                let pattern = if let Some(at) = self.eat(Word("_")) {
+                    Name {
+                        text: "_".into(),
+                        span: at,
+                    }
+                } else {
+                    self.name()?
+                };
+                self.expect(Symbol("->"))?;
+                let body = if self.peek() == Newline {
+                    self.suite()?
+                } else {
+                    vec![self.line()?]
+                };
+                arms.push((pattern, body));
+            }
+            self.expect(Dedent)?;
+            return Ok(Expr {
+                span,
+                kind: Kind::Switch { value, arms },
+            });
+        }
+        let mut error = None;
         let (mut ok, mut err) = (None, None);
         let mut binding = None;
         while self.peek() != Dedent {
@@ -405,8 +447,8 @@ impl<'s> Parser<'s> {
                 if self.eat(Word("_")).is_none() {
                     binding = Some(self.name()?);
                 }
-            } else {
-                self.expect(Word("_"))?;
+            } else if self.eat(Word("_")).is_none() {
+                error = Some(self.name()?);
             }
             self.expect(Symbol(")"))?;
             self.expect(Symbol("->"))?;
@@ -435,6 +477,7 @@ impl<'s> Parser<'s> {
         Ok(Expr {
             span,
             kind: Kind::Match {
+                error,
                 value,
                 binding,
                 ok,
