@@ -1,0 +1,6 @@
+[package]
+name = "report"
+version = "0.1.0"
+
+[dependencies]
+calibration = { path = "../calibration", version = "^0.1" }

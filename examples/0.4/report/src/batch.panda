@@ -1,0 +1,29 @@
+use calibration.sensor.calibrate
+use calibration.sensor.ReadingError
+
+pub fn normalize(mut readings: Array[Int])
+  fails Bounds, ReadingError, Overflow
+
+  mut index = 0
+  for raw in readings
+    value = try calibrate(raw)
+    try readings.set!(index, value)
+    try index += 1
+
+fn test_commit() -> Bool
+  mut data = [0, 41]
+  match normalize(mut data)
+    Ok(_) ->
+      match data.get(1)
+        Ok(n) -> n == 42
+        Err(_) -> false
+    Err(_) -> false
+
+fn test_rollback() -> Bool
+  mut data = [7, Int.max]
+  match normalize(mut data)
+    Ok(_) -> false
+    Err(_) ->
+      match data.get(0)
+        Ok(n) -> n == 7
+        Err(_) -> false

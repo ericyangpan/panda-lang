@@ -1,0 +1,25 @@
+pub type ReadingError
+  Negative
+
+pub fn calibrate(raw: Int) -> Int
+  fails ReadingError, Overflow
+
+  if raw < 0
+    fail Negative
+  try (raw + 1)
+
+fn test_boundary() -> Bool
+  match calibrate(Int.max)
+    Ok(_) -> false
+    Err(error) ->
+      match error
+        Overflow -> true
+        Negative -> false
+
+fn test_negative() -> Bool
+  match calibrate(-1)
+    Ok(_) -> false
+    Err(error) ->
+      match error
+        Negative -> true
+        Overflow -> false

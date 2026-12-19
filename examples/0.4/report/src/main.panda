@@ -1,0 +1,5 @@
+use display.show
+
+do show([41, 0])
+do show([7, Int.max])
+do show([-5])

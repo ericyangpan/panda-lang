@@ -1,0 +1,13 @@
+format = 1
+root = "report"
+
+[[package]]
+name = "calibration"
+version = "0.1.0"
+dependencies = []
+sha256 = "b6f6256c20981c519fabdd91812b20e1472ab7aa473966b8cf9815e13f32f443"
+
+[[package]]
+name = "report"
+version = "0.1.0"
+dependencies = ["calibration ^0.1"]

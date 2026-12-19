@@ -695,3 +695,6 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
 
 #[path = "projects/queries.rs"]
 mod queries;
+
+#[path = "projects/workspace.rs"]
+mod workspace;
