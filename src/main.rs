@@ -12,7 +12,7 @@ const HELP: &str = "Panda compiler
 Usage:
   panda check [--json] <file.panda>
   panda build <file.panda> [-o <file.wasm>] [--target wasm]
-  panda run <file.panda>
+  panda run [--profile memory] <file.panda>
 
 By default, build writes a .wasm file next to the source.
 Use -- before a filename that starts with a dash.";
@@ -23,6 +23,7 @@ enum Action {
     CheckJson,
     Build,
     Run,
+    ProfileMemory,
 }
 
 struct Request {
@@ -58,6 +59,11 @@ fn parse_args() -> Result<Option<Request>, String> {
         } else if options && (arg == "--help" || arg == "-h") {
             println!("{HELP}");
             return Ok(None);
+        } else if options && action == Action::Run && arg == "--profile" {
+            if args.next().as_deref() != Some("memory".as_ref()) {
+                return Err("expected --profile memory".into());
+            }
+            action = Action::ProfileMemory;
         } else if options && action == Action::Check && arg == "--json" {
             action = Action::CheckJson;
         } else if options && action == Action::Build && arg == "-o" {
@@ -147,7 +153,14 @@ fn perform(request: Request) -> Result<(), String> {
         panda_lang::check(&source).map_err(render)?;
         return Ok(());
     }
-    let bytes = panda_lang::compile(&source).map_err(render)?;
+    let profile = action == Action::ProfileMemory;
+    let bytes = panda_lang::compile_with_profile(&source, profile).map_err(render)?;
+    if profile {
+        let memory = panda_lang::execute_profiled(&bytes, io::stdout().lock())
+            .map_err(|e| format!("{path}: Wasm execution failed: {e}"))?;
+        let report = serde_json::json!({"version":1,"memory":memory});
+        return writeln!(io::stderr().lock(), "{report}").map_err(|e| e.to_string());
+    }
     if action == Action::Build {
         let output = output.unwrap_or_else(|| input.with_extension("wasm"));
         write_module(&input, &output, &bytes).map_err(|e| format!("{}: {e}", output.display()))

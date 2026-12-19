@@ -628,3 +628,31 @@ fn readings_resume_after_domain_and_arithmetic_failures() {
     assert_eq!(diagnostic["code"], "E0304");
     assert_eq!(diagnostic["missingCases"], serde_json::json!(["Overflow"]));
 }
+
+#[test]
+fn measured_runs_preserve_stdout_and_normal_wasm_has_no_profile_exports() {
+    let program = "mut data = Array(4, 1)
+back = data
+match data.set!(2, 7)
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+for n in data
+  do print(n)
+for n in back
+  do print(n)";
+    let expected = "1\n1\n7\n1\n1\n1\n1\n1\n";
+    both_hosts(program, expected);
+    let p = Project::new(program);
+    let out = p.panda(&["run", "--profile", "memory", "program.panda"]);
+    assert!(out.status.success());
+    assert_eq!(out.stdout, expected.as_bytes());
+    let report: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["memory"]["copiedBytes"], 32);
+    assert_eq!(report["memory"]["liveBlocks"], 0);
+    p.reject(&["run", "--profile", "time", "program.panda"], "memory");
+    let bytes = panda_lang::compile(program).unwrap();
+    let module = wasmi::Module::new(&wasmi::Engine::default(), &bytes[..]).unwrap();
+    let exports: Vec<_> = module.exports().map(|e| e.name()).collect();
+    assert_eq!(exports, ["_start"]);
+}
