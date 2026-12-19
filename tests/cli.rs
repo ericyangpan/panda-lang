@@ -769,6 +769,66 @@ do print(-9223372036854775808)",
 }
 
 #[test]
+fn overflow_rolls_back_each_operator_and_continues_on_all_targets() {
+    use std::fmt::Write;
+    let values = [
+        i64::MIN,
+        i64::MIN + 1,
+        -9_007_199_254_740_993,
+        -3_037_000_500,
+        -3_037_000_499,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3_037_000_499,
+        3_037_000_500,
+        9_007_199_254_740_993,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    let program = format!(
+        "fn compute(mut dest: Int, a: Int, b: Int, op: Int)
+  fails Overflow
+  dest = a
+  if op == 0
+    try dest += b
+  if op == 1
+    try dest -= b
+  if op == 2
+    try dest *= b
+  if op == 3
+    dest = try (-dest)
+values = {values:?}
+for a in values
+  for b in values
+    for op in [0, 1, 2, 3]
+      mut out = 42
+      match compute(mut out, a, b, op)
+        Ok(_) -> do print(1)
+        Err(_) -> do print(0)
+      do print(out)
+do print(99)"
+    );
+    // Compute in a wider type and check both the status and the caller's
+    // destination. A failed call must undo even the first assignment.
+    let mut expected = String::new();
+    for a in values.map(i128::from) {
+        for b in values.map(i128::from) {
+            for result in [a + b, a - b, a * b, -a] {
+                match i64::try_from(result) {
+                    Ok(value) => writeln!(expected, "1\n{value}").unwrap(),
+                    Err(_) => expected.push_str("0\n42\n"),
+                }
+            }
+        }
+    }
+    expected.push_str("99\n");
+    all_targets(&program, &expected);
+}
+
+#[test]
 fn generated_updates_preserve_every_element_and_snapshot_on_every_target() {
     use std::fmt::Write;
     const LEN: usize = 13;
