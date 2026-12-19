@@ -11,6 +11,7 @@ mod lexer;
 pub mod native;
 mod ownership;
 mod parser;
+pub mod project;
 mod records;
 mod wasm;
 

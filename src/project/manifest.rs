@@ -1,0 +1,388 @@
+//! Resolve a name to one local directory and one checked SemVer version.
+//! Only relative paths from the declaring manifest are accepted.
+use super::{
+    Problem, Project, Result, Source,
+    files::{self, Change},
+};
+use semver::{Version, VersionReq};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+use toml_edit::{DocumentMut, InlineTable, Table, value};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    package: Identity,
+    #[serde(default)]
+    dependencies: BTreeMap<String, Dependency>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Identity {
+    name: String,
+    version: String,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct Dependency {
+    path: String,
+    version: String,
+}
+
+#[derive(Debug)]
+pub(super) struct Package {
+    pub dir: PathBuf,
+    version: Version,
+    dependencies: BTreeMap<String, Dependency>,
+    checksum: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Resolution<'a> {
+    format: u32,
+    root: &'a str,
+    package: Vec<Resolved<'a>>,
+}
+
+#[derive(Serialize)]
+struct Resolved<'a> {
+    name: &'a str,
+    version: String,
+    dependencies: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sha256: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    /// Require the exact resolution, without writing any files.
+    Locked,
+    /// Write a new resolution if necessary.
+    Update,
+    /// Read current sources without touching the lockfile.
+    Read,
+}
+
+fn identifier(s: &str) -> bool {
+    let mut chars = s.chars();
+    s != "_"
+        && chars
+            .next()
+            .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
+        && chars.all(unicode_ident::is_xid_continue)
+}
+
+fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
+    let dir = dir.join("src");
+    let meta = dir
+        .symlink_metadata()
+        .map_err(|e| Problem::input(&dir, e))?;
+    if !meta.is_dir() {
+        return Err(Problem::input(&dir, "expected a source directory"));
+    }
+    let paths = fs::read_dir(&dir)
+        .and_then(|files| {
+            files
+                .map(|e| e.map(|f| f.path()))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .map_err(|e| Problem::input(&dir, e))?;
+    let mut sources = vec![];
+    for path in paths {
+        if path.extension().is_none_or(|ext| ext != "panda") {
+            continue;
+        }
+        let module = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| identifier(s))
+            .ok_or_else(|| Problem::input(&path, "module name must be an identifier"))?;
+        sources.push(Source {
+            package: name.to_owned(),
+            module: module.to_owned(),
+            text: files::required(&path)?,
+            path,
+            base: 0,
+        });
+    }
+    if sources.is_empty() {
+        return Err(Problem::input(&dir, "no .panda source files"));
+    }
+    sources.sort_by(|a, b| a.module.cmp(&b.module));
+    Ok(sources)
+}
+
+fn checksum(sources: &[Source]) -> String {
+    let mut hash = Sha256::new();
+    for file in sources {
+        for s in [&file.module, &file.text] {
+            hash.update((s.len() as u64).to_be_bytes());
+            hash.update(s.as_bytes());
+        }
+    }
+    format!("{:x}", hash.finalize())
+}
+
+impl Project {
+    fn visit(
+        &mut self,
+        path: &Path,
+        proposed: Option<&str>,
+        expected: Option<(&str, &str)>,
+        stack: &mut Vec<String>,
+    ) -> Result<()> {
+        let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
+        let manifest_path = path.join("Panda.toml");
+        let fail = |msg: String| Problem::input(&manifest_path, msg);
+        let text;
+        let manifest: Manifest = toml_edit::de::from_str(match proposed {
+            Some(s) => s,
+            None => {
+                text = files::required(&manifest_path)?;
+                &text
+            }
+        })
+        .map_err(|e| fail(e.to_string()))?;
+        let Identity { name, version } = manifest.package;
+        let version: Version = version
+            .parse()
+            .map_err(|e| fail(format!("invalid package version: {e}")))?;
+        if !identifier(&name) {
+            return Err(fail(format!("invalid package name '{name}'")));
+        }
+        if let Some((dependency, requirement)) = expected {
+            if dependency != name {
+                return Err(fail(format!(
+                    "expected package '{dependency}', found '{name}'"
+                )));
+            }
+            let requirement: VersionReq = requirement
+                .parse()
+                .map_err(|e| fail(format!("invalid version requirement for '{name}': {e}")))?;
+            if !requirement.matches(&version) {
+                return Err(fail(format!(
+                    "{name} {version} does not satisfy {requirement}"
+                )));
+            }
+        } else {
+            self.name.clone_from(&name);
+        }
+        if stack.contains(&name) {
+            return Err(fail(format!(
+                "dependency cycle: {} -> {name}",
+                stack.join(" -> ")
+            )));
+        }
+        if let Some(first) = self.packages.get(&name) {
+            if first.dir != dir {
+                return Err(fail(format!(
+                    "conflicting sources for '{name}', first found at {}",
+                    first.dir.display()
+                )));
+            }
+            return Ok(());
+        }
+        if stack.len() >= 64 {
+            return Err(fail("dependency nesting limit exceeded".into()));
+        }
+        stack.push(name.clone());
+        for (dep, spec) in &manifest.dependencies {
+            if spec.path.is_empty() || !Path::new(&spec.path).is_relative() || !identifier(dep) {
+                return Err(fail(format!(
+                    "expected a package name and a relative path for '{dep}'"
+                )));
+            }
+            self.visit(
+                &path.join(&spec.path),
+                None,
+                Some((dep, &spec.version)),
+                stack,
+            )?;
+        }
+        stack.pop();
+        let sources = load_sources(path, &name)?;
+        self.packages.insert(
+            name,
+            Package {
+                version,
+                dir,
+                dependencies: manifest.dependencies,
+                checksum: expected.map(|_| checksum(&sources)),
+            },
+        );
+        self.sources.extend(sources);
+        Ok(())
+    }
+
+    fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
+        let mut project = Self {
+            root: root.to_owned(),
+            name: String::new(),
+            packages: BTreeMap::new(),
+            sources: vec![],
+        };
+        project.visit(root, proposed, None, &mut vec![])?;
+        project
+            .sources
+            .sort_by(|a, b| (&a.package, &a.module).cmp(&(&b.package, &b.module)));
+        let mut offset = 0;
+        for file in &mut project.sources {
+            file.base = offset;
+            // Leave a distinct offset for the EOF diagnostic of every file.
+            offset += file.text.len() + 1;
+        }
+        Ok(project)
+    }
+
+    fn lock_text(&self) -> Result<String> {
+        let package = self
+            .packages
+            .iter()
+            .map(|(name, p)| Resolved {
+                name,
+                version: p.version.to_string(),
+                sha256: p.checksum.as_deref(),
+                dependencies: p
+                    .dependencies
+                    .iter()
+                    .map(|(dep, spec)| format!("{dep} {}", spec.version))
+                    .collect(),
+            })
+            .collect();
+        toml_edit::ser::to_string_pretty(&Resolution {
+            format: 1,
+            root: &self.name,
+            package,
+        })
+        .map_err(|e| Problem::input(&self.root.join("Panda.lock"), e))
+    }
+
+    pub fn open(root: &Path, policy: Lock) -> Result<Self> {
+        let project = Self::resolve(root, None)?;
+        if policy != Lock::Read {
+            let path = root.join("Panda.lock");
+            let original = files::read(&path)?;
+            let text = project.lock_text()?;
+            if policy == Lock::Locked {
+                if original.as_deref() != Some(text.as_str()) {
+                    return Err(Problem::input(
+                        &path,
+                        "missing or stale lockfile, run 'panda lock' to review a new resolution",
+                    ));
+                }
+            } else {
+                files::apply(&[Change {
+                    path: &path,
+                    original: original.as_deref(),
+                    text: &text,
+                }])?;
+            }
+        }
+        Ok(project)
+    }
+}
+
+/// Change a dependency only after resolving the proposed graph. Preserve
+/// comments and unrelated keys in the existing manifest.
+pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Result<()> {
+    let path = root.join("Panda.toml");
+    let fail = |msg: String| Problem::input(&path, msg);
+    if !identifier(name) {
+        return Err(fail(format!("invalid package name '{name}'")));
+    }
+    let original = files::required(&path)?;
+    let mut doc = original
+        .parse::<DocumentMut>()
+        .map_err(|e| fail(e.to_string()))?;
+    let deps = doc
+        .entry("dependencies")
+        .or_insert_with(|| Table::new().into())
+        .as_table_like_mut()
+        .ok_or_else(|| fail("expected a dependencies table".into()))?;
+    if let Some((path, version)) = add {
+        if deps.contains_key(name) {
+            return Err(fail(format!("dependency '{name}' already exists")));
+        }
+        let mut spec = InlineTable::new();
+        spec.insert("path", path.into());
+        spec.insert("version", version.into());
+        deps.insert(name, value(spec));
+    } else if deps.remove(name).is_none() {
+        return Err(fail(format!("unknown dependency '{name}'")));
+    }
+    let text = doc.to_string();
+    let project = Project::resolve(root, Some(&text))?;
+    let lock = root.join("Panda.lock");
+    let previous = files::read(&lock)?;
+    files::apply(&[
+        Change {
+            path: &path,
+            original: Some(&original),
+            text: &text,
+        },
+        Change {
+            path: &lock,
+            original: previous.as_deref(),
+            text: &project.lock_text()?,
+        },
+    ])
+}
+
+const MATH: &str = "pub fn square(n: Int) -> Int
+  fails Overflow
+
+  try (n * n)
+
+fn test_square() -> Bool
+  match square(12)
+    Ok(value) -> value == 144
+    Err(_) -> false
+
+fn test_overflow() -> Bool
+  match square(Int.max)
+    Ok(_) -> false
+    Err(_) -> true
+";
+
+const MAIN: &str = "use math.square
+
+match square(12)
+  Ok(value) -> do print(value)
+  Err(_) -> do print(-1)
+";
+
+pub fn create(root: &Path, library: bool) -> Result<()> {
+    let name = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.replace('-', "_"))
+        .filter(|n| identifier(n))
+        .ok_or_else(|| Problem::input(root, "expected a project directory name"))?;
+    fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
+    let src = root.join("src");
+    fs::create_dir(&src).map_err(|e| Problem::input(&src, e))?;
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n");
+    for (path, text) in [
+        ("Panda.toml", manifest.as_str()),
+        (".gitignore", "/target/\n"),
+        ("src/math.panda", MATH),
+        ("src/main.panda", MAIN),
+    ] {
+        if library && path == "src/main.panda" {
+            continue;
+        }
+        files::apply(&[Change {
+            path: &root.join(path),
+            original: None,
+            text,
+        }])?;
+    }
+    Project::open(root, Lock::Update).map(|_| ())
+}
