@@ -191,7 +191,11 @@ fn perform(request: Request) -> Result<bool> {
         Lock::Locked
     } else if matches!(
         action,
-        Action::Check | Action::Doc { .. } | Action::Query { .. } | Action::Diff { .. }
+        Action::Check
+            | Action::Lint { .. }
+            | Action::Doc { .. }
+            | Action::Query { .. }
+            | Action::Diff { .. }
     ) {
         Lock::Read
     } else {
@@ -241,6 +245,15 @@ fn perform(request: Request) -> Result<bool> {
             } else {
                 panda_lang::execute(&program.compile()?, io::stdout().lock()).map_err(fail)?;
             }
+        }
+        Action::Lint { deny } => {
+            let (ok, report) = Project::open(&input, policy)?.lint(deny)?;
+            if json {
+                print_line(report.json)?;
+            } else if !report.text.is_empty() {
+                print_line(report.text)?;
+            }
+            return Ok(ok);
         }
         Action::Doc { output } => {
             let project = Project::open(&input, policy)?;

@@ -318,3 +318,70 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     panda(&app, &["doc"], 1);
     panda(&app, &["build"], 1);
 }
+
+#[test]
+fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contracts() {
+    let api = "pub effects Wide = Console, Network\npub fn log()\n  uses Wide\n  do print(9)";
+    let caller = "use api.log\nuse api.Wide\nuse math.square\nfn relay()\n  uses Wide\n  do log()";
+    let (_temp, p) = program(&[("api", api), ("main", caller)]);
+    let app = p.directory();
+    let inspect = json_output(app, &["inspect", "log", "--json"], 0);
+    assert_eq!(
+        inspect["symbol"]["contract"]["effects"],
+        json!(["Console", "Network"])
+    );
+    assert_eq!(inspect["bodyRequirements"]["effects"], json!(["Console"]));
+    assert_eq!(inspect["bodyRequirements"]["calls"][0]["name"], "print");
+    let relay = json_output(app, &["inspect", "relay", "--json"], 0);
+    assert_eq!(
+        relay["bodyRequirements"]["effects"],
+        json!(["Console", "Network"])
+    );
+    assert_eq!(
+        relay["bodyRequirements"]["calls"][0]["name"],
+        "demo.api.log"
+    );
+    let report = json_output(app, &["lint", "--locked", "--json"], 0);
+    assert_eq!(field(&report["diagnostics"], "code"), ["W0501", "W0201"]);
+    assert_eq!(
+        report["diagnostics"][0]["unusedEffects"],
+        json!(["Network"])
+    );
+    let denied = json_output(app, &["lint", "--deny-warnings", "--json"], 1);
+    assert_eq!(denied["ok"], false);
+    assert_eq!(denied["diagnostics"], report["diagnostics"]);
+    panda(app, &["fix", "--safe"], 0);
+    assert_eq!(fs::read_to_string(app.join("src/api.panda")).unwrap(), api);
+    assert_eq!(
+        fs::read_to_string(app.join("src/main.panda")).unwrap(),
+        caller
+    );
+    fs::write(
+        app.join("src/main.panda"),
+        caller.replace("uses Wide", "uses Console"),
+    )
+    .unwrap();
+    let error = json_output(app, &["lint", "--json"], 1);
+    assert_eq!(error["diagnostics"][0]["code"], "E0501");
+}
+
+#[test]
+fn lint_respects_implicit_variant_uses_and_limits_warnings_to_the_root() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dep = temp.package("lib", true);
+    fs::write(
+        dep.join("src/data.panda"),
+        "pub type State\n  Ready\n  Waiting\nfn local()\n  uses Network\n  ()",
+    )
+    .unwrap();
+    edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        "use lib.data.State\nmatch Ready\n  Ready -> do print(1)\n  Waiting -> ()",
+    )
+    .unwrap();
+    panda(&dep, &["lint", "--deny-warnings"], 1);
+    panda(&app, &["lint", "--deny-warnings", "--locked"], 0);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
+}

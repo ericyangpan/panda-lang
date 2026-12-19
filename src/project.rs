@@ -4,6 +4,7 @@ pub use edit::{Edit, EditMode, edit};
 mod files;
 mod index;
 mod link;
+mod lint;
 mod query;
 pub use query::{Answer, Query};
 mod manifest;

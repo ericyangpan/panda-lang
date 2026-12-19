@@ -126,7 +126,7 @@ impl Index<'_> {
         json!({"name":id,"public":symbol.public,"contract":symbol.contract,"location":self.project.location(symbol.span)})
     }
 
-    fn describe(&self, span: Span) -> String {
+    pub(super) fn describe(&self, span: Span) -> String {
         let (source, span) = self.project.locate(span);
         let prefix = &source.text[..span.start];
         let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
@@ -186,6 +186,17 @@ impl Project {
         .unwrap();
         match query {
             Query::Inspect | Query::Memory => {
+                if index.problem.is_none()
+                    && let Some(needs) = index.requirements.get(id)
+                {
+                    data["bodyRequirements"] = json!(needs);
+                    let label = if needs.effects.is_empty() {
+                        "none".to_string()
+                    } else {
+                        list(&needs.effects)
+                    };
+                    writeln!(out, "Required by calls  {label}").unwrap();
+                }
                 if query == Query::Memory {
                     let analysis = index.memory.get(id).ok_or_else(|| {
                         Problem::input(

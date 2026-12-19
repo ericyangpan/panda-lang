@@ -50,12 +50,19 @@ pub(super) struct Symbol {
     pub span: Span,
 }
 
+#[derive(Default, Serialize)]
+pub(super) struct Requirements {
+    pub effects: Effects,
+    pub calls: Vec<Value>,
+}
+
 pub(super) struct Index<'a> {
     pub project: &'a Project,
     pub symbols: BTreeMap<String, Symbol>,
     pub incoming: BTreeMap<String, Vec<Reference>>,
     pub problem: Option<Problem>,
     pub memory: BTreeMap<String, Value>,
+    pub requirements: BTreeMap<String, Requirements>,
 }
 
 fn names(items: &[Name]) -> BTreeSet<String> {
@@ -222,6 +229,7 @@ impl Project {
         };
         let symbols = contracts(self, &linked, &mut refs).map_err(|e| self.problem(e))?;
         let mut analyses = BTreeMap::new();
+        let mut requirements = BTreeMap::new();
         let mut methods = vec![];
         let checked = check::index(&linked.module, &mut methods)
             .and_then(|p| self.validate(&linked, p, true));
@@ -241,7 +249,8 @@ impl Project {
             });
         }
         match checked {
-            Ok(mut program) if memory => {
+            Ok(mut program) => {
+                let console = crate::effects::console();
                 let managed = |ty: ir::Type| match ty {
                     ir::Type::Record(id) => program.records[id].scalars.iter().any(|t| t.managed()),
                     ir::Type::Outcome(id) => {
@@ -255,24 +264,41 @@ impl Project {
                 {
                     let mut sites = vec![];
                     let mut counts = BTreeMap::new();
+                    let mut needs = Requirements::default();
                     for expr in &mut function.body {
                         expr.visit_mut(&mut |e| {
-                            if let Some(op) = storage_op(e, &managed) {
+                            if let ir::Kind::Call{target,..}=e.kind {
+                                let callee=match target {
+                                    ir::Target::Print=>Some(("print",&console)),
+                                    ir::Target::Function(i)=>match &symbols[&ids[i]].contract {
+                                        Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((ids[i].as_str(),effects)),
+                                        _=>None,
+                                    },
+                                    _=>None,
+                                };
+                                if let Some((name,effects))=callee {
+                                    needs.effects.extend(effects.iter().cloned());
+                                    needs.calls.push(json!({"name":name,"effects":effects,"location":self.location(e.span)}));
+                                }
+                            }
+                            if memory && let Some(op) = storage_op(e, &managed) {
                                 *counts.entry(op).or_insert(0usize) += 1;
                                 sites
                                     .push(json!({"operation":op,"location":self.location(e.span)}));
                             }
                         });
                     }
-                    analyses.insert(id.clone(),json!({
+                    requirements.insert(id.clone(), needs);
+                    if memory {
+                        analyses.insert(id.clone(),json!({
                             "measured":false, "sites":sites, "counts":counts,
                             "dropSlots":function.drops.len(),"viewBindings":function.view_sources.len(),
                             "mutableParameters":function.mutable_params.len(),
                             "runtimeAllocations":null,"copiedBytes":null,
                         }));
+                    }
                 }
             }
-            Ok(_) => {}
             Err(e) if partial => {
                 problem.get_or_insert_with(|| self.problem(e));
             }
@@ -298,6 +324,7 @@ impl Project {
             incoming,
             problem,
             memory: analyses,
+            requirements,
         })
     }
 }

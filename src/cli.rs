@@ -14,6 +14,7 @@ Usage:
   panda build [<file.panda>|<directory>] [-o <output>] [--target wasm|native]
   panda run [--profile memory [--no-last-use]] [<file.panda>|<directory>]
   panda test [--json] [<directory>]
+  panda lint [--deny-warnings] [--json] [<directory>]
   panda fmt [--check] [--json] [<file.panda>|<directory>]
   panda fix --safe [--check] [--json] [<file.panda>|<directory>]
   panda doc [--json] [-o <output>] [<directory>]
@@ -25,7 +26,7 @@ Usage:
   panda lock [<directory>]
 
 Omit the input in a project with Panda.toml. Use --locked on check, build,
-run or test to require the exact Panda.lock without updating it.
+run, test, lint, doc or a query to require the exact Panda.lock.
 A file builds next to its source. A project builds under target/.
 Native builds require rustc on PATH and use the host platform.
 Use -- before a filename that starts with a dash.";
@@ -50,6 +51,9 @@ pub enum Action {
         last_use: bool,
     },
     Test,
+    Lint {
+        deny: bool,
+    },
     Doc {
         output: Option<PathBuf>,
     },
@@ -152,6 +156,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             json = flags.remove("--json");
             Action::Test
         }
+        "lint" => {
+            json = flags.remove("--json");
+            Action::Lint {
+                deny: flags.remove("--deny-warnings"),
+            }
+        }
         "doc" => {
             json = flags.remove("--json");
             Action::Doc {
@@ -230,6 +240,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         action,
         Action::Check
             | Action::Test
+            | Action::Lint { .. }
             | Action::Build { .. }
             | Action::Run { .. }
             | Action::Doc { .. }
