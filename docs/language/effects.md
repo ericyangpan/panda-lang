@@ -14,7 +14,7 @@ fn expired_now?(deadline: Time) -> Bool
   expired?(deadline, do clock.now())
 ```
 
-Reading the clock is an effect. Passing time as a value makes the first function directly testable. The 0.1 host provides only Console. Other capabilities in this guide illustrate the language design.
+Reading the clock is an effect. Passing time as a value makes the first function directly testable. The host provides only Console. [0.2](../compiler/contracts.md) checks aliases and declared capabilities. Clock and file operations in these examples illustrate future host APIs.
 
 `uses` appears at the beginning of a function body and forms part of its signature. It bounds permitted capabilities. `do` applies to the immediate external call. A pure call rejects `do`. Local writes, mutable arguments and receiver mutation alone do not require it.
 
@@ -52,7 +52,7 @@ Assume `stamp` is pure. Both file operations declare `FileError` and a successfu
 
 ## Constraints and tools · Draft
 
-The script has an implicit entry point. In 0.1 it may print. Named functions must declare their effects. Check cycles in aliases, report unused capabilities and distinguish the declared upper bound from actual requirements. Expanding a declaration, an alias or another caller's permissions requires review.
+The script has an implicit entry point and may print. Named functions must declare their effects. The checker rejects cycles in aliases. A future analysis could report unused capabilities and distinguish the declared upper bound from actual requirements. Expanding a declaration, an alias or another caller's permissions requires review.
 
 The host controls runtime permissions such as accessible paths and endpoints. A `Network` declaration alone says nothing about a particular address or whether a transmission is appropriate.
 

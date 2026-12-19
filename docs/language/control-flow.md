@@ -76,4 +76,4 @@ answer = loop
 - Ordinary iteration reads values. Candidate forms `for mut item in items` and `for item in take items` would grant exclusive element access and consumption respectively. Structural mutation requires separate rules.
 - Candidate ranges use `0..10` and `0..=10`. Indexing, slicing and iteration should agree on boundaries.
 
-Labels, standalone block expressions, iteration protocols and destructuring remain open. See the [0.1 subset](../compiler/wasm-mvp.md).
+Labels, standalone block expressions, iteration protocols and destructuring remain open. See [0.2 contracts](../compiler/contracts.md) for the supported loops, matches and integer arrays.

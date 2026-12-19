@@ -44,7 +44,7 @@ A returned borrow could name its source with `from text`. It cannot refer to a l
 
 ## Failure atomicity · 0.3 proposal
 
-On a recoverable failure the caller should observe the original values of ordinary `mut` arguments and mutable receivers. Prefer a static check that avoids automatic whole-input snapshots. The 0.2 goal covers explicit propagation and mutation permissions.
+On a recoverable failure the caller should observe the original values of ordinary `mut` arguments and mutable receivers. Prefer a static check that avoids automatic whole-input snapshots. The [0.2 Wasm calling convention](../compiler/contracts.md) commits updated arguments only on success. This works for flattened values and immutable arrays. Extending that behavior to in-place buffer edits requires additional checks.
 
 ```panda
 extend Account

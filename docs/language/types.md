@@ -1,6 +1,6 @@
 # Basic types
 
-**Accepted design.** Panda uses strong static typing, local inference and ordinary value semantics. Functions may declare recoverable failures. Implicit numeric conversions must be lossless. `Decimal` and the `d` suffix are accepted language designs beyond the [0.1 implementation](../compiler/wasm-mvp.md).
+**Accepted design.** Panda uses strong static typing, local inference and ordinary value semantics. Functions may declare recoverable failures. Implicit numeric conversions must be lossless. `Decimal` and the `d` suffix are accepted language designs beyond the [0.2 implementation](../compiler/contracts.md).
 
 ## Numeric defaults
 

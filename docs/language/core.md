@@ -92,4 +92,4 @@ extend Vector2
 
 The language fixes precedence and the overloadable set. The declaration reuses parameter and return checks. Calls use infix syntax. Compound assignment reuses the operator, evaluates the target location once and checks the write-back. Derive `!=` from `==`. Assignment, short circuiting and control flow are reserved. Operator ownership must be unique and imported extensions must resolve without conflicts.
 
-Long-term questions include scope and shadowing, method references, default arguments, visibility, extension conflicts, indexing and the overloadable set. See the [0.1 scope](../compiler/wasm-mvp.md) for current local binding rules.
+Long-term questions include scope and shadowing, method references, default arguments, visibility, extension conflicts, indexing and the overloadable set. See the [0.1 core](../compiler/wasm-mvp.md) for local binding rules and [0.2 contracts](../compiler/contracts.md) for mutable parameters and receivers.

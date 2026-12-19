@@ -1,6 +1,6 @@
 # Panda roadmap
 
-Versions describe milestones. The [0.1 specification](compiler/wasm-mvp.md) defines the first executable subset. Later goals depend on their prerequisites.
+The compiler implements the [0.1 core](compiler/wasm-mvp.md) and [0.2 function contracts](compiler/contracts.md). Later milestones describe planned capabilities and acceptance criteria.
 
 ## 0.1 · Source to WebAssembly
 
@@ -11,11 +11,11 @@ Acceptance includes independent Wasm validation and execution, recompilation aft
 ## 0.2 · Checkable function contracts
 
 - Value types, enums, constructors, `extend`, `@`, `?`, `!`, `mut` parameters and independent modification of ordinary values.
-- Exhaustive `match`, `loop` and loops with natural-exit branches. Provide the minimum array and iteration support needed by the examples.
-- `fails`, `fail`, `try`, effect composition and propagation, and locations for errors. Support a minimal result type and matching.
+- Exhaustive `match`, `loop` and loops with natural-exit branches. Integer arrays support read-only iteration.
+- `fails`, `fail`, `try`, effect composition and propagation, and locations for errors. Results can be stored, passed, returned and matched.
 - Single-file diagnostics for tools, with human-readable messages and machine fields derived from the same checks.
 
-[Rectangle](../examples/design/rectangle.panda) must preserve the original value. [First positive](../examples/design/first-positive.panda) must handle empty input. [Transfer](../examples/design/transfer.panda) must check both updates before committing them. Reject missing mutation permission, invalid propagation and incomplete matches. General failure atomicity analysis belongs to a later milestone.
+[Rectangle](../examples/design/rectangle.panda) preserves the original value. [First positive](../examples/design/first-positive.panda) handles empty input. [Transfer](../examples/design/transfer.panda) checks both updates before committing them. [Readings](../examples/0.2/readings.panda) handles stored domain and overflow errors. The checker rejects missing mutation permission, invalid propagation and incomplete matches. General failure atomicity analysis belongs to a later milestone.
 
 ## 0.3 · Ownership and performance
 

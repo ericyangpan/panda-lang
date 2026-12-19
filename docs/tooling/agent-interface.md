@@ -1,6 +1,6 @@
 # Tooling and agent interface
 
-[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. [0.2](../roadmap.md) adds structured output to the single-file checker. Further commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
+[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. [0.2](../compiler/contracts.md) adds structured output to the single-file checker. Further commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
 
 ## CLI candidates
 

@@ -4,7 +4,7 @@
 
 A function declares its success result with `-> T`, its recoverable errors with `fails` and its external capabilities with `uses`, in that order. Normal completion yields a success value without an explicit `Ok`. `fail error` exits the current function. `try` extracts success or returns the failure to the caller. The enclosing contract must cover every propagated error. No exception stack unwinding is required.
 
-The [0.1 subset](../compiler/wasm-mvp.md) implements `Overflow`, `fail Overflow`, `try` and exhaustive immediate result matching. Other error types in this guide describe the broader design.
+The [0.1 subset](../compiler/wasm-mvp.md) implements `Overflow`, `fail Overflow`, `try` and exhaustive immediate result matching. [0.2](../compiler/contracts.md) adds user-defined error enums, unions and stored results. Strings, generic declarations and payload-bearing user variants below illustrate the broader design.
 
 ```panda
 fn parse_age(text: String) -> Int
@@ -43,9 +43,9 @@ config = match do load_config(path)
     Config.default()
 ```
 
-## Results as values · Draft
+## Results as values · Implemented subset
 
-`Option[T]` represents absence. `Result[T, E]` holds a completed success or failure.
+`Result[T, E]` holds a completed success or failure. The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. The following generic declarations are draft notation. `Option[T]` represents absence.
 
 ```panda
 type Option[T]
