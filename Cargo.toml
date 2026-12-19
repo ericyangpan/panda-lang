@@ -1,9 +1,9 @@
 [package]
 name = "panda-lang"
-version = "0.3.0-dev"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Panda compiler and WebAssembly host"
+description = "Panda compiler with WebAssembly and native targets"
 
 [dependencies]
 serde_json = "1"

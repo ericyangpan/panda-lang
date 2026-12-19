@@ -89,7 +89,7 @@ checksum = "685a9ac4b61f4e728e1d2c6a7844609c16527aeb5e6c865915c08e619c16410f"
 
 [[package]]
 name = "panda-lang"
-version = "0.3.0-dev"
+version = "0.3.0"
 dependencies = [
  "serde_json",
  "unicode-ident",
