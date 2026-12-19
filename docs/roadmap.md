@@ -1,6 +1,6 @@
 # Panda roadmap
 
-The compiler implements the [0.1 core](compiler/wasm-mvp.md) and [0.2 function contracts](compiler/contracts.md). Later milestones describe planned capabilities and acceptance criteria.
+The compiler implements the [0.1 core](compiler/wasm-mvp.md), [0.2 function contracts](compiler/contracts.md) and [0.3 ownership checks and native code](compiler/ownership.md). Later milestones describe planned capabilities and acceptance criteria.
 
 ## 0.1 · Source to WebAssembly
 
@@ -15,16 +15,16 @@ Acceptance includes independent Wasm validation and execution, recompilation aft
 - `fails`, `fail`, `try`, effect composition and propagation, and locations for errors. Results can be stored, passed, returned and matched.
 - Single-file diagnostics for tools, with human-readable messages and machine fields derived from the same checks.
 
-[Rectangle](../examples/design/rectangle.panda) preserves the original value. [First positive](../examples/design/first-positive.panda) handles empty input. [Transfer](../examples/design/transfer.panda) checks both updates before committing them. [Readings](../examples/0.2/readings.panda) handles stored domain and overflow errors. The checker rejects missing mutation permission, invalid propagation and incomplete matches. General failure atomicity analysis belongs to a later milestone.
+[Rectangle](../examples/design/rectangle.panda) preserves the original value. [First positive](../examples/design/first-positive.panda) handles empty input. [Transfer](../examples/design/transfer.panda) checks both updates before committing them. [Readings](../examples/0.2/readings.panda) handles stored domain and overflow errors. The checker rejects missing mutation permission, invalid propagation and incomplete matches. The next milestone extends failure guarantees to in-place storage.
 
 ## 0.3 · Ownership and performance
 
-- Represent moves, borrows and destruction in IR. Measure last-use analysis, storage reuse, reference-count elimination and copy-on-write.
-- Introduce `take`, views and exclusive buffers. Diagnose invalid escapes, overlapping mutable access and use after move.
-- Evaluate [failure atomicity](language/memory.md), favoring static rejection when input preservation cannot be established. Cover nested calls and writes across iterations.
-- Evaluate a native backend such as LLVM. Share the front end and semantic tests with Wasm and document host differences.
+- The checked IR represents moves, borrows and destruction. Last-use analysis enables storage reuse and reference-count elimination. Ordinary arrays support copy-on-write.
+- `take`, [views](../examples/0.3/views.panda) and [exclusive buffers](../examples/0.3/exclusive.panda) have checks for invalid escapes, overlapping access and use after move.
+- [Failure atomicity](compiler/ownership.md) protects ordinary writable inputs through success-only commits. For exclusive in-place writes, the checker rejects unproven paths through nested calls and loop back edges.
+- An experimental host-native target uses Rust and LLVM. It shares the front end and semantic tests with Wasm.
 
-Acceptance includes semantic and failure regressions plus allocation and copy reports for exclusive, shared and snapshot-heavy workloads. Performance comparisons require the same algorithms, data and output verification.
+Acceptance includes semantic and failure regressions plus [measured allocation and copy counts](compiler/memory-report.md) for exclusive, shared and snapshot-heavy workloads. Each program uses the same data and updates. A BigInt reference checks all nine observations.
 
 ## 0.4 · Projects and agent tools
 

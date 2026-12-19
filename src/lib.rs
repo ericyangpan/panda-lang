@@ -1,4 +1,4 @@
-//! The Panda compiler and its minimal WebAssembly host.
+//! The Panda compiler, WebAssembly host and native code generator.
 #![forbid(unsafe_code)]
 
 pub mod ast;

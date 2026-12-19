@@ -36,4 +36,19 @@ Transfer operates on two local values. It has no payment or persistence interfac
 
 The [CLI tests](../tests/cli.rs) also exercise a negative amount, a transfer of the full balance and credit overflow with the recipient at `Int.max`. They distinguish the four errors by matching the error value and verify both balances on each path.
 
-The [failure atomicity proposal](../docs/language/memory.md) would diagnose moving the source write before a fallible credit check.
+Ordinary record updates commit on success. [Failure atomicity](../docs/compiler/ownership.md) also covers exclusive buffers, which are modified in place.
+
+## 0.3 programs
+
+| File | Expected lines | Features |
+| --- | --- | --- |
+| [Exclusive](0.3/exclusive.panda) | `1`, `-1`, `0`, `42`, `0` | One successful write, one failed write, then ownership transfer into an array |
+| [Views](0.3/views.panda) | `3`, `5`, `-1`, `4` | A read-only subrange, an out-of-bounds range and a write after the last borrow |
+
+```sh
+panda run --profile memory examples/0.3/exclusive.panda
+panda build examples/0.3/views.panda --target native -o target/views
+./target/views
+```
+
+The profiler writes its [storage counters](../docs/compiler/memory-report.md) to standard error. The executable prints one integer per line.

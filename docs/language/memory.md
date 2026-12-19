@@ -6,6 +6,10 @@ Ordinary values are logically independent. As long as an original value is obser
 
 Application code should work without explicit lifetimes. Code with strict allocation, copy or layout constraints needs verifiable controls. `mut` and receiver `!` authorize changes to logical values. They make no promise about unique storage, address stability or zero allocation.
 
+## Current implementation · 0.3
+
+[Ownership and native code](../compiler/ownership.md) specifies explicit `take`, read-only `View[Int]`, exclusive `Buffer[Int]`, mutable arrays, last-use transfers and the checks on failure after in-place writes. [Storage measurements](../compiler/memory-report.md) cover equal workloads with different numbers of retained values. The remaining designs below include future capabilities.
+
 ## Storage strategies · Draft
 
 Prefer compiler-managed ownership and borrowing without mandatory tracing garbage collection. Reference counts, copy-on-write and allocators have runtime costs. Compare throughput, peak memory, allocation and copying against native implementations on the same workload. Measure startup and tail latency separately.
@@ -42,9 +46,9 @@ The final line keeps the original observable. Without a subsequent use the compi
 
 A returned borrow could name its source with `from text`. It cannot refer to a local temporary buffer. Shared mutable objects, cycles, closure capture and cross-thread sharing require additional rules.
 
-## Failure atomicity · 0.3 proposal
+## Failure atomicity · Design and implementation
 
-On a recoverable failure the caller should observe the original values of ordinary `mut` arguments and mutable receivers. Prefer a static check that avoids automatic whole-input snapshots. The [0.2 Wasm calling convention](../compiler/contracts.md) commits updated arguments only on success. This works for flattened values and immutable arrays. Extending that behavior to in-place buffer edits requires additional checks.
+On a recoverable failure the caller should observe the original values of ordinary `mut` arguments and mutable receivers. Prefer a static check that avoids automatic whole-input snapshots. The [0.2 Wasm calling convention](../compiler/contracts.md) commits updated arguments only on success. This works for flattened values and immutable arrays. For exclusive buffers, 0.3 statically rejects a possible escaping failure after a write to a caller's input. This check covers nested calls and loop iterations. The examples below also consider larger values and future storage strategies.
 
 ```panda
 extend Account

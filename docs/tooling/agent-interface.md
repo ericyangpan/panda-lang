@@ -1,19 +1,18 @@
 # Tooling and agent interface
 
-[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. [0.2](../compiler/contracts.md) adds structured output to the single-file checker. Further commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
+[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. [0.2](../compiler/contracts.md) adds structured output to the single-file checker. [0.3](../compiler/ownership.md) adds `panda build --target native`, `panda run --profile memory` and ownership diagnostics. Further commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
 
 ## CLI candidates
 
 | Purpose | Commands |
 | --- | --- |
-| Additional target | `panda build --target native` |
 | Projects and packages | `panda new`, `panda add`, `panda remove`, `panda publish` |
 | Verification | `panda fmt`, `panda lint`, `panda test` |
 | Development | `panda doc`, `panda repl`, `panda lsp`, `panda explain` |
 | Queries | `panda inspect`, `panda refs`, `panda callers`, `panda impact` |
 | Refactoring | `panda rename`, `panda move`, `panda fix --safe` |
 | Contract changes | `panda diff --contracts`, `panda diff --effects` |
-| Measurement | `panda bench`, `panda coverage`, `panda run --profile memory` |
+| Measurement | `panda bench`, `panda coverage` |
 
 Reuse compiler symbols and types. Coverage, actual allocations and elapsed time require measurements.
 

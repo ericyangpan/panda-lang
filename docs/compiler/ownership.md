@@ -1,0 +1,111 @@
+# Panda 0.3 · Ownership, collections and native code
+
+Panda 0.3 extends [function contracts](contracts.md) with exclusive storage, borrowed reads and explicit ownership transfers. The same checked program can run as a Wasm module or a native executable.
+
+```sh
+panda run examples/0.3/exclusive.panda
+panda run --profile memory examples/0.3/views.panda
+panda build examples/0.3/views.panda --target native -o target/views
+./target/views
+```
+
+## Choose a storage contract
+
+| Type | Ordinary assignment | Permitted operations |
+| --- | --- | --- |
+| `Array[Int]` | Independent value, possibly sharing storage | Read, iterate, update a mutable value, borrow a view |
+| `Buffer[Int]` | Requires an explicit transfer | Read, iterate, grant one writable loan, borrow a view or transfer ownership |
+| `View[Int]` | A read-only borrow with the same source | Read, iterate and take smaller views |
+
+`Array(1024, 0)` and `Buffer(1024, 0)` create fixed-length collections initialized to zero. The length must be an integer literal from 0 through 16,777,216. Integer array literals such as `[2, 3, 5]` remain available. The compiler rejects negative or oversized lengths. Exhausting host memory is a resource failure.
+
+- `data.length()` returns `Int`.
+- `data.get(i)` returns `Result[Int, Bounds]`. Indices start at zero. Negative indices and indices at or above the length produce `Bounds`.
+- `data.set!(i, value)` returns `Result[Unit, Bounds]`. It checks the full signed 64-bit index before modifying any element.
+- `data.fill!(n)` sets every element and returns `Unit`. Empty input is valid.
+- `data.view()` borrows all elements. `data.view(lo..hi)` borrows the half-open range and returns `Result[View[Int], Bounds]`. Valid endpoints satisfy `0 <= lo <= hi <= data.length()`.
+
+`Bounds` is a built-in single-variant error like `Overflow`. Handle each fallible operation with [the usual result rules](../language/errors.md).
+
+## Moving and borrowing
+
+```panda
+fn finish(take data: Buffer[Int]) -> Array[Int]
+  Array(take data)
+
+mut samples = Buffer(3, 0)
+samples.fill!(7)
+values = finish(take samples)
+for n in values
+  do print(n)
+```
+
+`take` transfers a whole binding. A consuming parameter requires `take` at both the declaration and the call. The caller loses access even when the callee fails. A mutable local becomes usable again after assignment of a complete replacement. Replacing just a field cannot restore a moved record. A transfer at the end of one iteration can invalidate a read in the next.
+
+`Buffer(array)` acquires unique storage. It can reuse a unique array. A shared array requires a copy to keep its other observers independent. `Array(take buffer)` transfers the same elements into an ordinary value. Buffers cannot be embedded in records or implicitly duplicated.
+
+A `Buffer[Int]` parameter grants read access. A `mut` buffer parameter grants an exclusive loan. Neither loan grants permission to consume or replace the caller's binding. The checker rejects overlapping writable and shared loans, including conflicts between earlier and later arguments. Iterating a buffer borrows it through the loop body. Iterating an array observes its value on loop entry.
+
+A view refers to a named collection or a field of a named record. The source must remain valid and unchanged until the last read, including later arguments and loop iterations. Binding an alias or a checked slice preserves its original source. Views cannot be returned, stored in records, made mutable, consumed or borrowed from temporary collections. A view binding requires one known source. A branch that selects between different sources cannot supply that binding in 0.3.
+
+## Failure atomicity
+
+The storage contract determines how the compiler protects the caller's inputs.
+
+| Input | Protection against a recoverable failure |
+| --- | --- |
+| Ordinary `mut` argument or `!` receiver | Commit the updated value only on success. Array storage can detach on the first write. |
+| `mut data: Buffer[Int]` | Reject paths where failure may escape after the first possible in-place write. |
+| Owned local or `take` parameter | The function owns its changes and releases unreturned data on exit. |
+
+This function prepares the only fallible computations before committing either write.
+
+```panda
+fn replace(mut left: Buffer[Int], mut right: Buffer[Int], increment: Int)
+  fails Bounds, Overflow
+
+  first = try left.get(0)
+  next = try (first + increment)
+  left.fill!(next)
+  right.fill!(first)
+```
+
+Moving `right.fill!(first)` above the addition would permit an overflow after an in-place write. Diagnostic `E0804` identifies both sites.
+
+A direct `try` or `match` of a fallible mutating call distinguishes the successful write from a failed call that leaves the input intact. A successful inner call still counts as a possible write if the outer function later fails. The analysis includes loop back edges and both kinds of loop exit. Handling a later error locally preserves the earlier successful change.
+
+The check is conservative. A mutable buffer argument permits a write even if a particular implementation never changes it. Storing a result before examining it can lose the correlation between the call's status and the write. Returning an ordinary `Result` counts as successful completion when the function has no outer failure. Console output and other external actions are outside the guarantee.
+
+## Storage and measurement
+
+The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. The program's validity depends only on the explicit transfer and borrow rules.
+
+Wasm uses private linear memory. Array literals have permanent templates. Dynamic blocks have a 16-byte header, a reference count and contiguous 64-bit elements. Equal-sized freed blocks can be reused. A sparse write to shared storage copies the payload. A full overwrite can allocate a replacement without copying any old elements. A view holds a data address and a length. It owns no elements.
+
+`panda run --profile memory file.panda` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
+
+## Host differences
+
+| Property | WebAssembly | Native |
+| --- | --- | --- |
+| Build | Default, or `--target wasm` | `--target native` requires `rustc` and a working host linker |
+| Artifact | Portable `.wasm` with `panda.print` and `_start` | Host executable, by default the source stem plus the platform executable suffix |
+| Execution | `panda run` uses Wasmi. The Node.js host accepts the same module. | Run the executable directly. It uses the native standard library for integer output. |
+| Memory | Private linear memory, instrumentable with `--profile memory` | Rust reference-counted storage and host allocation. A live native view can retain its source longer than a Wasm view. |
+| Limits | Wasm validation, memory and engine stack limits | Native toolchain, address space and process stack limits |
+
+The experimental native backend emits a Rust translation unit from checked IR and uses the host Rust compiler and LLVM. Native builds use the host architecture. The compiler accepts the same source subset on both targets. The embedded host's scalar layout limits also apply to the shared checker. Native executable bytes can depend on the toolchain and platform. Only run trusted programs.
+
+## Acceptance
+
+Run `cargo test --locked` and `cargo test --locked --release` with Rust and Node.js on PATH. [Cross-target tests](../../tests/cli.rs) compare standard output and preserve existing artifacts on failed builds. [Ownership tests](../../tests/ownership.rs) cover transfers, conflicts, escape paths and nested recoverable failures. [Storage tests](../../tests/storage.rs) check actual copies and releases. [Robustness tests](../../tests/robustness.rs) exercise edits and deep programs.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| `E0801` | A binding was read after being moved |
+| `E0802` | An operation conflicts with a borrow |
+| `E0803` | A borrowed or exclusive value would escape its supported scope |
+| `E0804` | An in-place write can precede an escaping failure |
+| `E0805` | An operation lacks the required ownership transfer or requests an invalid one |
+
+The [agent interface](../tooling/agent-interface.md) gives the location and review rules for machine-readable diagnostics.

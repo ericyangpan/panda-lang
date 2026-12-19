@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.2** compiles single files to WebAssembly. It supports value types and methods, checked mutation, effect aliases and recoverable errors. Here is [a complete program](examples/0.1/square.panda).
+**Panda 0.3** compiles single files to WebAssembly and native executables. It supports value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.panda).
 
 ```panda
 fn square(x: Int) -> Int
@@ -29,9 +29,17 @@ panda check --json examples/design/transfer.panda
 panda run examples/0.1/square.panda
 panda run examples/0.2/readings.panda
 panda build examples/0.1/square.panda -o target/square.wasm
+panda run --profile memory examples/0.3/exclusive.panda
 ```
 
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md). Without `-o`, `build` writes a sibling `.wasm` file. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
+
+For native builds, put `rustc` and the platform linker on PATH. Native output runs on the build host.
+
+```sh
+panda build examples/0.3/views.panda --target native -o target/views
+./target/views
+```
 
 Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer.
 
@@ -41,9 +49,10 @@ cargo test --locked
 cargo test --locked --release
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+node tools/memory-workloads.mjs
 ```
 
-The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md) and [0.2 function contracts](docs/compiler/contracts.md) for the exact language subset and acceptance cases.
+The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md) and [0.3 ownership and native targets](docs/compiler/ownership.md) for the exact language subset and acceptance cases.
 
 ## Design principles
 
@@ -69,4 +78,5 @@ The [roadmap](docs/roadmap.md) separates implemented features from planned miles
 - [Basic types](docs/language/types.md) · [Numeric conversions](docs/language/numeric-conversions.md) · [Arithmetic](docs/language/arithmetic.md)
 - [Type identity](docs/language/type-identity.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
 - [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)
-- [Wasm target](docs/compiler/wasm-mvp.md) · [Function contracts](docs/compiler/contracts.md) · [Tooling and agent interface](docs/tooling/agent-interface.md)
+- [Wasm target](docs/compiler/wasm-mvp.md) · [Function contracts](docs/compiler/contracts.md) · [Ownership and native builds](docs/compiler/ownership.md) · [Memory measurements](docs/compiler/memory-report.md)
+- [Tooling and agent interface](docs/tooling/agent-interface.md)

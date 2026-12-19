@@ -36,3 +36,21 @@ fn diagnostic_example_agrees_with_the_checker() {
         serde_json::json!({"version":1, "ok":false, "diagnostics":[issue]})
     );
 }
+
+#[test]
+fn ownership_examples_enforce_the_described_commit_boundary() {
+    let guide = include_str!("../docs/compiler/ownership.md");
+    let mut examples = snippets(guide, "panda");
+    let mut out = vec![];
+    execute(&compile(examples.next().unwrap()).unwrap(), &mut out).unwrap();
+    assert_eq!(out, b"7\n7\n7\n");
+    let valid = examples.next().unwrap();
+    check(valid).unwrap();
+    let invalid = valid
+        .replace("  right.fill!(first)\n", "")
+        .replace("  next =", "  right.fill!(first)\n  next =");
+    assert_eq!(
+        check(&invalid).unwrap_err().code,
+        panda_lang::Code::ATOMICITY
+    );
+}
