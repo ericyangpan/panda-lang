@@ -11,7 +11,7 @@ pub struct Module {
 #[derive(Debug)]
 pub struct Function {
     pub name: Name,
-    pub params: Vec<(Name, Type)>,
+    pub params: Vec<Parameter>,
     pub result: Type,
     pub fails: bool,
     pub console: bool,
@@ -50,7 +50,7 @@ pub enum Kind {
     Call {
         marker: Option<Span>,
         name: Name,
-        args: Vec<Expr>,
+        args: Vec<Argument>,
     },
     Binary {
         op: Op,
@@ -99,4 +99,17 @@ pub enum Loop {
     Forever,
     While(Box<Expr>),
     For(Name, Box<Expr>),
+}
+
+#[derive(Debug)]
+pub struct Parameter {
+    pub mutable: bool,
+    pub name: Name,
+    pub ty: Type,
+}
+
+#[derive(Debug)]
+pub struct Argument {
+    pub marker: Option<Span>,
+    pub value: Expr,
 }

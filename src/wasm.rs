@@ -61,6 +61,11 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
             .collect();
         let results: Vec<_> = scalar(f.result)
             .into_iter()
+            .chain(
+                f.mutable_params
+                    .iter()
+                    .filter_map(|&slot| scalar(f.locals[slot])),
+            )
             .chain(f.fails.then_some(I32))
             .collect();
         funcs.function(types.len());
@@ -157,11 +162,13 @@ fn function(f: &ir::Function, data: &mut Vec<u8>) -> Function {
         slots,
         status: next,
         result: f.result,
+        mutable_params: &f.mutable_params,
         data,
         temps: vec![I32],
         depth: 0,
     };
     body.block(&f.body, f.result != Type::Unit);
+    body.write_back();
     if f.fails {
         body.w.i32_const(0);
     }
@@ -177,6 +184,7 @@ struct Body<'a> {
     slots: Vec<Option<u32>>,
     status: u32,
     result: Type,
+    mutable_params: &'a [usize],
     data: &'a mut Vec<u8>,
     temps: Vec<ValType>,
     // Number of Wasm labels above the innermost Panda loop header.
@@ -200,6 +208,15 @@ impl Body<'_> {
         }
     }
 
+    // Updated inputs follow the success payload, in parameter order.
+    fn write_back(&mut self) {
+        for &slot in self.mutable_params {
+            if let Some(i) = self.slots[slot] {
+                self.w.local_get(i);
+            }
+        }
+    }
+
     fn fail(&mut self) {
         // Return a placeholder of the enclosing function's type. This may
         // differ from the operation's payload, e.g. try Int in a Bool function.
@@ -212,6 +229,7 @@ impl Body<'_> {
             }
             Type::Unit => {}
         }
+        self.write_back();
         self.w.i32_const(1).return_();
     }
 
@@ -319,7 +337,11 @@ impl Body<'_> {
                     Op::Equal => self.w.i64_eq(),
                 };
             }
-            Kind::Call(target, args) => {
+            Kind::Call {
+                target,
+                args,
+                writes,
+            } => {
                 for arg in args {
                     self.expr(arg);
                 }
@@ -327,6 +349,26 @@ impl Body<'_> {
                     Target::Print => PRINT,
                     Target::Function(i) => FIRST_USER + *i as u32,
                 });
+                let conditional = !writes.is_empty() && matches!(e.ty, Ty::Fallible(_));
+                if conditional {
+                    self.w.local_set(self.status);
+                }
+                for &slot in writes.iter().rev() {
+                    if let Some(i) = self.slots[slot] {
+                        if conditional {
+                            // Keep the caller's previous value when the status is nonzero.
+                            self.w
+                                .local_get(i)
+                                .local_get(self.status)
+                                .i32_eqz()
+                                .select();
+                        }
+                        self.w.local_set(i);
+                    }
+                }
+                if conditional {
+                    self.w.local_get(self.status);
+                }
             }
             Kind::Array(elements) => {
                 self.w.i32_const(self.data.len() as i32);

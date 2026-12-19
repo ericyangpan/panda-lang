@@ -14,6 +14,7 @@ pub struct Function {
     /// Parameters occupy the first slots, followed by block-local bindings.
     pub locals: Vec<Type>,
     pub params: usize,
+    pub mutable_params: Vec<usize>,
     pub result: Type,
     pub fails: bool,
     pub body: Block,
@@ -59,7 +60,11 @@ pub enum Kind {
     Get(usize),
     Set(usize, Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
-    Call(Target, Vec<Expr>),
+    Call {
+        target: Target,
+        args: Vec<Expr>,
+        writes: Vec<usize>,
+    },
     Loop {
         control: Loop,
         body: Block,

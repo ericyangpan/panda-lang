@@ -170,3 +170,21 @@ fn loop_exits_are_typed_and_scoped() {
         rejected(source, reason);
     }
 }
+
+#[test]
+fn arguments_grant_non_overlapping_write_permission() {
+    let swap = "fn swap(mut a: Int, mut b: Int)\n  ()\nmut x = 1\nmut y = 2\nz = 3\n";
+    for (call, reason) in [
+        ("swap(x, mut y)", "requires mut"),
+        ("swap(mut z, mut y)", "immutable binding"),
+        ("swap(mut x, mut x)", "overlapping mutable"),
+        ("swap(mut x, mut 2)", "writable binding"),
+        ("do print(mut x)", "unexpected mut"),
+    ] {
+        rejected(&format!("{swap}{call}"), reason);
+    }
+    rejected(
+        "fn f(mut a: Int, n: Int) -> Int\n  n\nmut x = 0\nf(mut x, f(mut x, 1))",
+        "overlapping mutable",
+    );
+}

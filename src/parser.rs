@@ -128,9 +128,14 @@ impl<'s> Parser<'s> {
         let mut params = vec![];
         if self.peek() != Symbol(")") {
             loop {
+                let mutable = self.eat(Word("mut")).is_some();
                 let param = self.name()?;
                 self.expect(Symbol(":"))?;
-                params.push((param, self.ty()?));
+                params.push(Parameter {
+                    name: param,
+                    mutable,
+                    ty: self.ty()?,
+                });
                 if self.eat(Symbol(",")).is_none() {
                     break;
                 }
@@ -502,7 +507,10 @@ impl<'s> Parser<'s> {
                     let mut args = vec![];
                     if self.peek() != Symbol(")") {
                         loop {
-                            args.push(self.expr(0, depth)?);
+                            args.push(Argument {
+                                marker: self.eat(Word("mut")),
+                                value: self.expr(0, depth)?,
+                            });
                             if self.eat(Symbol(",")).is_none() {
                                 break;
                             }

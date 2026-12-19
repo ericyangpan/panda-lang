@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 struct Signature {
     target: Target,
-    params: Vec<Type>,
+    params: Vec<(Type, bool)>,
     result: Ty,
     console: bool,
     span: Option<Span>,
@@ -24,7 +24,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         "print",
         Signature {
             target: Target::Print,
-            params: vec![Int],
+            params: vec![(Int, false)],
             result: Value(Unit),
             console: true,
             span: None,
@@ -33,7 +33,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     for (index, f) in module.functions.iter().enumerate() {
         let signature = Signature {
             target: Target::Function(index),
-            params: f.params.iter().map(|p| p.1).collect(),
+            params: f.params.iter().map(|p| (p.ty, p.mutable)).collect(),
             result: if f.fails {
                 Fallible(f.result)
             } else {
@@ -59,8 +59,12 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     let mut functions = Vec::new();
     for f in &module.functions {
         let mut checker = Checker::new(&signatures, f.fails, f.console);
-        for (name, ty) in &f.params {
-            checker.declare(name, *ty, false)?;
+        let mut mutable_params = vec![];
+        for param in &f.params {
+            let slot = checker.declare(&param.name, param.ty, param.mutable)?;
+            if param.mutable {
+                mutable_params.push(slot);
+            }
         }
         let body = checker.block(&f.body)?;
         let ty = tail(&body);
@@ -79,6 +83,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         functions.push(ir::Function {
             locals: checker.locals,
             params: f.params.len(),
+            mutable_params,
             result: f.result,
             fails: f.fails,
             body,
@@ -90,6 +95,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     let script = ir::Function {
         locals: entry.locals,
         params: 0,
+        mutable_params: vec![],
         result: Unit,
         fails: false,
         body,
@@ -138,6 +144,7 @@ struct Checker<'a> {
     locals: Vec<Type>,
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
+    active_writes: Vec<(usize, Span)>,
 }
 
 impl<'a> Checker<'a> {
@@ -149,6 +156,7 @@ impl<'a> Checker<'a> {
             locals: vec![],
             scopes: vec![HashMap::new()],
             loops: vec![],
+            active_writes: vec![],
         }
     }
 
@@ -300,205 +308,260 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn call(&mut self, name: &Name, marker: Option<Span>, args: &[ast::Argument]) -> Result<Expr> {
+        let Some(sig) = self.signatures.get(name.text.as_str()) else {
+            return Err(name
+                .span
+                .issue(Code::UNKNOWN, format!("unknown function '{}'", name.text)));
+        };
+        if args.len() != sig.params.len() {
+            return Err(name.span.issue(
+                Code::ARITY,
+                format!(
+                    "'{}' expects {} argument(s), found {}",
+                    name.text,
+                    sig.params.len(),
+                    args.len()
+                ),
+            ));
+        }
+        match (sig.console, marker) {
+            (true, None) => {
+                return Err(name
+                    .span
+                    .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
+                    .with(json!({"requiredEffects":["Console"]})));
+            }
+            (false, Some(at)) => {
+                return Err(at.issue(
+                    Code::PURE,
+                    format!("pure call to '{}' cannot use do", name.text),
+                ));
+            }
+            (true, _) if !self.console => {
+                return Err(name.span.issue(
+                    Code::EFFECT,
+                    format!(
+                        "call to '{}' requires 'uses Console' on the enclosing function",
+                        name.text
+                    ),
+                ));
+            }
+            _ => {}
+        }
+
+        let before = self.active_writes.len();
+        let mut values = Vec::new();
+        for (arg, &(ty, mutable)) in args.iter().zip(&sig.params) {
+            if mutable != arg.marker.is_some() {
+                let msg = if mutable {
+                    "mutable argument requires mut"
+                } else {
+                    "unexpected mut on a value argument"
+                };
+                return Err(arg
+                    .marker
+                    .unwrap_or(arg.value.span)
+                    .issue(Code::MUTATION, msg));
+            }
+            let value = self.expect(&arg.value, ty)?;
+            if mutable {
+                let ast::Kind::Name(binding) = &arg.value.kind else {
+                    return Err(arg
+                        .value
+                        .span
+                        .issue(Code::MUTATION, "mut requires a writable binding"));
+                };
+                let local = self.lookup(binding).unwrap();
+                if !local.mutable {
+                    return Err(binding
+                        .span
+                        .issue(Code::MUTATION, "cannot pass an immutable binding as mut")
+                        .note(local.declared, "immutable binding declared here"));
+                }
+                if let Some((_, at)) = self
+                    .active_writes
+                    .iter()
+                    .find(|(slot, _)| *slot == local.slot)
+                {
+                    return Err(binding
+                        .span
+                        .issue(Code::MUTATION, "overlapping mutable arguments")
+                        .note(*at, "first mutable argument here"));
+                }
+                self.active_writes.push((local.slot, binding.span));
+            }
+            values.push(value);
+        }
+        let writes = self
+            .active_writes
+            .drain(before..)
+            .map(|(slot, _)| slot)
+            .collect();
+        Ok(Expr {
+            ty: sig.result,
+            kind: Kind::Call {
+                target: sig.target,
+                args: values,
+                writes,
+            },
+        })
+    }
+
     fn expr(&mut self, source: &ast::Expr) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
-        let (ty, kind) =
-            match &source.kind {
-                A::Int(n) => (Value(Int), Kind::Int(*n)),
-                A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
-                A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
-                A::Unit => (Value(Unit), Kind::Unit),
-                A::Name(name) => {
-                    let Some(local) = self.lookup(name) else {
-                        if self.signatures.contains_key(name.text.as_str()) {
-                            return Err(span.issue(
-                                Code::TYPE,
-                                format!("function '{}' requires parentheses", name.text),
-                            ));
-                        }
-                        return Err(
-                            span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text))
-                        );
-                    };
-                    (Value(self.locals[local.slot]), Kind::Get(local.slot))
-                }
-                A::Assign {
-                    mutable,
-                    name,
-                    value,
-                } => {
-                    let (slot, rhs) = if !mutable && let Some(local) = self.lookup(name) {
-                        if !local.mutable {
-                            return Err(name
-                                .span
-                                .issue(
-                                    Code::MUTATION,
-                                    format!("cannot assign to immutable binding '{}'", name.text),
-                                )
-                                .note(local.declared, "immutable binding declared here"));
-                        }
-                        (local.slot, self.expect(value, self.locals[local.slot])?)
-                    } else {
-                        let rhs = self.value(value)?;
-                        let Value(ty) = rhs.ty else {
-                            return Err(span.issue(Code::TYPE, "binding requires a value"));
-                        };
-                        (self.declare(name, ty, *mutable)?, rhs)
-                    };
-                    (Value(Unit), Kind::Set(slot, Box::new(rhs)))
-                }
-                A::Binary { op, left, right } => {
-                    let left = self.value(left)?;
-                    let (operand, output) = match op {
-                        Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
-                        Op::Less | Op::Greater | Op::Equal => (Int, Value(Bool)),
-                        Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int)),
-                    };
-                    if left.ty != Value(operand) {
+        let (ty, kind) = match &source.kind {
+            A::Int(n) => (Value(Int), Kind::Int(*n)),
+            A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
+            A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
+            A::Unit => (Value(Unit), Kind::Unit),
+            A::Name(name) => {
+                let Some(local) = self.lookup(name) else {
+                    if self.signatures.contains_key(name.text.as_str()) {
                         return Err(span.issue(
                             Code::TYPE,
-                            format!("expected {operand:?} operand, found {}", left.ty),
+                            format!("function '{}' requires parentheses", name.text),
                         ));
                     }
-                    let right = self.expect(right, operand)?;
-                    (output, Kind::Binary(*op, Box::new(left), Box::new(right)))
-                }
-                A::Call { marker, name, args } => {
-                    let Some(sig) = self.signatures.get(name.text.as_str()) else {
+                    return Err(
+                        span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text))
+                    );
+                };
+                (Value(self.locals[local.slot]), Kind::Get(local.slot))
+            }
+            A::Assign {
+                mutable,
+                name,
+                value,
+            } => {
+                let (slot, rhs) = if !mutable && let Some(local) = self.lookup(name) {
+                    if !local.mutable {
                         return Err(name
                             .span
-                            .issue(Code::UNKNOWN, format!("unknown function '{}'", name.text)));
+                            .issue(
+                                Code::MUTATION,
+                                format!("cannot assign to immutable binding '{}'", name.text),
+                            )
+                            .note(local.declared, "immutable binding declared here"));
+                    }
+                    (local.slot, self.expect(value, self.locals[local.slot])?)
+                } else {
+                    let rhs = self.value(value)?;
+                    let Value(ty) = rhs.ty else {
+                        return Err(span.issue(Code::TYPE, "binding requires a value"));
                     };
-                    if args.len() != sig.params.len() {
-                        return Err(name.span.issue(
-                            Code::ARITY,
-                            format!(
-                                "'{}' expects {} argument(s), found {}",
-                                name.text,
-                                sig.params.len(),
-                                args.len()
-                            ),
-                        ));
+                    (self.declare(name, ty, *mutable)?, rhs)
+                };
+                (Value(Unit), Kind::Set(slot, Box::new(rhs)))
+            }
+            A::Binary { op, left, right } => {
+                let left = self.value(left)?;
+                let (operand, output) = match op {
+                    Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
+                    Op::Less | Op::Greater | Op::Equal => (Int, Value(Bool)),
+                    Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int)),
+                };
+                if left.ty != Value(operand) {
+                    return Err(span.issue(
+                        Code::TYPE,
+                        format!("expected {operand:?} operand, found {}", left.ty),
+                    ));
+                }
+                let right = self.expect(right, operand)?;
+                (output, Kind::Binary(*op, Box::new(left), Box::new(right)))
+            }
+            A::Call { marker, name, args } => return self.call(name, *marker, args),
+            A::Try(inner) => {
+                let (expr, ty) = self.fallible(inner, span, "try")?;
+                self.propagate(span)?;
+                (Value(ty), Kind::Try(Box::new(expr)))
+            }
+            A::Fail => {
+                self.propagate(span)?;
+                (Never, Kind::Fail)
+            }
+            A::Loop {
+                control,
+                body,
+                otherwise,
+            } => {
+                return self.loop_expr(span, control, body, otherwise);
+            }
+            A::Break(value) => {
+                let value = value
+                    .as_ref()
+                    .map(|v| self.value(v).map(Box::new))
+                    .transpose()?;
+                let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
+                let Some(exit) = self.loops.last_mut() else {
+                    return Err(span.issue(Code::CONTROL, "break outside a loop"));
+                };
+                if let Some((previous, at)) = *exit {
+                    if ty != previous {
+                        return Err(span
+                            .issue(
+                                Code::TYPE,
+                                format!("incompatible break results: {previous} and {ty}"),
+                            )
+                            .note(at, "first break here"));
                     }
-                    match (sig.console, marker) {
-                        (true, None) => {
-                            return Err(name
-                                .span
-                                .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
-                                .with(json!({"requiredEffects":["Console"]})));
-                        }
-                        (false, Some(at)) => {
-                            return Err(at.issue(
-                                Code::PURE,
-                                format!("pure call to '{}' cannot use do", name.text),
-                            ));
-                        }
-                        (true, _) if !self.console => {
-                            return Err(name.span.issue(Code::EFFECT, format!(
-                            "call to '{}' requires 'uses Console' on the enclosing function",
-                            name.text
-                        )));
-                        }
-                        _ => {}
-                    }
-                    let args = args
-                        .iter()
-                        .zip(&sig.params)
-                        .map(|(arg, t)| self.expect(arg, *t))
-                        .collect::<Result<_>>()?;
-                    (sig.result, Kind::Call(sig.target, args))
+                } else {
+                    *exit = Some((ty, span));
                 }
-                A::Try(inner) => {
-                    let (expr, ty) = self.fallible(inner, span, "try")?;
-                    self.propagate(span)?;
-                    (Value(ty), Kind::Try(Box::new(expr)))
+                (Never, Kind::Break(value))
+            }
+            A::Continue => {
+                if self.loops.is_empty() {
+                    return Err(span.issue(Code::CONTROL, "continue outside a loop"));
                 }
-                A::Fail => {
-                    self.propagate(span)?;
-                    (Never, Kind::Fail)
-                }
-                A::Loop {
-                    control,
-                    body,
-                    otherwise,
-                } => {
-                    return self.loop_expr(span, control, body, otherwise);
-                }
-                A::Break(value) => {
-                    let value = value
-                        .as_ref()
-                        .map(|v| self.value(v).map(Box::new))
-                        .transpose()?;
-                    let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
-                    let Some(exit) = self.loops.last_mut() else {
-                        return Err(span.issue(Code::CONTROL, "break outside a loop"));
-                    };
-                    if let Some((previous, at)) = *exit {
-                        if ty != previous {
-                            return Err(span
-                                .issue(
-                                    Code::TYPE,
-                                    format!("incompatible break results: {previous} and {ty}"),
-                                )
-                                .note(at, "first break here"));
-                        }
-                    } else {
-                        *exit = Some((ty, span));
-                    }
-                    (Never, Kind::Break(value))
-                }
-                A::Continue => {
-                    if self.loops.is_empty() {
-                        return Err(span.issue(Code::CONTROL, "continue outside a loop"));
-                    }
-                    (Never, Kind::Continue)
-                }
-                A::If {
-                    condition,
-                    then,
-                    otherwise,
-                } => {
-                    let condition = Box::new(self.expect(condition, Bool)?);
-                    let yes = self.block(then)?;
-                    let no = self.block(otherwise)?;
-                    let ty = join(span, (then, &yes), (otherwise, &no))?;
-                    (
-                        ty,
-                        Kind::If {
-                            condition,
-                            then: yes,
-                            otherwise: no,
-                        },
-                    )
-                }
-                A::Match {
-                    value,
-                    binding,
-                    ok,
-                    err,
-                } => {
-                    let (expr, success) = self.fallible(value, span, "match")?;
-                    self.scopes.push(HashMap::new());
-                    let slot = binding
-                        .as_ref()
-                        .map(|name| self.declare(name, success, false))
-                        .transpose()?;
-                    let yes = self.block(ok)?;
-                    self.scopes.pop();
-                    let no = self.block(err)?;
-                    let ty = join(span, (ok, &yes), (err, &no))?;
-                    (
-                        ty,
-                        Kind::Match {
-                            value: Box::new(expr),
-                            slot,
-                            ok: yes,
-                            err: no,
-                        },
-                    )
-                }
-            };
+                (Never, Kind::Continue)
+            }
+            A::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let condition = Box::new(self.expect(condition, Bool)?);
+                let yes = self.block(then)?;
+                let no = self.block(otherwise)?;
+                let ty = join(span, (then, &yes), (otherwise, &no))?;
+                (
+                    ty,
+                    Kind::If {
+                        condition,
+                        then: yes,
+                        otherwise: no,
+                    },
+                )
+            }
+            A::Match {
+                value,
+                binding,
+                ok,
+                err,
+            } => {
+                let (expr, success) = self.fallible(value, span, "match")?;
+                self.scopes.push(HashMap::new());
+                let slot = binding
+                    .as_ref()
+                    .map(|name| self.declare(name, success, false))
+                    .transpose()?;
+                let yes = self.block(ok)?;
+                self.scopes.pop();
+                let no = self.block(err)?;
+                let ty = join(span, (ok, &yes), (err, &no))?;
+                (
+                    ty,
+                    Kind::Match {
+                        value: Box::new(expr),
+                        slot,
+                        ok: yes,
+                        err: no,
+                    },
+                )
+            }
+        };
         Ok(Expr { ty, kind })
     }
 }

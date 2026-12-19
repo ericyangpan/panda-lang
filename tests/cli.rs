@@ -296,3 +296,38 @@ else
     );
     both_hosts("fn visit(items: Array[Int])\n  for i in items\n    ()", "");
 }
+
+#[test]
+fn mutable_parameters_commit_together_only_on_success() {
+    both_hosts(
+        "fn swap(mut a: Int, mut b: Int)
+  previous = a
+  a = b
+  b = previous
+
+fn change(mut a: Int, mut b: Bool, n: Int) -> Int
+  fails Overflow
+  a = 5
+  b = false
+  try (n + 1)
+
+mut x = 10
+mut y = 20
+mut ready = true
+swap(mut x, mut y)
+do print(x)
+do print(y)
+match change(mut x, mut ready, Int.max)
+  Ok(_) -> do print(-1)
+  Err(_) -> do print(x)
+if ready
+  do print(1)
+match change(mut x, mut ready, 3)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(-2)
+do print(x)
+if ready == false
+  do print(0)",
+        "20\n10\n20\n1\n4\n5\n0\n",
+    );
+}
