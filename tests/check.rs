@@ -148,3 +148,25 @@ fn a_failing_path_does_not_constrain_the_success_type() {
     check(source).unwrap();
     check("fn f() -> Int\n  fails Overflow\n  fail Overflow").unwrap();
 }
+
+#[test]
+fn loop_exits_are_typed_and_scoped() {
+    for (source, reason) in [
+        ("break", "outside a loop"),
+        ("continue", "outside a loop"),
+        ("loop\n  break\nelse\n  ()", "no natural exit"),
+        ("while true\n  break 1", "requires an else"),
+        ("for i in [1]\n  break i\nelse\n  true", "incompatible loop"),
+        (
+            "loop\n  if true\n    break true\n  break 4",
+            "incompatible break",
+        ),
+        ("for i in []\n  ()\nelse\n  do print(i)", "unknown binding"),
+        ("for i in [1]\n  i = 2", "immutable binding"),
+        ("for i in 1\n  ()", "expected Array"),
+        ("a = [1, true]", "integer literals"),
+        ("while false\n  continue\n  do print(1)", "unreachable"),
+    ] {
+        rejected(source, reason);
+    }
+}

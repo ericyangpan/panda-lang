@@ -54,15 +54,19 @@ pub enum Target {
 pub enum Kind {
     Int(i64),
     Bool(bool),
+    Array(Vec<i64>),
     Unit,
     Get(usize),
     Set(usize, Box<Expr>),
     Binary(Op, Box<Expr>, Box<Expr>),
     Call(Target, Vec<Expr>),
-    While {
-        condition: Box<Expr>,
+    Loop {
+        control: Loop,
         body: Block,
+        otherwise: Block,
     },
+    Break(Option<Box<Expr>>),
+    Continue,
     If {
         condition: Box<Expr>,
         then: Block,
@@ -76,4 +80,11 @@ pub enum Kind {
         ok: Block,
         err: Block,
     },
+}
+
+#[derive(Debug)]
+pub enum Loop {
+    Forever,
+    While(Box<Expr>),
+    For(usize, Box<Expr>),
 }

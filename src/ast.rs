@@ -20,6 +20,7 @@ pub struct Function {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
+    ArrayInt,
     Int,
     Bool,
     Unit,
@@ -43,6 +44,7 @@ pub struct Expr {
 pub enum Kind {
     Int(i64),
     Bool(bool),
+    Array(Vec<i64>),
     Unit,
     Name(Name),
     Call {
@@ -62,10 +64,13 @@ pub enum Kind {
         name: Name,
         value: Box<Expr>,
     },
-    While {
-        condition: Box<Expr>,
+    Loop {
+        control: Loop,
         body: Block,
+        otherwise: Block,
     },
+    Break(Option<Box<Expr>>),
+    Continue,
     If {
         condition: Box<Expr>,
         then: Block,
@@ -87,4 +92,11 @@ pub enum Op {
     Less,
     Greater,
     Equal,
+}
+
+#[derive(Debug)]
+pub enum Loop {
+    Forever,
+    While(Box<Expr>),
+    For(Name, Box<Expr>),
 }

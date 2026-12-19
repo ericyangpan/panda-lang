@@ -69,6 +69,12 @@ impl<'s> Parser<'s> {
                 | "if"
                 | "else"
                 | "while"
+                | "for"
+                | "loop"
+                | "break"
+                | "continue"
+                | "in"
+                | "Array"
                 | "match"
                 | "do"
                 | "try"
@@ -96,15 +102,20 @@ impl<'s> Parser<'s> {
     }
 
     fn ty(&mut self) -> Result<Type> {
+        if self.eat(Word("Array")).is_some() {
+            self.expect(Symbol("["))?;
+            self.expect(Word("Int"))?;
+            self.expect(Symbol("]"))?;
+            return Ok(Type::ArrayInt);
+        }
         let ty = match self.peek() {
             Word("Int") => Type::Int,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
             other => {
-                return Err(self
-                    .current()
-                    .span
-                    .error(format!("expected Int, Bool or Unit, found {other}")));
+                return Err(self.current().span.error(format!(
+                    "expected Int, Bool, Unit or Array[Int], found {other}"
+                )));
             }
         };
         self.pos += 1;
@@ -174,12 +185,23 @@ impl<'s> Parser<'s> {
 
     fn line(&mut self) -> Result<Expr> {
         let span = self.current().span;
-        if self.eat(Word("while")).is_some() {
-            let condition = Box::new(self.expr(0, 0)?);
-            let body = self.suite()?;
+        if self.eat(Word("break")).is_some() {
+            let value = if self.peek() == Newline {
+                None
+            } else {
+                Some(Box::new(self.expr(0, 0)?))
+            };
+            self.expect(Newline)?;
             return Ok(Expr {
                 span,
-                kind: Kind::While { condition, body },
+                kind: Kind::Break(value),
+            });
+        }
+        if self.eat(Word("continue")).is_some() {
+            self.expect(Newline)?;
+            return Ok(Expr {
+                span,
+                kind: Kind::Continue,
             });
         }
         if self.eat(Word("fail")).is_some() {
@@ -247,6 +269,36 @@ impl<'s> Parser<'s> {
 
     // A block expression consumes its own final newline and dedent.
     fn value(&mut self) -> Result<Expr> {
+        if matches!(self.peek(), Word("loop" | "while" | "for")) {
+            let span = self.current().span;
+            let control = if self.eat(Word("loop")).is_some() {
+                Loop::Forever
+            } else if self.eat(Word("while")).is_some() {
+                Loop::While(Box::new(self.expr(0, 0)?))
+            } else {
+                self.expect(Word("for"))?;
+                let name = self.name()?;
+                self.expect(Word("in"))?;
+                Loop::For(name, Box::new(self.expr(0, 0)?))
+            };
+            let body = self.suite()?;
+            let otherwise = if let Some(at) = self.eat(Word("else")) {
+                if matches!(control, Loop::Forever) {
+                    return Err(at.issue(crate::Code::CONTROL, "loop has no natural exit for else"));
+                }
+                self.suite()?
+            } else {
+                vec![]
+            };
+            return Ok(Expr {
+                span,
+                kind: Kind::Loop {
+                    control,
+                    body,
+                    otherwise,
+                },
+            });
+        }
         if let Some(span) = self.eat(Word("if")) {
             let condition = Box::new(self.expr(0, 0)?);
             let then = self.suite()?;
@@ -392,6 +444,26 @@ impl<'s> Parser<'s> {
                 };
                 self.pos += 1;
                 Kind::Int(n)
+            }
+            Symbol("[") => {
+                self.pos += 1;
+                let mut values = Vec::new();
+                if self.peek() != Symbol("]") {
+                    loop {
+                        let item = self.expr(0, depth)?;
+                        let Kind::Int(n) = item.kind else {
+                            return Err(item
+                                .span
+                                .issue(crate::Code::TYPE, "Array[Int] requires integer literals"));
+                        };
+                        values.push(n);
+                        if self.eat(Symbol(",")).is_none() {
+                            break;
+                        }
+                    }
+                }
+                self.expect(Symbol("]"))?;
+                Kind::Array(values)
             }
             Number(_) => return self.number(None),
             Symbol("-") => {

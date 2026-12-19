@@ -137,6 +137,7 @@ struct Checker<'a> {
     console: bool,
     locals: Vec<Type>,
     scopes: Vec<HashMap<String, Local>>,
+    loops: Vec<Option<(Ty, Span)>>,
 }
 
 impl<'a> Checker<'a> {
@@ -147,6 +148,7 @@ impl<'a> Checker<'a> {
             console,
             locals: vec![],
             scopes: vec![HashMap::new()],
+            loops: vec![],
         }
     }
 
@@ -187,7 +189,7 @@ impl<'a> Checker<'a> {
             if tail(&body) == Never {
                 return Err(line
                     .span
-                    .issue(Code::CONTROL, "unreachable after unconditional failure"));
+                    .issue(Code::CONTROL, "unreachable after unconditional exit"));
             }
             body.push(self.value(line)?);
         }
@@ -237,12 +239,74 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
+    fn loop_expr(
+        &mut self,
+        span: Span,
+        control: &ast::Loop,
+        body: &ast::Block,
+        otherwise: &ast::Block,
+    ) -> Result<Expr> {
+        self.scopes.push(HashMap::new());
+        let control = match control {
+            ast::Loop::Forever => ir::Loop::Forever,
+            ast::Loop::While(test) => ir::Loop::While(Box::new(self.expect(test, Bool)?)),
+            ast::Loop::For(name, source) => {
+                let array = self.expect(source, ArrayInt)?;
+                let slot = self.declare(name, Int, false)?;
+                ir::Loop::For(slot, Box::new(array))
+            }
+        };
+        self.loops.push(None);
+        let body = self.block(body)?;
+        let exit = self.loops.pop().unwrap();
+        self.scopes.pop();
+        let fallback = self.block(otherwise)?;
+        let natural = if matches!(control, ir::Loop::Forever) {
+            Never
+        } else {
+            tail(&fallback)
+        };
+        let ty = if let Some((ty, at)) = exit {
+            if ty != natural && natural != Never {
+                if otherwise.is_empty() {
+                    return Err(at
+                        .issue(
+                            Code::CONTROL,
+                            "break with a value requires an else branch for natural completion",
+                        )
+                        .note(span, "loop starts here"));
+                }
+                return Err(otherwise
+                    .last()
+                    .unwrap()
+                    .span
+                    .issue(
+                        Code::TYPE,
+                        format!("incompatible loop results: {ty} and {natural}"),
+                    )
+                    .note(at, "break result here"));
+            }
+            ty
+        } else {
+            natural
+        };
+        Ok(Expr {
+            ty,
+            kind: Kind::Loop {
+                control,
+                body,
+                otherwise: fallback,
+            },
+        })
+    }
+
     fn expr(&mut self, source: &ast::Expr) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
         let (ty, kind) =
             match &source.kind {
                 A::Int(n) => (Value(Int), Kind::Int(*n)),
+                A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
                 A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
                 A::Unit => (Value(Unit), Kind::Unit),
                 A::Name(name) => {
@@ -354,15 +418,41 @@ impl<'a> Checker<'a> {
                     self.propagate(span)?;
                     (Never, Kind::Fail)
                 }
-                A::While { condition, body } => {
-                    let condition = Box::new(self.expect(condition, Bool)?);
-                    (
-                        Value(Unit),
-                        Kind::While {
-                            condition,
-                            body: self.block(body)?,
-                        },
-                    )
+                A::Loop {
+                    control,
+                    body,
+                    otherwise,
+                } => {
+                    return self.loop_expr(span, control, body, otherwise);
+                }
+                A::Break(value) => {
+                    let value = value
+                        .as_ref()
+                        .map(|v| self.value(v).map(Box::new))
+                        .transpose()?;
+                    let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
+                    let Some(exit) = self.loops.last_mut() else {
+                        return Err(span.issue(Code::CONTROL, "break outside a loop"));
+                    };
+                    if let Some((previous, at)) = *exit {
+                        if ty != previous {
+                            return Err(span
+                                .issue(
+                                    Code::TYPE,
+                                    format!("incompatible break results: {previous} and {ty}"),
+                                )
+                                .note(at, "first break here"));
+                        }
+                    } else {
+                        *exit = Some((ty, span));
+                    }
+                    (Never, Kind::Break(value))
+                }
+                A::Continue => {
+                    if self.loops.is_empty() {
+                        return Err(span.issue(Code::CONTROL, "continue outside a loop"));
+                    }
+                    (Never, Kind::Continue)
                 }
                 A::If {
                     condition,

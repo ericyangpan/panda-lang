@@ -105,7 +105,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                     chars.next_if(|(_, c)| *c == '?');
                     Word(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
-                '(' | ')' | ',' | ':' | '+' | '-' | '*' | '<' | '>' | '=' | '.' => {
+                '(' | ')' | '[' | ']' | ',' | ':' | '+' | '-' | '*' | '<' | '>' | '=' | '.' => {
                     chars
                         .next_if(|(_, c)| matches!((ch, *c), ('-', '>') | ('-', '=') | ('=', '=')));
                     Symbol(&code[i..chars.peek().map_or(code.len(), |p| p.0)])

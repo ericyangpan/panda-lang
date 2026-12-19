@@ -6,8 +6,9 @@ use crate::{
     ir::{self, Expr, Kind, Target, Ty},
 };
 use wasm_encoder::{
-    BlockType, CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
-    ImportSection, InstructionSink, Module, TypeSection, ValType,
+    BlockType, CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection,
+    Function, FunctionSection, ImportSection, InstructionSink, MemArg, MemorySection, MemoryType,
+    Module, TypeSection, ValType,
     ValType::{I32, I64},
 };
 
@@ -21,7 +22,7 @@ const FIRST_USER: u32 = 4;
 fn scalar(ty: Type) -> Option<ValType> {
     match ty {
         Type::Int => Some(I64),
-        Type::Bool => Some(I32),
+        Type::Bool | Type::ArrayInt => Some(I32),
         Type::Unit => None,
     }
 }
@@ -35,6 +36,7 @@ fn block_type(ty: Ty) -> BlockType {
 }
 
 pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
+    let mut data = Vec::new();
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
     let mut funcs = FunctionSection::new();
@@ -63,15 +65,28 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
             .collect();
         funcs.function(types.len());
         types.ty().function(params, results);
-        code.function(&function(f));
+        code.function(&function(f, &mut data));
     }
     let mut module = Module::new();
-    module
-        .section(&types)
-        .section(&imports)
-        .section(&funcs)
-        .section(&exports)
-        .section(&code);
+    module.section(&types).section(&imports).section(&funcs);
+    if !data.is_empty() {
+        let pages = (data.len() as u64).div_ceil(65536);
+        let mut memories = MemorySection::new();
+        memories.memory(MemoryType {
+            minimum: pages,
+            maximum: Some(pages),
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        module.section(&memories);
+    }
+    module.section(&exports).section(&code);
+    if !data.is_empty() {
+        let mut section = DataSection::new();
+        section.active(0, &ConstExpr::i32_const(0), data);
+        module.section(&section);
+    }
     module.finish()
 }
 
@@ -122,7 +137,7 @@ fn arithmetic(op: Op) -> Function {
     f
 }
 
-fn function(f: &ir::Function) -> Function {
+fn function(f: &ir::Function, data: &mut Vec<u8>) -> Function {
     // Unit takes no Wasm slot, including when passed to a function.
     let mut next = 0;
     let slots = f
@@ -136,19 +151,24 @@ fn function(f: &ir::Function) -> Function {
             })
         })
         .collect();
-    let locals = f.locals[f.params..].iter().copied().filter_map(scalar);
-    let mut wasm = Function::new_with_locals_types(locals.chain([I32]));
+    let mut bytes = vec![];
     let mut body = Body {
-        w: wasm.instructions(),
+        w: InstructionSink::new(&mut bytes),
         slots,
         status: next,
         result: f.result,
+        data,
+        temps: vec![I32],
+        depth: 0,
     };
     body.block(&f.body, f.result != Type::Unit);
     if f.fails {
         body.w.i32_const(0);
     }
     body.w.end();
+    let locals = f.locals[f.params..].iter().copied().filter_map(scalar);
+    let mut wasm = Function::new_with_locals_types(locals.chain(body.temps));
+    wasm.raw(bytes);
     wasm
 }
 
@@ -157,14 +177,24 @@ struct Body<'a> {
     slots: Vec<Option<u32>>,
     status: u32,
     result: Type,
+    data: &'a mut Vec<u8>,
+    temps: Vec<ValType>,
+    // Number of Wasm labels above the innermost Panda loop header.
+    depth: u32,
 }
 
 impl Body<'_> {
+    fn temp(&mut self, ty: ValType) -> u32 {
+        let slot = self.status + self.temps.len() as u32;
+        self.temps.push(ty);
+        slot
+    }
+
     fn block(&mut self, block: &ir::Block, keep_tail: bool) {
         for (i, expr) in block.iter().enumerate() {
             self.expr(expr);
             let discard = !keep_tail || i + 1 < block.len();
-            if discard && matches!(expr.ty, Ty::Value(Type::Bool | Type::Int)) {
+            if discard && matches!(expr.ty, Ty::Value(Type::Bool | Type::Int | Type::ArrayInt)) {
                 self.w.drop();
             }
         }
@@ -177,7 +207,7 @@ impl Body<'_> {
             Type::Int => {
                 self.w.i64_const(0);
             }
-            Type::Bool => {
+            Type::Bool | Type::ArrayInt => {
                 self.w.i32_const(0);
             }
             Type::Unit => {}
@@ -186,13 +216,72 @@ impl Body<'_> {
     }
 
     fn branch(&mut self, ty: Ty, yes: &ir::Block, no: &ir::Block) {
+        self.depth += 1;
         self.w.if_(block_type(ty));
         self.block(yes, true);
         self.w.else_();
         self.block(no, true);
         self.w.end();
+        self.depth -= 1;
         if ty == Ty::Never {
             // Wasm validation resumes at the end of an if even if both arms return.
+            self.w.unreachable();
+        }
+    }
+
+    fn repeat(&mut self, ty: Ty, control: &ir::Loop, body: &ir::Block, otherwise: &ir::Block) {
+        const LOAD: MemArg = MemArg {
+            offset: 0,
+            align: 2,
+            target: wasm_encoder::MemArgTarget::Memory(0),
+            ordering: None,
+        };
+        let outer = self.depth;
+        // Evaluate the iterable exactly once. Its private data segment contains
+        // a u32 length and packed signed 64-bit elements.
+        let cursor = if let ir::Loop::For(_, array) = control {
+            // An uncalled function can still contain loads without any literal.
+            if self.data.is_empty() {
+                self.data.extend(0u32.to_le_bytes());
+            }
+            let ptr = self.temp(I32);
+            let end = self.temp(I32);
+            self.expr(array);
+            self.w.local_tee(ptr).i32_load(LOAD).i32_const(8).i32_mul();
+            self.w.local_get(ptr).i32_const(4).i32_add().local_tee(ptr);
+            self.w.i32_add().local_set(end);
+            Some((ptr, end))
+        } else {
+            None
+        };
+
+        self.w.block(block_type(ty)).loop_(BlockType::Empty);
+        if !matches!(control, ir::Loop::Forever) {
+            if let ir::Loop::While(condition) = control {
+                self.expr(condition);
+                self.w.i32_eqz();
+            } else if let Some((ptr, end)) = cursor {
+                self.w.local_get(ptr).local_get(end).i32_eq();
+            }
+            self.w.if_(BlockType::Empty);
+            // Natural completion handles break/continue in the *outer* scope.
+            self.depth = outer + 3;
+            self.block(otherwise, true);
+            self.w.br(2).end();
+        }
+        if let (ir::Loop::For(slot, _), Some((ptr, _))) = (control, cursor) {
+            self.w
+                .local_get(ptr)
+                .i64_load(LOAD)
+                .local_set(self.slots[*slot].unwrap());
+            // Advance before body evaluation so continue always makes progress.
+            self.w.local_get(ptr).i32_const(8).i32_add().local_set(ptr);
+        }
+        self.depth = 0;
+        self.block(body, false);
+        self.w.br(0).end().unreachable().end();
+        self.depth = outer;
+        if ty == Ty::Never {
             self.w.unreachable();
         }
     }
@@ -239,12 +328,26 @@ impl Body<'_> {
                     Target::Function(i) => FIRST_USER + *i as u32,
                 });
             }
-            Kind::While { condition, body } => {
-                self.w.block(BlockType::Empty).loop_(BlockType::Empty);
-                self.expr(condition);
-                self.w.i32_eqz().br_if(1);
-                self.block(body, false);
-                self.w.br(0).end().end();
+            Kind::Array(elements) => {
+                self.w.i32_const(self.data.len() as i32);
+                self.data.extend((elements.len() as u32).to_le_bytes());
+                for n in elements {
+                    self.data.extend(n.to_le_bytes());
+                }
+            }
+            Kind::Loop {
+                control,
+                body,
+                otherwise,
+            } => self.repeat(e.ty, control, body, otherwise),
+            Kind::Break(value) => {
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+                self.w.br(self.depth + 1);
+            }
+            Kind::Continue => {
+                self.w.br(self.depth);
             }
             Kind::If {
                 condition,

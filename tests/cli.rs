@@ -239,3 +239,60 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     fs::write(&file, "do print(7)").unwrap();
     assert_eq!(check(true), json!([]));
 }
+
+#[test]
+fn first_positive_and_loop_results() {
+    both_hosts(
+        include_str!("../examples/design/first-positive.panda"),
+        "4\n7\n7\n",
+    );
+    both_hosts(
+        "fn first(values: Array[Int]) -> Int
+  for x in values
+    if x < 0
+      continue
+    y = loop
+      if x == 0
+        break 7
+      break x
+    break y
+  else
+    -9
+
+do print(first([-2, 0, 9]))
+do print(first([-2, 4]))
+do print(first([]))
+x = while false
+  break 0
+else
+  123
+do print(x)
+y = loop
+  for n in []
+    break
+  else
+    break 42
+do print(y)",
+        "7\n4\n-9\n123\n42\n",
+    );
+}
+
+#[test]
+fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
+    both_hosts(
+        "mut items = [1, 2]
+for x in items
+  items = []
+  for y in [-1, 0, 1]
+    if y == 0
+      continue
+    do print(x)
+    do print(y)
+for x in items
+  do print(99)
+else
+  do print(0)",
+        "1\n-1\n1\n1\n2\n-1\n2\n1\n0\n",
+    );
+    both_hosts("fn visit(items: Array[Int])\n  for i in items\n    ()", "");
+}
