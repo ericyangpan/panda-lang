@@ -8,6 +8,7 @@ mod effects;
 mod host;
 pub mod ir;
 mod lexer;
+mod ownership;
 mod parser;
 mod records;
 mod wasm;
@@ -18,7 +19,9 @@ pub use parser::parse;
 
 /// Resolve all signatures, then check every body and the script without executing it.
 pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
-    check::lower(&parse(source)?)
+    let module = check::lower(&parse(source)?)?;
+    ownership::validate(&module)?;
+    Ok(module)
 }
 
 /// Compile a single UTF-8 source file and validate the resulting module.

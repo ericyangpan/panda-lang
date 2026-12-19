@@ -4,7 +4,7 @@ use crate::{
 };
 use crate::{
     Span,
-    ast::{self, Name, Op},
+    ast::{self, Access, Name, Op},
     diagnostic::Result,
     ir::{self, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
     records::Types,
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 
 struct Signature {
     target: Target,
-    params: Vec<(Type, bool)>,
+    params: Vec<(Type, Access)>,
     result: Type,
     failures: Option<usize>,
     success: Type,
@@ -28,10 +28,10 @@ impl Signature {
         // includes successful write-backs and the optional failure tag.
         let mut inputs = 0;
         let mut outputs = types.width(self.result);
-        for &(ty, mutable) in &self.params {
+        for &(ty, access) in &self.params {
             let width = types.width(ty);
             inputs += width;
-            if mutable {
+            if access == Access::Mut {
                 outputs += width;
             }
         }
@@ -66,7 +66,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         "print".into(),
         Signature {
             target: Target::Print,
-            params: vec![(Int, false)],
+            params: vec![(Int, Access::Value)],
             result: Unit,
             success: Unit,
             failures: None,
@@ -86,7 +86,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                 params: record
                     .fields
                     .iter()
-                    .map(|field| (field.ty, false))
+                    .map(|field| (field.ty, Access::Value))
                     .collect(),
                 result: Record(index),
                 success: Record(index),
@@ -110,7 +110,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             params: f
                 .params
                 .iter()
-                .map(|p| Ok((types.signature_type(&p.ty)?, p.mutable)))
+                .map(|p| Ok((types.signature_type(&p.ty)?, p.access)))
                 .collect::<Result<_>>()?,
             failures,
             success: result,
@@ -141,8 +141,8 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
-            let slot = checker.declare(&param.name, ty, param.mutable)?;
-            if param.mutable {
+            let slot = checker.declare(&param.name, ty, param.access == Access::Mut)?;
+            if param.access == Access::Mut {
                 mutable_params.push(slot);
             }
         }
@@ -171,7 +171,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         }
         functions.push(ir::Function {
             locals: checker.locals,
-            params: f.params.len(),
+            params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
             result,
             fails: !failures.is_empty(),
@@ -187,7 +187,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     entry.finish()?;
     let script = ir::Function {
         locals: entry.locals,
-        params: 0,
+        params: vec![],
         mutable_params: vec![],
         result: Unit,
         fails: false,
@@ -524,6 +524,7 @@ impl<'a> Checker<'a> {
                 .with(json!({"missingCases":names})));
         };
         Ok(Expr {
+            span,
             ty: result,
             kind: Kind::Switch {
                 value: Box::new(value),
@@ -592,6 +593,7 @@ impl<'a> Checker<'a> {
             natural
         };
         Ok(Expr {
+            span,
             ty,
             kind: Kind::Loop {
                 control,
@@ -724,7 +726,17 @@ impl<'a> Checker<'a> {
             }
             return Err(issue);
         }
-        for (arg, &(ty, mutable)) in args.iter().zip(params) {
+        for (arg, &(ty, access)) in args.iter().zip(params) {
+            let mutable = access == Access::Mut;
+            let taking = matches!(arg.value.kind, ast::Kind::Take(_));
+            if taking != (access == Access::Take) {
+                let message = if taking {
+                    "unexpected take on a non-consuming argument"
+                } else {
+                    "consuming argument requires take"
+                };
+                return Err(arg.value.span.issue(Code::TAKE, message));
+            }
             if mutable != arg.marker.is_some() {
                 let msg = if mutable {
                     "mutable argument requires mut"
@@ -748,6 +760,7 @@ impl<'a> Checker<'a> {
             .map(|(slot, _)| slot)
             .collect();
         Ok(Expr {
+            span: site,
             ty: Value(sig.result),
             kind: Kind::Call {
                 target: sig.target,
@@ -761,6 +774,7 @@ impl<'a> Checker<'a> {
         let span = name.span;
         if let Some(&(id, tag)) = self.types.variants.get(&name.text) {
             return Ok(Expr {
+                span,
                 ty: Value(Enum(id)),
                 kind: Kind::Tag(tag),
             });
@@ -777,6 +791,7 @@ impl<'a> Checker<'a> {
         self.pending.remove(&local.slot);
         let ty = self.locals[local.slot];
         Ok(Expr::new(
+            span,
             Value(ty),
             Kind::Get(Place {
                 slot: local.slot,
@@ -811,7 +826,7 @@ impl<'a> Checker<'a> {
                 Kind::Field(Box::new(receiver), field.offset)
             }
         };
-        Ok(Expr::new(Value(field.ty), kind))
+        Ok(Expr::new(name.span, Value(field.ty), kind))
     }
 
     fn assign(
@@ -845,7 +860,11 @@ impl<'a> Checker<'a> {
             let place = self.writable(&lhs, target.span)?;
             (place, self.expect(value, place.ty)?)
         };
-        Ok(Expr::new(Value(Unit), Kind::Set(place, Box::new(rhs))))
+        Ok(Expr::new(
+            span,
+            Value(Unit),
+            Kind::Set(place, Box::new(rhs)),
+        ))
     }
 
     fn binary(&mut self, span: Span, op: Op, left: &ast::Expr, right: &ast::Expr) -> Result<Expr> {
@@ -868,15 +887,40 @@ impl<'a> Checker<'a> {
         }
         let right = self.expect(right, operand)?;
         Ok(Expr::new(
+            span,
             output,
             Kind::Binary(op, Box::new(left), Box::new(right)),
         ))
     }
 
+    fn take(&mut self, span: Span, inner: &ast::Expr) -> Result<Expr> {
+        if !matches!(inner.kind, ast::Kind::Name(_)) {
+            return Err(inner
+                .span
+                .issue(Code::TAKE, "take requires a whole binding"));
+        }
+        let expr = self.expr(inner)?;
+        let Kind::Get(place) = expr.kind else {
+            return Err(inner
+                .span
+                .issue(Code::TAKE, "take requires a local binding"));
+        };
+        if let Some((_, first)) = self
+            .active_writes
+            .iter()
+            .find(|(p, _)| p.slot == place.slot)
+        {
+            return Err(span
+                .issue(Code::BORROW, "cannot move a borrowed argument")
+                .note(*first, "mutable argument here"));
+        }
+        Ok(Expr::new(span, expr.ty, Kind::Move(place)))
+    }
+
     fn try_expr(&mut self, span: Span, inner: &ast::Expr) -> Result<Expr> {
         let (expr, ty, set) = self.fallible(inner, span, "try")?;
         self.propagate(span, &self.types.error_sets[set])?;
-        Ok(Expr::new(Value(ty), Kind::Try(Box::new(expr))))
+        Ok(Expr::new(span, Value(ty), Kind::Try(Box::new(expr))))
     }
 
     fn fail(&mut self, span: Span, error: &ast::Expr) -> Result<Expr> {
@@ -890,7 +934,7 @@ impl<'a> Checker<'a> {
                     .issue(Code::TYPE, "fail requires an error enum value"));
             }
         }
-        Ok(Expr::new(Never, Kind::Fail(Box::new(value))))
+        Ok(Expr::new(span, Never, Kind::Fail(Box::new(value))))
     }
 
     fn break_expr(&mut self, span: Span, value: Option<&ast::Expr>) -> Result<Expr> {
@@ -915,7 +959,7 @@ impl<'a> Checker<'a> {
         } else {
             *exit = Some((ty, span));
         }
-        Ok(Expr::new(Never, Kind::Break(value)))
+        Ok(Expr::new(span, Never, Kind::Break(value)))
     }
 
     fn if_expr(
@@ -930,6 +974,7 @@ impl<'a> Checker<'a> {
         let no = self.block(otherwise)?;
         let ty = join(self.types, span, (then, &yes), (otherwise, &no))?;
         Ok(Expr::new(
+            span,
             ty,
             Kind::If {
                 condition,
@@ -970,6 +1015,7 @@ impl<'a> Checker<'a> {
         self.scopes.pop();
         let ty = join(self.types, span, (ok, &yes), (err, &no))?;
         Ok(Expr::new(
+            span,
             ty,
             Kind::Match {
                 error_slot,
@@ -1004,6 +1050,7 @@ impl<'a> Checker<'a> {
                 name,
                 args,
             } => return self.call(span, receiver.as_deref(), name, *marker, *chain_end, args),
+            A::Take(inner) => return self.take(span, inner),
             A::Try(inner) => return self.try_expr(span, inner),
             A::Fail(error) => return self.fail(span, error),
             A::Loop {
@@ -1034,6 +1081,6 @@ impl<'a> Checker<'a> {
                 err,
             } => return self.match_result(span, value, binding.as_ref(), error.as_ref(), ok, err),
         };
-        Ok(Expr { ty, kind })
+        Ok(Expr { span, ty, kind })
     }
 }

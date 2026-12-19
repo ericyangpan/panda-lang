@@ -107,6 +107,7 @@ impl<'s> Parser<'s> {
         if matches!(
             word,
             "fn" | "mut"
+                | "take"
                 | "type"
                 | "extend"
                 | "if"
@@ -215,7 +216,11 @@ impl<'s> Parser<'s> {
                     span: name.span,
                 },
                 ty: Type::Named(target.clone()),
-                mutable: name.text.ends_with('!'),
+                access: if name.text.ends_with('!') {
+                    Access::Mut
+                } else {
+                    Access::Value
+                },
             });
         } else if name.text.ends_with('!') {
             return Err(name
@@ -224,12 +229,18 @@ impl<'s> Parser<'s> {
         }
         if self.peek() != Symbol(")") {
             loop {
-                let mutable = self.eat(Word("mut")).is_some();
+                let access = if self.eat(Word("mut")).is_some() {
+                    Access::Mut
+                } else if self.eat(Word("take")).is_some() {
+                    Access::Take
+                } else {
+                    Access::Value
+                };
                 let param = self.name()?;
                 self.expect(Symbol(":"))?;
                 params.push(Parameter {
                     name: param,
-                    mutable,
+                    access,
                     ty: self.ty()?,
                 });
                 if self.eat(Symbol(",")).is_none() {
@@ -639,9 +650,14 @@ impl<'s> Parser<'s> {
     fn atom(&mut self, depth: usize) -> Result<Expr> {
         let Token { kind, span } = self.current();
         let kind = match kind {
-            Word("try") => {
+            Word("take" | "try") => {
                 self.pos += 1;
-                Kind::Try(Box::new(self.expr(5, depth)?))
+                let value = Box::new(self.expr(5, depth)?);
+                if kind == Word("try") {
+                    Kind::Try(value)
+                } else {
+                    Kind::Take(value)
+                }
             }
             Word("true" | "false") => {
                 self.pos += 1;

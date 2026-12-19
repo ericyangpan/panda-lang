@@ -81,7 +81,7 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
     let entry = FIRST_USER + program.functions.len() as u32;
     exports.export("_start", ExportKind::Func, entry);
     for f in program.functions.iter().chain([&program.script]) {
-        let params: Vec<_> = f.locals[..f.params]
+        let params: Vec<_> = f.locals[..f.params.len()]
             .iter()
             .copied()
             .flat_map(fields)
@@ -198,7 +198,7 @@ fn function(f: &ir::Function, program: &ir::Module, data: &mut Vec<u8>) -> Funct
         body.w.i32_const(0);
     }
     body.w.end();
-    let locals = f.locals[f.params..]
+    let locals = f.locals[f.params.len()..]
         .iter()
         .flat_map(|&t| layout(t, program));
     let mut wasm = Function::new_with_locals_types(locals.chain(body.temps));
@@ -348,7 +348,7 @@ impl Body<'_> {
                 self.w.i32_const(i32::from(*b));
             }
             Kind::Unit => {}
-            Kind::Get(place) => {
+            Kind::Get(place) | Kind::Move(place) => {
                 for i in self.range(*place) {
                     self.w.local_get(i);
                 }

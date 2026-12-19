@@ -1,6 +1,9 @@
 //! Checked Panda expressions with indexed locals and resolved call targets.
 
-use crate::ast::Op;
+use crate::{
+    Span,
+    ast::{Access, Op},
+};
 use std::fmt;
 
 #[derive(Debug)]
@@ -17,7 +20,7 @@ pub struct Module {
 pub struct Function {
     /// Parameters occupy the first slots, followed by block-local bindings.
     pub locals: Vec<Type>,
-    pub params: usize,
+    pub params: Vec<Access>,
     pub mutable_params: Vec<usize>,
     pub result: Type,
     pub fails: bool,
@@ -45,13 +48,14 @@ impl fmt::Display for Ty {
 
 #[derive(Debug)]
 pub struct Expr {
+    pub span: Span,
     pub ty: Ty,
     pub kind: Kind,
 }
 
 impl Expr {
-    pub(crate) fn new(ty: Ty, kind: Kind) -> Self {
-        Self { ty, kind }
+    pub(crate) fn new(span: Span, ty: Ty, kind: Kind) -> Self {
+        Self { span, ty, kind }
     }
 }
 
@@ -69,6 +73,7 @@ pub enum Kind {
     Array(Vec<i64>),
     Unit,
     Get(Place),
+    Move(Place),
     Set(Place, Box<Expr>),
     Field(Box<Expr>, usize),
     Binary(Op, Box<Expr>, Box<Expr>),

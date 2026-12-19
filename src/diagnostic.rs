@@ -23,6 +23,11 @@ impl Code {
     pub const UNHANDLED: Self = Self("E0601", "unhandled_failure");
     pub const PROPAGATION: Self = Self("E0602", "invalid_propagation");
     pub const LIMIT: Self = Self("E0702", "target_limit");
+    pub const MOVE: Self = Self("E0801", "use_after_move");
+    pub const BORROW: Self = Self("E0802", "borrow_conflict");
+    pub const ESCAPE: Self = Self("E0803", "invalid_escape");
+    pub const ATOMICITY: Self = Self("E0804", "write_before_failure");
+    pub const TAKE: Self = Self("E0805", "invalid_transfer");
     pub const BACKEND: Self = Self("E0701", "invalid_module");
 }
 

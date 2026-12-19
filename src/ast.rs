@@ -80,6 +80,7 @@ pub enum Kind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    Take(Box<Expr>),
     Try(Box<Expr>),
     Fail(Box<Expr>),
     Assign {
@@ -131,9 +132,16 @@ pub enum Loop {
     For(Name, Box<Expr>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    Value,
+    Mut,
+    Take,
+}
+
 #[derive(Debug, Clone)]
 pub struct Parameter {
-    pub mutable: bool,
+    pub access: Access,
     pub name: Name,
     pub ty: Type,
 }
