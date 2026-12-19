@@ -462,80 +462,81 @@ impl<'s> Parser<'s> {
         let value = Box::new(self.expr(0, 0)?);
         self.expect(Newline)?;
         self.expect(Indent)?;
-        if !matches!(self.peek(), Word("Ok" | "Err")) {
-            let mut arms = vec![];
-            while self.peek() != Dedent {
-                let pattern = if let Some(at) = self.eat(Word("_")) {
-                    Name {
-                        text: "_".into(),
-                        span: at,
-                    }
-                } else {
-                    self.name()?
-                };
-                self.expect(Symbol("->"))?;
-                let body = if self.peek() == Newline {
-                    self.suite()?
-                } else {
-                    vec![self.line()?]
-                };
-                arms.push((pattern, body));
-            }
-            self.expect(Dedent)?;
-            return Ok(Expr {
-                span,
-                kind: Kind::Switch { value, arms },
-            });
+        if matches!(self.peek(), Word("Ok" | "Err")) {
+            self.result_arms(span, value)
+        } else {
+            self.variant_arms(span, value)
         }
-        let mut error = None;
+    }
+
+    fn arm_body(&mut self) -> Result<Block> {
+        self.expect(Symbol("->"))?;
+        if self.peek() == Newline {
+            self.suite()
+        } else {
+            Ok(vec![self.line()?])
+        }
+    }
+
+    fn variant_arms(&mut self, span: Span, value: Box<Expr>) -> Result<Expr> {
+        let mut arms = vec![];
+        while self.peek() != Dedent {
+            let pattern = if let Some(at) = self.eat(Word("_")) {
+                Name {
+                    text: "_".into(),
+                    span: at,
+                }
+            } else {
+                self.name()?
+            };
+            arms.push((pattern, self.arm_body()?));
+        }
+        self.expect(Dedent)?;
+        Ok(Expr {
+            span,
+            kind: Kind::Switch { value, arms },
+        })
+    }
+
+    fn result_pattern(&mut self) -> Result<Option<Name>> {
+        self.pos += 1;
+        self.expect(Symbol("("))?;
+        let name = if self.eat(Word("_")).is_some() {
+            None
+        } else {
+            Some(self.name()?)
+        };
+        self.expect(Symbol(")"))?;
+        Ok(name)
+    }
+
+    fn result_arms(&mut self, span: Span, value: Box<Expr>) -> Result<Expr> {
         let (mut ok, mut err) = (None, None);
-        let mut binding = None;
         while self.peek() != Dedent {
             let arm = self.current();
             let target = match arm.kind {
                 Word("Ok") => &mut ok,
                 Word("Err") => &mut err,
-                _ => return Err(arm.span.error("expected Ok(name) or Err(_)")),
+                _ => return Err(arm.span.error("expected Ok(name) or Err(name)")),
             };
-            if let Some((original, _)) = target {
+            if let Some((original, _, _)) = target {
                 return Err(arm
                     .span
                     .error(format!("duplicate {} arm", arm.kind))
                     .note(*original, "first arm here"));
             }
-            self.pos += 1;
-            self.expect(Symbol("("))?;
-            if arm.kind == Word("Ok") {
-                if self.eat(Word("_")).is_none() {
-                    binding = Some(self.name()?);
-                }
-            } else if self.eat(Word("_")).is_none() {
-                error = Some(self.name()?);
-            }
-            self.expect(Symbol(")"))?;
-            self.expect(Symbol("->"))?;
-            *target = Some((
-                arm.span,
-                if self.peek() == Newline {
-                    self.suite()?
-                } else {
-                    vec![self.line()?]
-                },
-            ));
+            let binding = self.result_pattern()?;
+            *target = Some((arm.span, binding, self.arm_body()?));
         }
         self.expect(Dedent)?;
-        let (_, ok) = ok.ok_or_else(|| {
+        let missing = |name| {
             span.issue(
                 crate::Code::EXHAUSTIVE,
-                "non-exhaustive match: missing Ok arm",
+                format!("non-exhaustive match: missing {name} arm"),
             )
-        })?;
-        let (_, err) = err.ok_or_else(|| {
-            span.issue(
-                crate::Code::EXHAUSTIVE,
-                "non-exhaustive match: missing Err arm",
-            )
-        })?;
+        };
+        let (_, binding, ok) = ok.ok_or_else(|| missing("Ok"))?;
+        let (_, error, err) = err.ok_or_else(|| missing("Err"))?;
         Ok(Expr {
             span,
             kind: Kind::Match {
@@ -646,45 +647,11 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Bool(kind == Word("true"))
             }
-            Word("Int") => {
-                self.pos += 1;
-                self.expect(Symbol("."))?;
-                let n = match self.peek() {
-                    Word("min") => i64::MIN,
-                    Word("max") => i64::MAX,
-                    _ => return Err(self.current().span.error("expected Int.min or Int.max")),
-                };
-                self.pos += 1;
-                Kind::Int(n)
-            }
+            Word("Int") => return self.int_limit(span),
             Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),
-            Symbol("-") => {
-                self.pos += 1;
-                if matches!(self.peek(), Number(_)) {
-                    return self.number(Some(span));
-                }
-                let right = Box::new(self.expr(5, depth)?);
-                let left = Box::new(Expr {
-                    span,
-                    kind: Kind::Int(0),
-                });
-                Kind::Binary {
-                    op: Op::Sub,
-                    left,
-                    right,
-                }
-            }
-            Symbol("(") => {
-                self.pos += 1;
-                if self.eat(Symbol(")")).is_some() {
-                    Kind::Unit
-                } else {
-                    let inner = self.expr(0, depth)?;
-                    self.expect(Symbol(")"))?;
-                    return Ok(inner);
-                }
-            }
+            Symbol("-") => return self.negate(span, depth),
+            Symbol("(") => return self.group(span, depth),
             Word("do") => return self.effectful(span, depth),
             Symbol("@") => return self.receiver(span, depth),
             Word(_) => {
@@ -698,6 +665,54 @@ impl<'s> Parser<'s> {
             _ => return Err(span.error(format!("expected an expression, found {kind}"))),
         };
         Ok(Expr { span, kind })
+    }
+
+    fn int_limit(&mut self, span: Span) -> Result<Expr> {
+        self.pos += 1;
+        self.expect(Symbol("."))?;
+        let n = match self.peek() {
+            Word("min") => i64::MIN,
+            Word("max") => i64::MAX,
+            _ => return Err(self.current().span.error("expected Int.min or Int.max")),
+        };
+        self.pos += 1;
+        Ok(Expr {
+            span,
+            kind: Kind::Int(n),
+        })
+    }
+
+    fn negate(&mut self, span: Span, depth: usize) -> Result<Expr> {
+        self.pos += 1;
+        if matches!(self.peek(), Number(_)) {
+            return self.number(Some(span));
+        }
+        let right = Box::new(self.expr(5, depth)?);
+        let left = Box::new(Expr {
+            span,
+            kind: Kind::Int(0),
+        });
+        Ok(Expr {
+            span,
+            kind: Kind::Binary {
+                op: Op::Sub,
+                left,
+                right,
+            },
+        })
+    }
+
+    fn group(&mut self, span: Span, depth: usize) -> Result<Expr> {
+        self.pos += 1;
+        if self.eat(Symbol(")")).is_some() {
+            return Ok(Expr {
+                span,
+                kind: Kind::Unit,
+            });
+        }
+        let inner = self.expr(0, depth)?;
+        self.expect(Symbol(")"))?;
+        Ok(inner)
     }
 
     fn array(&mut self, depth: usize) -> Result<Kind> {
