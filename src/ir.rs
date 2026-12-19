@@ -7,6 +7,7 @@ use std::fmt;
 pub struct Module {
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
+    pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
     pub functions: Vec<Function>,
     pub script: Function,
@@ -28,7 +29,7 @@ pub type Block = Vec<Expr>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
     Value(Type),
-    Fallible(Type, usize),
+
     Never,
 }
 
@@ -36,7 +37,7 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Value(t) => write!(f, "{t:?}"),
-            Self::Fallible(t, _) => write!(f, "Result[{t:?}, _]"),
+
             Self::Never => write!(f, "Never"),
         }
     }
@@ -115,6 +116,7 @@ pub enum Type {
     Record(usize),
     Enum(usize),
     Errors(usize),
+    Outcome(usize),
 }
 
 #[derive(Debug)]
@@ -142,4 +144,14 @@ pub struct Place {
 pub struct Enum {
     pub name: String,
     pub variants: Vec<(String, i32)>,
+}
+
+/// The completed result of a fallible computation. The payload may itself
+/// be a result. The final i32 tag always belongs to the outermost operation.
+#[derive(Debug)]
+pub struct Outcome {
+    pub name: String,
+    pub success: Type,
+    pub errors: usize,
+    pub scalars: Vec<Type>,
 }

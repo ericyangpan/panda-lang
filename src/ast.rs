@@ -36,6 +36,7 @@ pub struct Function {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
+    Result(Span, Box<Type>, Vec<Name>),
     Named(Name),
     ArrayInt,
     Int,

@@ -3,7 +3,7 @@
 
 use crate::{
     ast::Op,
-    ir::{self, Expr, Kind, Place, Record, Target, Ty, Type},
+    ir::{self, Expr, Kind, Place, Target, Ty, Type},
 };
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection,
@@ -21,9 +21,10 @@ const FIRST_USER: u32 = 4;
 
 // Record constructors concatenate the fields on the operand stack. Locals,
 // call parameters and multiple results use the same declaration order.
-fn layout(ty: Type, records: &[Record]) -> Vec<ValType> {
+fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
     let scalars = match ty {
-        Type::Record(id) => &records[id].scalars[..],
+        Type::Record(id) => &program.records[id].scalars[..],
+        Type::Outcome(id) => &program.outcomes[id].scalars[..],
         _ => std::slice::from_ref(&ty),
     };
     scalars
@@ -32,14 +33,14 @@ fn layout(ty: Type, records: &[Record]) -> Vec<ValType> {
             Type::Int => Some(I64),
             Type::Bool | Type::ArrayInt | Type::Enum(_) | Type::Errors(_) => Some(I32),
             Type::Unit => None,
-            Type::Record(_) => unreachable!("record layout must be flat"),
+            Type::Record(_) | Type::Outcome(_) => unreachable!("record layout must be flat"),
         })
         .collect()
 }
 
 const FIRST_RECORD_TYPE: u32 = 2;
 
-fn block_type(ty: Ty) -> BlockType {
+fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
         Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
         Ty::Value(Type::Int) => BlockType::Result(I64),
@@ -47,7 +48,9 @@ fn block_type(ty: Ty) -> BlockType {
             BlockType::Result(I32)
         }
         Ty::Value(Type::Unit) | Ty::Never => BlockType::Empty,
-        Ty::Fallible(..) => unreachable!("a fallible value cannot escape a branch"),
+        Ty::Value(Type::Outcome(id)) => {
+            BlockType::FunctionType(FIRST_RECORD_TYPE + (program.records.len() + id) as u32)
+        }
     }
 }
 
@@ -68,9 +71,12 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
         code.function(&arithmetic(op));
     }
     debug_assert_eq!(types.len(), FIRST_RECORD_TYPE);
-    let fields = |t| layout(t, &program.records);
+    let fields = |t| layout(t, program);
     for id in 0..program.records.len() {
         types.ty().function([], fields(Type::Record(id)));
+    }
+    for id in 0..program.outcomes.len() {
+        types.ty().function([], fields(Type::Outcome(id)));
     }
     let entry = FIRST_USER + program.functions.len() as u32;
     exports.export("_start", ExportKind::Func, entry);
@@ -91,7 +97,7 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
             .collect();
         funcs.function(types.len());
         types.ty().function(params, results);
-        code.function(&function(f, &program.records, &mut data));
+        code.function(&function(f, program, &mut data));
     }
     let mut module = Module::new();
     module.section(&types).section(&imports).section(&funcs);
@@ -163,14 +169,14 @@ fn arithmetic(op: Op) -> Function {
     f
 }
 
-fn function(f: &ir::Function, records: &[Record], data: &mut Vec<u8>) -> Function {
+fn function(f: &ir::Function, program: &ir::Module, data: &mut Vec<u8>) -> Function {
     let mut next = 0;
     let slots = f
         .locals
         .iter()
         .map(|&ty| {
             let start = next;
-            next += layout(ty, records).len() as u32;
+            next += layout(ty, program).len() as u32;
             start..next
         })
         .collect();
@@ -178,7 +184,7 @@ fn function(f: &ir::Function, records: &[Record], data: &mut Vec<u8>) -> Functio
     let mut body = Body {
         w: InstructionSink::new(&mut bytes),
         slots,
-        records,
+        program,
         status: next,
         result: f.result,
         mutable_params: &f.mutable_params,
@@ -194,7 +200,7 @@ fn function(f: &ir::Function, records: &[Record], data: &mut Vec<u8>) -> Functio
     body.w.end();
     let locals = f.locals[f.params..]
         .iter()
-        .flat_map(|&t| layout(t, records));
+        .flat_map(|&t| layout(t, program));
     let mut wasm = Function::new_with_locals_types(locals.chain(body.temps));
     wasm.raw(bytes);
     wasm
@@ -203,7 +209,7 @@ fn function(f: &ir::Function, records: &[Record], data: &mut Vec<u8>) -> Functio
 struct Body<'a> {
     w: InstructionSink<'a>,
     slots: Vec<std::ops::Range<u32>>,
-    records: &'a [Record],
+    program: &'a ir::Module,
     status: u32,
     result: Type,
     mutable_params: &'a [usize],
@@ -216,7 +222,7 @@ struct Body<'a> {
 impl Body<'_> {
     fn range(&self, place: Place) -> std::ops::Range<u32> {
         let start = self.slots[place.slot].start + place.offset as u32;
-        start..start + layout(place.ty, self.records).len() as u32
+        start..start + layout(place.ty, self.program).len() as u32
     }
 
     fn temp(&mut self, ty: ValType) -> u32 {
@@ -230,7 +236,7 @@ impl Body<'_> {
             self.expr(expr);
             let discard = !keep_tail || i + 1 < block.len();
             if discard && let Ty::Value(ty) = expr.ty {
-                for _ in layout(ty, self.records) {
+                for _ in layout(ty, self.program) {
                     self.w.drop();
                 }
             }
@@ -249,7 +255,7 @@ impl Body<'_> {
     fn fail(&mut self) {
         // Return a placeholder of the enclosing function's type. This may
         // differ from the operation's payload, e.g. try Int in a Bool function.
-        for scalar in layout(self.result, self.records) {
+        for scalar in layout(self.result, self.program) {
             if scalar == I64 {
                 self.w.i64_const(0);
             } else {
@@ -262,7 +268,7 @@ impl Body<'_> {
 
     fn branch(&mut self, ty: Ty, yes: &ir::Block, no: &ir::Block) {
         self.depth += 1;
-        self.w.if_(block_type(ty));
+        self.w.if_(block_type(ty, self.program));
         self.block(yes, true);
         self.w.else_();
         self.block(no, true);
@@ -300,7 +306,9 @@ impl Body<'_> {
             None
         };
 
-        self.w.block(block_type(ty)).loop_(BlockType::Empty);
+        self.w
+            .block(block_type(ty, self.program))
+            .loop_(BlockType::Empty);
         if !matches!(control, ir::Loop::Forever) {
             if let ir::Loop::While(condition) = control {
                 self.expr(condition);
@@ -357,9 +365,9 @@ impl Body<'_> {
                 let (Ty::Value(full), Ty::Value(field)) = (source.ty, e.ty) else {
                     unreachable!()
                 };
-                let width = layout(field, self.records).len();
+                let width = layout(field, self.program).len();
                 let mut keep = vec![];
-                for (i, t) in layout(full, self.records).into_iter().enumerate().rev() {
+                for (i, t) in layout(full, self.program).into_iter().enumerate().rev() {
                     if (*offset..*offset + width).contains(&i) {
                         let temp = self.temp(t);
                         self.w.local_set(temp);
@@ -400,7 +408,8 @@ impl Body<'_> {
                     Target::Print => PRINT,
                     Target::Function(i) => FIRST_USER + *i as u32,
                 });
-                let conditional = !writes.is_empty() && matches!(e.ty, Ty::Fallible(..));
+                let conditional = !writes.is_empty()
+                    && matches!(target,Target::Function(i) if self.program.functions[*i].fails);
                 if conditional {
                     self.w.local_set(self.status);
                 }
@@ -465,7 +474,7 @@ impl Body<'_> {
             } => {
                 self.expr(value);
                 let tag = self.temp(I32);
-                self.w.local_set(tag).block(block_type(e.ty));
+                self.w.local_set(tag).block(block_type(e.ty, self.program));
                 self.depth += 1;
                 for (code, block) in arms {
                     self.w
@@ -500,7 +509,7 @@ impl Body<'_> {
                 err,
             } => {
                 self.expr(value);
-                let Ty::Fallible(success, _) = value.ty else {
+                let Ty::Value(Type::Outcome(id)) = value.ty else {
                     unreachable!()
                 };
                 self.w.local_set(self.status);
@@ -509,7 +518,7 @@ impl Body<'_> {
                         self.w.local_set(i);
                     }
                 } else {
-                    for _ in layout(success, self.records) {
+                    for _ in layout(self.program.outcomes[id].success, self.program) {
                         self.w.drop();
                     }
                 }

@@ -301,3 +301,24 @@ fn job()
         "requires do",
     );
 }
+
+#[test]
+fn stored_results_require_explicit_handling() {
+    for (program, reason) in [
+        ("r = 1 + 2\ndo print(2)", "never used"),
+        ("r = 1 + 2\ndo print(r)", "unhandled"),
+        ("mut r = 1 + 2", "immutable"),
+        ("fn ignore(x: Result[Int, Overflow])\n  ()", "never used"),
+        (
+            "fn bad() -> Result[Bool, Overflow]\n  1 + 3",
+            "must return Result[Bool, Overflow]",
+        ),
+        ("while false\n  1 + 1", "unhandled"),
+        (
+            "fn f() -> Result[Int, Overflow]\n  fails Overflow\n  1 + 1\nmatch f()\n  Ok(_) -> ()\n  Err(_) -> ()",
+            "nested Result",
+        ),
+    ] {
+        rejected(program, reason);
+    }
+}

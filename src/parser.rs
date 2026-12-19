@@ -118,6 +118,7 @@ impl<'s> Parser<'s> {
                 | "continue"
                 | "in"
                 | "Array"
+                | "Result"
                 | "match"
                 | "do"
                 | "try"
@@ -145,6 +146,17 @@ impl<'s> Parser<'s> {
     }
 
     fn ty(&mut self) -> Result<Type> {
+        if let Some(span) = self.eat(Word("Result")) {
+            self.expect(Symbol("["))?;
+            let success = self.ty()?;
+            self.expect(Symbol(","))?;
+            let mut errors = vec![self.name()?];
+            while self.eat(Symbol("|")).is_some() {
+                errors.push(self.name()?);
+            }
+            self.expect(Symbol("]"))?;
+            return Ok(Type::Result(span, Box::new(success), errors));
+        }
         if self.eat(Word("Array")).is_some() {
             self.expect(Symbol("["))?;
             self.expect(Word("Int"))?;

@@ -529,3 +529,89 @@ do start()",
         "42\n",
     );
 }
+
+#[test]
+fn stored_results_preserve_a_single_evaluation() {
+    both_hosts(
+        "fn compute(n: Int) -> Int
+  fails Overflow
+  uses Console
+  do print(7)
+  try (n * n)
+
+fn unwrap(result: Result[Int, Overflow]) -> Int
+  match result
+    Ok(x) -> x
+    Err(_) -> -1
+
+fn stored(n: Int) -> Result[Int, Overflow]
+  if n > 0
+    n + 1
+  else
+    n - 1
+
+r = do compute(12)
+do print(unwrap(r))
+do print(unwrap(r))
+do print(unwrap(stored(Int.max)))
+do print(unwrap(stored(0)))",
+        "7\n144\n144\n-1\n-1\n",
+    );
+}
+
+#[test]
+fn nested_results_are_distinct_from_call_failures() {
+    both_hosts(
+        "type ReadError
+  Unavailable
+fn read(ok: Bool, n: Int) -> Result[Int, Overflow]
+  fails ReadError
+  if ok
+    n + 1
+  else
+    fail Unavailable
+fn forward(ok: Bool, n: Int) -> Result[Int, Overflow]
+  fails ReadError
+  try read(ok, n)
+fn show(ok: Bool, n: Int)
+  uses Console
+  match forward(ok, n)
+    Err(_) -> do print(-1)
+    Ok(stored) ->
+      match stored
+        Ok(value) -> do print(value)
+        Err(_) -> do print(-2)
+do show(false, 1)
+do show(true, Int.max)
+do show(true, 41)",
+        "-1\n-2\n42\n",
+    );
+}
+
+#[test]
+fn result_error_sets_are_canonical_and_status_is_per_call() {
+    both_hosts(
+        "type Domain
+  Invalid
+fn attempt(n: Int) -> Int
+  fails Overflow, Domain
+  if n < 0
+    fail Invalid
+  try (n + 1)
+fn saved(mut x: Int) -> Result[Int, Domain | Overflow]
+  x = 9
+  attempt(-1)
+fn consume(result: Result[Int, Overflow | Domain]) -> Int
+  match result
+    Ok(n) -> n
+    Err(e) ->
+      match e
+        Invalid -> -1
+        Overflow -> -2
+mut x = 0
+do print(consume(saved(mut x)))
+do print(x)
+do print(consume(attempt(Int.max)))",
+        "-1\n9\n-2\n",
+    );
+}

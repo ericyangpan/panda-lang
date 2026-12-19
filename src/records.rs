@@ -4,7 +4,7 @@
 use crate::{
     Code, Span, ast,
     diagnostic::Result,
-    ir::{Enum, Field, Record, Ty, Type},
+    ir::{Enum, Field, Outcome, Record, Ty, Type},
 };
 use std::collections::HashMap;
 
@@ -12,6 +12,7 @@ pub(crate) struct Types {
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
+    pub outcomes: Vec<Outcome>,
     pub variants: HashMap<String, (usize, i32)>,
     pub error_sets: Vec<Vec<usize>>,
 }
@@ -61,6 +62,7 @@ impl Types {
             ids,
             records: vec![],
             enums,
+            outcomes: vec![],
             variants,
             error_sets: vec![vec![0]],
         };
@@ -90,11 +92,16 @@ impl Types {
         for (i, r) in module.records.iter().enumerate() {
             types.layout(&mut states, i, 0, r.name.span)?;
         }
+        // The first result type is shared by all checked arithmetic operators.
+        types.outcome(Type::Int, 0);
         Ok(types)
     }
 
     pub fn resolve(&self, ty: &ast::Type) -> Result<Type> {
         Ok(match ty {
+            ast::Type::Result(span, _, _) => {
+                return Err(span.issue(Code::TYPE, "Result fields are not supported in records"));
+            }
             ast::Type::Int => Type::Int,
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
@@ -106,6 +113,47 @@ impl Types {
         })
     }
 
+    pub fn signature_type(&mut self, ty: &ast::Type) -> Result<Type> {
+        if let ast::Type::Result(_, success, errors) = ty {
+            let inner = self.signature_type(success)?;
+            let set = self
+                .errors(errors)?
+                .expect("parser requires a failure type");
+            return Ok(self.outcome(inner, set));
+        }
+        self.resolve(ty)
+    }
+
+    pub fn outcome(&mut self, success: Type, errors: usize) -> Type {
+        if let Some(index) = self
+            .outcomes
+            .iter()
+            .position(|o| o.success == success && o.errors == errors)
+        {
+            return Type::Outcome(index);
+        }
+        let name = format!(
+            "Result[{}, {}]",
+            self.label(success),
+            self.describe(Ty::Value(Type::Errors(errors)))
+        );
+        let mut scalars = match success {
+            Type::Record(id) => self.records[id].scalars.clone(),
+            Type::Outcome(id) => self.outcomes[id].scalars.clone(),
+            Type::Unit => vec![],
+            ty => vec![ty],
+        };
+        scalars.push(Type::Errors(errors));
+        let index = self.outcomes.len();
+        self.outcomes.push(Outcome {
+            name,
+            success,
+            errors,
+            scalars,
+        });
+        Type::Outcome(index)
+    }
+
     pub fn label(&self, ty: Type) -> &str {
         match ty {
             Type::Int => "Int",
@@ -115,6 +163,7 @@ impl Types {
             Type::Record(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",
+            Type::Outcome(id) => &self.outcomes[id].name,
         }
     }
 
@@ -153,13 +202,13 @@ impl Types {
             Ty::Value(Type::Errors(id)) => errors(id),
             Ty::Value(t) => self.label(t).to_string(),
             Ty::Never => "Never".into(),
-            Ty::Fallible(t, id) => format!("Result[{}, {}]", self.label(t), errors(id)),
         }
     }
 
     pub fn width(&self, ty: Type) -> usize {
         match ty {
             Type::Record(id) => self.records[id].scalars.len(),
+            Type::Outcome(id) => self.outcomes[id].scalars.len(),
             Type::Unit => 0,
             _ => 1,
         }

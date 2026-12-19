@@ -10,12 +10,14 @@ use crate::{
     records::Types,
 };
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 struct Signature {
     target: Target,
     params: Vec<(Type, bool)>,
-    result: Ty,
+    result: Type,
+    failures: Option<usize>,
+    success: Type,
     effects: Effects,
     span: Option<Span>,
 }
@@ -38,7 +40,9 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         Signature {
             target: Target::Print,
             params: vec![(Int, false)],
-            result: Value(Unit),
+            result: Unit,
+            success: Unit,
+            failures: None,
             effects: effects::console(),
             span: None,
         },
@@ -57,31 +61,33 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                     .iter()
                     .map(|field| (field.ty, false))
                     .collect(),
-                result: Value(Record(index)),
+                result: Record(index),
+                success: Record(index),
+                failures: None,
                 effects: Effects::new(),
                 span: Some(span),
             },
         );
     }
     for (index, f) in module.functions.iter().enumerate() {
-        let result = types.resolve(&f.result)?;
+        let result = types.signature_type(&f.result)?;
         if f.name.text.ends_with('?') && result != Bool {
             return Err(f
                 .name
                 .span
                 .issue(Code::TYPE, "a predicate must return Bool"));
         }
+        let failures = types.errors(&f.fails)?;
         let signature = Signature {
             target: Target::Function(index),
             params: f
                 .params
                 .iter()
-                .map(|p| Ok((types.resolve(&p.ty)?, p.mutable)))
+                .map(|p| Ok((types.signature_type(&p.ty)?, p.mutable)))
                 .collect::<Result<_>>()?,
-            result: match types.errors(&f.fails)? {
-                Some(set) => Fallible(result, set),
-                None => Value(result),
-            },
+            failures,
+            success: result,
+            result: failures.map_or(result, |set| types.outcome(result, set)),
             effects: aliases.expand(&f.effects)?,
             span: Some(f.name.span),
         };
@@ -101,26 +107,23 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     }
     let mut functions = Vec::new();
     for f in &module.functions {
-        let failures = match signatures[&key(f)].result {
-            Fallible(_, id) => &types.error_sets[id][..],
-            _ => &[],
-        };
-        let mut checker = Checker::new(
-            &types,
-            &signatures,
-            failures,
-            signatures[&key(f)].effects.clone(),
-        );
-        let result = types.resolve(&f.result)?;
+        let sig = &signatures[&key(f)];
+        let failures = sig.failures.map_or(&[][..], |id| &types.error_sets[id]);
+        let mut checker = Checker::new(&types, &signatures, failures, sig.effects.clone());
+        let result = sig.success;
         let mut mutable_params = vec![];
-        for param in &f.params {
-            let slot = checker.declare(&param.name, types.resolve(&param.ty)?, param.mutable)?;
+        for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
+            let slot = checker.declare(&param.name, ty, param.mutable)?;
             if param.mutable {
                 mutable_params.push(slot);
             }
         }
         let body = checker.block(&f.body)?;
         let ty = tail(&body);
+        checker.finish()?;
+        if !matches!(result, Outcome(_)) {
+            checker.require_handled(ty, f.body.last().unwrap().span)?;
+        }
         if ty != Never && ty != Value(result) {
             return Err(f
                 .body
@@ -130,9 +133,10 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                 .issue(
                     Code::TYPE,
                     format!(
-                        "'{}' must return {}, found {ty}",
+                        "'{}' must return {}, found {}",
                         f.name.text,
-                        types.label(result)
+                        types.label(result),
+                        types.describe(ty)
                     ),
                 )
                 .note(f.name.span, "function declared here"));
@@ -149,6 +153,10 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     // Script permissions never flow into a named function.
     let mut entry = Checker::new(&types, &signatures, &[], effects::console());
     let body = entry.block(&module.script)?;
+    if let Some(last) = module.script.last() {
+        entry.require_handled(tail(&body), last.span)?;
+    }
+    entry.finish()?;
     let script = ir::Function {
         locals: entry.locals,
         params: 0,
@@ -160,6 +168,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     Ok(ir::Module {
         records: types.records,
         enums: types.enums,
+        outcomes: types.outcomes,
         error_sets: types.error_sets,
         functions,
         script,
@@ -209,6 +218,7 @@ struct Checker<'a> {
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
     active_writes: Vec<(Place, Span)>,
+    pending: BTreeMap<usize, Span>,
 }
 
 impl<'a> Checker<'a> {
@@ -227,6 +237,7 @@ impl<'a> Checker<'a> {
             scopes: vec![HashMap::new()],
             loops: vec![],
             active_writes: vec![],
+            pending: BTreeMap::new(),
         }
     }
 
@@ -254,6 +265,14 @@ impl<'a> Checker<'a> {
                 .note(original.declared, "already bound here"));
         }
         let slot = self.locals.len();
+        if matches!(ty, Outcome(_)) {
+            if mutable {
+                return Err(name
+                    .span
+                    .issue(Code::MUTATION, "Result bindings must be immutable"));
+            }
+            self.pending.insert(slot, name.span);
+        }
         self.locals.push(ty);
         self.scopes.last_mut().unwrap().insert(
             name.text.clone(),
@@ -269,30 +288,60 @@ impl<'a> Checker<'a> {
     fn block(&mut self, source: &ast::Block) -> Result<ir::Block> {
         self.scopes.push(HashMap::new());
         let mut body = vec![];
-        for line in source {
+        for (index, line) in source.iter().enumerate() {
             if tail(&body) == Never {
                 return Err(line
                     .span
                     .issue(Code::CONTROL, "unreachable after unconditional exit"));
             }
-            body.push(self.value(line)?);
+            let expr = self.expr(line)?;
+            if index + 1 != source.len() {
+                self.require_handled(expr.ty, line.span)?;
+            }
+            body.push(expr);
         }
         self.scopes.pop();
         Ok(body)
     }
 
+    fn finish(&self) -> Result<()> {
+        if let Some((&slot, &span)) = self.pending.first_key_value() {
+            return Err(span.issue(
+                Code::UNHANDLED,
+                format!(
+                    "unhandled {}: this result is never used",
+                    self.types.label(self.locals[slot])
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn require_handled(&self, ty: Ty, span: Span) -> Result<()> {
+        if let Value(Outcome(_)) = ty {
+            return Err(span.issue(
+                Code::UNHANDLED,
+                format!(
+                    "unhandled {}: match it, propagate with try or pass it as a Result",
+                    self.types.describe(ty)
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     fn value(&mut self, source: &ast::Expr) -> Result<Expr> {
         let expr = self.expr(source)?;
-        if matches!(expr.ty, Fallible(..)) {
-            return Err(source.span.issue(Code::UNHANDLED, format!(
-                "unhandled {}: use match or propagate with try in a function declaring the failure", self.types.describe(expr.ty)
-            )));
-        }
+        self.require_handled(expr.ty, source.span)?;
         Ok(expr)
     }
 
     fn expect(&mut self, source: &ast::Expr, ty: Type) -> Result<Expr> {
-        let expr = self.value(source)?;
+        let expr = if matches!(ty, Outcome(_)) {
+            self.expr(source)?
+        } else {
+            self.value(source)?
+        };
         if expr.ty != Value(ty) {
             let expected = self.types.label(ty);
             let actual = match expr.ty {
@@ -314,7 +363,7 @@ impl<'a> Checker<'a> {
         keyword: &str,
     ) -> Result<(Expr, Type, usize)> {
         let expr = self.expr(source)?;
-        let Fallible(ty, set) = expr.ty else {
+        let Value(Outcome(id)) = expr.ty else {
             return Err(span.issue(
                 Code::PROPAGATION,
                 format!(
@@ -323,7 +372,8 @@ impl<'a> Checker<'a> {
                 ),
             ));
         };
-        Ok((expr, ty, set))
+        let outcome = &self.types.outcomes[id];
+        Ok((expr, outcome.success, outcome.errors))
     }
 
     fn propagate(&self, span: Span, errors: &[usize]) -> Result<()> {
@@ -446,7 +496,9 @@ impl<'a> Checker<'a> {
             }
         };
         self.loops.push(None);
+        let last = body.last().unwrap().span;
         let body = self.block(body)?;
+        self.require_handled(tail(&body), last)?;
         let exit = self.loops.pop().unwrap();
         self.scopes.pop();
         let fallback = self.block(otherwise)?;
@@ -634,7 +686,7 @@ impl<'a> Checker<'a> {
             .map(|(slot, _)| slot)
             .collect();
         Ok(Expr {
-            ty: sig.result,
+            ty: Value(sig.result),
             kind: Kind::Call {
                 target: sig.target,
                 args: values,
@@ -669,6 +721,7 @@ impl<'a> Checker<'a> {
                         span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text))
                     );
                 };
+                self.pending.remove(&local.slot);
                 let ty = self.locals[local.slot];
                 (
                     Value(ty),
@@ -711,7 +764,7 @@ impl<'a> Checker<'a> {
                 let (place, rhs) = if let A::Name(name) = &target.kind
                     && (*mutable || self.lookup(name).is_none())
                 {
-                    let rhs = self.value(value)?;
+                    let rhs = self.expr(value)?;
                     let Value(ty) = rhs.ty else {
                         return Err(span.issue(Code::TYPE, "binding requires a value"));
                     };
@@ -743,7 +796,7 @@ impl<'a> Checker<'a> {
                     Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
                         (Int, Value(Bool))
                     }
-                    Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int, 0)),
+                    Op::Add | Op::Sub | Op::Mul => (Int, Value(Outcome(0))),
                 };
                 if left.ty != Value(operand) {
                     return Err(span.issue(
@@ -842,6 +895,9 @@ impl<'a> Checker<'a> {
             } => {
                 let (expr, success, set) = self.fallible(value, span, "match")?;
                 self.scopes.push(HashMap::new());
+                if binding.is_none() && matches!(success, Outcome(_)) {
+                    return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
+                }
                 let slot = binding
                     .as_ref()
                     .map(|name| self.declare(name, success, false))
