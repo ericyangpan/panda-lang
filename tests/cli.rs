@@ -513,3 +513,19 @@ do print(value)",
         "2\n",
     );
 }
+
+#[test]
+fn redundant_effect_aliases_and_indirect_calls() {
+    both_hosts(
+        "effects Show = Output, Console
+effects Output = Console
+fn echo(n: Int)
+  uses Show, Output
+  do print(n)
+fn start()
+  uses Output
+  do echo(42)
+do start()",
+        "42\n",
+    );
+}

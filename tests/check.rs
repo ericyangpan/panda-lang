@@ -264,3 +264,40 @@ fn enum_exhaustiveness_and_failure_sets() {
         rejected(&format!("{source}{suffix}"), message);
     }
 }
+
+#[test]
+fn capability_sets_expand_recursively_at_each_call() {
+    let module = "effects Backup = Storage, Clock, FileSystem.Read
+effects Storage = FileSystem.Read, FileSystem.Write
+fn backup()
+  uses Backup
+  ()
+fn job()
+  uses Clock, Storage
+  do backup()";
+    check(module).unwrap();
+    let bad = module.replace("uses Clock, Storage", "uses Storage");
+    let issue = check(&bad).unwrap_err();
+    let d = issue.json("bad.panda");
+    assert_eq!(d["code"], "E0501");
+    assert_eq!(d["missingEffects"], serde_json::json!(["Clock"]));
+    assert_eq!(
+        d["requiredEffects"],
+        serde_json::json!(["Clock", "FileSystem.Read", "FileSystem.Write"])
+    );
+    assert!(issue.related.is_some());
+    rejected(
+        &format!("{module}\ndo job()"),
+        "uses Clock, FileSystem.Read, FileSystem.Write",
+    );
+    rejected("effects A = B\neffects B = A", "cyclic effect alias");
+    rejected(
+        "effects A = Console\neffects A = Network",
+        "duplicate effect",
+    );
+    rejected("fn f()\n  uses Consol\n  ()", "unknown effect");
+    rejected(
+        "effects Output = Console\nfn f()\n  uses Output\n  ()\nf()",
+        "requires do",
+    );
+}

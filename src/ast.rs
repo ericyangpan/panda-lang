@@ -6,6 +6,7 @@ use crate::Span;
 pub struct Module {
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
+    pub effects: Vec<(Name, Vec<Name>)>,
     pub functions: Vec<Function>,
     pub script: Block,
 }
@@ -29,7 +30,7 @@ pub struct Function {
     pub params: Vec<Parameter>,
     pub result: Type,
     pub fails: Vec<Name>,
-    pub console: bool,
+    pub effects: Vec<Name>,
     pub body: Block,
 }
 

@@ -11,6 +11,7 @@ pub fn parse(source: &str) -> Result<Module> {
         tokens: &tokens,
         pos: 0,
     };
+    let mut effects = vec![];
     let mut enums = vec![];
     let mut records = vec![];
     let mut functions = vec![];
@@ -18,6 +19,10 @@ pub fn parse(source: &str) -> Result<Module> {
     while parser.peek() != Eof {
         if parser.eat(Word("fn")).is_some() {
             functions.push(parser.function(None)?);
+        } else if parser.eat(Word("effects")).is_some() {
+            let name = parser.name()?;
+            parser.expect(Symbol("="))?;
+            effects.push((name, parser.effect_list()?));
         } else if parser.eat(Word("type")).is_some() {
             let name = parser.name()?;
             parser.expect(Newline)?;
@@ -55,6 +60,7 @@ pub fn parse(source: &str) -> Result<Module> {
         }
     }
     Ok(Module {
+        effects,
         enums,
         records,
         functions,
@@ -115,6 +121,7 @@ impl<'s> Parser<'s> {
                 | "match"
                 | "do"
                 | "try"
+                | "effects"
                 | "uses"
                 | "fails"
                 | "fail"
@@ -157,6 +164,32 @@ impl<'s> Parser<'s> {
         };
         self.pos += 1;
         Ok(ty)
+    }
+
+    fn effect_list(&mut self) -> Result<Vec<Name>> {
+        let mut effects = vec![];
+        loop {
+            let mut name = if let Some(span) = self.eat(Word("Console")) {
+                Name {
+                    text: "Console".into(),
+                    span,
+                }
+            } else {
+                self.name()?
+            };
+            while self.eat(Symbol(".")).is_some() {
+                let next = self.name()?;
+                name.text.push('.');
+                name.text.push_str(&next.text);
+                name.span = name.span.through(next.span);
+            }
+            effects.push(name);
+            if self.eat(Symbol(",")).is_none() {
+                break;
+            }
+        }
+        self.expect(Newline)?;
+        Ok(effects)
     }
 
     fn function(&mut self, owner: Option<Name>) -> Result<Function> {
@@ -210,11 +243,11 @@ impl<'s> Parser<'s> {
             }
             self.expect(Newline)?;
         }
-        let console = self.eat(Word("uses")).is_some();
-        if console {
-            self.expect(Word("Console"))?;
-            self.expect(Newline)?;
-        }
+        let effects = if self.eat(Word("uses")).is_some() {
+            self.effect_list()?
+        } else {
+            vec![]
+        };
         let body = self.block()?;
         Ok(Function {
             owner,
@@ -222,7 +255,7 @@ impl<'s> Parser<'s> {
             params,
             result,
             fails,
-            console,
+            effects,
             body,
         })
     }

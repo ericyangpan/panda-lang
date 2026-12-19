@@ -1,4 +1,7 @@
-use crate::Code;
+use crate::{
+    Code,
+    effects::{self, Aliases, Effects},
+};
 use crate::{
     Span,
     ast::{self, Name, Op},
@@ -13,7 +16,7 @@ struct Signature {
     target: Target,
     params: Vec<(Type, bool)>,
     result: Ty,
-    console: bool,
+    effects: Effects,
     span: Option<Span>,
 }
 
@@ -28,6 +31,7 @@ fn key(f: &ast::Function) -> String {
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
+    let mut aliases = Aliases::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
         "print".into(),
@@ -35,7 +39,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             target: Target::Print,
             params: vec![(Int, false)],
             result: Value(Unit),
-            console: true,
+            effects: effects::console(),
             span: None,
         },
     );
@@ -54,7 +58,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                     .map(|field| (field.ty, false))
                     .collect(),
                 result: Value(Record(index)),
-                console: false,
+                effects: Effects::new(),
                 span: Some(span),
             },
         );
@@ -78,7 +82,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                 Some(set) => Fallible(result, set),
                 None => Value(result),
             },
-            console: f.console,
+            effects: aliases.expand(&f.effects)?,
             span: Some(f.name.span),
         };
         if let Some(previous) = signatures.insert(key(f), signature) {
@@ -101,7 +105,12 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             Fallible(_, id) => &types.error_sets[id][..],
             _ => &[],
         };
-        let mut checker = Checker::new(&types, &signatures, failures, f.console);
+        let mut checker = Checker::new(
+            &types,
+            &signatures,
+            failures,
+            signatures[&key(f)].effects.clone(),
+        );
         let result = types.resolve(&f.result)?;
         let mut mutable_params = vec![];
         for param in &f.params {
@@ -138,7 +147,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         });
     }
     // Script permissions never flow into a named function.
-    let mut entry = Checker::new(&types, &signatures, &[], true);
+    let mut entry = Checker::new(&types, &signatures, &[], effects::console());
     let body = entry.block(&module.script)?;
     let script = ir::Function {
         locals: entry.locals,
@@ -195,7 +204,7 @@ struct Checker<'a> {
     types: &'a Types,
     signatures: &'a Signatures,
     fails: &'a [usize],
-    console: bool,
+    effects: Effects,
     locals: Vec<Type>,
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
@@ -207,13 +216,13 @@ impl<'a> Checker<'a> {
         types: &'a Types,
         signatures: &'a Signatures,
         fails: &'a [usize],
-        console: bool,
+        effects: Effects,
     ) -> Self {
         Self {
             types,
             signatures,
             fails,
-            console,
+            effects,
             locals: vec![],
             scopes: vec![HashMap::new()],
             loops: vec![],
@@ -564,12 +573,12 @@ impl<'a> Checker<'a> {
                 )
                 .with(json!({"expected":params.len(),"actual":args.len()})));
         }
-        match (sig.console, marker) {
+        match (!sig.effects.is_empty(), marker) {
             (true, None) => {
                 return Err(name
                     .span
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
-                    .with(json!({"requiredEffects":["Console"]})));
+                    .with(json!({"requiredEffects":sig.effects})));
             }
             (false, Some(at)) => {
                 return Err(at.issue(
@@ -577,18 +586,30 @@ impl<'a> Checker<'a> {
                     format!("pure call to '{}' cannot use do", name.text),
                 ));
             }
-            (true, _) if !self.console => {
-                return Err(name.span.issue(
-                    Code::EFFECT,
-                    format!(
-                        "call to '{}' requires 'uses Console' on the enclosing function",
-                        name.text
-                    ),
-                ));
-            }
             _ => {}
         }
-
+        if !sig.effects.is_subset(&self.effects) {
+            let missing = sig
+                .effects
+                .difference(&self.effects)
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut issue = name
+                .span
+                .issue(
+                    Code::EFFECT,
+                    format!(
+                        "call to '{}' requires 'uses {}' on the enclosing function",
+                        name.text,
+                        missing.join(", ")
+                    ),
+                )
+                .with(json!({"requiredEffects":sig.effects,"missingEffects":missing}));
+            if let Some(at) = sig.span {
+                issue = issue.note(at, "effectful function declared here");
+            }
+            return Err(issue);
+        }
         for (arg, &(ty, mutable)) in args.iter().zip(params) {
             if mutable != arg.marker.is_some() {
                 let msg = if mutable {

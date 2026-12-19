@@ -23,7 +23,7 @@ match do offset(5, true)
     let f = &module.functions[0];
     assert_eq!(f.params[1].ty, Type::Bool);
     assert_eq!(f.result, Type::Int);
-    assert!(f.console);
+    assert_eq!(f.effects[0].text, "Console");
     assert_eq!(f.fails[0].text, "Overflow");
     assert!(matches!(f.body[1].kind, Kind::If { .. }));
     assert!(matches!(module.script[0].kind, Kind::Match { .. }));
