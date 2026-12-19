@@ -1,0 +1,90 @@
+//! Syntax before name resolution. Names and operations retain their source spans.
+
+use crate::Span;
+
+#[derive(Debug)]
+pub struct Module {
+    pub functions: Vec<Function>,
+    pub script: Block,
+}
+
+#[derive(Debug)]
+pub struct Function {
+    pub name: Name,
+    pub params: Vec<(Name, Type)>,
+    pub result: Type,
+    pub fails: bool,
+    pub console: bool,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Type {
+    Int,
+    Bool,
+    Unit,
+}
+
+#[derive(Debug, Clone)]
+pub struct Name {
+    pub text: String,
+    pub span: Span,
+}
+
+pub type Block = Vec<Expr>;
+
+#[derive(Debug)]
+pub struct Expr {
+    pub kind: Kind,
+    pub span: Span,
+}
+
+#[derive(Debug)]
+pub enum Kind {
+    Int(i64),
+    Bool(bool),
+    Unit,
+    Name(Name),
+    Call {
+        marker: Option<Span>,
+        name: Name,
+        args: Vec<Expr>,
+    },
+    Binary {
+        op: Op,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Try(Box<Expr>),
+    Fail,
+    Assign {
+        mutable: bool,
+        name: Name,
+        value: Box<Expr>,
+    },
+    While {
+        condition: Box<Expr>,
+        body: Block,
+    },
+    If {
+        condition: Box<Expr>,
+        then: Block,
+        otherwise: Block,
+    },
+    Match {
+        value: Box<Expr>,
+        binding: Option<Name>,
+        ok: Block,
+        err: Block,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    Less,
+    Greater,
+    Equal,
+}

@@ -1,0 +1,9 @@
+[package]
+name = "panda-lang"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Panda compiler and WebAssembly host"
+
+[dependencies]
+unicode-ident = "1"
