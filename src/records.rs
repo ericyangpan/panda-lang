@@ -8,6 +8,9 @@ use crate::{
 };
 use std::collections::HashMap;
 
+pub(crate) const BOUNDS_TAG: i32 = 2;
+pub(crate) const BOUNDS_SET: usize = 1;
+
 pub(crate) struct Types {
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
@@ -22,7 +25,7 @@ impl Types {
         let mut ids = HashMap::new();
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
-            if name.text == "Overflow"
+            if matches!(name.text.as_str(), "Overflow" | "Bounds")
                 || ids.insert(name.text.clone(), Type::Record(index)).is_some()
             {
                 return Err(name
@@ -31,12 +34,17 @@ impl Types {
             }
         }
         // Tag 0 means success. The arithmetic helpers return tag 1 on overflow.
-        ids.insert("Overflow".into(), Type::Enum(0));
-        let mut enums = vec![Enum {
-            name: "Overflow".into(),
-            variants: vec![("Overflow".into(), 1)],
-        }];
-        let mut variants = HashMap::from([("Overflow".to_string(), (0, 1))]);
+        let mut enums = vec![];
+        let mut variants = HashMap::new();
+        for (name, tag) in [("Overflow", 1), ("Bounds", BOUNDS_TAG)] {
+            let id = enums.len();
+            ids.insert(name.into(), Type::Enum(id));
+            enums.push(Enum {
+                name: name.into(),
+                variants: vec![(name.into(), tag)],
+            });
+            variants.insert(name.to_string(), (id, tag));
+        }
         for decl in &module.enums {
             let id = enums.len();
             if ids.insert(decl.name.text.clone(), Type::Enum(id)).is_some() {
@@ -64,7 +72,7 @@ impl Types {
             enums,
             outcomes: vec![],
             variants,
-            error_sets: vec![vec![0]],
+            error_sets: vec![vec![0], vec![1]],
         };
         for decl in &module.records {
             let mut names = HashMap::new();

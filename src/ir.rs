@@ -22,6 +22,8 @@ pub struct Function {
     pub locals: Vec<Type>,
     pub params: Vec<Access>,
     pub mutable_params: Vec<usize>,
+    /// Managed scalar fields to release when the invocation ends.
+    pub drops: Vec<Place>,
     pub result: Type,
     pub fails: bool,
     pub body: Block,
@@ -64,6 +66,16 @@ pub enum Target {
     Print,
     Constructor,
     Function(usize),
+    Collection(Collection),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Collection {
+    New,
+    Length,
+    Read,
+    Write,
+    Fill,
 }
 
 #[derive(Debug)]
@@ -74,6 +86,7 @@ pub enum Kind {
     Unit,
     Get(Place),
     Move(Place),
+    Borrow(Place),
     Set(Place, Box<Expr>),
     Field(Box<Expr>, usize),
     Binary(Op, Box<Expr>, Box<Expr>),
@@ -165,4 +178,21 @@ pub struct Outcome {
     pub success: Type,
     pub errors: usize,
     pub scalars: Vec<Type>,
+}
+
+impl Type {
+    pub fn managed(self) -> bool {
+        matches!(self, Type::ArrayInt)
+    }
+}
+
+impl Module {
+    pub fn scalars<'t>(&'t self, ty: &'t Type) -> &'t [Type] {
+        match *ty {
+            Type::Record(id) => &self.records[id].scalars,
+            Type::Outcome(id) => &self.outcomes[id].scalars,
+            Type::Unit => &[],
+            _ => std::slice::from_ref(ty),
+        }
+    }
 }

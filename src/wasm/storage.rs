@@ -1,0 +1,400 @@
+//! Private collection operations. A handle addresses a 16-byte header followed
+//! by packed i64 values. Freed blocks form an exact-size free list. The
+//! reserved header at address zero is its sentinel and the null handle.
+
+use wasm_encoder::{
+    BlockType::Empty,
+    CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection, GlobalSection,
+    GlobalType, InstructionSink, MemArg, MemArgTarget, TypeSection,
+    ValType::{self, I32, I64},
+};
+
+pub(super) const HEADER: i32 = 16;
+const END: u32 = 0;
+const LEN: MemArg = field(0);
+const REFS: MemArg = field(4);
+const NEXT: MemArg = field(8);
+pub(super) const ELEMENT: MemArg = field(0);
+
+const fn field(offset: u64) -> MemArg {
+    MemArg {
+        offset,
+        align: 2,
+        target: MemArgTarget::Memory(0),
+        ordering: None,
+    }
+}
+
+pub(super) fn static_header(len: usize) -> [u8; HEADER as usize] {
+    let mut bytes = [0; HEADER as usize];
+    bytes[..4].copy_from_slice(&(len as u32).to_le_bytes());
+    bytes[4..8].copy_from_slice(&(-1i32).to_le_bytes());
+    bytes
+}
+
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(super) enum Op {
+    Alloc,
+    Retain,
+    Release,
+    Unique,
+    Fill,
+    New,
+    Read,
+    Write,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u32)]
+enum Counter {
+    Allocations = 1,
+    PoolHits,
+    LiveBlocks,
+    LiveBytes,
+    PeakBytes,
+    CopiedBytes,
+    Retains,
+    Releases,
+    InPlace,
+}
+use Counter::*;
+
+pub(crate) const COUNTERS: &[&str] = &[
+    "allocations",
+    "poolHits",
+    "liveBlocks",
+    "liveBytes",
+    "peakLiveBytes",
+    "copiedBytes",
+    "retains",
+    "releases",
+    "inPlaceWrites",
+];
+
+#[derive(Clone, Copy)]
+pub(super) struct Storage {
+    pub base: u32,
+    pub profile: bool,
+}
+
+impl Storage {
+    pub fn id(self, op: Op) -> u32 {
+        self.base + op as u32
+    }
+
+    pub fn globals(self, end: usize, exports: &mut ExportSection) -> GlobalSection {
+        let mut section = GlobalSection::new();
+        let mutable = |val_type| GlobalType {
+            val_type,
+            mutable: true,
+            shared: false,
+        };
+        section.global(mutable(I32), &ConstExpr::i32_const(end as i32));
+        if self.profile {
+            for &name in COUNTERS {
+                exports.export(name, ExportKind::Global, section.len());
+                section.global(mutable(I64), &ConstExpr::i64_const(0));
+            }
+        }
+        section
+    }
+
+    pub fn functions(
+        self,
+        types: &mut TypeSection,
+        funcs: &mut FunctionSection,
+        code: &mut CodeSection,
+    ) {
+        let mut add = |op, params: &[ValType], results: &[ValType], body: Function| {
+            debug_assert_eq!(funcs.len() + 1, self.id(op)); // one import
+            funcs.function(types.len());
+            types
+                .ty()
+                .function(params.iter().copied(), results.iter().copied());
+            code.function(&body);
+        };
+        add(Op::Alloc, &[I32], &[I32], self.alloc());
+        add(Op::Retain, &[I32], &[I32], self.retain());
+        add(Op::Release, &[I32], &[], self.release());
+        add(Op::Unique, &[I32, I32], &[I32], self.unique());
+        add(Op::Fill, &[I32, I64], &[I32], self.fill());
+        add(Op::New, &[I64, I64], &[I32], self.new_array());
+        add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
+        add(Op::Write, &[I32, I64, I64], &[I32, I32], self.write());
+    }
+
+    fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {
+        if self.profile {
+            w.global_get(counter as u32)
+                .i64_const(delta)
+                .i64_add()
+                .global_set(counter as u32);
+        }
+    }
+
+    fn bytes(self, w: &mut InstructionSink, counter: Counter, len: u32, scale: i64) {
+        if self.profile {
+            w.global_get(counter as u32)
+                .local_get(len)
+                .i64_extend_i32_u()
+                .i64_const(scale)
+                .i64_mul()
+                .i64_add()
+                .global_set(counter as u32);
+        }
+    }
+
+    // Local 0 is the requested element count. Local 1 walks the free list,
+    // 2 is its predecessor, 3 the new heap end and 4 the required page delta.
+    fn alloc(self) -> Function {
+        let mut f = Function::new([(4, I32)]);
+        let mut w = f.instructions();
+        w.block(Empty).block(Empty).loop_(Empty);
+        w.local_get(2)
+            .i32_load(NEXT)
+            .local_tee(1)
+            .i32_eqz()
+            .br_if(1);
+        w.local_get(1)
+            .i32_load(LEN)
+            .local_get(0)
+            .i32_eq()
+            .if_(Empty);
+        w.local_get(2).local_get(1).i32_load(NEXT).i32_store(NEXT);
+        self.count(&mut w, PoolHits, 1);
+        w.br(3).end();
+        w.local_get(1).local_set(2).br(0).end().end();
+
+        // Lengths are bounded by the checker. Reject address wrap before
+        // growing memory, and trap on host exhaustion before any data write.
+        w.global_get(END)
+            .local_tee(1)
+            .local_get(0)
+            .i32_const(8)
+            .i32_mul()
+            .i32_add()
+            .i32_const(HEADER)
+            .i32_add()
+            .local_tee(3);
+        w.local_get(1).i32_le_u().if_(Empty).unreachable().end();
+        w.local_get(3)
+            .i32_const(1)
+            .i32_sub()
+            .i32_const(16)
+            .i32_shr_u()
+            .i32_const(1)
+            .i32_add()
+            .memory_size(0)
+            .i32_sub()
+            .local_tee(4)
+            .i32_const(0)
+            .i32_gt_s()
+            .if_(Empty);
+        w.local_get(4)
+            .memory_grow(0)
+            .i32_const(-1)
+            .i32_eq()
+            .if_(Empty)
+            .unreachable()
+            .end()
+            .end();
+        w.local_get(3).global_set(END);
+        self.count(&mut w, Allocations, 1);
+        w.end();
+        self.count(&mut w, LiveBlocks, 1);
+        self.bytes(&mut w, LiveBytes, 0, 8);
+        if self.profile {
+            w.global_get(LiveBytes as u32)
+                .global_get(PeakBytes as u32)
+                .i64_gt_u()
+                .if_(Empty)
+                .global_get(LiveBytes as u32)
+                .global_set(PeakBytes as u32)
+                .end();
+        }
+        w.local_get(1).local_get(0).i32_store(LEN);
+        w.local_get(1).i32_const(1).i32_store(REFS);
+        w.local_get(1).end();
+        f
+    }
+
+    fn retain(self) -> Function {
+        let mut f = Function::new([(1, I32)]);
+        let mut w = f.instructions();
+        w.local_get(0)
+            .i32_load(REFS)
+            .local_tee(1)
+            .i32_const(-1)
+            .i32_ne()
+            .if_(Empty);
+        w.local_get(1)
+            .i32_const(1)
+            .i32_lt_s()
+            .if_(Empty)
+            .unreachable()
+            .end();
+        self.count(&mut w, Retains, 1);
+        w.local_get(0)
+            .local_get(1)
+            .i32_const(1)
+            .i32_add()
+            .i32_store(REFS);
+        w.end().local_get(0).end();
+        f
+    }
+
+    fn release(self) -> Function {
+        let mut f = Function::new([(2, I32)]);
+        let mut w = f.instructions();
+        w.local_get(0)
+            .i32_load(REFS)
+            .local_tee(1)
+            .i32_const(-1)
+            .i32_eq()
+            .if_(Empty)
+            .return_()
+            .end();
+        w.local_get(1)
+            .i32_const(1)
+            .i32_lt_s()
+            .if_(Empty)
+            .unreachable()
+            .end();
+        self.count(&mut w, Releases, 1);
+        w.local_get(0)
+            .local_get(1)
+            .i32_const(1)
+            .i32_sub()
+            .local_tee(1)
+            .i32_store(REFS);
+        w.local_get(1).i32_eqz().if_(Empty);
+        self.count(&mut w, LiveBlocks, -1);
+        if self.profile {
+            w.local_get(0).i32_load(LEN).local_set(2);
+            self.bytes(&mut w, LiveBytes, 2, -8);
+        }
+        w.local_get(0).i32_const(0).i32_load(NEXT).i32_store(NEXT);
+        w.i32_const(0).local_get(0).i32_store(NEXT).end().end();
+        f
+    }
+
+    // Transfer one owning reference to a unique block. A complete overwrite
+    // needs no copy even if another value still observes the old elements.
+    fn unique(self) -> Function {
+        let mut f = Function::new([(2, I32)]);
+        let mut w = f.instructions();
+        w.local_get(0)
+            .i32_load(REFS)
+            .i32_const(1)
+            .i32_eq()
+            .if_(Empty);
+        self.count(&mut w, InPlace, 1);
+        w.local_get(0).return_().end();
+        w.local_get(0)
+            .i32_load(LEN)
+            .local_tee(2)
+            .call(self.id(Op::Alloc))
+            .local_set(3);
+        w.local_get(1).if_(Empty);
+        w.local_get(3)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_get(0)
+            .i32_const(HEADER)
+            .i32_add();
+        w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
+        self.bytes(&mut w, CopiedBytes, 2, 8);
+        w.end()
+            .local_get(0)
+            .call(self.id(Op::Release))
+            .local_get(3)
+            .end();
+        f
+    }
+
+    fn new_array(self) -> Function {
+        let mut f = Function::new([]);
+        f.instructions()
+            .local_get(0)
+            .i32_wrap_i64()
+            .call(self.id(Op::Alloc))
+            .local_get(1)
+            .call(self.id(Op::Fill))
+            .end();
+        f
+    }
+
+    fn fill(self) -> Function {
+        let mut f = Function::new([(1, I32)]);
+        let mut w = f.instructions();
+        w.block(Empty).loop_(Empty);
+        w.local_get(2)
+            .local_get(0)
+            .i32_load(LEN)
+            .i32_ge_u()
+            .br_if(1);
+        w.local_get(0).local_get(2).i32_const(8).i32_mul().i32_add();
+        w.local_get(1).i64_store(field(HEADER as u64));
+        w.local_get(2)
+            .i32_const(1)
+            .i32_add()
+            .local_set(2)
+            .br(0)
+            .end()
+            .end();
+        w.local_get(0).end();
+        f
+    }
+
+    // Untrusted indices stay i64 until the unsigned check. This also rejects
+    // negative inputs and indices whose low 32 bits would fit.
+    fn read(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(2)
+            .local_get(1)
+            .i64_extend_i32_u()
+            .i64_ge_u()
+            .if_(Empty);
+        w.i64_const(0)
+            .i32_const(crate::records::BOUNDS_TAG)
+            .return_()
+            .end();
+        w.local_get(0)
+            .local_get(2)
+            .i32_wrap_i64()
+            .i32_const(8)
+            .i32_mul()
+            .i32_add();
+        w.i64_load(ELEMENT).i32_const(0).end();
+        f
+    }
+
+    fn write(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(1)
+            .local_get(0)
+            .i32_load(LEN)
+            .i64_extend_i32_u()
+            .i64_ge_u()
+            .if_(Empty);
+        w.local_get(0)
+            .i32_const(crate::records::BOUNDS_TAG)
+            .return_()
+            .end();
+        w.local_get(0)
+            .i32_const(1)
+            .call(self.id(Op::Unique))
+            .local_tee(0);
+        w.local_get(1)
+            .i32_wrap_i64()
+            .i32_const(8)
+            .i32_mul()
+            .i32_add();
+        w.local_get(2).i64_store(field(HEADER as u64));
+        w.local_get(0).i32_const(0).end();
+        f
+    }
+}

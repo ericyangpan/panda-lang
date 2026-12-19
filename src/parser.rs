@@ -663,6 +663,17 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Bool(kind == Word("true"))
             }
+            Word("Array") => {
+                self.pos += 1;
+                self.call(
+                    None,
+                    Name {
+                        text: "Array".into(),
+                        span,
+                    },
+                    depth,
+                )?
+            }
             Word("Int") => return self.int_limit(span),
             Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),

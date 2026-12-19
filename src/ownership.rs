@@ -31,7 +31,8 @@ struct Flow<'a> {
     loops: Vec<(Id, Id)>,
 }
 
-pub(crate) fn validate(module: &ir::Module) -> Result<()> {
+pub(crate) fn validate(module: &mut ir::Module) -> Result<()> {
+    let mut cleanups = vec![];
     for function in module.functions.iter().chain([&module.script]) {
         let mut flow = Flow {
             function,
@@ -41,6 +42,23 @@ pub(crate) fn validate(module: &ir::Module) -> Result<()> {
         let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
         flow.block(&function.body, end);
         flow.check_moves()?;
+        let mut drops = vec![];
+        for (slot, local) in function.locals.iter().enumerate() {
+            for (offset, &ty) in module.scalars(local).iter().enumerate() {
+                if ty.managed() {
+                    drops.push(ir::Place { slot, offset, ty });
+                }
+            }
+        }
+        cleanups.push(drops);
+    }
+    for (function, drops) in module
+        .functions
+        .iter_mut()
+        .chain([&mut module.script])
+        .zip(cleanups)
+    {
+        function.drops = drops;
     }
     Ok(())
 }
@@ -64,7 +82,7 @@ impl Flow<'_> {
     fn expr(&mut self, expr: &Expr, next: Id) -> Id {
         let span = expr.span;
         match &expr.kind {
-            Kind::Get(p) => self.add(Event::Read(p.slot), span, vec![next]),
+            Kind::Get(p) | Kind::Borrow(p) => self.add(Event::Read(p.slot), span, vec![next]),
             Kind::Move(p) => self.add(Event::Move(p.slot), span, vec![next]),
             Kind::Set(p, value) => {
                 let event = if p.offset == 0 && p.ty == self.function.locals[p.slot] {

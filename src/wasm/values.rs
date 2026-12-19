@@ -1,0 +1,213 @@
+//! Every managed scalar on the evaluation stack owns one reference, unless
+//! the checker explicitly marked the expression as a borrow. A consuming
+//! operation transfers that reference. A discarded value releases it.
+
+use super::{Body, FIRST_USER, HEADER, HeapOp, I32, PRINT, layout, storage};
+use crate::ir::{Collection, Expr, Kind, Place, Target, Ty, Type};
+use wasm_encoder::BlockType;
+
+impl Body<'_> {
+    pub(super) fn ensure_memory(&mut self) {
+        if self.data.is_empty() {
+            self.data.extend(storage::static_header(0));
+        }
+    }
+
+    fn heap(&mut self, op: HeapOp) {
+        self.ensure_memory();
+        self.w.call(self.storage.id(op));
+    }
+
+    pub(super) fn release_local(&mut self, slot: u32) {
+        self.w.local_get(slot);
+        self.heap(HeapOp::Release);
+    }
+
+    pub(super) fn cleanup(&mut self, failure: bool) {
+        if failure {
+            // Earlier operands may be waiting below a failed argument.
+            for i in 0..self.pending.len() {
+                self.release_local(self.pending[i]);
+            }
+        }
+        for &place in self.drops {
+            if failure || !self.mutable_params.contains(&place.slot) {
+                self.release_local(self.range(place).start);
+            }
+        }
+    }
+
+    pub(super) fn discard(&mut self, ty: Type) {
+        for scalar in self.program.scalars(&ty).iter().rev() {
+            if scalar.managed() {
+                self.heap(HeapOp::Release);
+            } else {
+                self.w.drop();
+            }
+        }
+    }
+
+    pub(super) fn load(&mut self, place: Place, mode: &Kind) {
+        for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)) {
+            self.w.local_get(i);
+            if scalar.managed() {
+                match mode {
+                    Kind::Move(_) => {
+                        self.w.i32_const(0).local_set(i);
+                    }
+                    Kind::Borrow(_) => {}
+                    _ => self.heap(HeapOp::Retain),
+                }
+            }
+        }
+    }
+
+    pub(super) fn store(&mut self, place: Place) {
+        for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
+            if scalar.managed() {
+                self.release_local(i);
+            }
+            self.w.local_set(i);
+        }
+    }
+
+    // Preserve just the operand references that a later try may need to
+    // release. Scalars above a reference must be popped and pushed back.
+    fn protect(&mut self, ty: Type) {
+        let scalars = self.program.scalars(&ty);
+        let Some(first) = scalars.iter().position(|s| s.managed()) else {
+            return;
+        };
+        let mut restore = Vec::new();
+        for (i, t) in layout(ty, self.program)
+            .into_iter()
+            .enumerate()
+            .skip(first)
+            .rev()
+        {
+            let slot = self.temp(t);
+            if scalars[i].managed() {
+                self.pending.push(slot);
+            }
+            if i == first {
+                self.w.local_tee(slot);
+            } else {
+                self.w.local_set(slot);
+                restore.push(slot);
+            }
+        }
+        for i in restore.into_iter().rev() {
+            self.w.local_get(i);
+        }
+    }
+
+    pub(super) fn call(&mut self, target: Target, args: &[Expr], writes: &[Place]) {
+        if let Target::Collection(op) = target {
+            self.collection(op, args, writes);
+            return;
+        }
+        let saved = self.pending.len();
+        for (index, arg) in args.iter().enumerate() {
+            self.expr(arg);
+            if index + 1 < args.len()
+                && !matches!(arg.kind, Kind::Borrow(_))
+                && let Ty::Value(ty) = arg.ty
+            {
+                self.protect(ty);
+            }
+        }
+        self.pending.truncate(saved);
+        let conditional = match target {
+            Target::Constructor => return,
+            Target::Print => {
+                self.w.call(PRINT);
+                return;
+            }
+            Target::Function(i) => {
+                self.w.call(FIRST_USER + i as u32);
+                !writes.is_empty() && self.program.functions[i].fails
+            }
+            Target::Collection(_) => unreachable!(),
+        };
+        if conditional {
+            self.w.local_set(self.status);
+        }
+        for &place in writes.iter().rev() {
+            for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
+                if scalar.managed() {
+                    if conditional {
+                        self.w
+                            .local_get(self.status)
+                            .i32_eqz()
+                            .if_(BlockType::Empty);
+                    }
+                    self.release_local(i);
+                    if conditional {
+                        self.w.end();
+                    }
+                }
+                if conditional {
+                    // The old input belongs to the caller until success.
+                    self.w
+                        .local_get(i)
+                        .local_get(self.status)
+                        .i32_eqz()
+                        .select();
+                }
+                self.w.local_set(i);
+            }
+        }
+        if conditional {
+            self.w.local_get(self.status);
+        }
+    }
+
+    fn collection(&mut self, op: Collection, args: &[Expr], writes: &[Place]) {
+        self.ensure_memory();
+        self.expr(&args[0]);
+        match op {
+            Collection::New => {
+                self.expr(&args[1]);
+                self.heap(HeapOp::New);
+            }
+            Collection::Read | Collection::Length => {
+                let root = self.temp(I32);
+                self.w.local_set(root);
+                self.pending.push(root);
+                if op == Collection::Read {
+                    self.w.local_get(root).i32_const(HEADER).i32_add();
+                    self.w.local_get(root).i32_load(storage::ELEMENT);
+                    self.expr(&args[1]);
+                    self.heap(HeapOp::Read);
+                } else {
+                    self.w
+                        .local_get(root)
+                        .i32_load(storage::ELEMENT)
+                        .i64_extend_i32_u();
+                }
+                self.pending.pop();
+                self.release_local(root);
+            }
+            Collection::Write | Collection::Fill => {
+                for arg in &args[1..] {
+                    self.expr(arg);
+                }
+                let dst = self.range(writes[0]).start;
+                if op == Collection::Write {
+                    self.heap(HeapOp::Write);
+                    self.w
+                        .local_set(self.status)
+                        .local_set(dst)
+                        .local_get(self.status);
+                } else {
+                    let value = self.temp(super::I64);
+                    self.w.local_set(value).i32_const(0);
+                    self.heap(HeapOp::Unique);
+                    self.w.local_get(value);
+                    self.heap(HeapOp::Fill);
+                    self.w.local_set(dst);
+                }
+            }
+        }
+    }
+}

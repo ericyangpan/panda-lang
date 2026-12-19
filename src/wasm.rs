@@ -1,9 +1,14 @@
 //! Binary Wasm lowering. A fallible call leaves its success payload (if any)
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
+mod storage;
+mod values;
+pub(crate) use storage::COUNTERS;
+use storage::{HEADER, Op as HeapOp, Storage};
+
 use crate::{
     ast::Op,
-    ir::{self, Expr, Kind, Place, Target, Ty, Type},
+    ir::{self, Expr, Kind, Place, Ty, Type},
 };
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection,
@@ -22,11 +27,7 @@ const FIRST_USER: u32 = 4;
 // Record constructors concatenate the fields on the operand stack. Locals,
 // call parameters and multiple results use the same declaration order.
 fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
-    let scalars = match ty {
-        Type::Record(id) => &program.records[id].scalars[..],
-        Type::Outcome(id) => &program.outcomes[id].scalars[..],
-        _ => std::slice::from_ref(&ty),
-    };
+    let scalars = program.scalars(&ty);
     scalars
         .iter()
         .filter_map(|t| match t {
@@ -54,7 +55,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     }
 }
 
-pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
+pub(crate) fn emit(program: &ir::Module, profile: bool) -> Vec<u8> {
     let mut data = Vec::new();
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
@@ -79,6 +80,10 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
         types.ty().function([], fields(Type::Outcome(id)));
     }
     let entry = FIRST_USER + program.functions.len() as u32;
+    let storage = Storage {
+        base: entry + 1,
+        profile,
+    };
     exports.export("_start", ExportKind::Func, entry);
     for f in program.functions.iter().chain([&program.script]) {
         let params: Vec<_> = f.locals[..f.params.len()]
@@ -97,7 +102,13 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
             .collect();
         funcs.function(types.len());
         types.ty().function(params, results);
-        code.function(&function(f, program, &mut data));
+        code.function(&function(f, program, &mut data, storage));
+    }
+    if profile && data.is_empty() {
+        data.extend(storage::static_header(0));
+    }
+    if !data.is_empty() {
+        storage.functions(&mut types, &mut funcs, &mut code);
     }
     let mut module = Module::new();
     module.section(&types).section(&imports).section(&funcs);
@@ -106,12 +117,13 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
         let mut memories = MemorySection::new();
         memories.memory(MemoryType {
             minimum: pages,
-            maximum: Some(pages),
+            maximum: None,
             memory64: false,
             shared: false,
             page_size_log2: None,
         });
         module.section(&memories);
+        module.section(&storage.globals(data.len(), &mut exports));
     }
     module.section(&exports).section(&code);
     if !data.is_empty() {
@@ -169,7 +181,12 @@ fn arithmetic(op: Op) -> Function {
     f
 }
 
-fn function(f: &ir::Function, program: &ir::Module, data: &mut Vec<u8>) -> Function {
+fn function(
+    f: &ir::Function,
+    program: &ir::Module,
+    data: &mut Vec<u8>,
+    storage: Storage,
+) -> Function {
     let mut next = 0;
     let slots = f
         .locals
@@ -188,11 +205,18 @@ fn function(f: &ir::Function, program: &ir::Module, data: &mut Vec<u8>) -> Funct
         status: next,
         result: f.result,
         mutable_params: &f.mutable_params,
+        drops: &f.drops,
+        pending: vec![],
+        storage,
         data,
         temps: vec![I32],
+        active: vec![],
+        free_i32: vec![],
+        free_i64: vec![],
         depth: 0,
     };
     body.block(&f.body, f.result != Type::Unit);
+    body.cleanup(false);
     body.write_back();
     if f.fails {
         body.w.i32_const(0);
@@ -213,8 +237,14 @@ struct Body<'a> {
     status: u32,
     result: Type,
     mutable_params: &'a [usize],
+    drops: &'a [Place],
+    pending: Vec<u32>,
+    storage: Storage,
     data: &'a mut Vec<u8>,
     temps: Vec<ValType>,
+    active: Vec<(u32, ValType)>,
+    free_i32: Vec<u32>,
+    free_i64: Vec<u32>,
     // Number of Wasm labels above the innermost Panda loop header.
     depth: u32,
 }
@@ -225,9 +255,21 @@ impl Body<'_> {
         start..start + layout(place.ty, self.program).len() as u32
     }
 
+    fn available(&mut self, ty: ValType) -> &mut Vec<u32> {
+        match ty {
+            I32 => &mut self.free_i32,
+            I64 => &mut self.free_i64,
+            _ => unreachable!(),
+        }
+    }
+
     fn temp(&mut self, ty: ValType) -> u32 {
-        let slot = self.status + self.temps.len() as u32;
-        self.temps.push(ty);
+        let slot = self.available(ty).pop().unwrap_or_else(|| {
+            let index = self.status + self.temps.len() as u32;
+            self.temps.push(ty);
+            index
+        });
+        self.active.push((slot, ty));
         slot
     }
 
@@ -236,9 +278,7 @@ impl Body<'_> {
             self.expr(expr);
             let discard = !keep_tail || i + 1 < block.len();
             if discard && let Ty::Value(ty) = expr.ty {
-                for _ in layout(ty, self.program) {
-                    self.w.drop();
-                }
+                self.discard(ty);
             }
         }
     }
@@ -263,6 +303,7 @@ impl Body<'_> {
             }
         }
         self.write_back();
+        self.cleanup(true);
         self.w.local_get(self.status).return_();
     }
 
@@ -291,17 +332,20 @@ impl Body<'_> {
         // Evaluate the iterable exactly once. Its private data segment contains
         // a u32 length and packed signed 64-bit elements.
         let cursor = if let ir::Loop::For(_, array) = control {
-            // An uncalled function can still contain loads without any literal.
-            if self.data.is_empty() {
-                self.data.extend(0u32.to_le_bytes());
-            }
+            self.ensure_memory();
+            let root = self.temp(I32);
             let ptr = self.temp(I32);
             let end = self.temp(I32);
             self.expr(array);
-            self.w.local_tee(ptr).i32_load(LOAD).i32_const(8).i32_mul();
-            self.w.local_get(ptr).i32_const(4).i32_add().local_tee(ptr);
+            self.w.local_tee(root).i32_load(LOAD).i32_const(8).i32_mul();
+            self.w
+                .local_get(root)
+                .i32_const(HEADER)
+                .i32_add()
+                .local_tee(ptr);
             self.w.i32_add().local_set(end);
-            Some((ptr, end))
+            self.pending.push(root);
+            Some((ptr, end, root))
         } else {
             None
         };
@@ -313,16 +357,20 @@ impl Body<'_> {
             if let ir::Loop::While(condition) = control {
                 self.expr(condition);
                 self.w.i32_eqz();
-            } else if let Some((ptr, end)) = cursor {
+            } else if let Some((ptr, end, _)) = cursor {
                 self.w.local_get(ptr).local_get(end).i32_eq();
             }
             self.w.if_(BlockType::Empty);
             // Natural completion handles break/continue in the *outer* scope.
             self.depth = outer + 3;
+            if let Some((_, _, root)) = cursor {
+                self.release_local(root);
+                self.w.i32_const(0).local_set(root);
+            }
             self.block(otherwise, true);
             self.w.br(2).end();
         }
-        if let (ir::Loop::For(slot, _), Some((ptr, _))) = (control, cursor) {
+        if let (ir::Loop::For(slot, _), Some((ptr, _, _))) = (control, cursor) {
             self.w
                 .local_get(ptr)
                 .i64_load(LOAD)
@@ -334,12 +382,27 @@ impl Body<'_> {
         self.block(body, false);
         self.w.br(0).end().unreachable().end();
         self.depth = outer;
+        if let Some((_, _, root)) = cursor {
+            self.pending.pop();
+            self.release_local(root);
+        }
         if ty == Ty::Never {
             self.w.unreachable();
         }
     }
 
     fn expr(&mut self, e: &Expr) {
+        // A child leaves its result on the operand stack. Its scratch
+        // registers can be reused by the next sibling, even in a long block.
+        let mark = self.active.len();
+        self.emit_expr(e);
+        while self.active.len() > mark {
+            let (slot, ty) = self.active.pop().unwrap();
+            self.available(ty).push(slot);
+        }
+    }
+
+    fn emit_expr(&mut self, e: &Expr) {
         match &e.kind {
             Kind::Int(n) => {
                 self.w.i64_const(*n);
@@ -348,16 +411,12 @@ impl Body<'_> {
                 self.w.i32_const(i32::from(*b));
             }
             Kind::Unit => {}
-            Kind::Get(place) | Kind::Move(place) => {
-                for i in self.range(*place) {
-                    self.w.local_get(i);
-                }
+            Kind::Get(place) | Kind::Borrow(place) | Kind::Move(place) => {
+                self.load(*place, &e.kind);
             }
             Kind::Set(place, value) => {
                 self.expr(value);
-                for i in self.range(*place).rev() {
-                    self.w.local_set(i);
-                }
+                self.store(*place);
             }
             Kind::Field(source, offset) => {
                 // Project a temporary, evaluating its producer exactly once.
@@ -373,7 +432,7 @@ impl Body<'_> {
                         self.w.local_set(temp);
                         keep.push(temp);
                     } else {
-                        self.w.drop();
+                        self.discard(self.program.scalars(&full)[i]);
                     }
                 }
                 for i in keep.into_iter().rev() {
@@ -399,40 +458,11 @@ impl Body<'_> {
                 target,
                 args,
                 writes,
-            } => {
-                for arg in args {
-                    self.expr(arg);
-                }
-                self.w.call(match target {
-                    Target::Constructor => return,
-                    Target::Print => PRINT,
-                    Target::Function(i) => FIRST_USER + *i as u32,
-                });
-                let conditional = !writes.is_empty()
-                    && matches!(target,Target::Function(i) if self.program.functions[*i].fails);
-                if conditional {
-                    self.w.local_set(self.status);
-                }
-                for &place in writes.iter().rev() {
-                    for i in self.range(place).rev() {
-                        if conditional {
-                            // Keep the caller's previous value when the status is nonzero.
-                            self.w
-                                .local_get(i)
-                                .local_get(self.status)
-                                .i32_eqz()
-                                .select();
-                        }
-                        self.w.local_set(i);
-                    }
-                }
-                if conditional {
-                    self.w.local_get(self.status);
-                }
-            }
+            } => self.call(*target, args, writes),
             Kind::Array(elements) => {
+                self.ensure_memory();
                 self.w.i32_const(self.data.len() as i32);
-                self.data.extend((elements.len() as u32).to_le_bytes());
+                self.data.extend(storage::static_header(elements.len()));
                 for n in elements {
                     self.data.extend(n.to_le_bytes());
                 }
@@ -513,14 +543,15 @@ impl Body<'_> {
                     unreachable!()
                 };
                 self.w.local_set(self.status);
+                let success = self.program.outcomes[id].success;
                 if let Some(slot) = slot {
-                    for i in self.slots[*slot].clone().rev() {
-                        self.w.local_set(i);
-                    }
+                    self.store(Place {
+                        slot: *slot,
+                        offset: 0,
+                        ty: success,
+                    });
                 } else {
-                    for _ in layout(self.program.outcomes[id].success, self.program) {
-                        self.w.drop();
-                    }
+                    self.discard(success);
                 }
                 self.w.local_get(self.status);
                 if let Some(slot) = error_slot {

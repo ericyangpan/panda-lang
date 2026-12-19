@@ -6,7 +6,7 @@ use crate::{
     Span,
     ast::{self, Access, Name, Op},
     diagnostic::Result,
-    ir::{self, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
+    ir::{self, Collection, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
     records::Types,
 };
 use serde_json::json;
@@ -58,6 +58,61 @@ fn key(f: &ast::Function) -> String {
     }
 }
 
+fn collections(types: &mut Types, signatures: &mut Signatures) {
+    use Access::{Mut, Value as Input};
+    use Collection::*;
+    let int = (Int, Input);
+    let mut builtin = |name: &str, operation, params, success, checked| {
+        let failures = if checked {
+            Some(crate::records::BOUNDS_SET)
+        } else {
+            None
+        };
+        let result = failures.map_or(success, |id| types.outcome(success, id));
+        signatures.insert(
+            name.into(),
+            Signature {
+                target: Target::Collection(operation),
+                params,
+                result,
+                success,
+                failures,
+                effects: Effects::new(),
+                span: None,
+            },
+        );
+    };
+    builtin("Array", New, vec![int, int], ArrayInt, false);
+    builtin(
+        "Array[Int].length",
+        Length,
+        vec![(ArrayInt, Input)],
+        Int,
+        false,
+    );
+    builtin(
+        "Array[Int].get",
+        Read,
+        vec![(ArrayInt, Input), int],
+        Int,
+        true,
+    );
+    builtin(
+        "Array[Int].set!",
+        Write,
+        vec![(ArrayInt, Mut), int, int],
+        Unit,
+        true,
+    );
+    builtin(
+        "Array[Int].fill!",
+        Fill,
+        vec![(ArrayInt, Mut), int],
+        Unit,
+        false,
+    );
+}
+
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
     let mut aliases = Aliases::collect(module)?;
@@ -74,6 +129,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             span: None,
         },
     );
+    collections(&mut types, &mut signatures);
     for (index, record) in types.records.iter().enumerate() {
         let span = module.records[index].name.span;
         if record.name == "print" {
@@ -173,6 +229,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             locals: checker.locals,
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
+            drops: vec![],
             result,
             fails: !failures.is_empty(),
             body,
@@ -189,6 +246,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         locals: entry.locals,
         params: vec![],
         mutable_params: vec![],
+        drops: vec![],
         result: Unit,
         fails: false,
         body,
@@ -753,6 +811,22 @@ impl<'a> Checker<'a> {
                 self.borrow(&value, arg.value.span)?;
             }
             values.push(value);
+        }
+        if let Target::Collection(op) = sig.target {
+            match op {
+                Collection::New if !matches!(values[0].kind, Kind::Int(0..=16_777_216)) => {
+                    return Err(values[0].span.issue(
+                        Code::TYPE,
+                        "collection length must be an integer literal from 0 through 16777216",
+                    ));
+                }
+                Collection::Write | Collection::Fill => {
+                    // These helpers replace the caller's handle directly.
+                    let (place, _) = self.active_writes[before];
+                    values[0].kind = Kind::Borrow(place);
+                }
+                _ => {}
+            }
         }
         let writes = self
             .active_writes
