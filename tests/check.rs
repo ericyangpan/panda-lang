@@ -325,19 +325,40 @@ fn stored_results_require_explicit_handling() {
 
 #[test]
 fn review_edit_precedes_the_entire_method_receiver() {
-    let prefix =
-        "type Item\n  n: Int\nextend Item\n  fn show()\n    uses Console\n    do print(@n)\n";
+    let prefix = "type Item
+  n: Int
+extend Item
+  fn show()
+    uses Console
+    do print(@n)
+  fn update() -> Item
+    uses Console
+    @
+fn read() -> Item
+  uses Console
+  Item(5)
+";
     for call in [
         "Item(3).show()",
+        "do print(read().n)",
+        "do read().show()",
+        "do Item(1).update().show()",
+        "do print((read()).n)",
         "(Item(4)).show()",
         "值 = Item(2)\n值.show()",
         "extend Item\n  fn emit()\n    uses Console\n    @show()",
     ] {
         let mut source = format!("{prefix}{call}");
         let report = check(&source).unwrap_err().json("input.panda");
-        let edit = &report["suggestions"][0]["edits"][0];
-        let offset = edit["startByte"].as_u64().unwrap() as usize;
-        source.insert_str(offset, edit["text"].as_str().unwrap());
+        for edit in report["suggestions"][0]["edits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+        {
+            let offset = edit["startByte"].as_u64().unwrap() as usize;
+            source.insert_str(offset, edit["text"].as_str().unwrap());
+        }
         check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.panda", &source)));
     }
 }

@@ -625,9 +625,10 @@ impl<'s> Parser<'s> {
                 }
             }
         }
-        self.expect(Symbol(")"))?;
+        let end = self.expect(Symbol(")"))?.end;
         Ok(Kind::Call {
             receiver,
+            chain_end: (self.peek() == Symbol(".")).then_some(end),
             name,
             marker: None,
             args,

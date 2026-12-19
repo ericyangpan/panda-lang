@@ -55,10 +55,16 @@ impl Span {
     }
 }
 
+#[derive(Debug, Default)]
+struct Details {
+    fields: Value,
+    insertions: Vec<(usize, &'static str)>,
+}
+
 #[derive(Debug)]
 pub struct Diagnostic {
     pub code: Code,
-    details: Option<Box<Value>>,
+    details: Option<Box<Details>>,
     pub span: Span,
     pub message: String,
     pub related: Option<(Span, String)>,
@@ -74,7 +80,18 @@ impl Diagnostic {
     }
 
     pub(crate) fn with(mut self, details: Value) -> Self {
-        self.details = Some(Box::new(details));
+        self.details.get_or_insert_with(Default::default).fields = details;
+        self
+    }
+
+    pub(crate) fn suggest_marker(mut self, chain_end: Option<usize>) -> Self {
+        let edits = &mut self.details.get_or_insert_with(Default::default).insertions;
+        if let Some(end) = chain_end {
+            edits.push((self.span.start, "(do "));
+            edits.push((end, ")"));
+        } else {
+            edits.push((self.span.start, "do "));
+        }
         self
     }
 
@@ -89,16 +106,25 @@ impl Diagnostic {
         if let Some((span, message)) = &self.related {
             item["related"] = json!([{"location":location(*span),"message":message}]);
         }
-        if let Some(fields) = self.details.as_ref().and_then(|v| v.as_object()) {
-            item.as_object_mut().unwrap().extend(fields.clone());
-        }
-        if self.code == Code::MARKER {
-            let mut edit = location(Span {
-                start: self.span.start,
-                end: self.span.start,
-            });
-            edit["text"] = json!("do ");
-            item["suggestions"] = json!([{"applicability":"review", "edits":[edit]}]);
+        if let Some(details) = &self.details {
+            if let Some(fields) = details.fields.as_object() {
+                item.as_object_mut().unwrap().extend(fields.clone());
+            }
+            if !details.insertions.is_empty() {
+                let edits: Vec<_> = details
+                    .insertions
+                    .iter()
+                    .map(|&(offset, text)| {
+                        let mut edit = location(Span {
+                            start: offset,
+                            end: offset,
+                        });
+                        edit["text"] = json!(text);
+                        edit
+                    })
+                    .collect();
+                item["suggestions"] = json!([{"applicability":"review", "edits":edits}]);
+            }
         }
         item
     }

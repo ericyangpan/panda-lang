@@ -598,6 +598,7 @@ impl<'a> Checker<'a> {
         receiver: Option<&ast::Expr>,
         name: &Name,
         marker: Option<Span>,
+        chain_end: Option<usize>,
         args: &[ast::Argument],
     ) -> Result<Expr> {
         let before = self.active_writes.len();
@@ -644,7 +645,8 @@ impl<'a> Checker<'a> {
             (true, None) => {
                 return Err(site
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
-                    .with(json!({"requiredEffects":sig.effects})));
+                    .with(json!({"requiredEffects":sig.effects}))
+                    .suggest_marker(chain_end));
             }
             (false, Some(at)) => {
                 return Err(at.issue(
@@ -949,9 +951,10 @@ impl<'a> Checker<'a> {
             A::Call {
                 receiver,
                 marker,
+                chain_end,
                 name,
                 args,
-            } => return self.call(span, receiver.as_deref(), name, *marker, args),
+            } => return self.call(span, receiver.as_deref(), name, *marker, *chain_end, args),
             A::Try(inner) => return self.try_expr(span, inner),
             A::Fail(error) => return self.fail(span, error),
             A::Loop {

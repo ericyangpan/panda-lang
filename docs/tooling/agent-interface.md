@@ -1,6 +1,6 @@
 # Tooling and agent interface
 
-[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. Other commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
+[0.1](../compiler/wasm-mvp.md) provides `panda check`, `panda build --target wasm` and `panda run`. [0.2](../roadmap.md) adds structured output to the single-file checker. Further commands and schema extensions below are proposals. Humans and agents should receive consistent information about types, permissions, failures and performance from the same compiler checks.
 
 ## CLI candidates
 
@@ -58,6 +58,8 @@ For `print(7)` on the first line of `sample.panda`, the entry permits Console bu
 ```
 
 Use zero-based UTF-8 byte offsets with an exclusive end. Calls, declarations, original bindings and first writes need independent locations. Tools use identifiers separately from message text. Multi-file edits need a reviewable diff and a source revision check before application.
+
+Each suggestion is one edit set against the original source. Review the entire set together. Apply insertions from the highest byte offset to the lowest, then check the edited file again. For a missing marker on the receiver in `read().n`, two insertions yield `(do read()).n`. A marker alone does not grant the enclosing function a new capability.
 
 Related diagnostics use `related[].location` and `related[].message`. Specific checks can add expected and actual types or required effects. The fields below describe the longer-term interface.
 

@@ -69,6 +69,9 @@ pub enum Kind {
     Call {
         receiver: Option<Box<Expr>>,
         marker: Option<Span>,
+        /// End of the call when followed by a member access. Inserting a
+        /// marker here requires parentheses around just this call.
+        chain_end: Option<usize>,
         name: Name,
         args: Vec<Argument>,
     },
