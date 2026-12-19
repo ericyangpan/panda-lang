@@ -45,6 +45,15 @@ impl Project {
         );
     }
 
+    fn native(&self, path: &str, expected: &str) {
+        let output = Command::new(self.0.join(path))
+            .output()
+            .expect("run native program");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.as_bytes());
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+
     fn node(&self, file: &str, stdout: &str) {
         let result = Command::new("node")
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
@@ -116,7 +125,7 @@ fn command_line_errors_and_paths() {
     p.reject(&["run", "-o", "x", "program.panda"], "option");
     p.reject(&["check"], "missing source");
     p.reject(&["build", "program.panda", "-o"], "missing output");
-    p.reject(&["build", "program.panda", "--target", "native"], "wasm");
+    p.reject(&["build", "program.panda", "--target", "unknown"], "wasm");
     p.reject(&["run", "program.panda", "another.panda"], "one source");
     p.reject(&[], "missing command");
     fs::rename(p.0.join("program.panda"), p.0.join("-试 例.panda")).unwrap();
@@ -127,24 +136,37 @@ const SQUARE: &str = include_str!("../examples/0.1/square.panda");
 const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.panda");
 const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.panda");
 
-fn both_hosts(source: &str, expected: &str) {
+fn all_targets(source: &str, expected: &str) {
     let p = Project::new(source);
     p.success(&["check", "program.panda"], "");
     p.success(&["run", "program.panda"], expected);
     p.success(&["build", "program.panda", "-o", "out.wasm"], "");
     p.node("out.wasm", expected);
+    let binary = format!("compiled{}", std::env::consts::EXE_SUFFIX);
+    p.success(
+        &[
+            "build",
+            "program.panda",
+            "--target",
+            "native",
+            "-o",
+            &binary,
+        ],
+        "",
+    );
+    p.native(&binary, expected);
 }
 
 #[test]
 fn acceptance_01_examples_and_recompilation() {
-    both_hosts(SQUARE, "144\n");
-    both_hosts(FIBONACCI, "0\n1\n55\n");
-    both_hosts(COUNTDOWN, "3\n2\n1\n");
-    both_hosts(&SQUARE.replace("12", "7"), "49\n");
-    both_hosts(&SQUARE.replace("x * x", "x + x"), "24\n");
-    both_hosts(&SQUARE.replace("12", "50000"), "2500000000\n");
-    both_hosts(&SQUARE.replace("12", "3037000499"), "9223372030926249001\n");
-    both_hosts(&SQUARE.replace("12", "3037000500"), "-1\n");
+    all_targets(SQUARE, "144\n");
+    all_targets(FIBONACCI, "0\n1\n55\n");
+    all_targets(COUNTDOWN, "3\n2\n1\n");
+    all_targets(&SQUARE.replace("12", "7"), "49\n");
+    all_targets(&SQUARE.replace("x * x", "x + x"), "24\n");
+    all_targets(&SQUARE.replace("12", "50000"), "2500000000\n");
+    all_targets(&SQUARE.replace("12", "3037000499"), "9223372030926249001\n");
+    all_targets(&SQUARE.replace("12", "3037000500"), "-1\n");
 }
 
 #[test]
@@ -242,11 +264,11 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
 
 #[test]
 fn first_positive_and_loop_results() {
-    both_hosts(
+    all_targets(
         include_str!("../examples/design/first-positive.panda"),
         "4\n7\n7\n",
     );
-    both_hosts(
+    all_targets(
         "fn first(values: Array[Int]) -> Int
   for x in values
     if x < 0
@@ -279,7 +301,7 @@ do print(y)",
 
 #[test]
 fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
-    both_hosts(
+    all_targets(
         "mut items = [1, 2]
 for x in items
   items = []
@@ -294,12 +316,12 @@ else
   do print(0)",
         "1\n-1\n1\n1\n2\n-1\n2\n1\n0\n",
     );
-    both_hosts("fn visit(items: Array[Int])\n  for i in items\n    ()", "");
+    all_targets("fn visit(items: Array[Int])\n  for i in items\n    ()", "");
 }
 
 #[test]
 fn mutable_parameters_commit_together_only_on_success() {
-    both_hosts(
+    all_targets(
         "fn swap(mut a: Int, mut b: Int)
   previous = a
   a = b
@@ -335,8 +357,8 @@ if ready == false
 #[test]
 fn rectangle_retains_original_value() {
     let rectangle = include_str!("../examples/design/rectangle.panda");
-    both_hosts(rectangle, "12\n48\n");
-    both_hosts(
+    all_targets(rectangle, "12\n48\n");
+    all_targets(
         &rectangle
             .replace("Rectangle(3, 4)", "Rectangle(5, 5)")
             .replace("scale!(2)", "scale!(3)"),
@@ -346,7 +368,7 @@ fn rectangle_retains_original_value() {
 
 #[test]
 fn nested_records_fields_temporaries_and_methods() {
-    both_hosts(
+    all_targets(
         "type Outer
   pair: Pair
   ready: Bool
@@ -397,7 +419,7 @@ do print(selected.pair.x)",
 
 #[test]
 fn fallible_record_updates_and_returns() {
-    both_hosts(
+    all_targets(
         "type Pair
   a: Int
   b: Int
@@ -423,7 +445,7 @@ do print(p.a)",
 #[test]
 fn transfer_checks_both_accounts_and_preserves_error_identity() {
     let transfer = include_str!("../examples/design/transfer.panda");
-    both_hosts(transfer, "0\n1000\n500\n");
+    all_targets(transfer, "0\n1000\n500\n");
     let details = transfer.replace(
         "Err(_) -> do print(0)",
         "Err(reason) ->
@@ -445,13 +467,13 @@ fn transfer_checks_both_accounts_and_preserves_error_identity() {
         let source = details
             .replace("500, true", target)
             .replace("mut bob, 100)", &format!("mut bob, {amount})"));
-        both_hosts(&source, &format!("{flag}\n{left}\n{right}\n"));
+        all_targets(&source, &format!("{flag}\n{left}\n{right}\n"));
     }
 }
 
 #[test]
 fn exhaustive_enums_and_caught_failures() {
-    both_hosts(
+    all_targets(
         "type Status
   Pending
   Done
@@ -494,7 +516,7 @@ match forward(Done)
 
 #[test]
 fn nested_match_and_loop_exit_targets() {
-    both_hosts(
+    all_targets(
         "type Flag
   Skip
   Hit
@@ -516,7 +538,7 @@ do print(value)",
 
 #[test]
 fn redundant_effect_aliases_and_indirect_calls() {
-    both_hosts(
+    all_targets(
         "effects Show = Output, Console
 effects Output = Console
 fn echo(n: Int)
@@ -532,7 +554,7 @@ do start()",
 
 #[test]
 fn stored_results_preserve_a_single_evaluation() {
-    both_hosts(
+    all_targets(
         "fn compute(n: Int) -> Int
   fails Overflow
   uses Console
@@ -561,7 +583,7 @@ do print(unwrap(stored(0)))",
 
 #[test]
 fn nested_results_are_distinct_from_call_failures() {
-    both_hosts(
+    all_targets(
         "type ReadError
   Unavailable
 fn read(ok: Bool, n: Int) -> Result[Int, Overflow]
@@ -590,7 +612,7 @@ do show(true, 41)",
 
 #[test]
 fn result_error_sets_are_canonical_and_status_is_per_call() {
-    both_hosts(
+    all_targets(
         "type Domain
   Invalid
 fn attempt(n: Int) -> Int
@@ -619,7 +641,7 @@ do print(consume(attempt(Int.max)))",
 #[test]
 fn readings_resume_after_domain_and_arithmetic_failures() {
     let source = include_str!("../examples/0.2/readings.panda");
-    both_hosts(source, "42\n-1\n-2\n1\n");
+    all_targets(source, "42\n-1\n-2\n1\n");
     let p = Project::new(&source.replace("        Overflow -> do print(-2)\n", ""));
     let result = p.panda(&["check", "--json", "program.panda"]);
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -641,7 +663,7 @@ for n in data
 for n in back
   do print(n)";
     let expected = "1\n1\n7\n1\n1\n1\n1\n1\n";
-    both_hosts(program, expected);
+    all_targets(program, expected);
     let p = Project::new(program);
     let out = p.panda(&["run", "--profile", "memory", "program.panda"]);
     assert!(out.status.success());
@@ -659,7 +681,7 @@ for n in back
 
 #[test]
 fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
-    both_hosts(
+    all_targets(
         include_str!("../examples/0.3/exclusive.panda"),
         "1\n-1\n0\n42\n0\n",
     );
@@ -667,5 +689,67 @@ fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
 
 #[test]
 fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
-    both_hosts(include_str!("../examples/0.3/views.panda"), "3\n5\n-1\n4\n");
+    all_targets(include_str!("../examples/0.3/views.panda"), "3\n5\n-1\n4\n");
+}
+
+#[test]
+fn native_errors_do_not_execute_or_replace_existing_artifacts() {
+    let project = Project::new("do print(1)\nprint(2)");
+    let path = project.0.join("out");
+    fs::write(&path, b"previous").unwrap();
+    let args = ["build", "--target", "native", "program.panda", "-o", "out"];
+    project.reject(&args, "requires do");
+    assert_eq!(fs::read(&path).unwrap(), b"previous");
+
+    fs::write(project.0.join("program.panda"), "do print(7)").unwrap();
+    project.reject(
+        &[
+            "build",
+            "--target",
+            "native",
+            "program.panda",
+            "-o",
+            "program.panda",
+        ],
+        "distinct",
+    );
+    let failure = Command::new(env!("CARGO_BIN_EXE_panda"))
+        .args(args)
+        .current_dir(&project.0)
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert_eq!(failure.status.code(), Some(1));
+    assert!(failure.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("rustc"));
+    assert_eq!(fs::read(&path).unwrap(), b"previous");
+    assert_eq!(fs::read_dir(&project.0).unwrap().count(), 2);
+
+    project.success(&["build", "--target", "native", "program.panda"], "");
+    project.native(&format!("program{}", std::env::consts::EXE_SUFFIX), "7\n");
+}
+
+#[test]
+fn native_and_wasm_agree_on_extreme_values_and_short_circuiting() {
+    all_targets(
+        "fn emit(n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+fn pair(x: Int, y: Int) -> Int
+  x
+fn check(n: Int) -> Int
+  fails Overflow
+  uses Console
+  pair(try (n * -1), do emit(5))
+match do check(Int.min)
+  Ok(v) -> do print(v)
+  Err(_) -> do print(0)
+match do check(Int.max)
+  Ok(v) -> do print(v)
+  Err(_) -> do print(0)
+do print(9007199254740993)
+do print(-9223372036854775808)",
+        "0\n5\n-9223372036854775807\n9007199254740993\n-9223372036854775808\n",
+    );
 }

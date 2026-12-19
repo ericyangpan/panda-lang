@@ -8,6 +8,7 @@ mod effects;
 mod host;
 pub mod ir;
 mod lexer;
+pub mod native;
 mod ownership;
 mod parser;
 mod records;

@@ -1,0 +1,93 @@
+// Included in generated native programs. All names in the program are
+// compiler-generated indices. The generated code uses the standard library.
+#![forbid(unsafe_code)]
+#![allow(dead_code, unused, unreachable_code, unconditional_recursion)]
+#![recursion_limit = "512"]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+#[derive(Clone)]
+struct Data(Rc<RefCell<Vec<i64>>>);
+
+#[derive(Clone)]
+struct Window {
+    source: Data,
+    offset: usize,
+    count: usize,
+}
+
+fn print(value: i64) {
+    println!("{value}");
+}
+
+impl Data {
+    fn from(values: Vec<i64>) -> Self {
+        Self(Rc::new(RefCell::new(values)))
+    }
+
+    fn new(length: i64, initial: i64) -> Self {
+        Self::from(vec![initial; length as usize])
+    }
+
+    fn unique(mut self) -> Self {
+        Rc::make_mut(&mut self.0);
+        self
+    }
+
+    fn view(&self) -> Window {
+        Window {
+            source: self.clone(),
+            offset: 0,
+            count: self.0.borrow().len(),
+        }
+    }
+
+    fn fill(&mut self, value: i64, exclusive: bool) {
+        if exclusive || Rc::strong_count(&self.0) == 1 {
+            self.0.borrow_mut().fill(value);
+        } else {
+            let length = self.0.borrow().len();
+            *self = Self::from(vec![value; length]);
+        }
+    }
+
+    fn write(&mut self, index: i64, value: i64, exclusive: bool) -> Result<(), i32> {
+        let index = usize::try_from(index).map_err(|_| BOUNDS)?;
+        if index >= self.0.borrow().len() {
+            return Err(BOUNDS);
+        }
+        if !exclusive {
+            Rc::make_mut(&mut self.0);
+        }
+        self.0.borrow_mut()[index] = value;
+        Ok(())
+    }
+}
+
+impl Window {
+    fn view(&self) -> Self {
+        self.clone()
+    }
+
+    fn slice(&self, start: i64, end: i64) -> Result<Self, i32> {
+        let start = usize::try_from(start).map_err(|_| BOUNDS)?;
+        let end = usize::try_from(end).map_err(|_| BOUNDS)?;
+        if start > end || end > self.count {
+            return Err(BOUNDS);
+        }
+        Ok(Self {
+            source: self.source.clone(),
+            offset: self.offset + start,
+            count: end - start,
+        })
+    }
+
+    fn read(&self, index: i64) -> Result<i64, i32> {
+        let i = usize::try_from(index).map_err(|_| BOUNDS)?;
+        if i >= self.count {
+            return Err(BOUNDS);
+        }
+        Ok(self.source.0.borrow()[self.offset + i])
+    }
+}

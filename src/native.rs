@@ -1,0 +1,329 @@
+//! Lower checked IR to a standalone Rust translation unit. Source identifiers
+//! and text never enter the generated program. The host rustc supplies LLVM
+//! code generation, linking and the native standard library.
+
+use crate::{
+    ast::Op,
+    ir::{self, Block, Collection, Expr, Kind, Loop, Place, Target, Ty, Type},
+    records::BOUNDS_TAG,
+};
+use std::fmt::Write;
+
+/// Translate a checked single-file program for compilation by rustc.
+pub fn emit(module: &ir::Module) -> String {
+    let mut out = include_str!("native/runtime.rs").to_owned();
+    writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
+    for (id, r) in module.records.iter().enumerate() {
+        write!(out, "#[derive(Clone)] struct R{id}(").unwrap();
+        for f in &r.fields {
+            write!(out, "{},", rust_type(module, f.ty)).unwrap();
+        }
+        writeln!(out, ");").unwrap();
+    }
+    for (id, function) in module.functions.iter().enumerate() {
+        Body::new(module, function).function(Some(id), &mut out);
+    }
+    Body::new(module, &module.script).function(None, &mut out);
+    out
+}
+
+fn rust_type(module: &ir::Module, ty: Type) -> String {
+    match ty {
+        Type::Int => "i64".into(),
+        Type::Bool => "bool".into(),
+        Type::Unit => "()".into(),
+        Type::ArrayInt | Type::BufferInt => "Data".into(),
+        Type::ViewInt => "Window".into(),
+        Type::Enum(_) | Type::Errors(_) => "i32".into(),
+        Type::Record(i) => format!("R{i}"),
+        Type::Outcome(i) => format!(
+            "Result<{},i32>",
+            rust_type(module, module.outcomes[i].success)
+        ),
+    }
+}
+
+struct Body<'a> {
+    module: &'a ir::Module,
+    f: &'a ir::Function,
+    loops: Vec<usize>,
+    next: usize,
+}
+
+impl<'a> Body<'a> {
+    fn new(module: &'a ir::Module, f: &'a ir::Function) -> Self {
+        Self {
+            module,
+            f,
+            loops: vec![],
+            next: 0,
+        }
+    }
+
+    fn function(&mut self, id: Option<usize>, out: &mut String) {
+        let f = self.f;
+        let result = rust_type(self.module, f.result);
+        let value = if let Some(id) = id {
+            let args = (0..f.params.len())
+                .map(|i| format!("mut v{i}:{}", rust_type(self.module, f.locals[i])))
+                .collect::<Vec<_>>()
+                .join(",");
+            let mut types = vec![result.clone()];
+            let mut output = vec!["value".to_string()];
+            for &slot in &f.mutable_params {
+                types.push(rust_type(self.module, f.locals[slot]));
+                output.push(format!("v{slot}"));
+            }
+            let mut ret = types.join(",");
+            let mut value = output.join(",");
+            if output.len() > 1 {
+                ret = format!("({ret})");
+                value = format!("({value})");
+            }
+            if f.fails {
+                ret = format!("Result<{ret},i32>");
+                value = format!("Ok({value})");
+            }
+            writeln!(out, "fn f{id}({args})->{ret} {{").unwrap();
+            value
+        } else {
+            writeln!(out, "fn main() {{").unwrap();
+            String::new()
+        };
+        for (slot, &ty) in f.locals.iter().enumerate().skip(f.params.len()) {
+            writeln!(out, "let mut v{slot}:{};", rust_type(self.module, ty)).unwrap();
+        }
+        let body = self.block(&f.body);
+        if id.is_some() {
+            writeln!(out, "let value:{result} = {body};\n{value}").unwrap();
+        } else {
+            writeln!(out, "{body};").unwrap();
+        }
+        writeln!(out, "}}").unwrap();
+    }
+
+    fn block(&mut self, block: &Block) -> String {
+        let expressions = block.iter().map(|e| self.expr(e)).collect::<Vec<_>>();
+        format!("{{\n{}\n}}", expressions.join(";\n"))
+    }
+
+    // The common IR identifies a field by its scalar range. Reconstruct a
+    // type-correct tuple projection, including zero-width fields.
+    fn path(&self, root: Type, offset: usize, target: Type) -> Option<String> {
+        if root == target && offset == 0 {
+            return Some(String::new());
+        }
+        let Type::Record(id) = root else { return None };
+        for (i, field) in self.module.records[id].fields.iter().enumerate() {
+            if let Some(relative) = offset.checked_sub(field.offset)
+                && relative <= self.module.scalars(&field.ty).len()
+                && let Some(tail) = self.path(field.ty, relative, target)
+            {
+                return Some(format!(".{i}{tail}"));
+            }
+        }
+        None
+    }
+
+    fn place(&self, p: Place) -> String {
+        let suffix = self
+            .path(self.f.locals[p.slot], p.offset, p.ty)
+            .expect("checked place");
+        format!("v{}{suffix}", p.slot)
+    }
+
+    fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
+        if let Target::Collection(op) = target {
+            return self.collection(op, args, writes);
+        }
+        let args = args
+            .iter()
+            .map(|a| self.expr(a))
+            .collect::<Vec<_>>()
+            .join(",");
+        let index = match target {
+            Target::Print => return format!("print({args})"),
+            Target::Constructor => {
+                let Ty::Value(Type::Record(id)) = ty else {
+                    unreachable!()
+                };
+                return format!("R{id}({args})");
+            }
+            Target::Function(i) => i,
+            Target::Collection(_) => unreachable!(),
+        };
+        let call = format!("f{index}({args})");
+        if writes.is_empty() {
+            return call;
+        }
+        let mut outputs = String::from("answer");
+        let mut commits = String::new();
+        for (i, &place) in writes.iter().enumerate() {
+            write!(outputs, ",change{i}").unwrap();
+            write!(commits, "{}=change{i};", self.place(place)).unwrap();
+        }
+        if self.module.functions[index].fails {
+            format!(
+                "match {call} {{ Ok(({outputs}))=>{{{commits} Ok(answer)}},Err(err)=>Err(err) }}"
+            )
+        } else {
+            format!("{{let ({outputs})={call}; {commits} answer}}")
+        }
+    }
+
+    fn collection(&mut self, op: Collection, args: &[Expr], writes: &[Place]) -> String {
+        let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
+        let data = &values[0];
+        match op {
+            Collection::New => format!("Data::new({data},{})", values[1]),
+            Collection::Freeze => data.clone(),
+            Collection::Thaw => format!("({data}).unique()"),
+            Collection::Length => format!("(({data}).view().count as i64)"),
+            Collection::Read => format!("({data}).view().read({})", values[1]),
+            Collection::View => format!("({data}).view()"),
+            Collection::Slice => format!("({data}).view().slice({},{})", values[1], values[2]),
+            Collection::Fill | Collection::Write => {
+                let place = self.place(writes[0]);
+                let exclusive = writes[0].ty == Type::BufferInt;
+                // Evaluate all index/value expressions before the write.
+                if op == Collection::Fill {
+                    format!(
+                        "{{let input={};{place}.fill(input,{exclusive})}}",
+                        values[1]
+                    )
+                } else {
+                    format!(
+                        "{{let index={};let input={};{place}.write(index,input,{exclusive})}}",
+                        values[1], values[2]
+                    )
+                }
+            }
+        }
+    }
+
+    fn repeat(&mut self, control: &Loop, body: &Block, otherwise: &Block) -> String {
+        let id = self.next;
+        self.next += 1;
+        // The natural exit belongs to the enclosing loop's lexical scope.
+        let normal = self.block(otherwise);
+        self.loops.push(id);
+        let body = self.block(body);
+        self.loops.pop();
+        match control {
+            Loop::Forever => format!("'l{id}: loop {{ {body}; }}"),
+            Loop::While(condition) => {
+                let condition = self.expr(condition);
+                format!("'l{id}: loop {{ if !({condition}) {{break 'l{id} {normal};}} {body}; }}")
+            }
+            Loop::For(slot, values) => {
+                let values = self.expr(values);
+                format!(
+                    "{{let seq=({values}).view(); let mut cursor=0usize;
+'l{id}: loop {{
+if cursor>=seq.count {{break 'l{id} {normal};}}
+v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
+{body};
+}} }}"
+                )
+            }
+        }
+    }
+
+    fn binary(&mut self, op: Op, left: &Expr, right: &Expr) -> String {
+        let left = self.expr(left);
+        let right = self.expr(right);
+        let method = match op {
+            Op::Add => "checked_add",
+            Op::Sub => "checked_sub",
+            Op::Mul => "checked_mul",
+            Op::Less => return format!("(({left})<({right}))"),
+            Op::Greater => return format!("(({left})>({right}))"),
+            Op::LessEqual => return format!("(({left})<=({right}))"),
+            Op::GreaterEqual => return format!("(({left})>=({right}))"),
+            Op::Equal => return format!("(({left})==({right}))"),
+        };
+        format!("({left}).{method}({right}).ok_or(1i32)")
+    }
+
+    fn expr(&mut self, expr: &Expr) -> String {
+        match &expr.kind {
+            Kind::Int(n) => format!("({n}i64)"),
+            Kind::Bool(b) => b.to_string(),
+            Kind::Unit => "()".into(),
+            Kind::Array(values) => format!("Data::from(vec!{values:?})"),
+            Kind::Tag(tag) => format!("{tag}i32"),
+            Kind::Get(p) | Kind::Borrow(p) => format!("{}.clone()", self.place(*p)),
+            Kind::Move(p) => self.place(*p),
+            Kind::Field(source, offset) => {
+                let (Ty::Value(root), Ty::Value(field)) = (source.ty, expr.ty) else {
+                    unreachable!()
+                };
+                let path = self.path(root, *offset, field).expect("checked field");
+                format!("({}){path}", self.expr(source))
+            }
+            Kind::Set(place, rhs) => format!("{}={}", self.place(*place), self.expr(rhs)),
+            Kind::Binary(op, left, right) => self.binary(*op, left, right),
+            Kind::Call {
+                target,
+                args,
+                writes,
+            } => self.call(expr.ty, *target, args, writes),
+            Kind::Try(inner) => format!("({})?", self.expr(inner)),
+            Kind::Fail(error) => format!("return Err({})", self.expr(error)),
+            Kind::If {
+                condition,
+                then,
+                otherwise,
+            } => format!(
+                "if ({}) {} else {}",
+                self.expr(condition),
+                self.block(then),
+                self.block(otherwise)
+            ),
+            Kind::Switch {
+                value,
+                arms,
+                fallback,
+            } => {
+                let mut switch = format!("match {} {{", self.expr(value));
+                for (tag, branch) in arms {
+                    write!(switch, "{tag}=>{},", self.block(branch)).unwrap();
+                }
+                write!(switch, "_=>{} }}", self.block(fallback)).unwrap();
+                switch
+            }
+            Kind::Match {
+                value,
+                slot,
+                error_slot,
+                ok,
+                err,
+            } => {
+                let bind = |slot: &Option<usize>| {
+                    slot.map(|s| format!("v{s}=payload;")).unwrap_or_default()
+                };
+                format!(
+                    "match {} {{ Ok(payload)=>{{{} {}}},Err(payload)=>{{{} {}}} }}",
+                    self.expr(value),
+                    bind(slot),
+                    self.block(ok),
+                    bind(error_slot),
+                    self.block(err)
+                )
+            }
+            Kind::Loop {
+                control,
+                body,
+                otherwise,
+            } => self.repeat(control, body, otherwise),
+            Kind::Break(value) => {
+                let val = value
+                    .as_ref()
+                    .map(|e| self.expr(e))
+                    .unwrap_or_else(|| "()".into());
+                format!("break 'l{} {val}", self.loops.last().unwrap())
+            }
+            Kind::Continue => format!("continue 'l{}", self.loops.last().unwrap()),
+        }
+    }
+}
