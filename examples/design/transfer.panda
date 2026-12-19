@@ -1,0 +1,47 @@
+type Account
+  balance: Int
+  frozen: Bool
+
+type TransferError
+  InvalidAmount
+  InsufficientBalance
+  AccountFrozen
+
+extend Account
+  fn after_debit(amount: Int) -> Int
+    fails TransferError
+
+    if amount <= 0
+      fail InvalidAmount
+
+    if amount > @balance
+      fail InsufficientBalance
+
+    @balance - amount
+
+  fn after_credit(amount: Int) -> Int
+    fails TransferError
+
+    if @frozen
+      fail AccountFrozen
+
+    @balance + amount
+
+fn transfer(mut source: Account, mut target: Account, amount: Int)
+  fails TransferError
+
+  debit = try source.after_debit(amount)
+  credit = try target.after_credit(amount)
+
+  source.balance = debit
+  target.balance = credit
+
+mut alice = Account(1000, false)
+mut bob = Account(500, true)
+
+match transfer(mut alice, mut bob, 100)
+  Ok(_)  -> do print(1)
+  Err(_) -> do print(0)
+
+do print(alice.balance)
+do print(bob.balance)

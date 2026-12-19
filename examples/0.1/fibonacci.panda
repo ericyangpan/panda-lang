@@ -1,0 +1,9 @@
+fn fibonacci(n: Int) -> Int
+  if n < 2
+    n
+  else
+    fibonacci(n - 1) + fibonacci(n - 2)
+
+do print(fibonacci(0))
+do print(fibonacci(1))
+do print(fibonacci(10))

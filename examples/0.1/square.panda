@@ -1,0 +1,4 @@
+fn square(x: Int) -> Int
+  x * x
+
+do print(square(12))

@@ -1,0 +1,10 @@
+fn first_positive(values: Array[Int], fallback: Int) -> Int
+  for value in values
+    if value > 0
+      break value
+  else
+    fallback
+
+do print(first_positive([0, 4, 9], 7))
+do print(first_positive([-1, 0], 7))
+do print(first_positive([], 7))

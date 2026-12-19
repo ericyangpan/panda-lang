@@ -1,0 +1,5 @@
+mut remaining = 3
+
+while remaining > 0
+  do print(remaining)
+  remaining -= 1

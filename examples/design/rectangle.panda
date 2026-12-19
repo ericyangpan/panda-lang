@@ -1,0 +1,21 @@
+type Rectangle
+  width: Int
+  height: Int
+
+extend Rectangle
+  fn area() -> Int
+    @width * @height
+
+  fn square?() -> Bool
+    @width == @height
+
+  fn scale!(factor: Int)
+    @width *= factor
+    @height *= factor
+
+original = Rectangle(3, 4)
+mut scaled = original
+scaled.scale!(2)
+
+do print(original.area())
+do print(scaled.area())
