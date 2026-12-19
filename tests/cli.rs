@@ -664,3 +664,8 @@ fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
         "1\n-1\n0\n42\n0\n",
     );
 }
+
+#[test]
+fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
+    both_hosts(include_str!("../examples/0.3/views.panda"), "3\n5\n-1\n4\n");
+}

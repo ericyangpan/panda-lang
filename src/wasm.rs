@@ -31,7 +31,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
     scalars
         .iter()
         .filter_map(|t| match t {
-            Type::Int => Some(I64),
+            Type::Int | Type::ViewInt => Some(I64),
             Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_) => {
                 Some(I32)
             }
@@ -46,7 +46,7 @@ const FIRST_RECORD_TYPE: u32 = 2;
 fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
         Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
-        Ty::Value(Type::Int) => BlockType::Result(I64),
+        Ty::Value(Type::Int | Type::ViewInt) => BlockType::Result(I64),
         Ty::Value(
             Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_),
         ) => BlockType::Result(I32),
@@ -335,22 +335,40 @@ impl Body<'_> {
         // a u32 length and packed signed 64-bit elements.
         let cursor = if let ir::Loop::For(_, array) = control {
             self.ensure_memory();
-            let root = self.temp(I32);
             let ptr = self.temp(I32);
             let end = self.temp(I32);
             self.expr(array);
-            self.w.local_tee(root).i32_load(LOAD).i32_const(8).i32_mul();
+            let root = if array.ty == Ty::Value(Type::ViewInt) {
+                let view = self.temp(I64);
+                self.w.local_tee(view).i32_wrap_i64().local_set(ptr);
+                self.w
+                    .local_get(view)
+                    .i64_const(32)
+                    .i64_shr_u()
+                    .i32_wrap_i64();
+                None
+            } else {
+                let handle = self.temp(I32);
+                self.w
+                    .local_tee(handle)
+                    .i32_const(HEADER)
+                    .i32_add()
+                    .local_set(ptr);
+                self.w.local_get(handle).i32_load(LOAD);
+                if matches!(array.kind, Kind::Borrow(_)) {
+                    None
+                } else {
+                    self.pending.push(handle);
+                    Some(handle)
+                }
+            };
             self.w
-                .local_get(root)
-                .i32_const(HEADER)
+                .i32_const(8)
+                .i32_mul()
+                .local_get(ptr)
                 .i32_add()
-                .local_tee(ptr);
-            self.w.i32_add().local_set(end);
-            let owned = !matches!(array.kind, Kind::Borrow(_));
-            if owned {
-                self.pending.push(root);
-            }
-            Some((ptr, end, owned.then_some(root)))
+                .local_set(end);
+            Some((ptr, end, root))
         } else {
             None
         };

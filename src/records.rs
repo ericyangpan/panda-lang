@@ -84,6 +84,11 @@ impl Types {
                         .issue(Code::DUPLICATE, format!("duplicate field '{}'", name.text))
                         .note(prev, "first field here"));
                 }
+                if matches!(ty, ast::Type::ViewInt) {
+                    return Err(name
+                        .span
+                        .issue(Code::ESCAPE, "a borrowed view cannot be stored in a record"));
+                }
                 if matches!(ty, ast::Type::BufferInt) {
                     return Err(name.span.issue(
                         Code::ESCAPE,
@@ -121,6 +126,7 @@ impl Types {
             ast::Type::Unit => Type::Unit,
             ast::Type::ArrayInt => Type::ArrayInt,
             ast::Type::BufferInt => Type::BufferInt,
+            ast::Type::ViewInt => Type::ViewInt,
             ast::Type::Named(name) => *self.ids.get(&name.text).ok_or_else(|| {
                 name.span
                     .issue(Code::UNKNOWN, format!("unknown type '{}'", name.text))
@@ -169,6 +175,14 @@ impl Types {
         Type::Outcome(index)
     }
 
+    pub fn has_view(&self, ty: Type) -> bool {
+        match ty {
+            Type::ViewInt => true,
+            Type::Outcome(id) => self.outcomes[id].scalars.contains(&Type::ViewInt),
+            _ => false,
+        }
+    }
+
     pub fn label(&self, ty: Type) -> &str {
         match ty {
             Type::Int => "Int",
@@ -176,6 +190,7 @@ impl Types {
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
             Type::BufferInt => "Buffer[Int]",
+            Type::ViewInt => "View[Int]",
             Type::Record(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",

@@ -1,0 +1,16 @@
+fn show(values: View[Int])
+  uses Console
+  for n in values
+    do print(n)
+
+mut data = Buffer([2, 3, 5, 7])
+match data.view(1..3)
+  Ok(middle) -> do show(middle)
+  Err(_) -> do print(-1)
+
+match data.view(2..5)
+  Ok(unexpected) -> do show(unexpected)
+  Err(_) -> do print(-1)
+
+data.fill!(9)
+do print(data.length())

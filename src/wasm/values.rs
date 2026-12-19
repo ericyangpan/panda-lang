@@ -166,6 +166,28 @@ impl Body<'_> {
         self.ensure_memory();
         self.expr(&args[0]);
         match op {
+            Collection::View | Collection::Slice => {
+                if args[0].ty != Ty::Value(Type::ViewInt) {
+                    let owner = self.temp(I32);
+                    self.w
+                        .local_tee(owner)
+                        .i32_load(storage::ELEMENT)
+                        .i64_extend_i32_u()
+                        .i64_const(32)
+                        .i64_shl();
+                    self.w
+                        .local_get(owner)
+                        .i32_const(HEADER)
+                        .i32_add()
+                        .i64_extend_i32_u()
+                        .i64_or();
+                }
+                if op == Collection::Slice {
+                    self.expr(&args[1]);
+                    self.expr(&args[2]);
+                    self.heap(HeapOp::Slice);
+                }
+            }
             Collection::Freeze => {}
             Collection::Thaw => {
                 self.w.i32_const(1);
@@ -174,6 +196,21 @@ impl Body<'_> {
             Collection::New => {
                 self.expr(&args[1]);
                 self.heap(HeapOp::New);
+            }
+            Collection::Length if args[0].ty == Ty::Value(Type::ViewInt) => {
+                self.w.i64_const(32).i64_shr_u();
+            }
+            Collection::Read if args[0].ty == Ty::Value(Type::ViewInt) => {
+                let view = self.temp(super::I64);
+                self.w
+                    .local_tee(view)
+                    .i32_wrap_i64()
+                    .local_get(view)
+                    .i64_const(32)
+                    .i64_shr_u()
+                    .i32_wrap_i64();
+                self.expr(&args[1]);
+                self.heap(HeapOp::Read);
             }
             Collection::Read | Collection::Length => {
                 let root = self.temp(I32);

@@ -43,6 +43,7 @@ pub(super) enum Op {
     New,
     Read,
     Write,
+    Slice,
 }
 
 #[derive(Clone, Copy)]
@@ -122,6 +123,7 @@ impl Storage {
         add(Op::New, &[I64, I64], &[I32], self.new_array());
         add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
         add(Op::Write, &[I32, I64, I64], &[I32, I32], self.write());
+        add(Op::Slice, &[I64, I64, I64], &[I64, I32], self.slice());
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {
@@ -368,6 +370,41 @@ impl Storage {
             .i32_mul()
             .i32_add();
         w.i64_load(ELEMENT).i32_const(0).end();
+        f
+    }
+
+    // A view packs its element count above a 32-bit data address.
+    // Both comparisons are unsigned, so negative endpoints are invalid.
+    fn slice(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(1).local_get(2).i64_gt_u();
+        w.local_get(2)
+            .local_get(0)
+            .i64_const(32)
+            .i64_shr_u()
+            .i64_gt_u()
+            .i32_or();
+        w.if_(Empty)
+            .i64_const(0)
+            .i32_const(crate::records::BOUNDS_TAG)
+            .return_()
+            .end();
+        w.local_get(2)
+            .local_get(1)
+            .i64_sub()
+            .i64_const(32)
+            .i64_shl();
+        w.local_get(0)
+            .i32_wrap_i64()
+            .local_get(1)
+            .i32_wrap_i64()
+            .i32_const(8)
+            .i32_mul()
+            .i32_add()
+            .i64_extend_i32_u()
+            .i64_or();
+        w.i32_const(0).end();
         f
     }
 

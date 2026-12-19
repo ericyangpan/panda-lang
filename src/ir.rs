@@ -24,6 +24,8 @@ pub struct Function {
     pub mutable_params: Vec<usize>,
     /// Managed scalar fields to release when the invocation ends.
     pub drops: Vec<Place>,
+    /// Map borrowed views, including checked slices, to the owning binding.
+    pub view_sources: std::collections::BTreeMap<usize, Place>,
     pub result: Type,
     pub fails: bool,
     pub body: Block,
@@ -72,6 +74,8 @@ pub enum Collection {
     New,
     Freeze,
     Thaw,
+    View,
+    Slice,
     Length,
     Read,
     Write,
@@ -138,6 +142,7 @@ pub enum Type {
     Unit,
     ArrayInt,
     BufferInt,
+    ViewInt,
     Record(usize),
     Enum(usize),
     Errors(usize),

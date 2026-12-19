@@ -40,6 +40,7 @@ pub enum Type {
     Named(Name),
     ArrayInt,
     BufferInt,
+    ViewInt,
     Int,
     Bool,
     Unit,
@@ -149,6 +150,7 @@ pub struct Parameter {
 
 #[derive(Debug, Clone)]
 pub struct Argument {
+    pub range_end: bool,
     pub marker: Option<Span>,
     pub value: Expr,
 }

@@ -237,3 +237,115 @@ fn propagate(mut data: Buffer[Int]) -> Int
   try store(mut data)";
     rejected(source, Code::ATOMICITY);
 }
+
+#[test]
+fn view_lifetimes_end_at_last_read_including_aliases_and_checked_slices() {
+    for ctor in ["Array", "Buffer"] {
+        let prefix = format!("mut a = {ctor}(4, 3)\nv = a.view()\n");
+        for change in ["a.fill!(8)", "a = Buffer(4, 1)", "other = take a"] {
+            let change = change.replace("Buffer", ctor);
+            let source = format!("{prefix}{change}\ndo print(v.length())");
+            let issue = check(&source).unwrap_err();
+            assert_eq!(issue.code, Code::BORROW, "{source}");
+            assert!(issue.related.is_some());
+            let after = format!("{prefix}do print(v.length())\n{change}");
+            check(&after).unwrap();
+        }
+        for body in [
+            "v2 = v\na.fill!(2)\ndo print(v2.length())",
+            "if true\n  a.fill!(2)\ndo print(v.length())",
+            "for x in [0, 1]\n  do print(v.length())\n  a.fill!(2)",
+            "for n in v\n  a.fill!(2)",
+            "r = a.view(1..2)\na.fill!(3)\nmatch r\n  Ok(s) -> do print(s.length())\n  Err(_) -> ()",
+            "match a.view(0..3)\n  Ok(s) ->\n    a.fill!(0)\n    do print(s.length())\n  Err(_) -> ()",
+        ] {
+            rejected(&format!("{prefix}{body}"), Code::BORROW);
+        }
+        check(&format!(
+            "{prefix}if true\n  do print(v.length())\nelse\n  a.fill!(8)"
+        ))
+        .unwrap();
+        check(&format!(
+            "{prefix}for i in [1, 2]\n  part = a.view()\n  do print(part.length())\n  a.fill!(i)"
+        ))
+        .unwrap();
+    }
+}
+
+#[test]
+fn views_cannot_escape_or_grant_write_permission() {
+    for source in [
+        "type Row\n  cells: View[Int]",
+        "fn local() -> View[Int]\n  data = Array(5, 7)\n  data.view()",
+        "fn forward(v: View[Int]) -> View[Int]\n  v",
+        "fn indirect() -> Result[View[Int], Bounds]\n  data = [1]\n  data.view(0..1)",
+        "view = Buffer(1, 1).view()",
+        "v = [1,2].view()",
+        "fn make() -> Array[Int]\n  [1]\nv = make().view()",
+        "v = if true\n  a = [1]\n  a.view()\nelse\n  b = [2]\n  b.view()",
+    ] {
+        rejected(source, Code::ESCAPE);
+    }
+    for source in [
+        "a = [3]\nmut v = a.view()",
+        "a = [3]\nv = a.view()\nx = take v",
+        "fn f(mut data: View[Int])\n  ()",
+        "fn f(take data: View[Int])\n  ()",
+        "mut a = Buffer(3, 5)\nfn f(mut x: Buffer[Int], v: View[Int])\n  ()\nf(mut a, a.view())",
+        "mut a = Array(3, 5)\nfn f(v: View[Int], mut x: Array[Int])\n  ()\nv = a.view()\nf(v, mut a)",
+        "type T\n  data: Array[Int]\nmut r = T([1])\nv = r.data.view()\nr.data = [9]\ndo print(v.length())",
+    ] {
+        rejected(source, Code::BORROW);
+    }
+}
+
+#[test]
+fn views_share_the_original_data_through_nested_calls_and_slices() {
+    let source = "fn show(v: View[Int])
+  fails Bounds
+  uses Console
+  sub = try v.view(1..3)
+  do print(sub.length())
+  do print(try sub.get(0))
+  for x in sub
+    do print(x)
+a = [9, 8, 7, 6, 5]
+r = a.view(1..4)
+match r
+  Ok(mid) ->
+    match do show(mid)
+      Ok(_) -> ()
+      Err(_) -> do print(-2)
+  Err(_) -> do print(-1)";
+    assert_eq!(output(source), "2\n7\n7\n6\n");
+    assert_eq!(output(&source.replace("1..4", "1..2")), "-2\n");
+    assert_eq!(output(&source.replace("1..4", "2..6")), "-1\n");
+}
+
+#[test]
+fn range_endpoints_and_view_reads_are_checked_in_full_width() {
+    for (bounds, expected) in [
+        ("0..0", "0\n"),
+        ("0..3", "3\n"),
+        ("3..3", "0\n"),
+        ("1..2", "1\n"),
+        ("0..4", "-1\n"),
+        ("-1..2", "-1\n"),
+        ("0..-1", "-1\n"),
+        ("3..2", "-1\n"),
+        ("Int.min..Int.max", "-1\n"),
+        ("0..4294967296", "-1\n"),
+        ("Int.max..Int.max", "-1\n"),
+    ] {
+        let src = format!(
+            "a = [7, 8, 9]\nmatch a.view({bounds})\n  Ok(s) -> do print(s.length())\n  Err(_) -> do print(-1)"
+        );
+        assert_eq!(output(&src), expected, "{bounds}");
+    }
+    assert_eq!(
+        output(
+            "a = []\nv = a.view()\nfor n in v\n  do print(n)\nmatch v.get(0)\n  Ok(n) -> do print(n)\n  Err(_) -> do print(-1)"
+        ),
+        "-1\n"
+    );
+}

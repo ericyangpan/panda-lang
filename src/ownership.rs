@@ -34,6 +34,7 @@ struct Flow<'a> {
     function: &'a Function,
     nodes: Vec<Node>,
     loops: Vec<(Id, Id)>,
+    view_owners: BTreeSet<usize>,
 }
 
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
@@ -44,9 +45,11 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
             function,
             nodes: vec![],
             loops: vec![],
+            view_owners: BTreeSet::new(),
         };
         let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
         let entry = flow.block(&function.body, end);
+        flow.check_views()?;
         flow.atomicity(entry)?;
         let moves = flow.moves(module, last_use)?;
         let mut drops = vec![];
@@ -116,7 +119,7 @@ impl Flow<'_> {
                     Event::Define(p.slot)
                 } else {
                     // A field update cannot restore a moved record.
-                    Event::Read(p.slot)
+                    Event::Write(p.slot)
                 };
                 let write = self.add(event, span, vec![next]);
                 self.expr(value, write)
@@ -230,6 +233,13 @@ impl Flow<'_> {
         else {
             unreachable!()
         };
+        if matches!(
+            target,
+            Target::Collection(Collection::View | Collection::Slice)
+        ) && let Kind::Borrow(place) = args[0].kind
+        {
+            self.view_owners.insert(place.slot);
+        }
         // A fallible operation writes only on success. A function returning
         // an ordinary Result commits on *both* result variants.
         let conditional = match target {
@@ -260,6 +270,60 @@ impl Flow<'_> {
             start = self.expr(arg, start);
         }
         start
+    }
+
+    fn check_views(&self) -> Result<()> {
+        if self.function.view_sources.is_empty() {
+            return Ok(());
+        }
+        // Follow each use back to its defining borrow. This explicitly
+        // handles loops, conditional exits, and rebindings across iterations.
+        let mut prev = vec![vec![]; self.nodes.len()];
+        let mut uses = std::collections::BTreeMap::<usize, Vec<Id>>::new();
+        for (id, node) in self.nodes.iter().enumerate() {
+            for &next in &node.next {
+                prev[next].push(id);
+            }
+            let slot = match node.event {
+                Event::Load(p) => p.slot,
+                Event::Read(s) => s,
+                _ => continue,
+            };
+            if self.function.view_sources.contains_key(&slot) {
+                uses.entry(slot).or_default().push(id);
+            }
+        }
+        let mut visited = vec![None; self.nodes.len()];
+        let mut pending = vec![];
+        for (view, reads) in uses {
+            let owner = self.function.view_sources[&view].slot;
+            for use_id in reads {
+                pending.push(use_id);
+                while let Some(id) = pending.pop() {
+                    if visited[id] == Some(view) {
+                        continue;
+                    }
+                    visited[id] = Some(view);
+                    let node = &self.nodes[id];
+                    match node.event {
+                        Event::Define(slot) if slot == view => continue,
+                        Event::Write(slot) | Event::Move(slot) | Event::Define(slot)
+                            if slot == owner =>
+                        {
+                            return Err(node
+                                .span
+                                .issue(
+                                    Code::BORROW,
+                                    "cannot change or move the source of a live view",
+                                )
+                                .note(self.nodes[use_id].span, "view is used here"));
+                        }
+                        _ => pending.extend(prev[id].iter().copied()),
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn atomicity(&self, entry: Id) -> Result<()> {
@@ -319,7 +383,11 @@ impl Flow<'_> {
                     ));
                 }
                 Event::Move(slot) => (slot, true),
-                Event::Load(p) if optimize && module.scalars(&p.ty).iter().any(|t| t.managed()) => {
+                Event::Load(p)
+                    if optimize
+                        && !self.view_owners.contains(&p.slot)
+                        && module.scalars(&p.ty).iter().any(|t| t.managed()) =>
+                {
                     (p.slot, false)
                 }
                 _ => continue,

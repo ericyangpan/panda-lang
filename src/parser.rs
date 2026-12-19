@@ -120,6 +120,7 @@ impl<'s> Parser<'s> {
                 | "in"
                 | "Array"
                 | "Buffer"
+                | "View"
                 | "Result"
                 | "match"
                 | "do"
@@ -159,16 +160,15 @@ impl<'s> Parser<'s> {
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
         }
-        if matches!(self.peek(), Word("Array" | "Buffer")) {
-            let array = self.peek() == Word("Array");
+        if let Word(name @ ("Array" | "Buffer" | "View")) = self.peek() {
             self.pos += 1;
             self.expect(Symbol("["))?;
             self.expect(Word("Int"))?;
             self.expect(Symbol("]"))?;
-            return Ok(if array {
-                Type::ArrayInt
-            } else {
-                Type::BufferInt
+            return Ok(match name {
+                "Array" => Type::ArrayInt,
+                "Buffer" => Type::BufferInt,
+                _ => Type::ViewInt,
             });
         }
         let ty = match self.peek() {
@@ -636,9 +636,18 @@ impl<'s> Parser<'s> {
         if self.peek() != Symbol(")") {
             loop {
                 args.push(Argument {
+                    range_end: false,
                     marker: self.eat(Word("mut")),
                     value: self.expr(0, depth)?,
                 });
+                if args.len() == 1 && name.text == "view" && self.eat(Symbol("..")).is_some() {
+                    args.push(Argument {
+                        range_end: true,
+                        marker: None,
+                        value: self.expr(0, depth)?,
+                    });
+                    break;
+                }
                 if self.eat(Symbol(",")).is_none() {
                     break;
                 }

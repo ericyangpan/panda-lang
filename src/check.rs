@@ -82,22 +82,44 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
             },
         );
     };
-    for (name, ty) in [("Array", ArrayInt), ("Buffer", BufferInt)] {
-        builtin(name, New, vec![int, int], ty, false);
+    for (name, ty) in [
+        ("Array", ArrayInt),
+        ("Buffer", BufferInt),
+        ("View", ViewInt),
+    ] {
+        let receiver = (ty, Input);
         builtin(
             &format!("{name}[Int].length"),
             Length,
-            vec![(ty, Input)],
+            vec![receiver],
             Int,
             false,
         );
         builtin(
             &format!("{name}[Int].get"),
             Read,
-            vec![(ty, Input), int],
+            vec![receiver, int],
             Int,
             true,
         );
+        builtin(
+            &format!("{name}[Int].view"),
+            View,
+            vec![receiver],
+            ViewInt,
+            false,
+        );
+        builtin(
+            &format!("{name}[Int].view.."),
+            Slice,
+            vec![receiver, int, int],
+            ViewInt,
+            true,
+        );
+        if ty == ViewInt {
+            continue;
+        }
+        builtin(name, New, vec![int, int], ty, false);
         builtin(
             &format!("{name}[Int].set!"),
             Write,
@@ -170,6 +192,12 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     }
     for (index, f) in module.functions.iter().enumerate() {
         let result = types.signature_type(&f.result)?;
+        if types.has_view(result) {
+            return Err(f
+                .name
+                .span
+                .issue(Code::ESCAPE, "a borrowed view cannot escape its function"));
+        }
         if f.name.text.ends_with('?') && result != Bool {
             return Err(f
                 .name
@@ -213,6 +241,12 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
+            if types.has_view(ty) && param.access != Access::Value {
+                return Err(param
+                    .name
+                    .span
+                    .issue(Code::BORROW, "a view parameter is always read-only"));
+            }
             let slot = checker.declare(&param.name, ty, param.access == Access::Mut)?;
             if param.access == Access::Mut {
                 mutable_params.push(slot);
@@ -243,6 +277,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         }
         functions.push(ir::Function {
             locals: checker.locals,
+            view_sources: checker.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
             drops: vec![],
@@ -260,6 +295,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     entry.finish()?;
     let script = ir::Function {
         locals: entry.locals,
+        view_sources: entry.view_sources,
         params: vec![],
         mutable_params: vec![],
         drops: vec![],
@@ -333,6 +369,7 @@ struct Checker<'a> {
     active_writes: Vec<(Place, Span)>,
     active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
+    view_sources: BTreeMap<usize, Place>,
 }
 
 impl<'a> Checker<'a> {
@@ -354,6 +391,7 @@ impl<'a> Checker<'a> {
             active_writes: vec![],
             active_reads: vec![],
             pending: BTreeMap::new(),
+            view_sources: BTreeMap::new(),
         }
     }
 
@@ -378,6 +416,11 @@ impl<'a> Checker<'a> {
     }
 
     fn declare(&mut self, name: &Name, ty: Type, mutable: bool) -> Result<usize> {
+        if mutable && self.types.has_view(ty) {
+            return Err(name
+                .span
+                .issue(Code::BORROW, "borrowed views are immutable"));
+        }
         if self.types.variants.contains_key(&name.text) {
             return Err(name.span.issue(
                 Code::DUPLICATE,
@@ -626,6 +669,7 @@ impl<'a> Checker<'a> {
                 let mut array = self.value(source)?;
                 match array.ty {
                     Value(ArrayInt) => {}
+                    Value(ViewInt) => self.lock_view(&array, source.span)?,
                     Value(BufferInt) => {
                         if matches!(array.kind, Kind::Get(_)) {
                             self.shared(&mut array, source.span)?;
@@ -634,7 +678,7 @@ impl<'a> Checker<'a> {
                     _ => {
                         return Err(source.span.issue(
                             Code::TYPE,
-                            "expected Array[Int] or Buffer[Int] for iteration",
+                            "expected Array[Int], Buffer[Int] or View[Int] for iteration",
                         ));
                     }
                 }
@@ -726,10 +770,28 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    fn shared(&mut self, value: &mut Expr, at: Span) -> Result<()> {
-        let Kind::Get(place) = value.kind else {
-            return Err(at.issue(Code::BORROW, "borrow requires a named value"));
-        };
+    fn origin(&self, expr: &Expr) -> Result<Place> {
+        match &expr.kind {
+            Kind::Get(p) | Kind::Borrow(p) => Ok(*self.view_sources.get(&p.slot).unwrap_or(p)),
+            Kind::Try(inner) => self.origin(inner),
+            Kind::Call {
+                target: Target::Collection(Collection::View | Collection::Slice),
+                args,
+                ..
+            } => self.origin(&args[0]),
+            _ => Err(expr.span.issue(
+                Code::ESCAPE,
+                "a view requires a single named source in this scope",
+            )),
+        }
+    }
+
+    fn lock_view(&mut self, value: &Expr, at: Span) -> Result<()> {
+        let place = self.origin(value)?;
+        self.lock(place, at)
+    }
+
+    fn lock(&mut self, place: Place, at: Span) -> Result<()> {
         if let Some((_, first)) = self
             .active_writes
             .iter()
@@ -740,6 +802,14 @@ impl<'a> Checker<'a> {
                 .note(*first, "mutable argument here"));
         }
         self.active_reads.push((place, at));
+        Ok(())
+    }
+
+    fn shared(&mut self, value: &mut Expr, at: Span) -> Result<()> {
+        let Kind::Get(place) = value.kind else {
+            return Err(at.issue(Code::BORROW, "borrow requires a named value"));
+        };
+        self.lock(place, at)?;
         value.kind = Kind::Borrow(place);
         Ok(())
     }
@@ -777,9 +847,22 @@ impl<'a> Checker<'a> {
             let Value(ty) = value.ty else {
                 return Err(source.span.issue(Code::TYPE, "missing receiver value"));
             };
-            let key = format!("{}.{}", self.types.label(ty), name.text);
+            let mut key = format!("{}.{}", self.types.label(ty), name.text);
+            if args.last().is_some_and(|arg| arg.range_end) {
+                key.push_str("..");
+            }
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
+            } else if ty == ViewInt {
+                self.lock_view(&value, source.span)?;
+            } else if matches!(ty, ArrayInt | BufferInt) && name.text == "view" {
+                if !matches!(value.kind, Kind::Get(_)) {
+                    return Err(source.span.issue(
+                        Code::ESCAPE,
+                        "cannot borrow a temporary collection, bind it first",
+                    ));
+                }
+                self.shared(&mut value, source.span)?;
             } else if ty == BufferInt && matches!(value.kind, Kind::Get(_)) {
                 self.shared(&mut value, source.span)?;
             }
@@ -879,6 +962,8 @@ impl<'a> Checker<'a> {
                 if ty == BufferInt {
                     value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
                 }
+            } else if self.types.has_view(ty) {
+                self.lock_view(&value, arg.value.span)?;
             } else if ty == BufferInt && access == Access::Value {
                 self.shared(&mut value, arg.value.span)?;
             }
@@ -991,6 +1076,9 @@ impl<'a> Checker<'a> {
                 return Err(span.issue(Code::TYPE, "binding requires a value"));
             };
             let slot = self.declare(name, ty, mutable)?;
+            if self.types.has_view(ty) {
+                self.view_sources.insert(slot, self.origin(&rhs)?);
+            }
             (
                 Place {
                     slot,
@@ -1052,6 +1140,9 @@ impl<'a> Checker<'a> {
                 .span
                 .issue(Code::TAKE, "take requires a local binding"));
         };
+        if self.types.has_view(place.ty) {
+            return Err(span.issue(Code::BORROW, "a view cannot be consumed"));
+        }
         self.unlocked(place.slot, span)?;
         if let Some((_, first)) = self
             .active_writes
@@ -1149,6 +1240,11 @@ impl<'a> Checker<'a> {
         let slot = binding
             .map(|name| self.declare(name, success, false))
             .transpose()?;
+        if let Some(slot) = slot
+            && self.types.has_view(success)
+        {
+            self.view_sources.insert(slot, self.origin(&expr)?);
+        }
         let yes = self.block(ok)?;
         self.scopes.pop();
         self.scopes.push(HashMap::new());

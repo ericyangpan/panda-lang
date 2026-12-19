@@ -326,3 +326,26 @@ for n in [1,2,3]
     assert_eq!(m["allocations"], 1);
     assert_eq!(m["poolHits"], 2);
 }
+
+#[test]
+fn views_allocate_and_copy_no_elements_and_keep_the_owner_live() {
+    let src = "fn visit(part: View[Int])
+  uses Console
+  do print(part.length())
+mut source = Array(16384, 4)
+window = source.view()
+do print(source.length())
+do visit(window)
+match window.view(100..103)
+  Ok(three) ->
+    for n in three
+      do print(n)
+  Err(_) -> do print(-1)
+source.fill!(9)";
+    for input in ["Buffer", "Array"] {
+        let m = measured(&src.replace("Array", input), "16384\n16384\n4\n4\n4\n");
+        assert_eq!(m["allocations"], 1);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["peakLiveBytes"], 131072);
+    }
+}
