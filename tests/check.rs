@@ -1,0 +1,150 @@
+use panda_lang::{ast::Type, check, ir::Ty};
+
+fn rejected(source: &str, reason: &str) {
+    let e = check(source).unwrap_err();
+    assert!(
+        e.message.contains(reason),
+        "{}",
+        e.render("test.panda", source)
+    );
+}
+
+#[test]
+fn signatures_cover_mutual_recursion_and_forward_calls() {
+    let source = "do print(first(12))
+fn first(x: Int) -> Int
+  second(x)
+fn second(x: Int) -> Int
+  if x == 0
+    first(1)
+  else
+    x";
+    let module = check(source).unwrap();
+    assert_eq!(module.functions[1].body[0].ty, Ty::Value(Type::Int));
+    assert_eq!(module.functions[0].locals, [Type::Int]);
+}
+
+#[test]
+fn names_and_types() {
+    for (source, reason) in [
+        ("fn f()\n  ()\nfn f()\n  ()", "duplicate function"),
+        ("fn f(a: Bool, a: Int)\n  ()", "duplicate binding"),
+        ("fn print()\n  ()", "built-in"),
+        ("do print(x)", "unknown binding"),
+        ("fn f()\n  1", "must return Unit"),
+        ("fn f() -> Int\n  true", "must return Int"),
+        ("fn f(x: Int) -> Int\n  x\nf()", "expects 1 argument"),
+        ("print", "requires parentheses"),
+        ("f(1)", "unknown function"),
+        ("fn f() -> Int\n  x\nx = 1", "unknown binding"),
+        ("fn f(x: Int)\n  x = 5", "immutable binding"),
+        ("mut x = 1\nx = false", "expected Int, found Bool"),
+        ("mut x = 1\nif true\n  mut x = 2", "duplicate binding"),
+        ("if true\n  a = 1\ndo print(a)", "unknown binding"),
+        ("do print(false)", "expected Int, found Bool"),
+        ("while 1\n  ()", "expected Bool"),
+        ("if true\n  2", "requires else"),
+        ("if false\n  true\nelse\n  1", "incompatible branch"),
+        ("true == 1", "expected Bool"),
+        ("1 < false", "expected Int"),
+    ] {
+        rejected(source, reason);
+    }
+}
+
+#[test]
+fn immutable_write_links_to_declaration() {
+    let source =
+        "fn f()\n  fails Overflow\n  remaining = 3\n  while remaining > 0\n    try remaining -= 1";
+    let d = check(source).unwrap_err().render("a.panda", source);
+    assert!(
+        d.contains("a.panda:5:9: error: cannot assign to immutable binding"),
+        "{d}"
+    );
+    assert!(d.contains("a.panda:3:3: note: immutable binding"), "{d}");
+}
+
+#[test]
+fn external_effects_are_checked_at_every_call_boundary() {
+    check("fn show(x: Int)\n  uses Console\n  do print(x)\ndo show(1)").unwrap();
+    rejected("print(2)", "requires do");
+    rejected("fn f()\n  do print(1)\ndo print(7)", "uses Console");
+    rejected(
+        "fn show()\n  uses Console\n  do print(1)\nfn f()\n  do show()",
+        "uses Console",
+    );
+    rejected("fn f(x: Int) -> Int\n  x\ndo print(do f(12))", "pure call");
+    rejected("fn f()\n  uses Console\n  ()\nf()", "requires do");
+}
+
+#[test]
+fn failure_is_distinct_from_console_access() {
+    let source = "fn echo(n: Int) -> Int
+  fails Overflow
+  uses Console
+  do print(n)
+  try (n + 1)
+fn forward() -> Int
+  fails Overflow
+  uses Console
+  try do echo(1)
+match do forward()
+  Err(_) -> do print(-1)
+  Ok(n) -> do print(n)";
+    check(source).unwrap();
+    rejected(&source.replace("try do echo", "try echo"), "requires do");
+    rejected(&source.replace("try do echo", "do echo"), "unhandled");
+    rejected(&source.replace("match do", "match"), "requires do");
+    rejected(
+        &source.replace("Err(_) -> do print(-1)", "Err(_) -> do print(n)"),
+        "unknown binding",
+    );
+}
+
+#[test]
+fn overflow_cannot_be_ignored_or_implicitly_propagated() {
+    for (source, reason) in [
+        ("1 + 1", "unhandled"),
+        ("x = 1 - 1", "unhandled"),
+        ("do print(1 * 1)", "unhandled"),
+        ("fn f() -> Int\n  try (2 + 3)", "fails Overflow"),
+        ("fn f()\n  fail Overflow", "fails Overflow"),
+        ("try (1 + 1)", "fails Overflow"),
+        (
+            "fn f() -> Int\n  fails Overflow\n  try (1 * 2 + 3)",
+            "unhandled",
+        ),
+        (
+            "fn f()\n  fails Overflow\n  try do print(1)",
+            "uses Console",
+        ),
+        ("fn f()\n  fails Overflow\n  try ()", "requires a fallible"),
+        (
+            "match 1\n  Ok(x) -> x\n  Err(_) -> 0",
+            "requires a fallible",
+        ),
+        (
+            "match 1 + 2\n  Ok(x) -> x\n  Err(_) -> true",
+            "incompatible branch",
+        ),
+        (
+            "fn f()\n  fails Overflow\n  fail Overflow\n  ()",
+            "unreachable",
+        ),
+        ("fn f()\n  fails Overflow\n  ()\nf()", "unhandled"),
+    ] {
+        rejected(source, reason);
+    }
+}
+
+#[test]
+fn a_failing_path_does_not_constrain_the_success_type() {
+    let source = "fn checked(x: Int) -> Bool
+  fails Overflow
+  if x < 0
+    fail Overflow
+  else
+    x == 0";
+    check(source).unwrap();
+    check("fn f() -> Int\n  fails Overflow\n  fail Overflow").unwrap();
+}
