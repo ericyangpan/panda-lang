@@ -14,6 +14,8 @@ use std::{
 };
 use toml_edit::{DocumentMut, InlineTable, Table, value};
 
+const MAX_PACKAGES_PER_PATH: usize = 64;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -42,6 +44,8 @@ pub(super) struct Package {
     version: Version,
     dependencies: BTreeMap<String, Dependency>,
     checksum: Option<String>,
+    // Longest path from here to a leaf, including this package.
+    height: usize,
 }
 
 impl Package {
@@ -143,7 +147,7 @@ impl Project {
         proposed: Option<&str>,
         expected: Option<(&str, &str)>,
         stack: &mut Vec<String>,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
         let manifest_path = path.join("Panda.toml");
         let fail = |msg: String| Problem::input(&manifest_path, msg);
@@ -193,24 +197,31 @@ impl Project {
                     first.dir.display()
                 )));
             }
-            return Ok(());
+            // A dependency reached by a shorter path first still contributes
+            // its entire subtree to this path's depth.
+            if stack.len() + first.height > MAX_PACKAGES_PER_PATH {
+                return Err(fail("dependency nesting limit exceeded".into()));
+            }
+            return Ok(first.height);
         }
-        if stack.len() >= 64 {
+        if stack.len() >= MAX_PACKAGES_PER_PATH {
             return Err(fail("dependency nesting limit exceeded".into()));
         }
         stack.push(name.clone());
+        let mut height = 1;
         for (dep, spec) in &manifest.dependencies {
             if spec.path.is_empty() || !Path::new(&spec.path).is_relative() || !identifier(dep) {
                 return Err(fail(format!(
                     "expected a package name and a relative path for '{dep}'"
                 )));
             }
-            self.visit(
+            let child_height = self.visit(
                 &path.join(&spec.path),
                 None,
                 Some((dep, &spec.version)),
                 stack,
             )?;
+            height = height.max(1 + child_height);
         }
         stack.pop();
         let sources = load_sources(path, &name)?;
@@ -221,10 +232,11 @@ impl Project {
                 dir,
                 dependencies: manifest.dependencies,
                 checksum: expected.map(|_| checksum(&sources)),
+                height,
             },
         );
         self.sources.extend(sources);
-        Ok(())
+        Ok(height)
     }
 
     fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {

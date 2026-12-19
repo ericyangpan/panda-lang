@@ -145,6 +145,42 @@ fn diamond_deduplicates_one_package_but_rejects_a_second_source_or_an_incompatib
 }
 
 #[test]
+fn dependency_depth_includes_the_tail_of_a_shared_package() {
+    let temp = Temp::new();
+    let package = |name: &str, dependencies: &[&str]| {
+        let path = temp.0.join(name);
+        fs::create_dir_all(path.join("src")).unwrap();
+        fs::write(path.join("src/lib.panda"), "").unwrap();
+        let mut text = format!("[package]\nname='{name}'\nversion='0.1.0'\n[dependencies]\n");
+        for dep in dependencies {
+            text.push_str(&format!("{dep} = {{path='../{dep}', version='*'}}\n"));
+        }
+        fs::write(path.join("Panda.toml"), text).unwrap();
+        path
+    };
+    package("leaf", &[]);
+    package("common", &["leaf"]);
+    let mut next = String::from("common");
+    for i in 0..62 {
+        let name = format!("p{i}");
+        package(&name, &[&next]);
+        next = name;
+    }
+    // 'common' is visited first and reused deep in the longer branch.
+    let valid = package("valid", &["common", "p60"]);
+    assert_eq!(
+        Project::open(&valid, Lock::Read).unwrap().files().count(),
+        64
+    );
+    for (name, dependencies) in [("shared", vec!["common", "p61"]), ("direct", vec!["p61"])] {
+        let root = package(name, &dependencies);
+        let err = Project::open(&root, Lock::Update).unwrap_err();
+        assert!(err.rendered.contains("nesting limit"), "{err}");
+        assert!(!root.join("Panda.lock").exists());
+    }
+}
+
+#[test]
 fn rejects_unknown_manifest_fields_and_overwriting_sources() {
     let temp = Temp::new();
     let app = temp.package("app", false);
