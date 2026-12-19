@@ -16,6 +16,10 @@ Usage:
   panda test [--json] [<directory>]
   panda fmt [--check] [--json] [<file.panda>|<directory>]
   panda fix --safe [--check] [--json] [<file.panda>|<directory>]
+  panda doc [--json] [-o <output>] [<directory>]
+  panda inspect <symbol> [--memory] [--json] [--project <directory>]
+  panda refs|callers|impact <symbol> [--json] [--project <directory>]
+  panda diff --contracts|--effects --against <baseline> [--json] [<directory>]
   panda add <name> --path <relative-path> [--version <requirement>]
   panda remove <name>
   panda lock [<directory>]
@@ -46,6 +50,17 @@ pub enum Action {
         last_use: bool,
     },
     Test,
+    Doc {
+        output: Option<PathBuf>,
+    },
+    Query {
+        kind: panda_lang::project::Query,
+        symbol: String,
+    },
+    Diff {
+        baseline: PathBuf,
+        effects_only: bool,
+    },
     Edit {
         mode: panda_lang::project::EditMode,
         preview: bool,
@@ -92,7 +107,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let key = text(arg)?;
             let duplicate = if matches!(
                 key.as_str(),
-                "-o" | "--target" | "--profile" | "--path" | "--version"
+                "-o" | "--target"
+                    | "--profile"
+                    | "--path"
+                    | "--version"
+                    | "--against"
+                    | "--project"
             ) {
                 let value = args.next().ok_or_else(|| {
                     if key == "-o" {
@@ -131,6 +151,40 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         "test" => {
             json = flags.remove("--json");
             Action::Test
+        }
+        "doc" => {
+            json = flags.remove("--json");
+            Action::Doc {
+                output: values.remove("-o").map(PathBuf::from),
+            }
+        }
+        "inspect" | "refs" | "callers" | "impact" => {
+            use panda_lang::project::Query;
+            json = flags.remove("--json");
+            let kind = match command.as_str() {
+                "refs" => Query::Refs,
+                "callers" => Query::Callers,
+                "impact" => Query::Impact,
+                _ if flags.remove("--memory") => Query::Memory,
+                _ => Query::Inspect,
+            };
+            let symbol = text(input.take().ok_or("missing symbol")?.into_os_string())?;
+            input = values.remove("--project").map(PathBuf::from);
+            Action::Query { kind, symbol }
+        }
+        "diff" => {
+            json = flags.remove("--json");
+            let effects_only = flags.remove("--effects");
+            if flags.remove("--contracts") == effects_only {
+                return Err("choose --contracts or --effects".into());
+            }
+            Action::Diff {
+                baseline: values
+                    .remove("--against")
+                    .ok_or("expected --against <baseline>")?
+                    .into(),
+                effects_only,
+            }
         }
         "fix" | "fmt" => {
             use panda_lang::project::EditMode;
@@ -174,7 +228,13 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     };
     if matches!(
         action,
-        Action::Check | Action::Test | Action::Build { .. } | Action::Run { .. }
+        Action::Check
+            | Action::Test
+            | Action::Build { .. }
+            | Action::Run { .. }
+            | Action::Doc { .. }
+            | Action::Query { .. }
+            | Action::Diff { .. }
     ) {
         locked = flags.remove("--locked");
     }

@@ -1,0 +1,326 @@
+//! Tool responses use stable symbol names, locations and expanded contracts.
+//! Reverse breadth-first traversal picks a shortest witness for each caller.
+use super::{
+    Problem, Project, Result,
+    index::{Contract, Index, Parameter},
+    link::Reference,
+};
+use crate::{Span, effects::Effects};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    fmt::Write,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Query {
+    Inspect,
+    Memory,
+    Refs,
+    Callers,
+    Impact,
+}
+
+pub struct Answer {
+    pub text: String,
+    pub json: Value,
+}
+
+fn parameters(items: &[Parameter]) -> String {
+    items
+        .iter()
+        .map(|p| {
+            let access = if p.access == "value" {
+                String::new()
+            } else {
+                format!("{} ", p.access)
+            };
+            format!("{access}{}: {}", p.name, p.ty)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn list(set: &BTreeSet<String>) -> String {
+    set.iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+impl Contract {
+    fn effects(&self) -> Option<&Effects> {
+        match self {
+            Self::Effects { effects } | Self::Function { effects, .. } => Some(effects),
+            _ => None,
+        }
+    }
+
+    fn signature(&self, id: &str) -> String {
+        match self {
+            Self::Function {
+                parameters: params,
+                returns,
+                fails,
+                effects,
+            } => {
+                let mut s = format!("fn {id}({}) -> {returns}", parameters(params));
+                if !fails.is_empty() {
+                    write!(s, " fails {}", list(fails)).unwrap();
+                }
+                if !effects.is_empty() {
+                    write!(s, " uses {}", list(effects)).unwrap();
+                }
+                s
+            }
+            Self::Record { fields } => format!("type {id}({})", parameters(fields)),
+            Self::Enum { variants } => format!("type {id} = {}", variants.join(" | ")),
+            Self::Effects { effects } => format!("effects {id} = {}", list(effects)),
+            Self::Script => format!("{id} uses Console"),
+        }
+    }
+}
+
+impl Index<'_> {
+    fn id(&self, name: &str) -> Result<&str> {
+        if let Some((id, _)) = self.symbols.get_key_value(name) {
+            return Ok(id);
+        }
+        let suffix = format!(".{name}");
+        let matches: Vec<_> = self
+            .symbols
+            .keys()
+            .filter(|id| id.ends_with(&suffix))
+            .map(String::as_str)
+            .collect();
+        match matches.as_slice() {
+            [id] => Ok(id),
+            [] => Err(Problem::input(
+                &self.project.root,
+                format!("unknown symbol '{name}'"),
+            )),
+            _ => Err(Problem::input(
+                &self.project.root,
+                format!("ambiguous symbol '{name}', choose {}", matches.join(", ")),
+            )),
+        }
+    }
+
+    fn symbol(&self, id: &str) -> Value {
+        let symbol = &self.symbols[id];
+        json!({"name":id,"public":symbol.public,"contract":symbol.contract,"location":self.project.location(symbol.span)})
+    }
+
+    fn describe(&self, span: Span) -> String {
+        let (source, span) = self.project.locate(span);
+        let prefix = &source.text[..span.start];
+        let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+        let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+        format!("{}:{line}:{col}", source.path.display())
+    }
+
+    fn reference(&self, r: &Reference) -> Value {
+        json!({"from":r.from,"to":r.to,"kind":r.kind,"location":self.project.location(r.span)})
+    }
+
+    fn affected<'a>(&'a self, name: &'a str) -> Vec<(&'a Reference, usize)> {
+        let mut queue = VecDeque::from([(name, 0)]);
+        let mut seen = BTreeSet::from([name]);
+        let mut result = vec![];
+        while let Some((id, depth)) = queue.pop_front() {
+            for r in self.incoming.get(id).into_iter().flatten() {
+                if r.kind != "import" && seen.insert(&r.from) {
+                    result.push((r, depth + 1));
+                    queue.push_back((&r.from, depth + 1));
+                }
+            }
+        }
+        result
+    }
+
+    fn answer(&self, mut text: String, mut data: Value) -> Answer {
+        let diagnostics: Vec<_> = self.problem.iter().map(|p| &p.diagnostic).collect();
+        if let Some(p) = &self.problem {
+            writeln!(text, "\nPartial analysis\n{}", p.rendered.trim_end()).unwrap();
+        }
+        data["version"] = json!(1);
+        data["ok"] = json!(true);
+        data["checked"] = json!(self.problem.is_none());
+        data["diagnostics"] = json!(diagnostics);
+        Answer {
+            text: text.trim_end().to_string(),
+            json: data,
+        }
+    }
+}
+
+impl Project {
+    pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
+        let index = self.index(query != Query::Memory, query == Query::Memory)?;
+        let id = index.id(name)?;
+        let symbol = &index.symbols[id];
+        let mut out = String::new();
+        let mut data = json!({"symbol":index.symbol(id)});
+        writeln!(
+            out,
+            "{}{}  {}",
+            if symbol.public { "pub " } else { "" },
+            symbol.contract.signature(id),
+            index.describe(symbol.span)
+        )
+        .unwrap();
+        match query {
+            Query::Inspect | Query::Memory => {
+                if query == Query::Memory {
+                    let analysis = index.memory.get(id).ok_or_else(|| {
+                        Problem::input(
+                            &self.root,
+                            "memory inspection requires a function or script",
+                        )
+                    })?;
+                    data["memory"] = analysis.clone();
+                    writeln!(out, "Static storage operations").unwrap();
+                    for site in analysis["sites"].as_array().unwrap() {
+                        let loc = &site["location"];
+                        writeln!(
+                            out,
+                            "  {}  {}  bytes {}..{}",
+                            site["operation"].as_str().unwrap(),
+                            loc["file"].as_str().unwrap(),
+                            loc["startByte"],
+                            loc["endByte"]
+                        )
+                        .unwrap();
+                    }
+                    writeln!(out,"{} cleanup slots, {} view bindings\nRuntime allocations and copied bytes require --profile memory.",analysis["dropSlots"],analysis["viewBindings"]).unwrap();
+                }
+            }
+            Query::Refs | Query::Callers => {
+                let refs: Vec<_> = index
+                    .incoming
+                    .get(id)
+                    .into_iter()
+                    .flatten()
+                    .filter(|r| query == Query::Refs || matches!(r.kind, "call" | "constructor"))
+                    .collect();
+                for r in &refs {
+                    writeln!(out, "  {}  {}  {}", r.from, r.kind, index.describe(r.span)).unwrap();
+                }
+                data["references"] =
+                    Value::Array(refs.into_iter().map(|r| index.reference(r)).collect());
+            }
+            Query::Impact => {
+                let mut affected = vec![];
+                for (r, depth) in index.affected(id) {
+                    writeln!(
+                        out,
+                        "  {depth}  {} via {}  {}",
+                        r.from,
+                        r.to,
+                        index.describe(r.span)
+                    )
+                    .unwrap();
+                    let mut reference = index.reference(r);
+                    reference["depth"] = json!(depth);
+                    affected.push(reference);
+                }
+                data["affected"] = Value::Array(affected);
+            }
+        }
+        Ok(index.answer(out, data))
+    }
+
+    pub fn documentation(&self) -> Result<Answer> {
+        let index = self.index(false, false)?;
+        let mut out = format!("# {}\n", self.name);
+        let mut symbols = vec![];
+        let mut module = "";
+        for (id, symbol) in &index.symbols {
+            let (file, _) = self.locate(symbol.span);
+            if file.package != self.name || !symbol.public {
+                continue;
+            }
+            if module != file.module {
+                module = &file.module;
+                writeln!(out, "\n## `{module}`").unwrap();
+            }
+            writeln!(out, "\n- `{}`", symbol.contract.signature(id)).unwrap();
+            symbols.push(index.symbol(id));
+        }
+        if symbols.is_empty() {
+            out.push_str("\nNo public declarations.\n");
+        }
+        Ok(index.answer(out, json!({"package":self.name,"symbols":symbols})))
+    }
+
+    pub fn diff(&self, baseline: &Project, effects_only: bool) -> Result<Answer> {
+        if self.name != baseline.name {
+            return Err(Problem::input(
+                &self.root,
+                "expected the same root package name in both projects",
+            ));
+        }
+        let old = baseline.index(false, false)?;
+        let new = self.index(true, false)?;
+        let mut changes = vec![];
+        let mut out = String::new();
+        let names: BTreeSet<_> = old.symbols.keys().chain(new.symbols.keys()).collect();
+        for id in names {
+            let before = old
+                .symbols
+                .get(id)
+                .filter(|s| s.public)
+                .map(|s| &s.contract);
+            let after = new
+                .symbols
+                .get(id)
+                .filter(|s| s.public)
+                .map(|s| &s.contract);
+            if before == after {
+                continue;
+            }
+            let empty = Effects::new();
+            let a = before.and_then(Contract::effects).unwrap_or(&empty);
+            let b = after.and_then(Contract::effects).unwrap_or(&empty);
+            if effects_only && a == b {
+                continue;
+            }
+            let added: Vec<_> = b.difference(a).collect();
+            let removed: Vec<_> = a.difference(b).collect();
+            let kind = if before.is_none() {
+                "added"
+            } else if after.is_none() {
+                "removed"
+            } else {
+                "changed"
+            };
+            let previous = old.affected(id);
+            let current = new.affected(id);
+            let affected: BTreeSet<_> = previous
+                .iter()
+                .chain(&current)
+                .map(|(r, _)| &r.from)
+                .collect();
+            writeln!(out, "{kind} {id}").unwrap();
+            if let Some(c) = before {
+                writeln!(out, "  - {}", c.signature(id)).unwrap();
+            }
+            if let Some(c) = after {
+                writeln!(out, "  + {}", c.signature(id)).unwrap();
+            }
+            for name in &affected {
+                writeln!(out, "  affects {name}").unwrap();
+            }
+            changes.push(json!({
+                "name":id,"kind":kind,"before":before,"after":after,
+                "addedEffects":added,"removedEffects":removed,"affected":affected,
+                "beforeSites":previous.iter().map(|(r,_)|old.reference(r)).collect::<Vec<_>>(),
+                "afterSites":current.iter().map(|(r,_)|new.reference(r)).collect::<Vec<_>>(),
+            }));
+        }
+        if changes.is_empty() {
+            out.push_str("No public contract changes.");
+        }
+        Ok(new.answer(out, json!({"changes":changes})))
+    }
+}

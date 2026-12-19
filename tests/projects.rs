@@ -692,3 +692,6 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
     assert_eq!(fs::read_to_string(file).unwrap(), redundant);
     assert_eq!(fs::read_to_string(util).unwrap(), redundant);
 }
+
+#[path = "projects/queries.rs"]
+mod queries;

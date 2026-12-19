@@ -75,13 +75,24 @@ fn duplicate(name: &Name, first: Span) -> crate::Diagnostic {
         .note(first, "first declared here")
 }
 
-struct Scope {
+/// Body references independent of type checking remain available during a
+/// contract migration even when one affected call is no longer well typed.
+pub(super) struct Reference {
+    pub from: String,
+    pub to: String,
+    pub kind: &'static str,
+    pub span: Span,
+}
+
+struct Scope<'a> {
+    refs: Option<&'a mut Vec<Reference>>,
+    caller: String,
     symbols: Symbols,
     variants: BTreeMap<String, Name>,
 }
 
-impl Scope {
-    fn new(symbols: Symbols) -> Result<Self> {
+impl<'a> Scope<'a> {
+    fn new(symbols: Symbols, refs: Option<&'a mut Vec<Reference>>) -> Result<Self> {
         let mut variants = BTreeMap::new();
         for sym in symbols.values() {
             for variant in &sym.variants {
@@ -99,7 +110,12 @@ impl Scope {
                 }
             }
         }
-        Ok(Self { symbols, variants })
+        Ok(Self {
+            symbols,
+            variants,
+            refs,
+            caller: String::new(),
+        })
     }
 
     fn qualify(&self, name: &mut Name) {
@@ -108,9 +124,19 @@ impl Scope {
         }
     }
 
-    fn variant(&self, name: &mut Name) {
+    fn variant(&mut self, name: &mut Name) {
         if let Some(case) = self.variants.get(&name.text) {
             name.text.clone_from(&case.text);
+            if let Some(refs) = &mut self.refs
+                && !self.caller.is_empty()
+            {
+                refs.push(Reference {
+                    from: self.caller.clone(),
+                    to: case.text.rsplit_once('.').unwrap().0.to_owned(),
+                    kind: "variant",
+                    span: name.span,
+                });
+            }
         }
     }
 
@@ -157,7 +183,7 @@ impl Scope {
         Ok(())
     }
 
-    fn module(&self, source: &Source, unit: &mut Unit) -> Result<()> {
+    fn module(&mut self, source: &Source, unit: &mut Unit) -> Result<()> {
         let ast = &mut unit.module;
         for record in &mut ast.records {
             self.qualify(&mut record.name);
@@ -200,19 +226,26 @@ impl Scope {
                 self.type_name(name, public)?;
             }
             self.effects(&mut f.effects)?;
+            if self.refs.is_some() {
+                self.caller = check::key(f);
+            }
             self.block(&mut f.body);
+            self.caller.clear();
+        }
+        if self.refs.is_some() {
+            self.caller = format!("{}.{}.<script>", source.package, source.module);
         }
         self.block(&mut ast.script);
         Ok(())
     }
 
-    fn block(&self, block: &mut ast::Block) {
+    fn block(&mut self, block: &mut ast::Block) {
         for expr in block {
             self.expr(expr);
         }
     }
 
-    fn expr(&self, expr: &mut ast::Expr) {
+    fn expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.kind {
             Kind::Name(n) => self.variant(n),
             Kind::Call {
@@ -225,6 +258,16 @@ impl Scope {
                     self.expr(r);
                 } else {
                     self.qualify(name);
+                    if let Some(refs) = &mut self.refs
+                        && name.text.contains('.')
+                    {
+                        refs.push(Reference {
+                            from: self.caller.clone(),
+                            to: name.text.clone(),
+                            kind: "call",
+                            span: name.span,
+                        });
+                    }
                 }
                 for a in args {
                     self.expr(&mut a.value);
@@ -305,6 +348,14 @@ impl Scope {
 
 impl Project {
     pub(super) fn link(&self) -> Result<Linked> {
+        self.resolve_names(None, false)
+    }
+
+    pub(super) fn resolve_names(
+        &self,
+        mut refs: Option<&mut Vec<Reference>>,
+        allow_broken_imports: bool,
+    ) -> Result<Linked> {
         let mut table = BTreeMap::new();
         let mut units = vec![];
         for source in &self.sources {
@@ -343,22 +394,33 @@ impl Project {
                     _ => unreachable!("parser checks import length"),
                 };
                 let Some(symbol) = table.get(&(pkg, file)).and_then(|s| s.get(&name.text)) else {
+                    if allow_broken_imports {
+                        continue;
+                    }
                     return Err(name.span.issue(
                         Code::IMPORT,
                         format!("unknown import '{pkg}.{file}.{}'", name.text),
                     ));
                 };
-                if !symbol.public {
+                if !symbol.public && !allow_broken_imports {
                     return Err(name
                         .span
                         .issue(Code::PRIVATE, format!("'{}' is private", symbol.id))
                         .note(symbol.span, "declared here"));
                 }
+                if let Some(refs) = &mut refs {
+                    refs.push(Reference {
+                        from: format!("{}.{}", source.package, source.module),
+                        to: symbol.id.clone(),
+                        kind: "import",
+                        span: name.span,
+                    });
+                }
                 if let Some(prev) = scope.insert(name.text.clone(), symbol.clone()) {
                     return Err(duplicate(name, prev.span));
                 }
             }
-            Scope::new(scope)?.module(source, &mut unit)?;
+            Scope::new(scope, refs.as_deref_mut())?.module(source, &mut unit)?;
             public.append(&mut unit.public);
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);

@@ -180,7 +180,10 @@ fn perform(request: Request) -> Result<bool> {
     } = request;
     let policy = if locked {
         Lock::Locked
-    } else if matches!(action, Action::Check) {
+    } else if matches!(
+        action,
+        Action::Check | Action::Doc { .. } | Action::Query { .. } | Action::Diff { .. }
+    ) {
         Lock::Read
     } else {
         Lock::Update
@@ -227,6 +230,42 @@ fn perform(request: Request) -> Result<bool> {
                 writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
             } else {
                 panda_lang::execute(&bytes, io::stdout().lock()).map_err(fail)?;
+            }
+        }
+        Action::Doc { output } => {
+            let project = Project::open(&input, policy)?;
+            let answer = project.documentation()?;
+            let body = if json {
+                answer.json.to_string()
+            } else {
+                answer.text
+            };
+            if let Some(dest) = output {
+                project.validate_output(&dest)?;
+                write_module(&input, &dest, format!("{body}\n").as_bytes())
+                    .map_err(|e| Problem::input(&dest, e))?;
+            } else {
+                print_line(body)?;
+            }
+        }
+        Action::Query { kind, symbol } => {
+            let answer = Project::open(&input, policy)?.query(kind, &symbol)?;
+            if json {
+                print_line(answer.json)?;
+            } else {
+                print_line(answer.text)?;
+            }
+        }
+        Action::Diff {
+            baseline,
+            effects_only,
+        } => {
+            let old = Project::open(&baseline, policy)?;
+            let answer = Project::open(&input, policy)?.diff(&old, effects_only)?;
+            if json {
+                print_line(answer.json)?;
+            } else {
+                print_line(answer.text)?;
             }
         }
         Action::Edit { mode, preview } => {

@@ -2,7 +2,10 @@
 mod edit;
 pub use edit::{Edit, EditMode, edit};
 mod files;
+mod index;
 mod link;
+mod query;
+pub use query::{Answer, Query};
 mod manifest;
 mod test;
 pub use test::Test;

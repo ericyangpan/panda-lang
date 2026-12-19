@@ -1,0 +1,266 @@
+use super::*;
+
+fn field<'a>(rows: &'a Value, key: &str) -> Vec<&'a str> {
+    rows.as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r[key].as_str().unwrap())
+        .collect()
+}
+
+fn snapshot(temp: &Temp, app: &Path) {
+    let old = temp.0.join("old");
+    fs::create_dir(&old).unwrap();
+    fs::create_dir(old.join("src")).unwrap();
+    for file in ["Panda.lock", "Panda.toml"] {
+        fs::copy(app.join(file), old.join(file)).unwrap();
+    }
+    for file in fs::read_dir(app.join("src")).unwrap() {
+        let path = file.unwrap().path();
+        fs::copy(&path, old.join("src").join(path.file_name().unwrap())).unwrap();
+    }
+    panda(&old, &["check", "--locked"], 0);
+}
+
+fn change(app: &Path, mode: &str) -> Value {
+    json_output(app, &["diff", mode, "--against", "../old", "--json"], 0)
+}
+
+#[test]
+fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let aliases = app.join("src/permissions.panda");
+    fs::write(&aliases, "pub effects Log = Console").unwrap();
+    fs::write(app.join("src/report.panda"),"use permissions.Log\neffects Write = Log\npub fn show(n: Int)\n  uses Write\n  do print(n)").unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        "use report.show\nfn caller()\n  uses Console\n  do show(42)\ndo caller()",
+    )
+    .unwrap();
+    snapshot(&temp, &app);
+    let id = "demo.permissions.Log";
+    let refs = json_output(&app, &["refs", id, "--json"], 0);
+    assert_eq!(field(&refs["references"], "kind"), ["import", "effect"]);
+    assert_eq!(change(&app, "--contracts")["changes"], json!([]));
+    // Set membership, not spelling or source positions, determines equality.
+    fs::write(&aliases, "\n\npub effects Log = Console, Console").unwrap();
+    assert_eq!(change(&app, "--effects")["changes"], json!([]));
+    fs::write(&aliases, "pub effects Log = Network, Console").unwrap();
+    let err = json_output(&app, &["check", "--json"], 1);
+    assert_eq!(err["diagnostics"][0]["missingEffects"], json!(["Network"]));
+    let impact = json_output(&app, &["impact", "Log", "--json"], 0);
+    assert_eq!(impact["checked"], false);
+    assert_eq!(impact["diagnostics"], err["diagnostics"]);
+    assert_eq!(
+        field(&impact["affected"], "from"),
+        [
+            "demo.report.Write",
+            "demo.report.show",
+            "demo.main.caller",
+            "demo.main.<script>"
+        ]
+    );
+    assert_eq!(impact["affected"][3]["depth"], 4);
+    let diff = change(&app, "--effects");
+    assert_eq!(diff["checked"], false);
+    assert_eq!(field(&diff["changes"], "name"), [id, "demo.report.show"]);
+    assert_eq!(diff["changes"][1]["addedEffects"], json!(["Network"]));
+    assert_eq!(
+        diff["changes"][1]["affected"],
+        json!(["demo.main.<script>", "demo.main.caller"])
+    );
+    assert_eq!(
+        diff["changes"][0]["beforeSites"].as_array().unwrap().len(),
+        4
+    );
+    assert_eq!(
+        diff["changes"][0]["afterSites"].as_array().unwrap().len(),
+        4
+    );
+    let show = json_output(&app, &["inspect", "show", "--json"], 0);
+    assert_eq!(
+        show["symbol"]["contract"]["effects"],
+        json!(["Console", "Network"])
+    );
+    panda(&app, &["fix", "--safe"], 1);
+    assert_eq!(
+        fs::read_to_string(aliases).unwrap(),
+        "pub effects Log = Network, Console"
+    );
+}
+
+#[test]
+fn public_signature_changes_survive_incompatible_callers_and_visibility_changes() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    snapshot(&temp, &app);
+    let math = app.join("src/math.panda");
+    let original = fs::read_to_string(&math).unwrap();
+    for (decl, kind) in [
+        (
+            "pub fn square(mut n: Int) -> Int\n  fails Overflow\n  try (n * n)",
+            "changed",
+        ),
+        ("pub fn square(n: Int) -> Bool\n  n == 0", "changed"),
+        ("pub fn square(n: Int) -> Int\n  n", "changed"),
+        ("fn square(n: Int) -> Int\n  n", "removed"),
+        ("fn helper() -> Int\n  0", "removed"),
+    ] {
+        fs::write(&math, decl).unwrap();
+        let diff = change(&app, "--contracts");
+        assert_eq!(diff["checked"], false, "{diff}");
+        assert_eq!(diff["changes"][0]["kind"], kind);
+        assert_eq!(diff["changes"][0]["before"]["fails"], json!(["Overflow"]));
+        assert_eq!(
+            diff["changes"][0]["affected"],
+            json!([
+                "demo.main.<script>",
+                "demo.math.test_overflow",
+                "demo.math.test_square"
+            ])
+        );
+        assert_eq!(change(&app, "--effects")["changes"], json!([]));
+        if decl.contains("mut n") {
+            assert_eq!(
+                diff["changes"][0]["after"]["parameters"][0]["access"],
+                "mut"
+            );
+            let direct = json_output(&app, &["callers", "math.square", "--json"], 0);
+            assert_eq!(field(&direct["references"], "from"), ["demo.main.<script>"]);
+        }
+    }
+    fs::write(&math, original.replace("n * n", "n + n")).unwrap();
+    let diff = change(&app, "--contracts");
+    assert_eq!(diff["checked"], true);
+    assert_eq!(diff["changes"], json!([]));
+}
+
+#[test]
+fn imports_are_distinct_from_calls_and_recursion_terminates() {
+    let (_temp, p) = program(&[
+        (
+            "left",
+            "pub fn walk(x: Int) -> Int\n  if x == 0\n    4\n  else\n    again()\nfn again() -> Int\n  walk(0)",
+        ),
+        ("right", "pub fn walk() -> Int\n  42"),
+        (
+            "main",
+            "use left.walk\ndo print(walk(0))\ndo print(walk(1))",
+        ),
+    ]);
+    let app = p.directory();
+    let e = json_output(app, &["inspect", "walk", "--json"], 1);
+    assert!(
+        e["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("ambiguous")
+    );
+    let refs = json_output(app, &["refs", "left.walk", "--json"], 0);
+    assert_eq!(
+        field(&refs["references"], "kind"),
+        ["call", "import", "call", "call"]
+    );
+    let calls = json_output(app, &["callers", "demo.left.walk", "--json"], 0);
+    assert_eq!(
+        field(&calls["references"], "from"),
+        [
+            "demo.left.again",
+            "demo.main.<script>",
+            "demo.main.<script>"
+        ]
+    );
+    let impact = json_output(app, &["impact", "left.walk", "--json"], 0);
+    assert_eq!(
+        field(&impact["affected"], "from"),
+        ["demo.left.again", "demo.main.<script>"]
+    );
+    let other = json_output(app, &["callers", "right.walk", "--json"], 0);
+    assert_eq!(other["references"], json!([]));
+    let external = json_output(
+        app.parent().unwrap(),
+        &["inspect", "right.walk", "--project", "demo", "--json"],
+        0,
+    );
+    assert_eq!(external["symbol"]["name"], "demo.right.walk");
+}
+
+#[test]
+fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
+    let (_temp, p) = program(&[
+        (
+            "data",
+            "pub type Item\n  n: Int\nextend Item\n  pub fn number() -> Int\n    @n\n  fn secret() -> Int\n    5\npub type Problem\n  Wrong\n  Empty\neffects Report = Console\npub fn emit(n: Int)\n  uses Report\n  do print(n)",
+        ),
+        (
+            "main",
+            "use data.Item\nuse data.emit\ndo emit(Item(1).number())",
+        ),
+    ]);
+    let app = p.directory();
+    let docs = String::from_utf8(panda(app, &["doc"], 0).stdout).unwrap();
+    assert!(docs.contains("demo.data.emit(n: Int) -> Unit uses Console"));
+    assert!(docs.contains("demo.data.Item.number(@: demo.data.Item)"));
+    assert!(docs.contains("demo.data.Problem = Wrong | Empty"));
+    for s in ["secret", "test_square", "Report"] {
+        assert!(!docs.contains(s));
+    }
+    panda(app, &["doc", "-o", "API.md", "--locked"], 0);
+    assert_eq!(fs::read_to_string(app.join("API.md")).unwrap(), docs);
+    panda(app, &["doc", "-o", "src/main.panda"], 1);
+    let json = json_output(app, &["doc", "--json"], 0);
+    assert_eq!(json["symbols"].as_array().unwrap().len(), 5);
+    let method = json_output(app, &["callers", "Item.number", "--json"], 0);
+    assert_eq!(field(&method["references"], "from"), ["demo.main.<script>"]);
+    let calls = json_output(app, &["callers", "Item", "--json"], 0);
+    assert_eq!(field(&calls["references"], "kind"), ["constructor"]);
+    let refs = json_output(app, &["refs", "Item", "--json"], 0);
+    assert!(field(&refs["references"], "kind").contains(&"type"));
+}
+
+#[test]
+fn static_storage_sites_are_distinct_from_measured_costs() {
+    let (_temp, p) = program(&[(
+        "main",
+        "fn work() -> Int\n  mut a = Array(2, 7)\n  old = a\n  a.fill!(4)\n  mut b = Buffer(2, 1)\n  b.fill!(0)\n  v = b.view()\n  n = v.length()\n  snapshot = Array(take b)\n  old.length()\ndo print(work())",
+    )]);
+    let app = p.directory();
+    let inspect = json_output(app, &["inspect", "work", "--memory", "--json"], 0);
+    let memory = &inspect["memory"];
+    assert_eq!(memory["measured"], false);
+    assert_eq!(memory["runtimeAllocations"], Value::Null);
+    assert_eq!(memory["copiedBytes"], Value::Null);
+    for (kind, count) in [
+        ("allocate", 2),
+        ("possibleAllocation", 1),
+        ("view", 1),
+        ("exclusiveWrite", 1),
+        ("reuse", 1),
+    ] {
+        assert_eq!(memory["counts"][kind], count, "{memory}");
+    }
+    assert!(memory["counts"]["move"].as_u64().unwrap() > 0);
+    assert!(memory["counts"]["retain"].as_u64().unwrap() > 0);
+    let profile = panda(app, &["run", "--profile", "memory"], 0);
+    assert_eq!(profile.stdout, b"2\n");
+    let measured: Value = serde_json::from_slice(&profile.stderr).unwrap();
+    assert_eq!(measured["memory"]["copiedBytes"], 0);
+    assert_eq!(measured["memory"]["allocations"], 3);
+    let source = app.join("src/main.panda");
+    let sparse = fs::read_to_string(&source).unwrap().replace(
+        "a.fill!(4)",
+        "match a.set!(0, 4)\n    Ok(_) -> ()\n    Err(_) -> ()",
+    );
+    fs::write(&source, sparse).unwrap();
+    let inspect = json_output(app, &["inspect", "work", "--memory", "--json"], 0);
+    assert_eq!(inspect["memory"]["counts"]["possibleCopy"], 1);
+    assert!(
+        inspect["memory"]["counts"]
+            .get("possibleAllocation")
+            .is_none()
+    );
+    let profile = panda(app, &["run", "--profile", "memory"], 0);
+    let measured: Value = serde_json::from_slice(&profile.stderr).unwrap();
+    assert_eq!(measured["memory"]["copiedBytes"], 16);
+}
