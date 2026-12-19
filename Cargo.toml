@@ -9,3 +9,7 @@ description = "Panda compiler and WebAssembly host"
 unicode-ident = "1"
 wasm-encoder = { version = "0.264", default-features = false }
 wasmi = { version = "0.46", default-features = false, features = ["std"] }
+
+[[bin]]
+name = "panda"
+path = "src/main.rs"
