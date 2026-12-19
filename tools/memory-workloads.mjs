@@ -13,6 +13,10 @@ const host = fileURLToPath(new URL("./run-wasm.mjs", import.meta.url));
 const size = Number(process.argv[3] ?? 16384);
 assert(Number.isInteger(size) && size >= 8 && size <= 1048576,
   "Usage: node tools/memory-workloads.mjs [panda-path] [integer-size-8-through-1048576]");
+const version = spawnSync(compiler, ["--version"], {encoding: "utf8", timeout: 10000});
+if (version.error) throw version.error;
+assert.equal(version.status, 0, version.stderr);
+const aggregateOnly = /^panda 0\.3\./.test(version.stdout);
 const steps = 8;
 const edits = Array.from({length: steps}, (_, i) => ({
   at: (i * 7919 + 17) % size,
@@ -99,12 +103,15 @@ try {
       assert.equal(report.version, 1);
       assert.equal(report.lastUse, lastUse);
       const m = report.memory;
-      for (const metric of ["allocations", "poolHits", "copiedBytes", "inPlaceWrites"]) {
-        const sum = report.sites.reduce((total, site) => total + site[metric], 0);
-        assert.equal(sum, m[metric], metric);
+      if (!aggregateOnly) {
+        assert.ok(Array.isArray(report.sites), "Expected per-operation storage counters");
+        for (const metric of ["allocations", "poolHits", "copiedBytes", "inPlaceWrites"]) {
+          const sum = report.sites.reduce((total, site) => total + site[metric], 0);
+          assert.equal(sum, m[metric], metric);
+        }
+        assert.equal(report.sites.length, 1 + steps);
+        assert.ok(report.sites.every(site => site.executions === 1));
       }
-      assert.equal(report.sites.length, 1 + steps);
-      assert.ok(report.sites.every(site => site.executions === 1));
       assert.equal(m.liveBlocks, 0);
       assert.equal(m.liveBytes, 0);
       assert.equal(m.releases, m.allocations + m.poolHits + m.retains);
