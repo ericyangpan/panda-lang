@@ -89,7 +89,7 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
     } else {
         None
     };
-    let mut originals = vec![];
+    let mut originals = BTreeMap::new();
     let mut edits = vec![];
     let mut markers = markers.into_iter().peekable();
     for (index, file) in project.sources.iter_mut().enumerate() {
@@ -153,8 +153,9 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
             sha256: format!("{:x}", Sha256::digest(file.text.as_bytes())),
             replacements,
         });
-        originals.push((index, std::mem::replace(&mut file.text, text)));
+        originals.insert(index, std::mem::replace(&mut file.text, text));
     }
+    project.rebase();
     if let Some(bytes) = before
         && project.edit_program(None)? != bytes
     {
@@ -163,16 +164,24 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
             "repair would change the generated program",
         ));
     }
-    if !preview {
-        let changes = originals
+    if !preview && !edits.is_empty() {
+        // An unchanged module may define the contract that justified a fix.
+        // Check membership, resolution and all original input bytes again.
+        let fresh = input(path)?;
+        if fresh.packages != project.packages || !fresh.files().eq(project.files()) {
+            return Err(Problem::input(
+                path,
+                "project inputs changed during editing",
+            ));
+        }
+        let changes = project
+            .sources
             .iter()
-            .map(|(i, original)| {
-                let file = &project.sources[*i];
-                Change {
-                    path: &file.path,
-                    original: Some(original),
-                    text: &file.text,
-                }
+            .enumerate()
+            .map(|(i, file)| Change {
+                path: &file.path,
+                original: Some(originals.get(&i).unwrap_or(&file.text)),
+                text: &file.text,
             })
             .collect::<Vec<_>>();
         files::apply(&changes)?;

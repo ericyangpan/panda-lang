@@ -147,3 +147,6 @@ impl Project {
         crate::emit_checked(&self.check(last_use)?, profile).map_err(|e| self.problem(e))
     }
 }
+
+#[cfg(test)]
+mod tests;

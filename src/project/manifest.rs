@@ -29,14 +29,14 @@ struct Identity {
     version: String,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Dependency {
     path: String,
     version: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Package {
     pub dir: PathBuf,
     version: Version,
@@ -238,13 +238,17 @@ impl Project {
         project
             .sources
             .sort_by(|a, b| (&a.package, &a.module).cmp(&(&b.package, &b.module)));
+        project.rebase();
+        Ok(project)
+    }
+
+    pub(super) fn rebase(&mut self) {
         let mut offset = 0;
-        for file in &mut project.sources {
+        for file in &mut self.sources {
             file.base = offset;
             // Leave a distinct offset for the EOF diagnostic of every file.
             offset += file.text.len() + 1;
         }
-        Ok(project)
     }
 
     fn lock_text(&self) -> Result<String> {
@@ -378,6 +382,10 @@ pub fn create(root: &Path, library: bool) -> Result<()> {
     for (path, text) in [
         ("Panda.toml", manifest.as_str()),
         (".gitignore", "/target/\n"),
+        (
+            ".gitattributes",
+            "*.panda text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
+        ),
         ("src/math.panda", MATH),
         ("src/main.panda", MAIN),
     ] {
