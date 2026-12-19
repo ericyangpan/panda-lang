@@ -1,9 +1,10 @@
 use crate::Code;
 use crate::{
     Span,
-    ast::{self, Name, Op, Type, Type::*},
+    ast::{self, Name, Op},
     diagnostic::Result,
-    ir::{self, Expr, Kind, Target, Ty, Ty::*},
+    ir::{self, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
+    records::Types,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -16,12 +17,20 @@ struct Signature {
     span: Option<Span>,
 }
 
-type Signatures<'a> = HashMap<&'a str, Signature>;
+type Signatures = HashMap<String, Signature>;
+
+fn key(f: &ast::Function) -> String {
+    match &f.owner {
+        Some(owner) => format!("{}.{}", owner.text, f.name.text),
+        None => f.name.text.clone(),
+    }
+}
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
+    let types = Types::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
-        "print",
+        "print".into(),
         Signature {
             target: Target::Print,
             params: vec![(Int, false)],
@@ -30,19 +39,50 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             span: None,
         },
     );
+    for (index, record) in types.records.iter().enumerate() {
+        let span = module.records[index].name.span;
+        if record.name == "print" {
+            return Err(span.issue(Code::DUPLICATE, "print is reserved"));
+        }
+        signatures.insert(
+            record.name.clone(),
+            Signature {
+                target: Target::Constructor,
+                params: record
+                    .fields
+                    .iter()
+                    .map(|field| (field.ty, false))
+                    .collect(),
+                result: Value(Record(index)),
+                console: false,
+                span: Some(span),
+            },
+        );
+    }
     for (index, f) in module.functions.iter().enumerate() {
+        let result = types.resolve(&f.result)?;
+        if f.name.text.ends_with('?') && result != Bool {
+            return Err(f
+                .name
+                .span
+                .issue(Code::TYPE, "a predicate must return Bool"));
+        }
         let signature = Signature {
             target: Target::Function(index),
-            params: f.params.iter().map(|p| (p.ty, p.mutable)).collect(),
+            params: f
+                .params
+                .iter()
+                .map(|p| Ok((types.resolve(&p.ty)?, p.mutable)))
+                .collect::<Result<_>>()?,
             result: if f.fails {
-                Fallible(f.result)
+                Fallible(result)
             } else {
-                Value(f.result)
+                Value(result)
             },
             console: f.console,
             span: Some(f.name.span),
         };
-        if let Some(previous) = signatures.insert(&f.name.text, signature) {
+        if let Some(previous) = signatures.insert(key(f), signature) {
             let error = f.name.span.issue(
                 Code::DUPLICATE,
                 format!("duplicate function '{}'", f.name.text),
@@ -58,17 +98,18 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     }
     let mut functions = Vec::new();
     for f in &module.functions {
-        let mut checker = Checker::new(&signatures, f.fails, f.console);
+        let mut checker = Checker::new(&types, &signatures, f.fails, f.console);
+        let result = types.resolve(&f.result)?;
         let mut mutable_params = vec![];
         for param in &f.params {
-            let slot = checker.declare(&param.name, param.ty, param.mutable)?;
+            let slot = checker.declare(&param.name, types.resolve(&param.ty)?, param.mutable)?;
             if param.mutable {
                 mutable_params.push(slot);
             }
         }
         let body = checker.block(&f.body)?;
         let ty = tail(&body);
-        if ty != Never && ty != Value(f.result) {
+        if ty != Never && ty != Value(result) {
             return Err(f
                 .body
                 .last()
@@ -76,7 +117,11 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
                 .span
                 .issue(
                     Code::TYPE,
-                    format!("'{}' must return {:?}, found {ty}", f.name.text, f.result),
+                    format!(
+                        "'{}' must return {}, found {ty}",
+                        f.name.text,
+                        types.label(result)
+                    ),
                 )
                 .note(f.name.span, "function declared here"));
         }
@@ -84,13 +129,13 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             locals: checker.locals,
             params: f.params.len(),
             mutable_params,
-            result: f.result,
+            result,
             fails: f.fails,
             body,
         });
     }
     // Script permissions never flow into a named function.
-    let mut entry = Checker::new(&signatures, false, true);
+    let mut entry = Checker::new(&types, &signatures, false, true);
     let body = entry.block(&module.script)?;
     let script = ir::Function {
         locals: entry.locals,
@@ -100,7 +145,11 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         fails: false,
         body,
     };
-    Ok(ir::Module { functions, script })
+    Ok(ir::Module {
+        records: types.records,
+        functions,
+        script,
+    })
 }
 
 fn tail(block: &ir::Block) -> Ty {
@@ -138,18 +187,20 @@ struct Local {
 }
 
 struct Checker<'a> {
-    signatures: &'a Signatures<'a>,
+    types: &'a Types,
+    signatures: &'a Signatures,
     fails: bool,
     console: bool,
     locals: Vec<Type>,
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
-    active_writes: Vec<(usize, Span)>,
+    active_writes: Vec<(Place, Span)>,
 }
 
 impl<'a> Checker<'a> {
-    fn new(signatures: &'a Signatures, fails: bool, console: bool) -> Self {
+    fn new(types: &'a Types, signatures: &'a Signatures, fails: bool, console: bool) -> Self {
         Self {
+            types,
             signatures,
             fails,
             console,
@@ -218,10 +269,15 @@ impl<'a> Checker<'a> {
     fn expect(&mut self, source: &ast::Expr, ty: Type) -> Result<Expr> {
         let expr = self.value(source)?;
         if expr.ty != Value(ty) {
+            let expected = self.types.label(ty);
+            let actual = match expr.ty {
+                Value(t) => self.types.label(t).to_string(),
+                other => other.to_string(),
+            };
             return Err(source
                 .span
-                .issue(Code::TYPE, format!("expected {ty:?}, found {}", expr.ty))
-                .with(json!({"expected":format!("{ty:?}"),"actual":expr.ty.to_string()})));
+                .issue(Code::TYPE, format!("expected {expected}, found {actual}"))
+                .with(json!({"expected":expected,"actual":actual})));
         }
         Ok(expr)
     }
@@ -308,22 +364,89 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn call(&mut self, name: &Name, marker: Option<Span>, args: &[ast::Argument]) -> Result<Expr> {
-        let Some(sig) = self.signatures.get(name.text.as_str()) else {
+    fn writable(&self, value: &Expr, at: Span) -> Result<Place> {
+        let Kind::Get(place) = value.kind else {
+            return Err(at.issue(Code::MUTATION, "mut requires a writable binding or field"));
+        };
+        let local = self
+            .scopes
+            .iter()
+            .flat_map(|s| s.values())
+            .find(|l| l.slot == place.slot)
+            .unwrap();
+        if !local.mutable {
+            return Err(at
+                .issue(
+                    Code::MUTATION,
+                    "cannot assign to immutable binding or pass it as mut",
+                )
+                .note(local.declared, "immutable binding declared here"));
+        }
+        Ok(place)
+    }
+
+    fn borrow(&mut self, value: &Expr, at: Span) -> Result<()> {
+        let place = self.writable(value, at)?;
+        for &(other, first) in &self.active_writes {
+            if other.slot == place.slot
+                && place.offset < other.offset + self.types.width(other.ty).max(1)
+                && other.offset < place.offset + self.types.width(place.ty).max(1)
+            {
+                return Err(at
+                    .issue(Code::MUTATION, "overlapping mutable arguments")
+                    .note(first, "first mutable argument here"));
+            }
+        }
+        self.active_writes.push((place, at));
+        Ok(())
+    }
+
+    fn call(
+        &mut self,
+        receiver: Option<&ast::Expr>,
+        name: &Name,
+        marker: Option<Span>,
+        args: &[ast::Argument],
+    ) -> Result<Expr> {
+        let before = self.active_writes.len();
+        let mut values = Vec::new();
+        let key = if let Some(source) = receiver {
+            let value = self.value(source)?;
+            let Value(ty) = value.ty else {
+                return Err(source.span.issue(Code::TYPE, "missing receiver value"));
+            };
+            let key = format!("{}.{}", self.types.label(ty), name.text);
+            if name.text.ends_with('!') {
+                self.borrow(&value, source.span)?;
+            }
+            values.push(value);
+            key
+        } else {
+            name.text.clone()
+        };
+        let Some(sig) = self.signatures.get(&key) else {
+            let category = if receiver.is_some() {
+                "method"
+            } else {
+                "function"
+            };
             return Err(name
                 .span
-                .issue(Code::UNKNOWN, format!("unknown function '{}'", name.text)));
+                .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
-        if args.len() != sig.params.len() {
-            return Err(name.span.issue(
-                Code::ARITY,
-                format!(
-                    "'{}' expects {} argument(s), found {}",
-                    name.text,
-                    sig.params.len(),
-                    args.len()
-                ),
-            ));
+        let params = &sig.params[values.len()..];
+        if args.len() != params.len() {
+            return Err(name
+                .span
+                .issue(
+                    Code::ARITY,
+                    format!(
+                        "'{key}' expects {} argument(s), found {}",
+                        params.len(),
+                        args.len()
+                    ),
+                )
+                .with(json!({"expected":params.len(),"actual":args.len()})));
         }
         match (sig.console, marker) {
             (true, None) => {
@@ -350,9 +473,7 @@ impl<'a> Checker<'a> {
             _ => {}
         }
 
-        let before = self.active_writes.len();
-        let mut values = Vec::new();
-        for (arg, &(ty, mutable)) in args.iter().zip(&sig.params) {
+        for (arg, &(ty, mutable)) in args.iter().zip(params) {
             if mutable != arg.marker.is_some() {
                 let msg = if mutable {
                     "mutable argument requires mut"
@@ -366,30 +487,7 @@ impl<'a> Checker<'a> {
             }
             let value = self.expect(&arg.value, ty)?;
             if mutable {
-                let ast::Kind::Name(binding) = &arg.value.kind else {
-                    return Err(arg
-                        .value
-                        .span
-                        .issue(Code::MUTATION, "mut requires a writable binding"));
-                };
-                let local = self.lookup(binding).unwrap();
-                if !local.mutable {
-                    return Err(binding
-                        .span
-                        .issue(Code::MUTATION, "cannot pass an immutable binding as mut")
-                        .note(local.declared, "immutable binding declared here"));
-                }
-                if let Some((_, at)) = self
-                    .active_writes
-                    .iter()
-                    .find(|(slot, _)| *slot == local.slot)
-                {
-                    return Err(binding
-                        .span
-                        .issue(Code::MUTATION, "overlapping mutable arguments")
-                        .note(*at, "first mutable argument here"));
-                }
-                self.active_writes.push((local.slot, binding.span));
+                self.borrow(&value, arg.value.span)?;
             }
             values.push(value);
         }
@@ -428,38 +526,80 @@ impl<'a> Checker<'a> {
                         span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text))
                     );
                 };
-                (Value(self.locals[local.slot]), Kind::Get(local.slot))
+                let ty = self.locals[local.slot];
+                (
+                    Value(ty),
+                    Kind::Get(Place {
+                        slot: local.slot,
+                        offset: 0,
+                        ty,
+                    }),
+                )
+            }
+            A::Field(source, name) => {
+                let receiver = self.value(source)?;
+                let Value(Record(id)) = receiver.ty else {
+                    return Err(name
+                        .span
+                        .issue(Code::TYPE, "field access requires a record"));
+                };
+                let record = &self.types.records[id];
+                let Some(field) = record.fields.iter().find(|f| f.name == name.text) else {
+                    return Err(name.span.issue(
+                        Code::UNKNOWN,
+                        format!("unknown field '{}.{}'", record.name, name.text),
+                    ));
+                };
+                let kind = match receiver.kind {
+                    Kind::Get(base) => Kind::Get(Place {
+                        slot: base.slot,
+                        offset: base.offset + field.offset,
+                        ty: field.ty,
+                    }),
+                    _ => Kind::Field(Box::new(receiver), field.offset),
+                };
+                (Value(field.ty), kind)
             }
             A::Assign {
                 mutable,
-                name,
+                target,
                 value,
             } => {
-                let (slot, rhs) = if !mutable && let Some(local) = self.lookup(name) {
-                    if !local.mutable {
-                        return Err(name
-                            .span
-                            .issue(
-                                Code::MUTATION,
-                                format!("cannot assign to immutable binding '{}'", name.text),
-                            )
-                            .note(local.declared, "immutable binding declared here"));
-                    }
-                    (local.slot, self.expect(value, self.locals[local.slot])?)
-                } else {
+                let (place, rhs) = if let A::Name(name) = &target.kind
+                    && (*mutable || self.lookup(name).is_none())
+                {
                     let rhs = self.value(value)?;
                     let Value(ty) = rhs.ty else {
                         return Err(span.issue(Code::TYPE, "binding requires a value"));
                     };
-                    (self.declare(name, ty, *mutable)?, rhs)
+                    let slot = self.declare(name, ty, *mutable)?;
+                    (
+                        Place {
+                            slot,
+                            offset: 0,
+                            ty,
+                        },
+                        rhs,
+                    )
+                } else {
+                    if *mutable {
+                        return Err(
+                            span.issue(Code::MUTATION, "mut declarations require a fresh name")
+                        );
+                    }
+                    let lhs = self.value(target)?;
+                    let place = self.writable(&lhs, target.span)?;
+                    (place, self.expect(value, place.ty)?)
                 };
-                (Value(Unit), Kind::Set(slot, Box::new(rhs)))
+                (Value(Unit), Kind::Set(place, Box::new(rhs)))
             }
             A::Binary { op, left, right } => {
                 let left = self.value(left)?;
                 let (operand, output) = match op {
                     Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
-                    Op::Less | Op::Greater | Op::Equal => (Int, Value(Bool)),
+                    Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
+                        (Int, Value(Bool))
+                    }
                     Op::Add | Op::Sub | Op::Mul => (Int, Fallible(Int)),
                 };
                 if left.ty != Value(operand) {
@@ -471,7 +611,12 @@ impl<'a> Checker<'a> {
                 let right = self.expect(right, operand)?;
                 (output, Kind::Binary(*op, Box::new(left), Box::new(right)))
             }
-            A::Call { marker, name, args } => return self.call(name, *marker, args),
+            A::Call {
+                receiver,
+                marker,
+                name,
+                args,
+            } => return self.call(receiver.as_deref(), name, *marker, args),
             A::Try(inner) => {
                 let (expr, ty) = self.fallible(inner, span, "try")?;
                 self.propagate(span)?;

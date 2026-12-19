@@ -331,3 +331,91 @@ if ready == false
         "20\n10\n20\n1\n4\n5\n0\n",
     );
 }
+
+#[test]
+fn rectangle_retains_original_value() {
+    let rectangle = include_str!("../examples/design/rectangle.panda");
+    both_hosts(rectangle, "12\n48\n");
+    both_hosts(
+        &rectangle
+            .replace("Rectangle(3, 4)", "Rectangle(5, 5)")
+            .replace("scale!(2)", "scale!(3)"),
+        "25\n225\n",
+    );
+}
+
+#[test]
+fn nested_records_fields_temporaries_and_methods() {
+    both_hosts(
+        "type Outer
+  pair: Pair
+  ready: Bool
+type Pair
+  x: Int
+  y: Int
+
+extend Pair
+  fn same?() -> Bool
+    @x == @y
+  fn flip!()
+    swap(mut @x, mut @y)
+  fn report()
+    uses Console
+    if @same?()
+      do print(0)
+    else
+      do print(@x)
+      do print(@y)
+
+fn swap(mut x: Int, mut y: Int)
+  previous = x
+  x = y
+  y = previous
+
+fn wrap(p: Pair) -> Outer
+  Outer(p, true)
+
+original = wrap(Pair(11, 22))
+mut copy = original
+copy.pair.flip!()
+do copy.pair.report()
+do original.pair.report()
+copy.pair.y = 22
+do copy.pair.report()
+do print(wrap(Pair(4, 5)).pair.x)
+other = if original.ready
+  original
+else
+  copy
+do print(other.pair.y)
+selected = loop
+  break copy
+do print(selected.pair.x)",
+        "22\n11\n11\n22\n0\n4\n22\n22\n",
+    );
+}
+
+#[test]
+fn fallible_record_updates_and_returns() {
+    both_hosts(
+        "type Pair
+  a: Int
+  b: Int
+extend Pair
+  fn scale!(n: Int) -> Pair
+    fails Overflow
+    try @a *= n
+    try @b *= n
+    @
+mut p = Pair(2, Int.max)
+match p.scale!(2)
+  Ok(_) -> do print(-1)
+  Err(_) -> do print(p.a)
+p.b = 3
+match p.scale!(4)
+  Ok(q) -> do print(q.b)
+  Err(_) -> do print(-2)
+do print(p.a)",
+        "2\n12\n8\n",
+    );
+}

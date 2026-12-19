@@ -11,16 +11,43 @@ pub fn parse(source: &str) -> Result<Module> {
         tokens: &tokens,
         pos: 0,
     };
+    let mut records = vec![];
     let mut functions = vec![];
     let mut script = vec![];
     while parser.peek() != Eof {
         if parser.eat(Word("fn")).is_some() {
-            functions.push(parser.function()?);
+            functions.push(parser.function(None)?);
+        } else if parser.eat(Word("type")).is_some() {
+            let name = parser.name()?;
+            parser.expect(Newline)?;
+            parser.expect(Indent)?;
+            let mut fields = vec![];
+            while parser.peek() != Dedent {
+                let field = parser.name()?;
+                parser.expect(Symbol(":"))?;
+                fields.push((field, parser.ty()?));
+                parser.expect(Newline)?;
+            }
+            parser.expect(Dedent)?;
+            records.push(Record { name, fields });
+        } else if parser.eat(Word("extend")).is_some() {
+            let owner = parser.name()?;
+            parser.expect(Newline)?;
+            parser.expect(Indent)?;
+            while parser.peek() != Dedent {
+                parser.expect(Word("fn"))?;
+                functions.push(parser.function(Some(owner.clone()))?);
+            }
+            parser.expect(Dedent)?;
         } else {
             script.push(parser.line()?);
         }
     }
-    Ok(Module { functions, script })
+    Ok(Module {
+        records,
+        functions,
+        script,
+    })
 }
 
 struct Parser<'s> {
@@ -35,10 +62,6 @@ impl<'s> Parser<'s> {
 
     fn peek(&self) -> TokenKind<'s> {
         self.current().kind
-    }
-
-    fn ahead(&self, n: usize) -> TokenKind<'s> {
-        self.tokens.get(self.pos + n).map_or(Eof, |t| t.kind)
     }
 
     fn eat(&mut self, kind: TokenKind) -> Option<Span> {
@@ -66,6 +89,8 @@ impl<'s> Parser<'s> {
         if matches!(
             word,
             "fn" | "mut"
+                | "type"
+                | "extend"
                 | "if"
                 | "else"
                 | "while"
@@ -112,6 +137,7 @@ impl<'s> Parser<'s> {
             Word("Int") => Type::Int,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
+            Word(_) => return Ok(Type::Named(self.name()?)),
             other => {
                 return Err(self.current().span.error(format!(
                     "expected Int, Bool, Unit or Array[Int], found {other}"
@@ -122,10 +148,24 @@ impl<'s> Parser<'s> {
         Ok(ty)
     }
 
-    fn function(&mut self) -> Result<Function> {
+    fn function(&mut self, owner: Option<Name>) -> Result<Function> {
         let name = self.name()?;
         self.expect(Symbol("("))?;
         let mut params = vec![];
+        if let Some(target) = &owner {
+            params.push(Parameter {
+                name: Name {
+                    text: "@".into(),
+                    span: name.span,
+                },
+                ty: Type::Named(target.clone()),
+                mutable: name.text.ends_with('!'),
+            });
+        } else if name.text.ends_with('!') {
+            return Err(name
+                .span
+                .error("only a method may declare a mutable receiver with !"));
+        }
         if self.peek() != Symbol(")") {
             loop {
                 let mutable = self.eat(Word("mut")).is_some();
@@ -161,6 +201,7 @@ impl<'s> Parser<'s> {
         }
         let body = self.block()?;
         Ok(Function {
+            owner,
             name,
             params,
             result,
@@ -217,55 +258,65 @@ impl<'s> Parser<'s> {
                 kind: Kind::Fail,
             });
         }
-        let mutable = self.eat(Word("mut")).is_some();
-        if !mutable && self.peek() == Word("try") && self.ahead(2) == Symbol("-=") {
-            // Evaluate the checked subtraction before writing the existing binding.
-            self.pos += 1;
-            let name = self.name()?;
-            let op = self.expect(Symbol("-="))?;
-            let left = Box::new(Expr {
-                span: name.span,
-                kind: Kind::Name(name.clone()),
-            });
-            let right = Box::new(self.expr(0, 0)?);
-            self.expect(Newline)?;
-            let sub = Expr {
-                span: op,
-                kind: Kind::Binary {
-                    op: Op::Sub,
-                    left,
-                    right,
-                },
+        // Assignment is a line form. Any writable target is a local or a
+        // chain of fields, so the desugaring below never repeats a call.
+        let assignment = self.tokens[self.pos..]
+            .iter()
+            .take_while(|t| t.kind != Newline)
+            .any(|t| matches!(t.kind, Symbol("=" | "-=" | "+=" | "*=")));
+        if assignment {
+            let mutable = self.eat(Word("mut")).is_some();
+            let propagate = self.eat(Word("try"));
+            let target = Box::new(self.prefix(1)?);
+            let operator = self.current();
+            let value = match operator.kind {
+                Symbol("=") if propagate.is_none() => {
+                    self.pos += 1;
+                    self.value()?
+                }
+                Symbol("-=" | "+=" | "*=") if !mutable => {
+                    let Some(at) = propagate else {
+                        return Err(operator.span.error(format!(
+                            "checked update requires 'try name {} value'",
+                            match operator.kind {
+                                Symbol(s) => s,
+                                _ => unreachable!(),
+                            }
+                        )));
+                    };
+                    self.pos += 1;
+                    let op = match operator.kind {
+                        Symbol("-=") => Op::Sub,
+                        Symbol("+=") => Op::Add,
+                        _ => Op::Mul,
+                    };
+                    let right = Box::new(self.expr(0, 0)?);
+                    self.expect(Newline)?;
+                    let operation = Expr {
+                        span: operator.span,
+                        kind: Kind::Binary {
+                            op,
+                            left: target.clone(),
+                            right,
+                        },
+                    };
+                    Expr {
+                        span: at,
+                        kind: Kind::Try(Box::new(operation)),
+                    }
+                }
+                _ => {
+                    return Err(operator
+                        .span
+                        .error("expected assignment to a local or field"));
+                }
             };
-            let value = Box::new(Expr {
-                span,
-                kind: Kind::Try(Box::new(sub)),
-            });
             return Ok(Expr {
-                span: name.span,
+                span: target.span,
                 kind: Kind::Assign {
                     mutable,
-                    name,
-                    value,
-                },
-            });
-        }
-        if mutable || matches!((self.peek(), self.ahead(1)), (Word(_), Symbol("=" | "-="))) {
-            let name = self.name()?;
-            if self.peek() == Symbol("-=") {
-                return Err(self
-                    .current()
-                    .span
-                    .error("checked subtraction requires 'try name -= value'"));
-            }
-            self.expect(Symbol("="))?;
-            let value = Box::new(self.value()?);
-            return Ok(Expr {
-                span,
-                kind: Kind::Assign {
-                    mutable,
-                    name,
-                    value,
+                    target,
+                    value: Box::new(value),
                 },
             });
         }
@@ -403,6 +454,8 @@ impl<'s> Parser<'s> {
         loop {
             let (op, precedence) = match self.peek() {
                 Symbol("==") => (Op::Equal, 1),
+                Symbol("<=") => (Op::LessEqual, 2),
+                Symbol(">=") => (Op::GreaterEqual, 2),
                 Symbol("<") => (Op::Less, 2),
                 Symbol(">") => (Op::Greater, 2),
                 Symbol("+") => (Op::Add, 3),
@@ -429,6 +482,48 @@ impl<'s> Parser<'s> {
     }
 
     fn prefix(&mut self, depth: usize) -> Result<Expr> {
+        let mut value = self.atom(depth)?;
+        while self.eat(Symbol(".")).is_some() {
+            let name = self.name()?;
+            value = self.member(value, name, depth)?;
+        }
+        Ok(value)
+    }
+
+    fn member(&mut self, receiver: Expr, name: Name, depth: usize) -> Result<Expr> {
+        let span = name.span;
+        let kind = if self.peek() == Symbol("(") {
+            self.call(Some(Box::new(receiver)), name, depth)?
+        } else {
+            Kind::Field(Box::new(receiver), name)
+        };
+        Ok(Expr { span, kind })
+    }
+
+    fn call(&mut self, receiver: Option<Box<Expr>>, name: Name, depth: usize) -> Result<Kind> {
+        self.expect(Symbol("("))?;
+        let mut args = vec![];
+        if self.peek() != Symbol(")") {
+            loop {
+                args.push(Argument {
+                    marker: self.eat(Word("mut")),
+                    value: self.expr(0, depth)?,
+                });
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
+        }
+        self.expect(Symbol(")"))?;
+        Ok(Kind::Call {
+            receiver,
+            name,
+            marker: None,
+            args,
+        })
+    }
+
+    fn atom(&mut self, depth: usize) -> Result<Expr> {
         let Token { kind, span } = self.current();
         let kind = match kind {
             Word("try") => {
@@ -497,27 +592,38 @@ impl<'s> Parser<'s> {
                     return Ok(inner);
                 }
             }
+            Word("do") => {
+                self.pos += 1;
+                let mut value = self.expr(5, depth)?;
+                let Kind::Call { marker, .. } = &mut value.kind else {
+                    return Err(span.error("do requires a call"));
+                };
+                if marker.replace(span).is_some() {
+                    return Err(span.error("duplicate do"));
+                }
+                return Ok(value);
+            }
+            Symbol("@") => {
+                self.pos += 1;
+                let receiver = Expr {
+                    span,
+                    kind: Kind::Name(Name {
+                        span,
+                        text: "@".into(),
+                    }),
+                };
+                if matches!(self.peek(), Word(_)) {
+                    let name = self.name()?;
+                    return self.member(receiver, name, depth);
+                }
+                return Ok(receiver);
+            }
             Word(_) => {
-                let marker = self.eat(Word("do"));
                 let name = self.name()?;
-                if marker.is_none() && self.peek() != Symbol("(") {
-                    Kind::Name(name)
+                if self.peek() == Symbol("(") {
+                    self.call(None, name, depth)?
                 } else {
-                    self.expect(Symbol("("))?;
-                    let mut args = vec![];
-                    if self.peek() != Symbol(")") {
-                        loop {
-                            args.push(Argument {
-                                marker: self.eat(Word("mut")),
-                                value: self.expr(0, depth)?,
-                            });
-                            if self.eat(Symbol(",")).is_none() {
-                                break;
-                            }
-                        }
-                    }
-                    self.expect(Symbol(")"))?;
-                    Kind::Call { marker, name, args }
+                    Kind::Name(name)
                 }
             }
             _ => return Err(span.error(format!("expected an expression, found {kind}"))),

@@ -4,18 +4,31 @@ type Rectangle
 
 extend Rectangle
   fn area() -> Int
-    @width * @height
+    fails Overflow
+
+    try (@width * @height)
 
   fn square?() -> Bool
     @width == @height
 
   fn scale!(factor: Int)
-    @width *= factor
-    @height *= factor
+    fails Overflow
 
-original = Rectangle(3, 4)
-mut scaled = original
-scaled.scale!(2)
+    w = try (@width * factor)
+    h = try (@height * factor)
+    @width = w
+    @height = h
 
-do print(original.area())
-do print(scaled.area())
+fn show_areas()
+  fails Overflow
+  uses Console
+
+  original = Rectangle(3, 4)
+  mut scaled = original
+  try scaled.scale!(2)
+  do print(try original.area())
+  do print(try scaled.area())
+
+match do show_areas()
+  Ok(_)  -> ()
+  Err(_) -> do print(-1)

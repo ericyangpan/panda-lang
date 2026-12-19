@@ -1,10 +1,11 @@
 //! Checked Panda expressions with indexed locals and resolved call targets.
 
-use crate::ast::{Op, Type};
+use crate::ast::Op;
 use std::fmt;
 
 #[derive(Debug)]
 pub struct Module {
+    pub records: Vec<Record>,
     pub functions: Vec<Function>,
     pub script: Function,
 }
@@ -48,6 +49,7 @@ pub struct Expr {
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
     Print,
+    Constructor,
     Function(usize),
 }
 
@@ -57,13 +59,14 @@ pub enum Kind {
     Bool(bool),
     Array(Vec<i64>),
     Unit,
-    Get(usize),
-    Set(usize, Box<Expr>),
+    Get(Place),
+    Set(Place, Box<Expr>),
+    Field(Box<Expr>, usize),
     Binary(Op, Box<Expr>, Box<Expr>),
     Call {
         target: Target,
         args: Vec<Expr>,
-        writes: Vec<usize>,
+        writes: Vec<Place>,
     },
     Loop {
         control: Loop,
@@ -92,4 +95,34 @@ pub enum Loop {
     Forever,
     While(Box<Expr>),
     For(usize, Box<Expr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Type {
+    Int,
+    Bool,
+    Unit,
+    ArrayInt,
+    Record(usize),
+}
+
+#[derive(Debug)]
+pub struct Record {
+    pub name: String,
+    pub fields: Vec<Field>,
+    pub scalars: Vec<Type>,
+}
+
+#[derive(Debug)]
+pub struct Field {
+    pub name: String,
+    pub ty: Type,
+    pub offset: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    pub slot: usize,
+    pub offset: usize,
+    pub ty: Type,
 }

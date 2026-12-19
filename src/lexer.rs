@@ -102,12 +102,17 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 }
                 c if c == '_' || is_xid_start(c) => {
                     while chars.next_if(|(_, c)| is_xid_continue(*c)).is_some() {}
-                    chars.next_if(|(_, c)| *c == '?');
+                    chars.next_if(|(_, c)| matches!(c, '?' | '!'));
                     Word(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
-                '(' | ')' | '[' | ']' | ',' | ':' | '+' | '-' | '*' | '<' | '>' | '=' | '.' => {
-                    chars
-                        .next_if(|(_, c)| matches!((ch, *c), ('-', '>') | ('-', '=') | ('=', '=')));
+                '@' | '(' | ')' | '[' | ']' | ',' | ':' | '+' | '-' | '*' | '<' | '>' | '='
+                | '.' => {
+                    chars.next_if(|(_, c)| {
+                        matches!(
+                            (ch, *c),
+                            ('-', '>') | ('-' | '+' | '*' | '=', '=') | ('<' | '>', '=')
+                        )
+                    });
                     Symbol(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 _ => {

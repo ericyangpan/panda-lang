@@ -8,6 +8,7 @@ mod host;
 pub mod ir;
 mod lexer;
 mod parser;
+mod records;
 mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};

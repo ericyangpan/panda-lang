@@ -2,8 +2,8 @@
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow.
 
 use crate::{
-    ast::{Op, Type},
-    ir::{self, Expr, Kind, Target, Ty},
+    ast::Op,
+    ir::{self, Expr, Kind, Place, Record, Target, Ty, Type},
 };
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection,
@@ -19,18 +19,32 @@ const SUB: u32 = 2;
 const MUL: u32 = 3;
 const FIRST_USER: u32 = 4;
 
-fn scalar(ty: Type) -> Option<ValType> {
-    match ty {
-        Type::Int => Some(I64),
-        Type::Bool | Type::ArrayInt => Some(I32),
-        Type::Unit => None,
-    }
+// Record constructors concatenate the fields on the operand stack. Locals,
+// call parameters and multiple results use the same declaration order.
+fn layout(ty: Type, records: &[Record]) -> Vec<ValType> {
+    let scalars = match ty {
+        Type::Record(id) => &records[id].scalars[..],
+        _ => std::slice::from_ref(&ty),
+    };
+    scalars
+        .iter()
+        .filter_map(|t| match t {
+            Type::Int => Some(I64),
+            Type::Bool | Type::ArrayInt => Some(I32),
+            Type::Unit => None,
+            Type::Record(_) => unreachable!("record layout must be flat"),
+        })
+        .collect()
 }
+
+const FIRST_RECORD_TYPE: u32 = 2;
 
 fn block_type(ty: Ty) -> BlockType {
     match ty {
-        Ty::Value(t) => scalar(t).map_or(BlockType::Empty, BlockType::Result),
-        Ty::Never => BlockType::Empty,
+        Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
+        Ty::Value(Type::Int) => BlockType::Result(I64),
+        Ty::Value(Type::Bool | Type::ArrayInt) => BlockType::Result(I32),
+        Ty::Value(Type::Unit) | Ty::Never => BlockType::Empty,
         Ty::Fallible(_) => unreachable!("a fallible value cannot escape a branch"),
     }
 }
@@ -51,26 +65,31 @@ pub(crate) fn emit(program: &ir::Module) -> Vec<u8> {
         funcs.function(1);
         code.function(&arithmetic(op));
     }
+    debug_assert_eq!(types.len(), FIRST_RECORD_TYPE);
+    let fields = |t| layout(t, &program.records);
+    for id in 0..program.records.len() {
+        types.ty().function([], fields(Type::Record(id)));
+    }
     let entry = FIRST_USER + program.functions.len() as u32;
     exports.export("_start", ExportKind::Func, entry);
     for f in program.functions.iter().chain([&program.script]) {
         let params: Vec<_> = f.locals[..f.params]
             .iter()
             .copied()
-            .filter_map(scalar)
+            .flat_map(fields)
             .collect();
-        let results: Vec<_> = scalar(f.result)
+        let results: Vec<_> = fields(f.result)
             .into_iter()
             .chain(
                 f.mutable_params
                     .iter()
-                    .filter_map(|&slot| scalar(f.locals[slot])),
+                    .flat_map(|&slot| fields(f.locals[slot])),
             )
             .chain(f.fails.then_some(I32))
             .collect();
         funcs.function(types.len());
         types.ty().function(params, results);
-        code.function(&function(f, &mut data));
+        code.function(&function(f, &program.records, &mut data));
     }
     let mut module = Module::new();
     module.section(&types).section(&imports).section(&funcs);
@@ -142,24 +161,22 @@ fn arithmetic(op: Op) -> Function {
     f
 }
 
-fn function(f: &ir::Function, data: &mut Vec<u8>) -> Function {
-    // Unit takes no Wasm slot, including when passed to a function.
+fn function(f: &ir::Function, records: &[Record], data: &mut Vec<u8>) -> Function {
     let mut next = 0;
     let slots = f
         .locals
         .iter()
-        .map(|&t| {
-            scalar(t).map(|_| {
-                let index = next;
-                next += 1;
-                index
-            })
+        .map(|&ty| {
+            let start = next;
+            next += layout(ty, records).len() as u32;
+            start..next
         })
         .collect();
     let mut bytes = vec![];
     let mut body = Body {
         w: InstructionSink::new(&mut bytes),
         slots,
+        records,
         status: next,
         result: f.result,
         mutable_params: &f.mutable_params,
@@ -173,7 +190,9 @@ fn function(f: &ir::Function, data: &mut Vec<u8>) -> Function {
         body.w.i32_const(0);
     }
     body.w.end();
-    let locals = f.locals[f.params..].iter().copied().filter_map(scalar);
+    let locals = f.locals[f.params..]
+        .iter()
+        .flat_map(|&t| layout(t, records));
     let mut wasm = Function::new_with_locals_types(locals.chain(body.temps));
     wasm.raw(bytes);
     wasm
@@ -181,7 +200,8 @@ fn function(f: &ir::Function, data: &mut Vec<u8>) -> Function {
 
 struct Body<'a> {
     w: InstructionSink<'a>,
-    slots: Vec<Option<u32>>,
+    slots: Vec<std::ops::Range<u32>>,
+    records: &'a [Record],
     status: u32,
     result: Type,
     mutable_params: &'a [usize],
@@ -192,6 +212,11 @@ struct Body<'a> {
 }
 
 impl Body<'_> {
+    fn range(&self, place: Place) -> std::ops::Range<u32> {
+        let start = self.slots[place.slot].start + place.offset as u32;
+        start..start + layout(place.ty, self.records).len() as u32
+    }
+
     fn temp(&mut self, ty: ValType) -> u32 {
         let slot = self.status + self.temps.len() as u32;
         self.temps.push(ty);
@@ -202,8 +227,10 @@ impl Body<'_> {
         for (i, expr) in block.iter().enumerate() {
             self.expr(expr);
             let discard = !keep_tail || i + 1 < block.len();
-            if discard && matches!(expr.ty, Ty::Value(Type::Bool | Type::Int | Type::ArrayInt)) {
-                self.w.drop();
+            if discard && let Ty::Value(ty) = expr.ty {
+                for _ in layout(ty, self.records) {
+                    self.w.drop();
+                }
             }
         }
     }
@@ -211,7 +238,7 @@ impl Body<'_> {
     // Updated inputs follow the success payload, in parameter order.
     fn write_back(&mut self) {
         for &slot in self.mutable_params {
-            if let Some(i) = self.slots[slot] {
+            for i in self.slots[slot].clone() {
                 self.w.local_get(i);
             }
         }
@@ -220,14 +247,12 @@ impl Body<'_> {
     fn fail(&mut self) {
         // Return a placeholder of the enclosing function's type. This may
         // differ from the operation's payload, e.g. try Int in a Bool function.
-        match self.result {
-            Type::Int => {
+        for scalar in layout(self.result, self.records) {
+            if scalar == I64 {
                 self.w.i64_const(0);
-            }
-            Type::Bool | Type::ArrayInt => {
+            } else {
                 self.w.i32_const(0);
             }
-            Type::Unit => {}
         }
         self.write_back();
         self.w.i32_const(1).return_();
@@ -291,7 +316,7 @@ impl Body<'_> {
             self.w
                 .local_get(ptr)
                 .i64_load(LOAD)
-                .local_set(self.slots[*slot].unwrap());
+                .local_set(self.slots[*slot].start);
             // Advance before body evaluation so continue always makes progress.
             self.w.local_get(ptr).i32_const(8).i32_add().local_set(ptr);
         }
@@ -313,15 +338,36 @@ impl Body<'_> {
                 self.w.i32_const(i32::from(*b));
             }
             Kind::Unit => {}
-            Kind::Get(slot) => {
-                if let Some(i) = self.slots[*slot] {
+            Kind::Get(place) => {
+                for i in self.range(*place) {
                     self.w.local_get(i);
                 }
             }
-            Kind::Set(slot, value) => {
+            Kind::Set(place, value) => {
                 self.expr(value);
-                if let Some(i) = self.slots[*slot] {
+                for i in self.range(*place).rev() {
                     self.w.local_set(i);
+                }
+            }
+            Kind::Field(source, offset) => {
+                // Project a temporary, evaluating its producer exactly once.
+                self.expr(source);
+                let (Ty::Value(full), Ty::Value(field)) = (source.ty, e.ty) else {
+                    unreachable!()
+                };
+                let width = layout(field, self.records).len();
+                let mut keep = vec![];
+                for (i, t) in layout(full, self.records).into_iter().enumerate().rev() {
+                    if (*offset..*offset + width).contains(&i) {
+                        let temp = self.temp(t);
+                        self.w.local_set(temp);
+                        keep.push(temp);
+                    } else {
+                        self.w.drop();
+                    }
+                }
+                for i in keep.into_iter().rev() {
+                    self.w.local_get(i);
                 }
             }
             Kind::Binary(op, left, right) => {
@@ -331,6 +377,8 @@ impl Body<'_> {
                     Op::Add => self.w.call(ADD),
                     Op::Sub => self.w.call(SUB),
                     Op::Mul => self.w.call(MUL),
+                    Op::LessEqual => self.w.i64_le_s(),
+                    Op::GreaterEqual => self.w.i64_ge_s(),
                     Op::Less => self.w.i64_lt_s(),
                     Op::Greater => self.w.i64_gt_s(),
                     Op::Equal if left.ty == Ty::Value(Type::Bool) => self.w.i32_eq(),
@@ -346,6 +394,7 @@ impl Body<'_> {
                     self.expr(arg);
                 }
                 self.w.call(match target {
+                    Target::Constructor => return,
                     Target::Print => PRINT,
                     Target::Function(i) => FIRST_USER + *i as u32,
                 });
@@ -353,8 +402,8 @@ impl Body<'_> {
                 if conditional {
                     self.w.local_set(self.status);
                 }
-                for &slot in writes.iter().rev() {
-                    if let Some(i) = self.slots[slot] {
+                for &place in writes.iter().rev() {
+                    for i in self.range(place).rev() {
                         if conditional {
                             // Keep the caller's previous value when the status is nonzero.
                             self.w
@@ -414,15 +463,20 @@ impl Body<'_> {
                 err,
             } => {
                 self.expr(value);
-                if value.ty != Ty::Fallible(Type::Unit) {
-                    self.w.local_set(self.status);
-                    if let Some(i) = slot.and_then(|s| self.slots[s]) {
+                let Ty::Fallible(success) = value.ty else {
+                    unreachable!()
+                };
+                self.w.local_set(self.status);
+                if let Some(slot) = slot {
+                    for i in self.slots[*slot].clone().rev() {
                         self.w.local_set(i);
-                    } else {
+                    }
+                } else {
+                    for _ in layout(success, self.records) {
                         self.w.drop();
                     }
-                    self.w.local_get(self.status);
                 }
+                self.w.local_get(self.status);
                 self.branch(e.ty, err, ok);
             }
         }

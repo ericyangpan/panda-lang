@@ -1,4 +1,4 @@
-use panda_lang::{ast::Type, check, ir::Ty};
+use panda_lang::{check, ir::Ty, ir::Type};
 
 fn rejected(source: &str, reason: &str) {
     let e = check(source).unwrap_err();
@@ -187,4 +187,37 @@ fn arguments_grant_non_overlapping_write_permission() {
         "fn f(mut a: Int, n: Int) -> Int\n  n\nmut x = 0\nf(mut x, f(mut x, 1))",
         "overlapping mutable",
     );
+}
+
+#[test]
+fn record_and_receiver_constraints() {
+    let record = "type Pair\n  x: Int\n  y: Int\nextend Pair\n  fn set!()\n    @x = 0\n";
+    for (rest, reason) in [
+        ("p = Pair(1,2)\np.set!()", "immutable"),
+        ("p = Pair(1,2)\np.x = 0", "immutable"),
+        ("Pair(1,2).set!()", "writable binding"),
+        ("extend Pair\n  fn f()\n    @x = 3", "immutable"),
+        ("extend Pair\n  fn f()\n    @set!()", "immutable"),
+        ("extend Pair\n  fn f() -> Int\n    x", "unknown binding"),
+        ("extend Pair\n  fn f?() -> Int\n    1", "predicate"),
+        ("Pair(1,2).missing", "unknown field"),
+        ("Pair(1,2).missing()", "unknown method"),
+        ("set!(Pair(1,2))", "unknown function"),
+        ("Pair(1)", "expects 2"),
+        ("Pair(true,2)", "expected Int"),
+        (
+            "fn f(mut p: Pair, mut a: Int)\n  ()\nmut p = Pair(1,2)\nf(mut p, mut p.x)",
+            "overlapping mutable",
+        ),
+        (
+            "type Other\n  x: Int\n  y: Int\nfn f(p: Pair)\n  ()\nf(Other(1,2))",
+            "expected Pair, found Other",
+        ),
+    ] {
+        rejected(&format!("{record}{rest}"), reason);
+    }
+    rejected("type Bad\n  x: Bad", "recursive record");
+    rejected("type A\n  b: B\ntype B\n  a: A", "recursive record");
+    rejected("type Bad\n  x: Int\n  x: Bool", "duplicate field");
+    rejected("fn f(v: Absent)\n  ()", "unknown type");
 }

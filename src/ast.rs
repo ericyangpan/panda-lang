@@ -2,14 +2,22 @@
 
 use crate::Span;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Module {
+    pub records: Vec<Record>,
     pub functions: Vec<Function>,
     pub script: Block,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+pub struct Record {
+    pub name: Name,
+    pub fields: Vec<(Name, Type)>,
+}
+
+#[derive(Debug, Clone)]
 pub struct Function {
+    pub owner: Option<Name>,
     pub name: Name,
     pub params: Vec<Parameter>,
     pub result: Type,
@@ -18,15 +26,16 @@ pub struct Function {
     pub body: Block,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
+    Named(Name),
     ArrayInt,
     Int,
     Bool,
     Unit,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name {
     pub text: String,
     pub span: Span,
@@ -34,20 +43,22 @@ pub struct Name {
 
 pub type Block = Vec<Expr>;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Expr {
     pub kind: Kind,
     pub span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Kind {
     Int(i64),
     Bool(bool),
     Array(Vec<i64>),
     Unit,
     Name(Name),
+    Field(Box<Expr>, Name),
     Call {
+        receiver: Option<Box<Expr>>,
         marker: Option<Span>,
         name: Name,
         args: Vec<Argument>,
@@ -61,7 +72,7 @@ pub enum Kind {
     Fail,
     Assign {
         mutable: bool,
-        name: Name,
+        target: Box<Expr>,
         value: Box<Expr>,
     },
     Loop {
@@ -90,25 +101,27 @@ pub enum Op {
     Sub,
     Mul,
     Less,
+    LessEqual,
+    GreaterEqual,
     Greater,
     Equal,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Loop {
     Forever,
     While(Box<Expr>),
     For(Name, Box<Expr>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Parameter {
     pub mutable: bool,
     pub name: Name,
     pub ty: Type,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Argument {
     pub marker: Option<Span>,
     pub value: Expr,
