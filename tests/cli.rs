@@ -113,6 +113,20 @@ fn invalid_source_preserves_output_and_has_no_side_effects() {
 #[test]
 fn command_line_errors_and_paths() {
     let p = Project::new("do print(7)");
+    let help = p.panda(&["--help"]);
+    assert!(help.status.success());
+    assert!(help.stderr.is_empty());
+    let invalid = p.panda(&["unknown"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        invalid.stderr,
+        [
+            b"panda: unknown command 'unknown'\n\n".as_slice(),
+            &help.stdout
+        ]
+        .concat()
+    );
     p.success(
         &["--version"],
         concat!("panda ", env!("CARGO_PKG_VERSION"), "\n"),

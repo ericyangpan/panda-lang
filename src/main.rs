@@ -354,7 +354,7 @@ fn main() -> ExitCode {
             }
         }
         Err(message) => {
-            eprintln!("panda: {message}\\n\\n{HELP}");
+            eprintln!("panda: {message}\n\n{HELP}");
             ExitCode::from(2)
         }
     }
