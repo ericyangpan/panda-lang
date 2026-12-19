@@ -23,6 +23,16 @@ enum Event {
     Exit,
 }
 
+impl Event {
+    fn access(self) -> Option<usize> {
+        match self {
+            Self::Load(p) => Some(p.slot),
+            Self::Read(s) | Self::Move(s) | Self::Write(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 struct Node {
     event: Event,
     span: Span,
@@ -34,7 +44,6 @@ struct Flow<'a> {
     function: &'a Function,
     nodes: Vec<Node>,
     loops: Vec<(Id, Id)>,
-    view_owners: BTreeSet<usize>,
 }
 
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
@@ -45,13 +54,12 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
             function,
             nodes: vec![],
             loops: vec![],
-            view_owners: BTreeSet::new(),
         };
         let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
         let entry = flow.block(&function.body, end);
         flow.check_views()?;
         flow.atomicity(entry)?;
-        let moves = flow.moves(module, last_use)?;
+        let moves = flow.moves(last_use)?;
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
             if borrowed_buffer(function, slot) {
@@ -108,10 +116,40 @@ impl Flow<'_> {
         next
     }
 
+    fn borrowed_source(&self, expr: &Expr) -> Option<usize> {
+        match &expr.kind {
+            Kind::Borrow(p) => Some(p.slot),
+            Kind::Get(p) => self
+                .function
+                .view_sources
+                .get(&p.slot)
+                .map(|owner| owner.slot),
+            Kind::Try(inner) => self.borrowed_source(inner),
+            Kind::Call {
+                target: Target::Collection(Collection::View | Collection::Slice),
+                args,
+                ..
+            } => self.borrowed_source(&args[0]),
+            _ => None,
+        }
+    }
+
+    // The source of a view stays live through the operation consuming it,
+    // including later arguments and the next iterator step.
+    fn hold_source(&mut self, expr: &Expr, next: Id) -> Id {
+        match self.borrowed_source(expr) {
+            Some(slot) => self.add(Event::Read(slot), expr.span, vec![next]),
+            None => next,
+        }
+    }
+
     fn expr(&mut self, expr: &Expr, next: Id) -> Id {
         let span = expr.span;
         match &expr.kind {
-            Kind::Get(p) => self.add(Event::Load(*p), span, vec![next]),
+            Kind::Get(p) => {
+                let tail = self.hold_source(expr, next);
+                self.add(Event::Load(*p), span, vec![tail])
+            }
             Kind::Borrow(p) => self.add(Event::Read(p.slot), span, vec![next]),
             Kind::Move(p) => self.add(Event::Move(p.slot), span, vec![next]),
             Kind::Set(p, value) => {
@@ -195,7 +233,8 @@ impl Flow<'_> {
                     }
                     Loop::For(slot, values) => {
                         let bind = self.add(Event::Define(*slot), span, vec![body]);
-                        self.nodes[header].next = vec![bind, natural];
+                        let step = self.hold_source(values, bind);
+                        self.nodes[header].next = vec![step, natural];
                         // The iterator source runs once, outside the back edge.
                         return self.expr(values, header);
                     }
@@ -233,13 +272,6 @@ impl Flow<'_> {
         else {
             unreachable!()
         };
-        if matches!(
-            target,
-            Target::Collection(Collection::View | Collection::Slice)
-        ) && let Kind::Borrow(place) = args[0].kind
-        {
-            self.view_owners.insert(place.slot);
-        }
         // A fallible operation writes only on success. A function returning
         // an ordinary Result commits on *both* result variants.
         let conditional = match target {
@@ -265,6 +297,9 @@ impl Flow<'_> {
         // failure edge also needs the original value for conditional calls.
         for place in writes {
             start = self.add(Event::Read(place.slot), expr.span, vec![start]);
+        }
+        for arg in args {
+            start = self.hold_source(arg, start);
         }
         for arg in args.iter().rev() {
             start = self.expr(arg, start);
@@ -365,7 +400,21 @@ impl Flow<'_> {
         Ok(())
     }
 
-    fn moves(&self, module: &ir::Module, optimize: bool) -> Result<BTreeSet<(usize, usize)>> {
+    fn moves(&self, optimize: bool) -> Result<BTreeSet<(usize, usize)>> {
+        // Most final reads have no lower-numbered successor reading the
+        // same slot. Exclude this fast path if any back edge can reach it.
+        let mut first = vec![usize::MAX; self.function.locals.len()];
+        let mut reach = Vec::with_capacity(self.nodes.len());
+        let mut high = 0;
+        for (id, node) in self.nodes.iter().enumerate() {
+            if let Some(slot) = node.event.access() {
+                first[slot] = first[slot].min(id);
+            }
+            for &edge in &node.next {
+                high = high.max(edge + 1);
+            }
+            reach.push(high);
+        }
         let mut visited = vec![0; self.nodes.len()];
         let mut pending = Vec::new();
         let mut moves = BTreeSet::new();
@@ -376,7 +425,7 @@ impl Flow<'_> {
                         .span
                         .issue(Code::BORROW, "cannot replace or move a borrowed buffer"));
                 }
-                Event::Load(p) if module.scalars(&p.ty).contains(&Type::BufferInt) => {
+                Event::Load(p) if self.module.scalars(&p.ty).contains(&Type::BufferInt) => {
                     return Err(node.span.issue(
                         Code::TAKE,
                         "an exclusive buffer cannot be copied, use take to transfer it",
@@ -384,9 +433,7 @@ impl Flow<'_> {
                 }
                 Event::Move(slot) => (slot, true),
                 Event::Load(p)
-                    if optimize
-                        && !self.view_owners.contains(&p.slot)
-                        && module.scalars(&p.ty).iter().any(|t| t.managed()) =>
+                    if optimize && self.module.scalars(&p.ty).iter().any(|t| t.managed()) =>
                 {
                     (p.slot, false)
                 }
@@ -403,20 +450,19 @@ impl Flow<'_> {
             }
             let mut last = true;
             pending.clear();
-            pending.extend(node.next.iter().copied());
+            if reach[index] > first[slot] {
+                pending.extend(node.next.iter().copied());
+            }
             while let Some(id) = pending.pop() {
                 if visited[id] == index + 1 {
                     continue;
                 }
                 visited[id] = index + 1;
                 let later = &self.nodes[id];
-                let used = match later.event {
-                    Event::Define(s) if s == slot => continue,
-                    Event::Load(p) => p.slot == slot,
-                    Event::Read(s) | Event::Move(s) | Event::Write(s) => s == slot,
-                    _ => false,
-                };
-                if used {
+                if matches!(later.event,Event::Define(s) if s==slot) {
+                    continue;
+                }
+                if later.event.access() == Some(slot) {
                     if explicit {
                         return Err(later
                             .span

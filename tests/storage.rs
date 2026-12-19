@@ -349,3 +349,39 @@ source.fill!(9)";
         assert_eq!(m["peakLiveBytes"], 131072);
     }
 }
+
+#[test]
+fn an_expired_view_does_not_prevent_last_use_transfer() {
+    let source = "source = Array(4, 1)
+v = source.view()
+do print(v.length())
+mut moved = source
+match moved.set!(0, 3)
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+for n in moved
+  do print(n)";
+    let m = measured(source, "4\n3\n1\n1\n1\n");
+    assert_eq!(m["retains"], 0);
+    assert_eq!(m["copiedBytes"], 0);
+}
+
+#[test]
+fn a_view_keeps_its_source_alive_during_later_arguments_and_iterations() {
+    let source = "fn check(v: View[Int], other: Array[Int])
+  uses Console
+  mut tmp = other
+  tmp.fill!(7)
+  for n in v
+    do print(n)
+source = Array(3, 1)
+do check(source.view(), source)
+data = Array(3, 6)
+for n in data.view()
+  mut edited = data
+  edited.fill!(0)
+  do print(n)";
+    for last in [true, false] {
+        measure_with(source, "1\n1\n1\n6\n6\n6\n", last);
+    }
+}
