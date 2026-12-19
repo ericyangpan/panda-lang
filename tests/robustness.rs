@@ -70,3 +70,27 @@ fn nested_layout_and_operands_stay_within_the_compiler_stack() {
         }
     }
 }
+
+#[test]
+fn cached_layouts_and_effects_obey_the_same_depth_limit_in_both_orders() {
+    let mut records = vec!["type R0\n  n: Int\n".to_string()];
+    let mut aliases = vec!["effects A0 = Console\n".to_string()];
+    for i in 1..=64 {
+        records.push(format!("type R{i}\n  value: R{}\n", i - 1));
+        aliases.push(format!("effects A{i} = A{}\n", i - 1));
+    }
+    for declarations in [records, aliases] {
+        for size in [64, 65] {
+            let mut group = declarations[..size].to_vec();
+            for _ in 0..2 {
+                let result = compile(&group.concat());
+                if size == 64 {
+                    result.unwrap();
+                } else {
+                    assert!(result.unwrap_err().message.contains("nesting limit"));
+                }
+                group.reverse();
+            }
+        }
+    }
+}

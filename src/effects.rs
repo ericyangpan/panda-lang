@@ -25,7 +25,7 @@ pub fn console() -> Effects {
 
 pub struct Aliases<'a> {
     definitions: BTreeMap<&'a str, &'a [Name]>,
-    resolved: BTreeMap<String, Effects>,
+    resolved: BTreeMap<String, (Effects, usize)>,
 }
 
 impl<'a> Aliases<'a> {
@@ -49,12 +49,17 @@ impl<'a> Aliases<'a> {
         Ok(aliases)
     }
 
-    fn resolve(&mut self, name: &Name, stack: &mut Vec<String>) -> Result<Effects> {
+    fn resolve(&mut self, name: &Name, stack: &mut Vec<String>) -> Result<(Effects, usize)> {
         if CAPABILITIES.contains(&name.text.as_str()) {
-            return Ok(Effects::from([name.text.clone()]));
+            return Ok((Effects::from([name.text.clone()]), 0));
         }
-        if let Some(set) = self.resolved.get(&name.text) {
-            return Ok(set.clone());
+        if let Some((set, height)) = self.resolved.get(&name.text) {
+            if stack.len() + height > 64 {
+                return Err(name
+                    .span
+                    .issue(Code::EFFECT, "effect alias nesting limit exceeded"));
+            }
+            return Ok((set.clone(), *height));
         }
         let Some(&members) = self.definitions.get(name.text.as_str()) else {
             return Err(name
@@ -75,18 +80,22 @@ impl<'a> Aliases<'a> {
         }
         stack.push(name.text.clone());
         let mut set = Effects::new();
+        let mut height = 1;
         for member in members {
-            set.extend(self.resolve(member, stack)?);
+            let (effects, child_height) = self.resolve(member, stack)?;
+            height = height.max(1 + child_height);
+            set.extend(effects);
         }
         stack.pop();
-        self.resolved.insert(name.text.clone(), set.clone());
-        Ok(set)
+        self.resolved
+            .insert(name.text.clone(), (set.clone(), height));
+        Ok((set, height))
     }
 
     pub fn expand(&mut self, names: &[Name]) -> Result<Effects> {
         let mut set = Effects::new();
         for name in names {
-            set.extend(self.resolve(name, &mut vec![])?);
+            set.extend(self.resolve(name, &mut vec![])?.0);
         }
         Ok(set)
     }

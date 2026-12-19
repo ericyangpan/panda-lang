@@ -214,9 +214,14 @@ impl Types {
         }
     }
 
-    fn layout(&mut self, states: &mut [State], id: usize, depth: usize, at: Span) -> Result<()> {
+    fn layout(&mut self, states: &mut [State], id: usize, depth: usize, at: Span) -> Result<usize> {
         match states[id] {
-            State::Done => return Ok(()),
+            State::Done(height) => {
+                if depth + height > 64 {
+                    return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
+                }
+                return Ok(height);
+            }
             State::Visiting => {
                 return Err(at.issue(Code::TYPE, "recursive record requires infinite storage"));
             }
@@ -225,13 +230,14 @@ impl Types {
         if depth >= 64 {
             return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
         }
+        let mut height = 1;
         let mut scalars = vec![];
         for field in 0..self.records[id].fields.len() {
             let member = &mut self.records[id].fields[field];
             member.offset = scalars.len();
             match member.ty {
                 Type::Record(child) => {
-                    self.layout(states, child, depth + 1, at)?;
+                    height = height.max(1 + self.layout(states, child, depth + 1, at)?);
                     scalars.extend_from_slice(&self.records[child].scalars);
                 }
                 Type::Unit => {}
@@ -242,8 +248,8 @@ impl Types {
             }
         }
         self.records[id].scalars = scalars;
-        states[id] = State::Done;
-        Ok(())
+        states[id] = State::Done(height);
+        Ok(height)
     }
 }
 
@@ -251,5 +257,6 @@ impl Types {
 enum State {
     Pending,
     Visiting,
-    Done,
+    // Retain the height so that the limit applies in any declaration order.
+    Done(usize),
 }
