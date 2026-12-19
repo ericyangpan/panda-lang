@@ -1,0 +1,230 @@
+use panda_lang::{compile, execute};
+
+fn run(source: &str) -> String {
+    let bytes = compile(source).unwrap_or_else(|e| panic!("{}", e.render("program.panda", source)));
+    assert!(bytes.starts_with(b"\0asm"));
+    let mut output = Vec::new();
+    execute(&bytes, &mut output).unwrap();
+    String::from_utf8(output).unwrap()
+}
+
+#[test]
+fn square_and_overflow() {
+    let source = "fn square(x: Int) -> Int
+  fails Overflow
+  try (x * x)
+
+match square(12)
+  Ok(value) -> do print(value)
+  Err(_) -> do print(-1)";
+    assert_eq!(run(source), "144\n");
+    assert_eq!(
+        run(&source.replace("12", "3037000499")),
+        "9223372030926249001\n"
+    );
+    assert_eq!(run(&source.replace("12", "3037000500")), "-1\n");
+}
+
+#[test]
+fn checked_results_match_rust_on_signed_edges() {
+    use std::fmt::Write;
+    let mut program = String::new();
+    let mut expected = String::new();
+    let values = [
+        i64::MIN,
+        i64::MIN + 1,
+        -4_294_967_296,
+        -3_037_000_500,
+        -3_037_000_499,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3_037_000_499,
+        3_037_000_500,
+        4_294_967_296,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    for a in values {
+        for b in values {
+            for (op, result) in [
+                ("+", a.checked_add(b)),
+                ("-", a.checked_sub(b)),
+                ("*", a.checked_mul(b)),
+            ] {
+                writeln!(
+                    program,
+                    "match {a} {op} {b}
+  Ok(n) ->
+    do print(0)
+    do print(n)
+  Err(_) -> do print(1)"
+                )
+                .unwrap();
+                match result {
+                    Some(n) => writeln!(expected, "0\n{n}").unwrap(),
+                    None => writeln!(expected, "1").unwrap(),
+                }
+            }
+        }
+    }
+    assert_eq!(run(&program), expected);
+}
+
+#[test]
+fn signed_literals_negation_and_comparisons() {
+    let source = "do print(Int.min)
+do print(9223372036854775807)
+do print(9007199254740993)
+if (Int.min < 0) == (Int.max > 0)
+  do print(42)
+match -Int.min
+  Ok(n) -> do print(n)
+  Err(_) -> do print(-1)
+match -Int.max
+  Ok(n) -> do print(n)
+  Err(_) -> do print(-1)";
+    assert_eq!(
+        run(source),
+        "-9223372036854775808\n9223372036854775807\n9007199254740993\n42\n-1\n-9223372036854775807\n"
+    );
+}
+
+#[test]
+fn try_short_circuits_arguments_and_discards_partial_operands() {
+    let source = "fn trace(n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+fn total(a: Int, b: Int, c: Int) -> Int
+  fails Overflow
+  try (try (a + b) + c)
+fn positive(x: Int) -> Bool
+  fails Overflow
+  uses Console
+  n = try total(do trace(1), try (x + 1), do trace(3))
+  n > 0
+match do positive(Int.max)
+  Ok(_) -> do print(77)
+  Err(_) -> do print(-1)
+match do positive(2)
+  Ok(yes) ->
+    if yes
+      do print(4)
+  Err(_) -> do print(-2)
+do print(5)";
+    assert_eq!(run(source), "1\n-1\n1\n3\n4\n5\n");
+}
+
+#[test]
+fn intermediate_overflow_is_observable_even_if_final_integer_fits() {
+    let source = "fn identity(x: Int) -> Int
+  fails Overflow
+  try (try (x + 1) - 1)
+match identity(Int.max)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(8)";
+    assert_eq!(run(source), "8\n");
+}
+
+#[test]
+fn values_from_match_if_and_loop_locals() {
+    let source = "mut n = 2
+while n > 0
+  x = match n * 10
+    Err(_) -> -1
+    Ok(value) -> value
+  y = if n == 1
+    10
+  else
+    x
+  do print(y)
+  n = match n - 1
+    Ok(value) -> value
+    Err(_) -> 0
+  99
+do print(n)";
+    assert_eq!(run(source), "20\n10\n0\n");
+}
+
+#[test]
+fn fallible_unit_and_erased_unit_parameters() {
+    let source = "fn choose(a: Unit, b: Bool, c: Unit, n: Int) -> Int
+  if b
+    n
+  else
+    0
+
+fn update(x: Int)
+  fails Overflow
+  uses Console
+  mut y = x
+  try y -= 1
+  do print(y)
+
+fn process(x: Int) -> Int
+  fails Overflow
+  uses Console
+  state = try do update(x)
+  choose(state, true, do print(4), 8)
+
+match do process(Int.min)
+  Ok(_) -> do print(66)
+  Err(_) -> do print(7)
+match do process(4)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(77)
+match do update(Int.min)
+  Err(_) -> do print(9)
+  Ok(_) -> ()";
+    assert_eq!(run(source), "7\n3\n4\n8\n9\n");
+}
+
+#[test]
+fn explicit_failure_and_unreachable_joins() {
+    let source = "fn f(b: Bool) -> Int
+  fails Overflow
+  if b
+    fail Overflow
+  else
+    fail Overflow
+
+fn g(b: Bool) -> Int
+  fails Overflow
+  if b
+    3
+  else
+    fail Overflow
+
+match f(true)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(1)
+match g(false)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(2)
+match g(true)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(4)";
+    assert_eq!(run(source), "1\n2\n3\n");
+}
+
+#[test]
+fn host_handles_invalid_modules_and_output_errors() {
+    let mut output = vec![];
+    assert!(execute(b"not wasm", &mut output).is_err());
+    assert!(output.is_empty());
+    let bytes = compile("do print(1)").unwrap();
+    let err = execute(&bytes, &mut [0u8; 0][..]).unwrap_err();
+    assert!(err.to_string().contains("console output"));
+}
+
+#[test]
+fn compilation_is_deterministic_and_empty_scripts_run() {
+    assert_eq!(run(""), "");
+    let source = "fn 双倍(x: Int) -> Int\n  fails Overflow\n  try (x + x)
+match 双倍(1)\n  Ok(n) -> do print(n)\n  Err(_) -> ()";
+    assert_eq!(compile(source).unwrap(), compile(source).unwrap());
+    assert_eq!(run(source), "2\n");
+}

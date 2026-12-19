@@ -1,18 +1,30 @@
-//! The Panda 0.1 compiler.
+//! The Panda 0.1 compiler and its minimal WebAssembly host.
 #![forbid(unsafe_code)]
 
 pub mod ast;
+mod check;
 mod diagnostic;
+mod host;
+pub mod ir;
 mod lexer;
 mod parser;
+mod wasm;
 
 pub use diagnostic::{Diagnostic, Span};
+pub use host::execute;
 pub use parser::parse;
-
-mod check;
-pub mod ir;
 
 /// Resolve all signatures, then check every body and the script without executing it.
 pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
     check::lower(&parse(source)?)
+}
+
+/// Compile a single UTF-8 source file and validate the resulting module.
+/// No module instantiation or host I/O occurs here.
+pub fn compile(source: &str) -> Result<Vec<u8>, Diagnostic> {
+    let bytes = wasm::emit(&check(source)?);
+    wasmi::Module::validate(&wasmi::Engine::default(), &bytes).map_err(|error| {
+        Span { start: 0, end: 0 }.error(format!("Wasm validation failed: {error}"))
+    })?;
+    Ok(bytes)
 }
