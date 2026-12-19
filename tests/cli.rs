@@ -753,3 +753,87 @@ do print(-9223372036854775808)",
         "0\n5\n-9223372036854775807\n9007199254740993\n-9223372036854775808\n",
     );
 }
+
+#[test]
+fn generated_updates_preserve_every_element_and_snapshot_on_every_target() {
+    use std::fmt::Write;
+    const LEN: usize = 13;
+    let mut source = String::from(
+        "fn update(mut data: Array[Int], at: Int, value: Int, abort: Bool)
+  fails Bounds
+  try data.set!(at, value)
+  if abort
+    fail Bounds
+fn show(values: View[Int])
+  uses Console
+  for n in values
+    do print(n)
+mut a = Array(13, 1)
+mut b = Array(13, 2)
+",
+    );
+    let mut expected = String::new();
+    let mut model = [[1i64; LEN], [2i64; LEN]];
+    let mut saved = vec![];
+    let mut seed = 83_u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed >> 8
+    };
+    for i in 0..96 {
+        let side = next() as usize % 2;
+        let name = ["a", "b"][side];
+        let other = ["b", "a"][side];
+        let value = i64::from(next()) - 5000000;
+        match next() % 6 {
+            0 => {
+                writeln!(source, "{name} = {other}").unwrap();
+                model[side] = model[1 - side];
+            }
+            1 => {
+                writeln!(source, "{name}.fill!({value})").unwrap();
+                model[side].fill(value);
+            }
+            2 => {
+                writeln!(source, "saved{i} = {name}").unwrap();
+                saved.push((i, model[side]));
+            }
+            3 => {
+                writeln!(source,"mut buf{i} = Buffer({name})\nbuf{i}.fill!({value})\n{name} = Array(take buf{i})").unwrap();
+                model[side].fill(value);
+            }
+            _ => {
+                let index = (next() % 17) as i64 - 2;
+                let abort = next() % 3 == 0;
+                writeln!(source,"match update(mut {name}, {index}, {value}, {abort})\n  Ok(_) -> do print(1)\n  Err(_) -> do print(0)").unwrap();
+                if let Some(item) = model[side].get_mut(index as usize)
+                    && !abort
+                {
+                    *item = value;
+                    expected.push_str("1\n");
+                } else {
+                    expected.push_str("0\n");
+                }
+            }
+        }
+        writeln!(source, "do show(a.view())\ndo show(b.view())").unwrap();
+        for n in model.iter().flatten() {
+            writeln!(expected, "{n}").unwrap();
+        }
+    }
+    for (i, snapshot) in saved {
+        writeln!(source, "do show(saved{i}.view())").unwrap();
+        for n in snapshot {
+            writeln!(expected, "{n}").unwrap();
+        }
+    }
+    all_targets(&source, &expected);
+    for last_use in [true, false] {
+        let wasm = panda_lang::compile_configured(&source, true, last_use).unwrap();
+        let mut bytes = vec![];
+        let m = panda_lang::execute_profiled(&wasm, &mut bytes).unwrap();
+        assert_eq!(bytes, expected.as_bytes());
+        assert_eq!(m["liveBlocks"], 0);
+        assert_eq!(m["liveBytes"], 0);
+    }
+}

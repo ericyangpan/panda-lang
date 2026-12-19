@@ -24,6 +24,10 @@ fn compile_or_diagnose(source: &str) {
         if let Some((other, _)) = error.related {
             assert!(source.get(other.start..other.end).is_some(), "{other:?}");
         }
+    } else {
+        let checked = panda_lang::check(source).unwrap();
+        let native = panda_lang::native::emit(&checked);
+        assert!(native.contains("fn main()"));
     }
 }
 
@@ -140,4 +144,27 @@ fn oversized_function_has_a_source_location_before_wasm_validation() {
     let issue = panda_lang::check(&source).unwrap_err();
     assert_eq!(issue.code, Code::LIMIT);
     assert_eq!(&source[issue.span.start..issue.span.end], "x255");
+}
+
+#[test]
+fn deeply_nested_valid_branches_compile_on_both_backends() {
+    let mut program = String::from("fn id(n: Int) -> Int\n  n\nmatch 1 + 1\n");
+    for i in 1..64 {
+        program.push_str(&format!("{}Ok(_) -> match 1 + 1\n", " ".repeat(i)));
+    }
+    program.push_str(&format!(
+        "{}Ok(_) -> do print({}42{})\n",
+        " ".repeat(64),
+        "id(".repeat(60),
+        ")".repeat(60)
+    ));
+    for i in (1..=64).rev() {
+        program.push_str(&format!("{}Err(_) -> ()\n", " ".repeat(i)));
+    }
+    let ir = panda_lang::check(&program).unwrap();
+    let wasm = compile(&program).unwrap();
+    let mut bytes = vec![];
+    panda_lang::execute(&wasm, &mut bytes).unwrap();
+    assert_eq!(bytes, b"42\n");
+    assert!(panda_lang::native::emit(&ir).contains("fn main()"));
 }
