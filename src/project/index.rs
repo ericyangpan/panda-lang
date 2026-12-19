@@ -305,7 +305,7 @@ impl Project {
 fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'static str> {
     use ir::{Collection as C, Kind as K, Target};
     Some(match &e.kind {
-        K::Array(_) => "allocate",
+        K::Array(_) => "literal",
         K::Move(p) if managed(p.ty) => "move",
         K::Borrow(_) => "borrow",
         K::Get(p) if managed(p.ty) => "retain",

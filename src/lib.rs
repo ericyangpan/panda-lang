@@ -17,7 +17,7 @@ mod records;
 mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};
-pub use host::{execute, execute_profiled};
+pub use host::{MemoryTrace, execute, execute_profiled};
 pub use parser::parse;
 
 /// Resolve all signatures, then check every body and the script without executing it.
@@ -54,9 +54,22 @@ pub fn compile_configured(
 }
 
 fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {
-    let bytes = wasm::emit(module, profile);
+    validate(wasm::emit(module, profile))
+}
+
+fn validate(bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {
     wasmi::Module::validate(&wasmi::Engine::default(), &bytes).map_err(|error| {
         Span { start: 0, end: 0 }.issue(Code::BACKEND, format!("Wasm validation failed: {error}"))
     })?;
     Ok(bytes)
+}
+
+/// Compile a single file with per-operation Wasm memory counters. The path
+/// labels source ranges in the report and is never opened by the host.
+pub fn trace(source: &str, path: &str, last_use: bool) -> Result<MemoryTrace, Diagnostic> {
+    MemoryTrace::new(
+        &lower(source, last_use)?,
+        last_use,
+        |span| serde_json::json!({"file":path,"startByte":span.start,"endByte":span.end}),
+    )
 }

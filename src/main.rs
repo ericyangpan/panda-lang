@@ -127,11 +127,20 @@ impl Input {
         }
     }
 
-    fn compile(&self, profile: bool, last_use: bool) -> Result<Vec<u8>> {
+    fn compile(&self) -> Result<Vec<u8>> {
         match self {
-            Self::File(path, text) => panda_lang::compile_configured(text, profile, last_use)
+            Self::File(path, text) => {
+                panda_lang::compile(text).map_err(|e| Self::problem(path, text, e))
+            }
+            Self::Project(project) => project.compile(false, true),
+        }
+    }
+
+    fn trace(&self, last_use: bool) -> Result<panda_lang::MemoryTrace> {
+        match self {
+            Self::File(path, text) => panda_lang::trace(text, &path.to_string_lossy(), last_use)
                 .map_err(|e| Self::problem(path, text, e)),
-            Self::Project(project) => project.compile(profile, last_use),
+            Self::Project(project) => project.trace(last_use),
         }
     }
 
@@ -215,21 +224,22 @@ fn perform(request: Request) -> Result<bool> {
                 let dest = program.output(output, true)?;
                 write_native(&input, &dest, &unit).map_err(|e| Problem::input(&dest, e))?;
             } else {
-                let bytes = program.compile(false, true)?;
+                let bytes = program.compile()?;
                 let dest = program.output(output, false)?;
                 write_module(&input, &dest, &bytes).map_err(|e| Problem::input(&dest, e))?;
             }
         }
         Action::Run { profile, last_use } => {
-            let bytes = Input::read(&input, policy)?.compile(profile, last_use)?;
+            let program = Input::read(&input, policy)?;
             let fail = |e| Problem::input(&input, format!("Wasm execution failed: {e}"));
             if profile {
-                let memory =
-                    panda_lang::execute_profiled(&bytes, io::stdout().lock()).map_err(fail)?;
-                let report = json!({"version":1,"memory":memory,"lastUse":last_use});
+                let report = program
+                    .trace(last_use)?
+                    .execute(io::stdout().lock())
+                    .map_err(fail)?;
                 writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
             } else {
-                panda_lang::execute(&bytes, io::stdout().lock()).map_err(fail)?;
+                panda_lang::execute(&program.compile()?, io::stdout().lock()).map_err(fail)?;
             }
         }
         Action::Doc { output } => {

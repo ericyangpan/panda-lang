@@ -43,6 +43,19 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
     let counters: Value = serde_json::from_slice(&wasm.stderr).unwrap();
     assert_eq!(counters["memory"]["liveBlocks"], 0);
     assert_eq!(counters["memory"]["copiedBytes"], 32);
+    let site = &counters["sites"][0];
+    assert_eq!(site["operation"], "set!");
+    assert_eq!(site["executions"], 3);
+    assert_eq!(site["copiedBytes"], 32);
+    let loc = &site["location"];
+    let path = report.join(loc["file"].as_str().unwrap());
+    assert!(path.ends_with("src/batch.panda"));
+    let source = fs::read_to_string(path).unwrap();
+    assert_eq!(
+        &source[loc["startByte"].as_u64().unwrap() as usize
+            ..loc["endByte"].as_u64().unwrap() as usize],
+        "readings.set!"
+    );
     let node = Command::new("node")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
         .arg(report.join("target/report.wasm"))

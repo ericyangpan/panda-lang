@@ -11,6 +11,14 @@ fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String
     let mut out = vec![];
     let metrics = execute_profiled(&wasm, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), expected);
+    let mut traced = vec![];
+    let trace = panda_lang::trace(source, "memory.panda", last_use)
+        .unwrap()
+        .execute(&mut traced)
+        .unwrap();
+    assert_eq!(traced, expected.as_bytes());
+    assert_eq!(trace["memory"], serde_json::json!(metrics));
+    check_sites(source, &trace);
     assert_eq!(metrics["liveBlocks"], 0, "{metrics:?}");
     assert_eq!(metrics["liveBytes"], 0, "{metrics:?}");
     assert_eq!(
@@ -384,4 +392,61 @@ for n in data.view()
     for last in [true, false] {
         measure_with(source, "1\n1\n1\n6\n6\n6\n", last);
     }
+}
+
+fn check_sites(source: &str, trace: &serde_json::Value) {
+    let sites = trace["sites"].as_array().unwrap();
+    for key in ["allocations", "poolHits", "inPlaceWrites", "copiedBytes"] {
+        assert_eq!(
+            sites.iter().map(|s| s[key].as_u64().unwrap()).sum::<u64>(),
+            trace["memory"][key],
+            "{key} in {trace}"
+        );
+    }
+    for site in sites {
+        let location = &site["location"];
+        let text = &source[location["startByte"].as_u64().unwrap() as usize
+            ..location["endByte"].as_u64().unwrap() as usize];
+        match site["operation"].as_str().unwrap() {
+            "new" => assert!(matches!(text, "Array" | "Buffer")),
+            "thaw" => assert_eq!(text, "Buffer"),
+            op => assert!(text.ends_with(op), "{text} {op}"),
+        }
+        assert_eq!(location["file"], "memory.panda");
+    }
+}
+
+#[test]
+fn storage_sites_charge_nested_evaluation_once_and_skip_unreached_operations() {
+    let source = "fn build(n: Int) -> Array[Int]
+  fails Overflow
+  Array(3, try (n + 1))
+fn read() -> Int
+  data = Buffer(5, 7)
+  data.length()
+mut a = Array(3, read())
+old = a
+a.fill!(read())
+match build(Int.max)
+  Ok(_) -> do print(0)
+  Err(_) -> do print(old.length())
+if false
+  skipped = Buffer(7, 2)
+  do print(skipped.length())";
+    let trace = panda_lang::trace(source, "memory.panda", true)
+        .unwrap()
+        .execute(Vec::new())
+        .unwrap();
+    check_sites(source, &trace);
+    let sites = trace["sites"].as_array().unwrap();
+    assert_eq!(sites.len(), 5);
+    assert_eq!(sites[0]["executions"], 0);
+    assert_eq!(sites[1]["executions"], 2);
+    assert_eq!(sites[1]["poolHits"], 1);
+    assert_eq!(sites[2]["allocations"], 1);
+    assert_eq!(sites[3]["operation"], "fill!");
+    assert_eq!(sites[3]["allocations"], 1);
+    assert_eq!(sites[3]["poolHits"], 0);
+    assert_eq!(sites[4]["executions"], 0);
+    assert_eq!(trace["memory"]["liveBlocks"], 0);
 }

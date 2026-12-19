@@ -3,6 +3,7 @@
 //! operation transfers that reference. A discarded value releases it.
 
 use super::{Body, FIRST_USER, HEADER, HeapOp, I32, PRINT, layout, storage};
+use crate::Span;
 use crate::ir::{Collection, Expr, Kind, Place, Target, Ty, Type};
 use wasm_encoder::BlockType;
 
@@ -101,9 +102,18 @@ impl Body<'_> {
         }
     }
 
-    pub(super) fn call(&mut self, target: Target, args: &[Expr], writes: &[Place]) {
+    fn storage_call(&mut self, span: Span, operation: &'static str, helper: HeapOp) {
+        if let Some(sites) = &mut self.sites {
+            storage::measured_call(&mut self.w, sites.len(), self.storage.id(helper));
+            sites.push((span, operation));
+        } else {
+            self.heap(helper);
+        }
+    }
+
+    pub(super) fn call(&mut self, span: Span, target: Target, args: &[Expr], writes: &[Place]) {
         if let Target::Collection(op) = target {
-            self.collection(op, args, writes);
+            self.collection(span, op, args, writes);
             return;
         }
         let saved = self.pending.len();
@@ -162,7 +172,7 @@ impl Body<'_> {
         }
     }
 
-    fn collection(&mut self, op: Collection, args: &[Expr], writes: &[Place]) {
+    fn collection(&mut self, span: Span, op: Collection, args: &[Expr], writes: &[Place]) {
         self.ensure_memory();
         self.expr(&args[0]);
         match op {
@@ -191,11 +201,11 @@ impl Body<'_> {
             Collection::Freeze => {}
             Collection::Thaw => {
                 self.w.i32_const(1);
-                self.heap(HeapOp::Unique);
+                self.storage_call(span, "thaw", HeapOp::Unique);
             }
             Collection::New => {
                 self.expr(&args[1]);
-                self.heap(HeapOp::New);
+                self.storage_call(span, "new", HeapOp::New);
             }
             Collection::Length if args[0].ty == Ty::Value(Type::ViewInt) => {
                 self.w.i64_const(32).i64_shr_u();
@@ -241,7 +251,7 @@ impl Body<'_> {
                 }
                 let dst = self.range(writes[0]).start;
                 if op == Collection::Write {
-                    self.heap(HeapOp::Write);
+                    self.storage_call(span, "set!", HeapOp::Write);
                     self.w
                         .local_set(self.status)
                         .local_set(dst)
@@ -249,7 +259,7 @@ impl Body<'_> {
                 } else {
                     let value = self.temp(super::I64);
                     self.w.local_set(value).i32_const(0);
-                    self.heap(HeapOp::Unique);
+                    self.storage_call(span, "fill!", HeapOp::Unique);
                     self.w.local_get(value);
                     self.heap(HeapOp::Fill);
                     self.w.local_set(dst);

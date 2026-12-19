@@ -99,6 +99,12 @@ try {
       assert.equal(report.version, 1);
       assert.equal(report.lastUse, lastUse);
       const m = report.memory;
+      for (const metric of ["allocations", "poolHits", "copiedBytes", "inPlaceWrites"]) {
+        const sum = report.sites.reduce((total, site) => total + site[metric], 0);
+        assert.equal(sum, m[metric], metric);
+      }
+      assert.equal(report.sites.length, 1 + steps);
+      assert.ok(report.sites.every(site => site.executions === 1));
       assert.equal(m.liveBlocks, 0);
       assert.equal(m.liveBytes, 0);
       assert.equal(m.releases, m.allocations + m.poolHits + m.retains);

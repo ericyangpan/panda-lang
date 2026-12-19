@@ -3,7 +3,9 @@
 
 mod storage;
 mod values;
-pub(crate) use storage::COUNTERS;
+use crate::Span;
+pub(crate) use storage::{COUNTERS, site_counters};
+pub(crate) type Sites = Vec<(Span, &'static str)>;
 use storage::{HEADER, Op as HeapOp, Storage};
 
 use crate::{
@@ -66,6 +68,19 @@ pub(crate) fn emit_with_tests(
     profile: bool,
     tests: &[(usize, &str)],
 ) -> Vec<u8> {
+    module(program, profile, tests, None)
+}
+
+pub(crate) fn instrument(program: &ir::Module, sites: &mut Sites) -> Vec<u8> {
+    module(program, true, &[], Some(sites))
+}
+
+fn module(
+    program: &ir::Module,
+    profile: bool,
+    tests: &[(usize, &str)],
+    mut sites: Option<&mut Sites>,
+) -> Vec<u8> {
     let mut data = Vec::new();
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
@@ -115,7 +130,13 @@ pub(crate) fn emit_with_tests(
             .collect();
         funcs.function(types.len());
         types.ty().function(params, results);
-        code.function(&function(f, program, &mut data, storage));
+        code.function(&function(
+            f,
+            program,
+            &mut data,
+            storage,
+            sites.as_deref_mut(),
+        ));
     }
     if profile && data.is_empty() {
         data.extend(storage::static_header(0));
@@ -136,7 +157,7 @@ pub(crate) fn emit_with_tests(
             page_size_log2: None,
         });
         module.section(&memories);
-        module.section(&storage.globals(data.len(), &mut exports));
+        module.section(&storage.globals(data.len(), &mut exports, sites.map_or(0, |s| s.len())));
     }
     module.section(&exports).section(&code);
     if !data.is_empty() {
@@ -199,6 +220,7 @@ fn function(
     program: &ir::Module,
     data: &mut Vec<u8>,
     storage: Storage,
+    sites: Option<&mut Sites>,
 ) -> Function {
     let mut next = 0;
     let slots = f
@@ -221,6 +243,7 @@ fn function(
         drops: &f.drops,
         pending: vec![],
         storage,
+        sites,
         data,
         temps: vec![I32],
         active: vec![],
@@ -253,6 +276,7 @@ struct Body<'a> {
     drops: &'a [Place],
     pending: Vec<u32>,
     storage: Storage,
+    sites: Option<&'a mut Sites>,
     data: &'a mut Vec<u8>,
     temps: Vec<ValType>,
     active: Vec<(u32, ValType)>,
@@ -492,7 +516,7 @@ impl Body<'_> {
                 target,
                 args,
                 writes,
-            } => self.call(*target, args, writes),
+            } => self.call(e.span, *target, args, writes),
             Kind::Array(elements) => {
                 self.ensure_memory();
                 self.w.i32_const(self.data.len() as i32);

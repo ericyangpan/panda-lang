@@ -61,6 +61,34 @@ enum Counter {
 }
 use Counter::*;
 
+const TRACED: [Counter; 4] = [Allocations, PoolHits, CopiedBytes, InPlace];
+
+pub(crate) fn site_counters() -> impl Iterator<Item = &'static str> {
+    std::iter::once("executions").chain(TRACED.map(|c| COUNTERS[c as usize - 1]))
+}
+
+// Measure only the storage helper itself, after all arguments have been
+// evaluated. This keeps nested operations and early exits out of the delta.
+pub(super) fn measured_call(w: &mut InstructionSink, index: usize, helper: u32) {
+    let base = (1 + COUNTERS.len() + index * (TRACED.len() + 1)) as u32;
+    w.global_get(base).i64_const(1).i64_add().global_set(base);
+    for (i, counter) in TRACED.into_iter().enumerate() {
+        let slot = base + 1 + i as u32;
+        w.global_get(slot)
+            .global_get(counter as u32)
+            .i64_sub()
+            .global_set(slot);
+    }
+    w.call(helper);
+    for (i, counter) in TRACED.into_iter().enumerate() {
+        let slot = base + 1 + i as u32;
+        w.global_get(slot)
+            .global_get(counter as u32)
+            .i64_add()
+            .global_set(slot);
+    }
+}
+
 pub(crate) const COUNTERS: &[&str] = &[
     "allocations",
     "poolHits",
@@ -84,7 +112,7 @@ impl Storage {
         self.base + op as u32
     }
 
-    pub fn globals(self, end: usize, exports: &mut ExportSection) -> GlobalSection {
+    pub fn globals(self, end: usize, exports: &mut ExportSection, sites: usize) -> GlobalSection {
         let mut section = GlobalSection::new();
         let mutable = |val_type| GlobalType {
             val_type,
@@ -96,6 +124,16 @@ impl Storage {
             for &name in COUNTERS {
                 exports.export(name, ExportKind::Global, section.len());
                 section.global(mutable(I64), &ConstExpr::i64_const(0));
+            }
+            for index in 0..sites {
+                for name in site_counters() {
+                    exports.export(
+                        &format!("site{index}.{name}"),
+                        ExportKind::Global,
+                        section.len(),
+                    );
+                    section.global(mutable(I64), &ConstExpr::i64_const(0));
+                }
             }
         }
         section

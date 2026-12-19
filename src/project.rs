@@ -143,6 +143,11 @@ impl Project {
         self.lower(&linked, last_use).map_err(|e| self.problem(e))
     }
 
+    pub fn trace(&self, last_use: bool) -> Result<crate::MemoryTrace> {
+        crate::MemoryTrace::new(&self.check(last_use)?, last_use, |span| self.location(span))
+            .map_err(|e| self.problem(e))
+    }
+
     pub fn compile(&self, profile: bool, last_use: bool) -> Result<Vec<u8>> {
         crate::emit_checked(&self.check(last_use)?, profile).map_err(|e| self.problem(e))
     }
