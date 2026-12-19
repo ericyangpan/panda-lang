@@ -356,3 +356,189 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     assert_eq!(e.diagnostic["expected"], "app.main.Item");
     assert_eq!(e.diagnostic["actual"], "transit.data.Item");
 }
+
+use serde_json::{Value, json};
+use std::{
+    path::Path,
+    process::{Command, Output},
+};
+
+fn panda(dir: &Path, args: &[&str], code: i32) -> Output {
+    let out = Command::new(env!("CARGO_BIN_EXE_panda"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(code), "{args:?} {out:?}");
+    out
+}
+
+fn json_output(dir: &Path, args: &[&str], code: i32) -> Value {
+    let out = panda(dir, args, code);
+    assert!(out.stderr.is_empty(), "{out:?}");
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
+    let mut artifacts = vec![];
+    for _ in 0..2 {
+        let temp = Temp::new();
+        panda(&temp.0, &["new", "demo"], 0);
+        let demo = temp.0.join("demo");
+        panda(&temp.0, &["new", "demo"], 1);
+        assert_eq!(
+            json_output(&demo, &["check", "--json", "--locked"], 0),
+            json!({"version":1,"ok":true,"diagnostics":[]})
+        );
+        assert!(panda(&demo, &["build", "--locked"], 0).stdout.is_empty());
+        let artifact = demo.join("target/demo.wasm");
+        artifacts.push((
+            fs::read(&artifact).unwrap(),
+            fs::read(demo.join("Panda.lock")).unwrap(),
+        ));
+        let run = panda(
+            &temp.0,
+            &["run", "demo", "--profile", "memory", "--no-last-use"],
+            0,
+        );
+        assert_eq!(run.stdout, b"144\n");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&run.stderr).unwrap()["lastUse"],
+            false
+        );
+        let node = Command::new("node")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+            .arg(artifact)
+            .output()
+            .unwrap();
+        assert!(node.status.success(), "{node:?}");
+        assert_eq!(node.stdout, run.stdout);
+        panda(&demo, &["build", "--target", "native", "--locked"], 0);
+        let native = Command::new(
+            demo.join("target/demo")
+                .with_extension(std::env::consts::EXE_EXTENSION),
+        )
+        .output()
+        .unwrap();
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, run.stdout);
+        for target in [
+            "Panda.toml",
+            "Panda.lock",
+            "src/main.panda",
+            "src/math.panda",
+        ] {
+            let original = fs::read(demo.join(target)).unwrap();
+            panda(&demo, &["build", "-o", target], 1);
+            assert_eq!(fs::read(demo.join(target)).unwrap(), original);
+        }
+        fs::write(demo.join("src/main.panda"), "do print(5)\nprint(7)").unwrap();
+        assert!(panda(&demo, &["run"], 1).stdout.is_empty());
+        panda(&demo, &["build"], 1);
+        assert_eq!(
+            fs::read(demo.join("target/demo.wasm")).unwrap(),
+            artifacts.last().unwrap().0
+        );
+    }
+    assert_eq!(artifacts[0], artifacts[1]);
+}
+
+#[test]
+fn cli_checks_locked_content_without_rewriting_and_updates_on_request() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    panda(&temp.0, &["new", "numbers", "--lib"], 0);
+    panda(
+        &app,
+        &[
+            "add",
+            "numbers",
+            "--path",
+            "../numbers",
+            "--version",
+            "^0.1",
+        ],
+        0,
+    );
+    fs::write(
+        app.join("src/main.panda"),
+        "use numbers.math.square\nmatch square(7)\n  Ok(n) -> do print(n)\n  Err(_) -> ()",
+    )
+    .unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"49\n");
+    let dep = temp.0.join("numbers/src/math.panda");
+    let lock = app.join("Panda.lock");
+    let original = fs::read(&lock).unwrap();
+    fs::write(
+        &dep,
+        fs::read_to_string(&dep).unwrap().replace("n * n", "n + n"),
+    )
+    .unwrap();
+    for action in ["build", "test", "run", "check"] {
+        panda(&app, &[action, "--locked"], 1);
+        assert_eq!(fs::read(&lock).unwrap(), original);
+    }
+    let fail = json_output(&app, &["check", "--json", "--locked"], 1);
+    assert_eq!(fail["diagnostics"][0]["code"], "E0001");
+    panda(&app, &["lock"], 0);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"14\n");
+    assert_ne!(fs::read(&lock).unwrap(), original);
+    panda(&app, &["remove", "numbers"], 0);
+    let err = json_output(&app, &["check", "--json", "--locked"], 1);
+    assert_eq!(err["diagnostics"][0]["code"], "E0204");
+}
+
+#[test]
+fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    let dep = temp.package("lib", true);
+    fs::write(
+        dep.join("src/test.panda"),
+        "fn test_unrelated() -> Bool\n  false",
+    )
+    .unwrap();
+    edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
+    let report = json_output(&app, &["test", "--json"], 0);
+    assert_eq!(report["tests"].as_array().unwrap().len(), 2);
+    assert!(
+        report["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["passed"] == true)
+    );
+    let main = app.join("src/main.panda");
+    fs::write(&main, "do print(777)\nfn test_wrong() -> Bool\n  false").unwrap();
+    let fail = json_output(&app, &["test", "--json"], 1);
+    assert_eq!(fail["ok"], false);
+    assert_eq!(
+        fail["tests"][0],
+        json!({"name":"app.main.test_wrong","passed":false})
+    );
+    let text = String::from_utf8(panda(&app, &["test"], 1).stdout).unwrap();
+    assert_eq!(
+        text,
+        "FAILED app.main.test_wrong\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n"
+    );
+    for invalid in [
+        "fn test_f(x: Int) -> Bool\n  true",
+        "fn test_f() -> Bool\n  uses Console\n  do print(7)\n  true",
+        "fn test_f() -> Bool\n  fails Overflow\n  true",
+        "fn test_f() -> Int\n  7",
+    ] {
+        fs::write(&main, invalid).unwrap();
+        let issue = json_output(&app, &["test", "--json"], 1);
+        assert_eq!(issue["diagnostics"][0]["code"], "E0301");
+    }
+    for args in [
+        vec!["test", "--target", "native"],
+        vec!["check", "--locked", "src/main.panda"],
+        vec!["new"],
+        vec!["add", "lib"],
+        vec!["build", "--locked", "--locked"],
+    ] {
+        panda(&app, &args, 2);
+    }
+}

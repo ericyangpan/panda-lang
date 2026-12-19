@@ -58,6 +58,14 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
 }
 
 pub(crate) fn emit(program: &ir::Module, profile: bool) -> Vec<u8> {
+    emit_with_tests(program, profile, &[])
+}
+
+pub(crate) fn emit_with_tests(
+    program: &ir::Module,
+    profile: bool,
+    tests: &[(usize, &str)],
+) -> Vec<u8> {
     let mut data = Vec::new();
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
@@ -87,6 +95,9 @@ pub(crate) fn emit(program: &ir::Module, profile: bool) -> Vec<u8> {
         profile,
     };
     exports.export("_start", ExportKind::Func, entry);
+    for &(index, name) in tests {
+        exports.export(name, ExportKind::Func, FIRST_USER + index as u32);
+    }
     for f in program.functions.iter().chain([&program.script]) {
         let params: Vec<_> = f.locals[..f.params.len()]
             .iter()

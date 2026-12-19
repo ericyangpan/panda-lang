@@ -7,101 +7,13 @@ use std::{
     process::{self, Command, ExitCode, Stdio},
 };
 
-const HELP: &str = "Panda compiler
-
-Usage:
-  panda check [--json] <file.panda>
-  panda build <file.panda> [-o <output>] [--target wasm|native]
-  panda run [--profile memory [--no-last-use]] <file.panda>
-
-By default, build writes a .wasm file next to the source.
-Native builds require rustc on PATH and use the host platform.
-Use -- before a filename that starts with a dash.";
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Action {
-    Check,
-    CheckJson,
-    Build,
-    Run,
-    ProfileMemory,
-}
-
-struct Request {
-    action: Action,
-    input: PathBuf,
-    output: Option<PathBuf>,
-    last_use: bool,
-    native: bool,
-}
-
-fn parse_args() -> Result<Option<Request>, String> {
-    let mut args = env::args_os().skip(1);
-    let command = args.next().ok_or("missing command")?;
-    let mut action = match command.to_str() {
-        Some("--help" | "-h" | "help") => {
-            println!("{HELP}");
-            return Ok(None);
-        }
-        Some("--version" | "-V") => {
-            println!("panda {}", env!("CARGO_PKG_VERSION"));
-            return Ok(None);
-        }
-        Some("check") => Action::Check,
-        Some("build") => Action::Build,
-        Some("run") => Action::Run,
-        _ => return Err(format!("unknown command '{}'", command.to_string_lossy())),
-    };
-    let mut input = None;
-    let mut output = None;
-    let mut last_use = true;
-    let mut target = None;
-    let mut options = true;
-    while let Some(arg) = args.next() {
-        if options && arg == "--" {
-            options = false;
-        } else if options && (arg == "--help" || arg == "-h") {
-            println!("{HELP}");
-            return Ok(None);
-        } else if options && action == Action::Run && arg == "--profile" {
-            if args.next().as_deref() != Some("memory".as_ref()) {
-                return Err("expected --profile memory".into());
-            }
-            action = Action::ProfileMemory;
-        } else if options && action == Action::ProfileMemory && arg == "--no-last-use" && last_use {
-            last_use = false;
-        } else if options && action == Action::Check && arg == "--json" {
-            action = Action::CheckJson;
-        } else if options && action == Action::Build && arg == "-o" {
-            if output.is_some() {
-                return Err("duplicate -o".into());
-            }
-            output = Some(PathBuf::from(
-                args.next().ok_or("missing output path after -o")?,
-            ));
-        } else if options && action == Action::Build && arg == "--target" {
-            if target.is_some() {
-                return Err("duplicate --target".into());
-            }
-            target = match args.next().as_deref().and_then(|t| t.to_str()) {
-                Some("wasm") => Some(false),
-                Some("native") => Some(true),
-                _ => return Err("expected --target wasm or --target native".into()),
-            };
-        } else if options && arg.to_string_lossy().starts_with('-') {
-            return Err(format!("unknown option '{}'", arg.to_string_lossy()));
-        } else if input.replace(PathBuf::from(arg)).is_some() {
-            return Err("expected just one source file".into());
-        }
-    }
-    Ok(Some(Request {
-        action,
-        input: input.ok_or("missing source file")?,
-        output,
-        last_use,
-        native: target.unwrap_or(false),
-    }))
-}
+mod cli;
+use cli::{Action, HELP, Request, parse_args};
+use panda_lang::{
+    Diagnostic,
+    project::{self, Lock, Problem, Project, Result},
+};
+use serde_json::json;
 
 // Write only after validation. Rename in the same directory to preserve any
 // existing module on a failed write and avoid truncating hard-linked files.
@@ -176,82 +88,192 @@ fn write_native(input: &Path, output: &Path, unit: &str) -> io::Result<()> {
     result
 }
 
-fn check_json(input: &Path) -> ExitCode {
-    use panda_lang::Diagnostic;
-    use serde_json::json;
-    let checked = fs::read(input)
-        .map_err(|err| Diagnostic::input(0, err.to_string()))
-        .and_then(|bytes| {
-            let source = std::str::from_utf8(&bytes)
-                .map_err(|e| Diagnostic::input(e.valid_up_to(), "expected UTF-8 source"))?;
-            panda_lang::check(source).map(|_| ())
-        });
-    let diagnostics: Vec<_> = checked
-        .as_ref()
-        .err()
-        .map(|e| e.json(&input.to_string_lossy()))
-        .into_iter()
-        .collect();
-    let report = json!({"version":1, "ok":checked.is_ok(), "diagnostics":diagnostics});
-    if writeln!(io::stdout().lock(), "{report}").is_err() || checked.is_err() {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+// Both single files and projects use the same targets, host and exit codes.
+enum Input {
+    File(PathBuf, String),
+    Project(Project),
+}
+
+impl Input {
+    fn read(input: &Path, policy: Lock) -> Result<Self> {
+        if input.is_dir() {
+            return Ok(Self::Project(Project::open(input, policy)?));
+        }
+        let bytes = fs::read(input).map_err(|e| Problem::input(input, e))?;
+        let text = String::from_utf8(bytes).map_err(|e| {
+            let error = Diagnostic::input(e.utf8_error().valid_up_to(), "expected UTF-8 source");
+            Problem {
+                rendered: format!("{}: {}", input.display(), error.message),
+                diagnostic: error.json(&input.to_string_lossy()),
+            }
+        })?;
+        Ok(Self::File(input.to_owned(), text))
+    }
+
+    fn problem(path: &Path, source: &str, error: Diagnostic) -> Problem {
+        let path = path.to_string_lossy();
+        Problem {
+            rendered: error.render(&path, source),
+            diagnostic: error.json(&path),
+        }
+    }
+
+    fn check(&self) -> Result<panda_lang::ir::Module> {
+        match self {
+            Self::File(path, text) => {
+                panda_lang::check(text).map_err(|e| Self::problem(path, text, e))
+            }
+            Self::Project(project) => project.check(true),
+        }
+    }
+
+    fn compile(&self, profile: bool, last_use: bool) -> Result<Vec<u8>> {
+        match self {
+            Self::File(path, text) => panda_lang::compile_configured(text, profile, last_use)
+                .map_err(|e| Self::problem(path, text, e)),
+            Self::Project(project) => project.compile(profile, last_use),
+        }
+    }
+
+    fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<PathBuf> {
+        let ext = if native {
+            env::consts::EXE_EXTENSION
+        } else {
+            "wasm"
+        };
+        match self {
+            Self::File(path, _) => Ok(requested.unwrap_or_else(|| path.with_extension(ext))),
+            Self::Project(project) => {
+                let output = if let Some(output) = requested {
+                    output
+                } else {
+                    let dir = project.directory().join("target");
+                    if !dir.try_exists().map_err(|e| Problem::input(&dir, e))? {
+                        fs::create_dir(&dir).map_err(|e| Problem::input(&dir, e))?;
+                    }
+                    if !dir
+                        .symlink_metadata()
+                        .map_err(|e| Problem::input(&dir, e))?
+                        .is_dir()
+                    {
+                        return Err(Problem::input(&dir, "expected a build directory"));
+                    }
+                    dir.join(project.name()).with_extension(ext)
+                };
+                project.validate_output(&output)?;
+                Ok(output)
+            }
+        }
     }
 }
 
-fn perform(request: Request) -> Result<(), String> {
+fn print_line(line: impl std::fmt::Display) -> Result<()> {
+    writeln!(io::stdout().lock(), "{line}").map_err(|e| Problem::input(Path::new("stdout"), e))
+}
+
+fn perform(request: Request) -> Result<bool> {
     let Request {
         action,
         input,
-        output,
-        last_use,
-        native,
+        locked,
+        json,
     } = request;
-    let path = input.to_string_lossy();
-    let source = fs::read_to_string(&input).map_err(|e| format!("{path}: {e}"))?;
-    let render = |e: panda_lang::Diagnostic| e.render(&path, &source);
-    if action == Action::Check {
-        panda_lang::check(&source).map_err(render)?;
-        return Ok(());
-    }
-    if native {
-        let checked = panda_lang::check(&source).map_err(render)?;
-        let unit = panda_lang::native::emit(&checked);
-        let output = output.unwrap_or_else(|| input.with_extension(env::consts::EXE_EXTENSION));
-        return write_native(&input, &output, &unit)
-            .map_err(|e| format!("{}: {e}", output.display()));
-    }
-    let profile = action == Action::ProfileMemory;
-    let bytes = panda_lang::compile_configured(&source, profile, last_use).map_err(render)?;
-    if profile {
-        let memory = panda_lang::execute_profiled(&bytes, io::stdout().lock())
-            .map_err(|e| format!("{path}: Wasm execution failed: {e}"))?;
-        let report = serde_json::json!({"version":1,"memory":memory,"lastUse":last_use});
-        return writeln!(io::stderr().lock(), "{report}").map_err(|e| e.to_string());
-    }
-    if action == Action::Build {
-        let output = output.unwrap_or_else(|| input.with_extension("wasm"));
-        write_module(&input, &output, &bytes).map_err(|e| format!("{}: {e}", output.display()))
+    let policy = if locked {
+        Lock::Locked
+    } else if matches!(action, Action::Check) {
+        Lock::Read
     } else {
-        panda_lang::execute(&bytes, io::stdout().lock())
-            .map_err(|e| format!("{path}: Wasm execution failed: {e}"))
+        Lock::Update
+    };
+    let package = || {
+        input
+            .to_str()
+            .ok_or_else(|| Problem::input(&input, "expected a package name"))
+    };
+    match action {
+        Action::New { library } => project::create(&input, library)?,
+        Action::Lock => {
+            Project::open(&input, Lock::Update)?;
+        }
+        Action::Add { path, version } => {
+            project::edit_dependency(Path::new("."), package()?, Some((&path, &version)))?
+        }
+        Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
+        Action::Check => {
+            Input::read(&input, policy)?.check()?;
+            if json {
+                print_line(project::report(None))?;
+            }
+        }
+        Action::Build { native, output } => {
+            let program = Input::read(&input, policy)?;
+            if native {
+                let unit = panda_lang::native::emit(&program.check()?);
+                let dest = program.output(output, true)?;
+                write_native(&input, &dest, &unit).map_err(|e| Problem::input(&dest, e))?;
+            } else {
+                let bytes = program.compile(false, true)?;
+                let dest = program.output(output, false)?;
+                write_module(&input, &dest, &bytes).map_err(|e| Problem::input(&dest, e))?;
+            }
+        }
+        Action::Run { profile, last_use } => {
+            let bytes = Input::read(&input, policy)?.compile(profile, last_use)?;
+            let fail = |e| Problem::input(&input, format!("Wasm execution failed: {e}"));
+            if profile {
+                let memory =
+                    panda_lang::execute_profiled(&bytes, io::stdout().lock()).map_err(fail)?;
+                let report = json!({"version":1,"memory":memory,"lastUse":last_use});
+                writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
+            } else {
+                panda_lang::execute(&bytes, io::stdout().lock()).map_err(fail)?;
+            }
+        }
+        Action::Test => {
+            let tests = Project::open(&input, policy)?.test()?;
+            let passed = tests.iter().filter(|t| t.passed).count();
+            let ok = passed == tests.len();
+            if json {
+                print_line(json!({"version":1,"ok":ok,"tests":tests,"diagnostics":[]}))?;
+            } else {
+                for t in &tests {
+                    let status = if t.passed { "ok" } else { "FAILED" };
+                    print_line(format_args!("{status} {}", t.name))?;
+                    if let Some(error) = &t.error {
+                        print_line(format_args!("  {error}"))?;
+                    }
+                }
+                print_line(format_args!(
+                    "{passed} passed, {} failed",
+                    tests.len() - passed
+                ))?;
+            }
+            return Ok(ok);
+        }
     }
+    Ok(true)
 }
 
 fn main() -> ExitCode {
     match parse_args() {
         Ok(None) => ExitCode::SUCCESS,
-        Ok(Some(request)) if request.action == Action::CheckJson => check_json(&request.input),
-        Ok(Some(request)) => match perform(request) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{}", error.trim_end());
-                ExitCode::FAILURE
+        Ok(Some(request)) => {
+            let json = request.json;
+            match perform(request) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    if json {
+                        let _ = print_line(project::report(Some(&e)));
+                    } else {
+                        eprintln!("{}", e.rendered.trim_end());
+                    }
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         Err(message) => {
-            eprintln!("panda: {message}\n\n{HELP}");
+            eprintln!("panda: {message}\\n\\n{HELP}");
             ExitCode::from(2)
         }
     }

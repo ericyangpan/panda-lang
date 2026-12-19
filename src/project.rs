@@ -2,6 +2,8 @@
 mod files;
 mod link;
 mod manifest;
+mod test;
+pub use test::Test;
 
 use crate::{Diagnostic, Span, ir};
 use serde_json::{Value, json};
