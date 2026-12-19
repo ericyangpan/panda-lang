@@ -10,7 +10,7 @@ mod lexer;
 mod parser;
 mod wasm;
 
-pub use diagnostic::{Diagnostic, Span};
+pub use diagnostic::{Code, Diagnostic, Span};
 pub use host::execute;
 pub use parser::parse;
 
@@ -24,7 +24,7 @@ pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
 pub fn compile(source: &str) -> Result<Vec<u8>, Diagnostic> {
     let bytes = wasm::emit(&check(source)?);
     wasmi::Module::validate(&wasmi::Engine::default(), &bytes).map_err(|error| {
-        Span { start: 0, end: 0 }.error(format!("Wasm validation failed: {error}"))
+        Span { start: 0, end: 0 }.issue(Code::BACKEND, format!("Wasm validation failed: {error}"))
     })?;
     Ok(bytes)
 }

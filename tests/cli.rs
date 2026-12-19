@@ -199,3 +199,43 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
         assert!(!p.0.join("program.wasm").exists());
     }
 }
+
+#[test]
+fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
+    use serde_json::{Value, json};
+    let source = "值 = 7\nprint(值)";
+    let p = Project::new(source);
+    let check = |success: bool| {
+        let result = p.panda(&["check", "--json", "program.panda"]);
+        assert_eq!(result.status.success(), success);
+        assert!(result.stderr.is_empty());
+        let report: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["version"], 1);
+        assert_eq!(report["ok"], success);
+        report["diagnostics"].clone()
+    };
+    let d = &check(false)[0];
+    assert_eq!(d["code"], "E0502");
+    assert_eq!(d["kind"], "missing_effect_marker");
+    assert_eq!(d["requiredEffects"], json!(["Console"]));
+    assert_eq!(
+        d["primary"],
+        json!({"file":"program.panda","startByte":8,"endByte":13})
+    );
+    assert_eq!(d["suggestions"][0]["applicability"], "review");
+    assert_eq!(d["suggestions"][0]["edits"][0]["text"], "do ");
+    let file = p.0.join("program.panda");
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    fs::write(&file, "x = 1\nx = 2").unwrap();
+    let d = &check(false)[0];
+    assert_eq!(d["code"], "E0401");
+    assert_eq!(d["related"][0]["location"]["startByte"], 0);
+    fs::write(&file, "do print(false)").unwrap();
+    let d = &check(false)[0];
+    assert_eq!(d["expected"], "Int");
+    assert_eq!(d["actual"], "Bool");
+    fs::write(&file, b"12\xff").unwrap();
+    assert_eq!(check(false)[0]["primary"]["startByte"], 2);
+    fs::write(&file, "do print(7)").unwrap();
+    assert_eq!(check(true), json!([]));
+}

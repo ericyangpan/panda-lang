@@ -1,4 +1,28 @@
+use serde_json::{Value, json};
 use std::fmt::Write;
+
+/// Stable names and codes for tools, independent of the human wording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Code(pub &'static str, pub &'static str);
+
+impl Code {
+    pub const INPUT: Self = Self("E0001", "input_error");
+    pub const SYNTAX: Self = Self("E0100", "syntax_error");
+    pub const LITERAL: Self = Self("E0101", "literal_out_of_range");
+    pub const UNKNOWN: Self = Self("E0201", "unknown_name");
+    pub const DUPLICATE: Self = Self("E0202", "duplicate_name");
+    pub const TYPE: Self = Self("E0301", "type_mismatch");
+    pub const ARITY: Self = Self("E0302", "argument_count");
+    pub const CONTROL: Self = Self("E0303", "invalid_control_flow");
+    pub const EXHAUSTIVE: Self = Self("E0304", "non_exhaustive_match");
+    pub const MUTATION: Self = Self("E0401", "missing_write_permission");
+    pub const EFFECT: Self = Self("E0501", "undeclared_effect");
+    pub const MARKER: Self = Self("E0502", "missing_effect_marker");
+    pub const PURE: Self = Self("E0503", "unexpected_effect_marker");
+    pub const UNHANDLED: Self = Self("E0601", "unhandled_failure");
+    pub const PROPAGATION: Self = Self("E0602", "invalid_propagation");
+    pub const BACKEND: Self = Self("E0701", "invalid_module");
+}
 
 /// Half-open UTF-8 byte range within one source file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +40,13 @@ impl Span {
     }
 
     pub(crate) fn error(self, message: impl Into<String>) -> Diagnostic {
+        self.issue(Code::SYNTAX, message)
+    }
+
+    pub(crate) fn issue(self, code: Code, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
+            code,
+            details: None,
             span: self,
             message: message.into(),
             related: None,
@@ -26,12 +56,52 @@ impl Span {
 
 #[derive(Debug)]
 pub struct Diagnostic {
+    pub code: Code,
+    details: Option<Box<Value>>,
     pub span: Span,
     pub message: String,
     pub related: Option<(Span, String)>,
 }
 
 impl Diagnostic {
+    pub fn input(offset: usize, message: impl Into<String>) -> Self {
+        Span {
+            start: offset,
+            end: offset,
+        }
+        .issue(Code::INPUT, message)
+    }
+
+    pub(crate) fn with(mut self, details: Value) -> Self {
+        self.details = Some(Box::new(details));
+        self
+    }
+
+    /// One diagnostic inside the versioned check response.
+    pub fn json(&self, path: &str) -> Value {
+        let location =
+            |span: Span| json!({"file":path, "startByte":span.start, "endByte":span.end});
+        let mut item = json!({
+            "code":self.code.0, "kind":self.code.1, "severity":"error",
+            "message":self.message, "primary":location(self.span),
+        });
+        if let Some((span, message)) = &self.related {
+            item["related"] = json!([{"location":location(*span),"message":message}]);
+        }
+        if let Some(fields) = self.details.as_ref().and_then(|v| v.as_object()) {
+            item.as_object_mut().unwrap().extend(fields.clone());
+        }
+        if self.code == Code::MARKER {
+            let mut edit = location(Span {
+                start: self.span.start,
+                end: self.span.start,
+            });
+            edit["text"] = json!("do ");
+            item["suggestions"] = json!([{"applicability":"review", "edits":[edit]}]);
+        }
+        item
+    }
+
     pub(crate) fn note(mut self, span: Span, message: impl Into<String>) -> Self {
         self.related = Some((span, message.into()));
         self

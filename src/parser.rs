@@ -312,8 +312,18 @@ impl<'s> Parser<'s> {
             ));
         }
         self.expect(Dedent)?;
-        let (_, ok) = ok.ok_or_else(|| span.error("non-exhaustive match: missing Ok arm"))?;
-        let (_, err) = err.ok_or_else(|| span.error("non-exhaustive match: missing Err arm"))?;
+        let (_, ok) = ok.ok_or_else(|| {
+            span.issue(
+                crate::Code::EXHAUSTIVE,
+                "non-exhaustive match: missing Ok arm",
+            )
+        })?;
+        let (_, err) = err.ok_or_else(|| {
+            span.issue(
+                crate::Code::EXHAUSTIVE,
+                "non-exhaustive match: missing Err arm",
+            )
+        })?;
         Ok(Expr {
             span,
             kind: Kind::Match {
@@ -448,8 +458,12 @@ impl<'s> Parser<'s> {
             Some(minus) => (minus.through(span), format!("-{text}").parse::<i64>()),
             None => (span, text.parse::<i64>()),
         };
-        let value =
-            parsed.map_err(|_| span.error("literal outside the signed 64-bit Int range"))?;
+        let value = parsed.map_err(|_| {
+            span.issue(
+                crate::Code::LITERAL,
+                "literal outside the signed 64-bit Int range",
+            )
+        })?;
         Ok(Expr {
             span,
             kind: Kind::Int(value),

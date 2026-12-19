@@ -10,7 +10,7 @@ use std::{
 const HELP: &str = "Panda compiler
 
 Usage:
-  panda check <file.panda>
+  panda check [--json] <file.panda>
   panda build <file.panda> [-o <file.wasm>] [--target wasm]
   panda run <file.panda>
 
@@ -20,6 +20,7 @@ Use -- before a filename that starts with a dash.";
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Check,
+    CheckJson,
     Build,
     Run,
 }
@@ -33,7 +34,7 @@ struct Request {
 fn parse_args() -> Result<Option<Request>, String> {
     let mut args = env::args_os().skip(1);
     let command = args.next().ok_or("missing command")?;
-    let action = match command.to_str() {
+    let mut action = match command.to_str() {
         Some("--help" | "-h" | "help") => {
             println!("{HELP}");
             return Ok(None);
@@ -57,6 +58,8 @@ fn parse_args() -> Result<Option<Request>, String> {
         } else if options && (arg == "--help" || arg == "-h") {
             println!("{HELP}");
             return Ok(None);
+        } else if options && action == Action::Check && arg == "--json" {
+            action = Action::CheckJson;
         } else if options && action == Action::Build && arg == "-o" {
             if output.is_some() {
                 return Err("duplicate -o".into());
@@ -107,6 +110,30 @@ fn write_module(input: &Path, output: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+fn check_json(input: &Path) -> ExitCode {
+    use panda_lang::Diagnostic;
+    use serde_json::json;
+    let checked = fs::read(input)
+        .map_err(|err| Diagnostic::input(0, err.to_string()))
+        .and_then(|bytes| {
+            let source = std::str::from_utf8(&bytes)
+                .map_err(|e| Diagnostic::input(e.valid_up_to(), "expected UTF-8 source"))?;
+            panda_lang::check(source).map(|_| ())
+        });
+    let diagnostics: Vec<_> = checked
+        .as_ref()
+        .err()
+        .map(|e| e.json(&input.to_string_lossy()))
+        .into_iter()
+        .collect();
+    let report = json!({"version":1, "ok":checked.is_ok(), "diagnostics":diagnostics});
+    if writeln!(io::stdout().lock(), "{report}").is_err() || checked.is_err() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn perform(request: Request) -> Result<(), String> {
     let Request {
         action,
@@ -133,6 +160,7 @@ fn perform(request: Request) -> Result<(), String> {
 fn main() -> ExitCode {
     match parse_args() {
         Ok(None) => ExitCode::SUCCESS,
+        Ok(Some(request)) if request.action == Action::CheckJson => check_json(&request.input),
         Ok(Some(request)) => match perform(request) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {

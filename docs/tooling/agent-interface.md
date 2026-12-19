@@ -17,24 +17,40 @@
 
 Reuse compiler symbols and types. Coverage, actual allocations and elapsed time require measurements.
 
-## Structured diagnostics · Draft
+## Structured diagnostics · 0.2
 
-For `print(7)` on the first line of `sample.panda`, the entry permits Console but the call lacks `do`. A proposed `panda check --json` diagnosis follows.
+For `print(7)` on the first line of `sample.panda`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.panda`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
 
 ```json
 {
   "version": 1,
-  "code": "E0502",
-  "severity": "error",
-  "kind": "missing_effect_marker",
-  "message": "Call to print requires do.",
-  "primary": { "file": "sample.panda", "startByte": 0, "endByte": 5 },
-  "requiredEffects": ["Console"],
-  "suggestions": [
+  "ok": false,
+  "diagnostics": [
     {
-      "applicability": "review",
-      "edits": [
-        { "file": "sample.panda", "startByte": 0, "endByte": 0, "text": "do " }
+      "code": "E0502",
+      "severity": "error",
+      "kind": "missing_effect_marker",
+      "message": "call to 'print' requires do",
+      "primary": {
+        "file": "sample.panda",
+        "startByte": 0,
+        "endByte": 5
+      },
+      "requiredEffects": [
+        "Console"
+      ],
+      "suggestions": [
+        {
+          "applicability": "review",
+          "edits": [
+            {
+              "file": "sample.panda",
+              "startByte": 0,
+              "endByte": 0,
+              "text": "do "
+            }
+          ]
+        }
       ]
     }
   ]
@@ -42,6 +58,8 @@ For `print(7)` on the first line of `sample.panda`, the entry permits Console bu
 ```
 
 Use zero-based UTF-8 byte offsets with an exclusive end. Calls, declarations, original bindings and first writes need independent locations. Tools use identifiers separately from message text. Multi-file edits need a reviewable diff and a source revision check before application.
+
+Related diagnostics use `related[].location` and `related[].message`. Specific checks can add expected and actual types or required effects. The fields below describe the longer-term interface.
 
 | Diagnostic | Relevant context |
 | --- | --- |
