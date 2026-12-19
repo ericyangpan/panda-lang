@@ -151,15 +151,32 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
     );
 }
 
-pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
-    lower_inner(module, None)
+pub(crate) struct MethodSite {
+    pub caller: usize,
+    pub target: usize,
+    pub span: Span,
 }
 
-// Used only to check a proposed source repair. All other diagnostics,
-// including missing effect markers, are still errors.
-pub(crate) fn lower_inner(
+pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
+    lower_inner(module, None, None)
+}
+
+// Only the repair verifier may tolerate and collect redundant markers.
+pub(crate) fn repair(module: &ast::Module, markers: &mut Vec<Span>) -> Result<ir::Module> {
+    lower_inner(module, Some(markers), None)
+}
+
+// Record resolved receivers before checking arguments and effects. Checking
+// other functions after the first broken call is for queries only. A partial
+// program never reaches either code generator.
+pub(crate) fn index(module: &ast::Module, sites: &mut Vec<MethodSite>) -> Result<ir::Module> {
+    lower_inner(module, None, Some(sites))
+}
+
+fn lower_inner(
     module: &ast::Module,
     mut redundant: Option<&mut Vec<Span>>,
+    mut sites: Option<&mut Vec<MethodSite>>,
 ) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
     let mut aliases = Aliases::collect(module)?;
@@ -243,81 +260,40 @@ pub(crate) fn lower_inner(
         }
     }
     let mut functions = Vec::new();
-    for f in &module.functions {
+    let mut first_error = None;
+    for (index, f) in module.functions.iter().enumerate() {
         let sig = &signatures[&key(f)];
         let failures = sig.failures.map_or(&[][..], |id| &types.error_sets[id]);
-        let mut checker = Checker::new(
+        let checker = Checker::new(
             &types,
             &signatures,
             failures,
             sig.effects.clone(),
             redundant.as_deref_mut(),
+            sites.as_deref_mut().map(|s| (index, s)),
         );
-        let result = sig.success;
-        let mut mutable_params = vec![];
-        for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
-            if types.has_view(ty) && param.access != Access::Value {
-                return Err(param
-                    .name
-                    .span
-                    .issue(Code::BORROW, "a view parameter is always read-only"));
+        match checker.function(f, sig) {
+            Ok(function) => functions.push(function),
+            Err(e) if sites.is_some() => {
+                first_error.get_or_insert(e);
             }
-            let slot = checker.declare(&param.name, ty, param.access == Access::Mut)?;
-            if param.access == Access::Mut {
-                mutable_params.push(slot);
-            }
+            Err(e) => return Err(e),
         }
-        let body = checker.block(&f.body)?;
-        let ty = tail(&body);
-        checker.finish()?;
-        if !matches!(result, Outcome(_)) {
-            checker.require_handled(ty, f.body.last().unwrap().span)?;
-        }
-        if ty != Never && ty != Value(result) {
-            return Err(f
-                .body
-                .last()
-                .unwrap()
-                .span
-                .issue(
-                    Code::TYPE,
-                    format!(
-                        "'{}' must return {}, found {}",
-                        f.name.text,
-                        types.label(result),
-                        types.describe(ty)
-                    ),
-                )
-                .note(f.name.span, "function declared here"));
-        }
-        functions.push(ir::Function {
-            locals: checker.locals,
-            view_sources: checker.view_sources,
-            params: f.params.iter().map(|p| p.access).collect(),
-            mutable_params,
-            drops: vec![],
-            result,
-            fails: !failures.is_empty(),
-            body,
-        });
     }
     // Script permissions never flow into a named function.
-    let mut entry = Checker::new(&types, &signatures, &[], effects::console(), redundant);
-    let body = entry.block(&module.script)?;
-    if let Some(last) = module.script.last() {
-        entry.require_handled(tail(&body), last.span)?;
+    let entry = Checker::new(
+        &types,
+        &signatures,
+        &[],
+        effects::console(),
+        redundant,
+        sites.map(|s| (module.functions.len(), s)),
+    );
+    let script = entry.script(&module.script);
+    if let Some(e) = first_error {
+        return Err(e);
     }
-    entry.finish()?;
-    let script = ir::Function {
-        locals: entry.locals,
-        view_sources: entry.view_sources,
-        params: vec![],
-        mutable_params: vec![],
-        drops: vec![],
-        result: Unit,
-        fails: false,
-        body,
-    };
+    let script = script?;
     Ok(ir::Module {
         records: types.records,
         enums: types.enums,
@@ -374,6 +350,7 @@ struct Local {
 
 struct Checker<'a> {
     redundant: Option<&'a mut Vec<Span>>,
+    sites: Option<(usize, &'a mut Vec<MethodSite>)>,
     types: &'a Types,
     signatures: &'a Signatures,
     fails: &'a [usize],
@@ -395,9 +372,11 @@ impl<'a> Checker<'a> {
         fails: &'a [usize],
         effects: Effects,
         redundant: Option<&'a mut Vec<Span>>,
+        sites: Option<(usize, &'a mut Vec<MethodSite>)>,
     ) -> Self {
         Self {
             redundant,
+            sites,
             types,
             signatures,
             fails,
@@ -411,6 +390,74 @@ impl<'a> Checker<'a> {
             pending: BTreeMap::new(),
             view_sources: BTreeMap::new(),
         }
+    }
+
+    fn function(mut self, f: &ast::Function, sig: &Signature) -> Result<ir::Function> {
+        let result = sig.success;
+        let mut mutable_params = vec![];
+        for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
+            if self.types.has_view(ty) && param.access != Access::Value {
+                return Err(param
+                    .name
+                    .span
+                    .issue(Code::BORROW, "a view parameter is always read-only"));
+            }
+            let slot = self.declare(&param.name, ty, param.access == Access::Mut)?;
+            if param.access == Access::Mut {
+                mutable_params.push(slot);
+            }
+        }
+        let body = self.block(&f.body)?;
+        let ty = tail(&body);
+        self.finish()?;
+        if !matches!(result, Outcome(_)) {
+            self.require_handled(ty, f.body.last().unwrap().span)?;
+        }
+        if ty != Never && ty != Value(result) {
+            return Err(f
+                .body
+                .last()
+                .unwrap()
+                .span
+                .issue(
+                    Code::TYPE,
+                    format!(
+                        "'{}' must return {}, found {}",
+                        f.name.text,
+                        self.types.label(result),
+                        self.types.describe(ty)
+                    ),
+                )
+                .note(f.name.span, "function declared here"));
+        }
+        Ok(ir::Function {
+            locals: self.locals,
+            view_sources: self.view_sources,
+            params: f.params.iter().map(|p| p.access).collect(),
+            mutable_params,
+            drops: vec![],
+            result,
+            fails: !self.fails.is_empty(),
+            body,
+        })
+    }
+
+    fn script(mut self, source: &ast::Block) -> Result<ir::Function> {
+        let body = self.block(source)?;
+        if let Some(last) = source.last() {
+            self.require_handled(tail(&body), last.span)?;
+        }
+        self.finish()?;
+        Ok(ir::Function {
+            locals: self.locals,
+            view_sources: self.view_sources,
+            params: vec![],
+            mutable_params: vec![],
+            drops: vec![],
+            result: Unit,
+            fails: false,
+            body,
+        })
     }
 
     fn lookup(&self, name: &Name) -> Option<Local> {
@@ -868,6 +915,16 @@ impl<'a> Checker<'a> {
             let mut key = format!("{}.{}", self.types.label(ty), name.text);
             if args.last().is_some_and(|arg| arg.range_end) {
                 key.push_str("..");
+            }
+            if let Some((caller, sites)) = &mut self.sites
+                && let Some(sig) = self.signatures.get(&key)
+                && let Target::Function(target) = sig.target
+            {
+                sites.push(MethodSite {
+                    caller: *caller,
+                    target,
+                    span: site,
+                });
             }
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;

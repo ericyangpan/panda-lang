@@ -51,9 +51,16 @@ fn list(set: &BTreeSet<String>) -> String {
 impl Contract {
     fn effects(&self) -> Option<&Effects> {
         match self {
-            Self::Effects { effects } | Self::Function { effects, .. } => Some(effects),
+            Self::Effects { effects } | Self::Function { effects, .. } => effects.as_ref(),
             _ => None,
         }
+    }
+
+    fn unresolved(&self) -> bool {
+        matches!(
+            self,
+            Self::Effects { effects: None } | Self::Function { effects: None, .. }
+        )
     }
 
     fn signature(&self, id: &str) -> String {
@@ -68,14 +75,22 @@ impl Contract {
                 if !fails.is_empty() {
                     write!(s, " fails {}", list(fails)).unwrap();
                 }
-                if !effects.is_empty() {
-                    write!(s, " uses {}", list(effects)).unwrap();
+                match effects {
+                    Some(set) if !set.is_empty() => write!(s, " uses {}", list(set)).unwrap(),
+                    None => s.push_str(" uses <unresolved>"),
+                    _ => {}
                 }
                 s
             }
             Self::Record { fields } => format!("type {id}({})", parameters(fields)),
             Self::Enum { variants } => format!("type {id} = {}", variants.join(" | ")),
-            Self::Effects { effects } => format!("effects {id} = {}", list(effects)),
+            Self::Effects { effects } => format!(
+                "effects {id} = {}",
+                effects
+                    .as_ref()
+                    .map(list)
+                    .unwrap_or_else(|| "<unresolved>".into())
+            ),
             Self::Script => format!("{id} uses Console"),
         }
     }
@@ -282,11 +297,12 @@ impl Project {
             let empty = Effects::new();
             let a = before.and_then(Contract::effects).unwrap_or(&empty);
             let b = after.and_then(Contract::effects).unwrap_or(&empty);
-            if effects_only && a == b {
+            let known = !after.is_some_and(Contract::unresolved);
+            if effects_only && known && a == b {
                 continue;
             }
-            let added: Vec<_> = b.difference(a).collect();
-            let removed: Vec<_> = a.difference(b).collect();
+            let added = known.then(|| b.difference(a).collect::<Vec<_>>());
+            let removed = known.then(|| a.difference(b).collect::<Vec<_>>());
             let kind = if before.is_none() {
                 "added"
             } else if after.is_none() {

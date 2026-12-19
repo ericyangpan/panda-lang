@@ -264,3 +264,57 @@ fn static_storage_sites_are_distinct_from_measured_costs() {
     let measured: Value = serde_json::from_slice(&profile.stderr).unwrap();
     assert_eq!(measured["memory"]["copiedBytes"], 16);
 }
+
+#[test]
+fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let data = app.join("src/data.panda");
+    let original = "pub type Item\n  n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
+    fs::write(&data, original).unwrap();
+    fs::write(app.join("src/main.panda"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(2).value()\ndo print(Item(1).value())").unwrap();
+    snapshot(&temp, &app);
+    fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
+    let calls = json_output(&app, &["callers", "Item.value", "--json"], 0);
+    assert_eq!(calls["checked"], false);
+    assert_eq!(calls["diagnostics"][0]["code"], "E0302");
+    assert_eq!(
+        field(&calls["references"], "from"),
+        ["demo.main.first", "demo.main.second", "demo.main.<script>"]
+    );
+    let diff = change(&app, "--contracts");
+    assert_eq!(
+        diff["changes"][0]["afterSites"].as_array().unwrap().len(),
+        3
+    );
+    panda(&app, &["build"], 1);
+}
+
+#[test]
+fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let log = app.join("src/log.panda");
+    fs::write(&log, "pub effects Log = Console").unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        "use log.Log\npub fn show()\n  uses Log\n  do print(1)\ndo show()",
+    )
+    .unwrap();
+    snapshot(&temp, &app);
+    fs::write(&log, "# no exports").unwrap();
+    let diff = change(&app, "--effects");
+    assert_eq!(diff["checked"], false);
+    assert_eq!(diff["changes"][0]["name"], "demo.log.Log");
+    assert_eq!(diff["changes"][0]["kind"], "removed");
+    assert_eq!(
+        diff["changes"][0]["affected"],
+        json!(["demo.main.<script>", "demo.main.show"])
+    );
+    assert_eq!(diff["changes"][1]["name"], "demo.main.show");
+    assert_eq!(diff["changes"][1]["after"]["effects"], Value::Null);
+    assert_eq!(diff["changes"][1]["removedEffects"], Value::Null);
+    assert_eq!(diff["changes"][1]["addedEffects"], Value::Null);
+    panda(&app, &["doc"], 1);
+    panda(&app, &["build"], 1);
+}

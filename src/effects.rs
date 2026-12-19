@@ -29,7 +29,7 @@ pub struct Aliases<'a> {
 }
 
 impl<'a> Aliases<'a> {
-    pub fn collect(module: &'a ast::Module) -> Result<Self> {
+    pub fn definitions(module: &'a ast::Module) -> Result<Self> {
         let mut aliases = Self {
             definitions: BTreeMap::new(),
             resolved: BTreeMap::new(),
@@ -43,6 +43,11 @@ impl<'a> Aliases<'a> {
                     .issue(Code::DUPLICATE, format!("duplicate effect '{}'", name.text)));
             }
         }
+        Ok(aliases)
+    }
+
+    pub fn collect(module: &'a ast::Module) -> Result<Self> {
+        let mut aliases = Self::definitions(module)?;
         for (name, _) in &module.effects {
             aliases.resolve(name, &mut vec![])?;
         }

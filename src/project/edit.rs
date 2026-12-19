@@ -63,9 +63,12 @@ impl Project {
         } else {
             self.link().map_err(|e| self.problem(e))?
         };
-        let checked = check::lower_inner(&linked.module, markers)
-            .and_then(|m| self.validate(&linked, m, true))
-            .map_err(|e| self.problem(e))?;
+        let checked = match markers {
+            Some(markers) => check::repair(&linked.module, markers),
+            None => check::lower(&linked.module),
+        }
+        .and_then(|m| self.validate(&linked, m, true))
+        .map_err(|e| self.problem(e))?;
         emit_checked(&checked, false).map_err(|e| self.problem(e))
     }
 }

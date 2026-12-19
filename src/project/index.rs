@@ -30,10 +30,10 @@ pub(super) enum Contract {
         parameters: Vec<Parameter>,
         returns: String,
         fails: BTreeSet<String>,
-        effects: Effects,
+        effects: Option<Effects>,
     },
     Effects {
-        effects: Effects,
+        effects: Option<Effects>,
     },
     Record {
         fields: Vec<Parameter>,
@@ -104,7 +104,9 @@ fn contracts(
     refs: &mut Vec<Reference>,
 ) -> crate::diagnostic::Result<BTreeMap<String, Symbol>> {
     let ast = &linked.module;
-    let mut aliases = Aliases::collect(ast)?;
+    // Invalidated aliases have unknown sets while a caller is being
+    // migrated. Strict lowering below still emits the original diagnostic.
+    let mut aliases = Aliases::definitions(ast)?;
     let mut symbols = BTreeMap::new();
     let mut add = |name: String, span: Span, contract: Contract| {
         symbols.insert(
@@ -124,7 +126,7 @@ fn contracts(
             name.text.clone(),
             name.span,
             Contract::Effects {
-                effects: aliases.expand(members)?,
+                effects: aliases.expand(std::slice::from_ref(name)).ok(),
             },
         );
     }
@@ -185,7 +187,7 @@ fn contracts(
                 parameters,
                 returns,
                 fails: names(&f.fails),
-                effects: aliases.expand(&f.effects)?,
+                effects: aliases.expand(&f.effects).ok(),
             },
         );
     }
@@ -220,14 +222,26 @@ impl Project {
         };
         let symbols = contracts(self, &linked, &mut refs).map_err(|e| self.problem(e))?;
         let mut analyses = BTreeMap::new();
-        match self.lower(&linked, true) {
-            Ok(mut program) => {
-                let functions = &linked.module.functions;
-                let ids: Vec<_> = functions
-                    .iter()
-                    .map(check::key)
-                    .chain([format!("{}.main.<script>", self.name)])
-                    .collect();
+        let mut methods = vec![];
+        let checked = check::index(&linked.module, &mut methods)
+            .and_then(|p| self.validate(&linked, p, true));
+        let ids: Vec<_> = linked
+            .module
+            .functions
+            .iter()
+            .map(check::key)
+            .chain([format!("{}.main.<script>", self.name)])
+            .collect();
+        for site in methods {
+            refs.push(Reference {
+                from: ids[site.caller].clone(),
+                to: ids[site.target].clone(),
+                kind: "call",
+                span: site.span,
+            });
+        }
+        match checked {
+            Ok(mut program) if memory => {
                 let managed = |ty: ir::Type| match ty {
                     ir::Type::Record(id) => program.records[id].scalars.iter().any(|t| t.managed()),
                     ir::Type::Outcome(id) => {
@@ -243,36 +257,22 @@ impl Project {
                     let mut counts = BTreeMap::new();
                     for expr in &mut function.body {
                         expr.visit_mut(&mut |e| {
-                            if let ir::Kind::Call {
-                                target: ir::Target::Function(i),
-                                ..
-                            } = e.kind
-                                && functions[i].owner.is_some()
-                            {
-                                refs.push(Reference {
-                                    from: id.clone(),
-                                    to: ids[i].clone(),
-                                    kind: "call",
-                                    span: e.span,
-                                });
-                            }
-                            if memory && let Some(op) = storage_op(e, &managed) {
+                            if let Some(op) = storage_op(e, &managed) {
                                 *counts.entry(op).or_insert(0usize) += 1;
                                 sites
                                     .push(json!({"operation":op,"location":self.location(e.span)}));
                             }
                         });
                     }
-                    if memory {
-                        analyses.insert(id.clone(),json!({
+                    analyses.insert(id.clone(),json!({
                             "measured":false, "sites":sites, "counts":counts,
                             "dropSlots":function.drops.len(),"viewBindings":function.view_sources.len(),
                             "mutableParameters":function.mutable_params.len(),
                             "runtimeAllocations":null,"copiedBytes":null,
                         }));
-                    }
                 }
             }
+            Ok(_) => {}
             Err(e) if partial => {
                 problem.get_or_insert_with(|| self.problem(e));
             }
