@@ -12,7 +12,7 @@ const HELP: &str = "Panda compiler
 Usage:
   panda check [--json] <file.panda>
   panda build <file.panda> [-o <file.wasm>] [--target wasm]
-  panda run [--profile memory] <file.panda>
+  panda run [--profile memory [--no-last-use]] <file.panda>
 
 By default, build writes a .wasm file next to the source.
 Use -- before a filename that starts with a dash.";
@@ -30,6 +30,7 @@ struct Request {
     action: Action,
     input: PathBuf,
     output: Option<PathBuf>,
+    last_use: bool,
 }
 
 fn parse_args() -> Result<Option<Request>, String> {
@@ -51,6 +52,7 @@ fn parse_args() -> Result<Option<Request>, String> {
     };
     let mut input = None;
     let mut output = None;
+    let mut last_use = true;
     let mut target = false;
     let mut options = true;
     while let Some(arg) = args.next() {
@@ -64,6 +66,8 @@ fn parse_args() -> Result<Option<Request>, String> {
                 return Err("expected --profile memory".into());
             }
             action = Action::ProfileMemory;
+        } else if options && action == Action::ProfileMemory && arg == "--no-last-use" && last_use {
+            last_use = false;
         } else if options && action == Action::Check && arg == "--json" {
             action = Action::CheckJson;
         } else if options && action == Action::Build && arg == "-o" {
@@ -91,6 +95,7 @@ fn parse_args() -> Result<Option<Request>, String> {
         action,
         input: input.ok_or("missing source file")?,
         output,
+        last_use,
     }))
 }
 
@@ -145,6 +150,7 @@ fn perform(request: Request) -> Result<(), String> {
         action,
         input,
         output,
+        last_use,
     } = request;
     let path = input.to_string_lossy();
     let source = fs::read_to_string(&input).map_err(|e| format!("{path}: {e}"))?;
@@ -154,11 +160,11 @@ fn perform(request: Request) -> Result<(), String> {
         return Ok(());
     }
     let profile = action == Action::ProfileMemory;
-    let bytes = panda_lang::compile_with_profile(&source, profile).map_err(render)?;
+    let bytes = panda_lang::compile_configured(&source, profile, last_use).map_err(render)?;
     if profile {
         let memory = panda_lang::execute_profiled(&bytes, io::stdout().lock())
             .map_err(|e| format!("{path}: Wasm execution failed: {e}"))?;
-        let report = serde_json::json!({"version":1,"memory":memory});
+        let report = serde_json::json!({"version":1,"memory":memory,"lastUse":last_use});
         return writeln!(io::stderr().lock(), "{report}").map_err(|e| e.to_string());
     }
     if action == Action::Build {

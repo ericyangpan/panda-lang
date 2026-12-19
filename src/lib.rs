@@ -19,8 +19,12 @@ pub use parser::parse;
 
 /// Resolve all signatures, then check every body and the script without executing it.
 pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
+    lower(source, true)
+}
+
+fn lower(source: &str, last_use: bool) -> Result<ir::Module, Diagnostic> {
     let mut module = check::lower(&parse(source)?)?;
-    ownership::validate(&mut module)?;
+    ownership::validate(&mut module, last_use)?;
     Ok(module)
 }
 
@@ -33,7 +37,17 @@ pub fn compile(source: &str) -> Result<Vec<u8>, Diagnostic> {
 /// Compile a module with optional allocation and copy counters. Profiling
 /// exports extra globals and is disabled for ordinary build artifacts.
 pub fn compile_with_profile(source: &str, profile: bool) -> Result<Vec<u8>, Diagnostic> {
-    let bytes = wasm::emit(&check(source)?, profile);
+    compile_configured(source, profile, true)
+}
+
+/// Turn off automatic last-use transfers to measure their effect on the
+/// same program. Explicit moves and all ownership checks remain enabled.
+pub fn compile_configured(
+    source: &str,
+    profile: bool,
+    last_use: bool,
+) -> Result<Vec<u8>, Diagnostic> {
+    let bytes = wasm::emit(&lower(source, last_use)?, profile);
     wasmi::Module::validate(&wasmi::Engine::default(), &bytes).map_err(|error| {
         Span { start: 0, end: 0 }.issue(Code::BACKEND, format!("Wasm validation failed: {error}"))
     })?;

@@ -7,11 +7,13 @@ use crate::{
     diagnostic::Result,
     ir::{self, Block, Expr, Function, Kind, Loop},
 };
+use std::collections::BTreeSet;
 
 type Id = usize;
 
 #[derive(Clone, Copy)]
 enum Event {
+    Load(ir::Place),
     Read(usize),
     Move(usize),
     Define(usize),
@@ -31,7 +33,7 @@ struct Flow<'a> {
     loops: Vec<(Id, Id)>,
 }
 
-pub(crate) fn validate(module: &mut ir::Module) -> Result<()> {
+pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
     let mut cleanups = vec![];
     for function in module.functions.iter().chain([&module.script]) {
         let mut flow = Flow {
@@ -41,7 +43,7 @@ pub(crate) fn validate(module: &mut ir::Module) -> Result<()> {
         };
         let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
         flow.block(&function.body, end);
-        flow.check_moves()?;
+        let moves = flow.moves(module, last_use)?;
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
             for (offset, &ty) in module.scalars(local).iter().enumerate() {
@@ -50,15 +52,26 @@ pub(crate) fn validate(module: &mut ir::Module) -> Result<()> {
                 }
             }
         }
-        cleanups.push(drops);
+        cleanups.push((drops, moves));
     }
-    for (function, drops) in module
+    for (function, (drops, moves)) in module
         .functions
         .iter_mut()
         .chain([&mut module.script])
         .zip(cleanups)
     {
         function.drops = drops;
+        if !moves.is_empty() {
+            for expr in &mut function.body {
+                expr.visit_mut(&mut |item| {
+                    if let Kind::Get(place) = item.kind
+                        && moves.contains(&(place.slot, item.span.start))
+                    {
+                        item.kind = Kind::Move(place);
+                    }
+                });
+            }
+        }
     }
     Ok(())
 }
@@ -82,7 +95,8 @@ impl Flow<'_> {
     fn expr(&mut self, expr: &Expr, next: Id) -> Id {
         let span = expr.span;
         match &expr.kind {
-            Kind::Get(p) | Kind::Borrow(p) => self.add(Event::Read(p.slot), span, vec![next]),
+            Kind::Get(p) => self.add(Event::Load(*p), span, vec![next]),
+            Kind::Borrow(p) => self.add(Event::Read(p.slot), span, vec![next]),
             Kind::Move(p) => self.add(Event::Move(p.slot), span, vec![next]),
             Kind::Set(p, value) => {
                 let event = if p.offset == 0 && p.ty == self.function.locals[p.slot] {
@@ -98,8 +112,13 @@ impl Flow<'_> {
                 let right = self.expr(right, next);
                 self.expr(left, right)
             }
-            Kind::Call { args, .. } => {
+            Kind::Call { args, writes, .. } => {
                 let mut start = next;
+                // A write-back still needs the original value if the call
+                // fails. Its destination stays live across every argument.
+                for place in writes {
+                    start = self.add(Event::Read(place.slot), span, vec![start]);
+                }
                 for arg in args.iter().rev() {
                     start = self.expr(arg, start);
                 }
@@ -189,19 +208,29 @@ impl Flow<'_> {
         }
     }
 
-    fn check_moves(&self) -> Result<()> {
+    fn moves(&self, module: &ir::Module, optimize: bool) -> Result<BTreeSet<(usize, usize)>> {
         let mut visited = vec![0; self.nodes.len()];
         let mut pending = Vec::new();
+        let mut moves = BTreeSet::new();
         for (index, node) in self.nodes.iter().enumerate().rev() {
-            let Event::Move(slot) = node.event else {
-                continue;
+            let (slot, explicit) = match node.event {
+                Event::Move(slot) => (slot, true),
+                Event::Load(p) if optimize && module.scalars(&p.ty).iter().any(|t| t.managed()) => {
+                    (p.slot, false)
+                }
+                _ => continue,
             };
             if self.function.params.get(slot) == Some(&Access::Mut) {
+                if !explicit {
+                    continue;
+                }
                 return Err(node.span.issue(
                     Code::TAKE,
                     "cannot take ownership of a mutable parameter or receiver",
                 ));
             }
+            let mut last = true;
+            pending.clear();
             pending.extend(node.next.iter().copied());
             while let Some(id) = pending.pop() {
                 if visited[id] == index + 1 {
@@ -209,18 +238,28 @@ impl Flow<'_> {
                 }
                 visited[id] = index + 1;
                 let later = &self.nodes[id];
-                match later.event {
+                let used = match later.event {
                     Event::Define(s) if s == slot => continue,
-                    Event::Read(s) | Event::Move(s) if s == slot => {
+                    Event::Load(p) => p.slot == slot,
+                    Event::Read(s) | Event::Move(s) => s == slot,
+                    _ => false,
+                };
+                if used {
+                    if explicit {
                         return Err(later
                             .span
                             .issue(Code::MOVE, "use after move")
                             .note(node.span, "ownership transferred here"));
                     }
-                    _ => pending.extend(later.next.iter().copied()),
+                    last = false;
+                    break;
                 }
+                pending.extend(later.next.iter().copied());
+            }
+            if !explicit && last {
+                moves.insert((slot, node.span.start));
             }
         }
-        Ok(())
+        Ok(moves)
     }
 }

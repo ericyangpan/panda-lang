@@ -34,7 +34,6 @@ pub type Block = Vec<Expr>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ty {
     Value(Type),
-
     Never,
 }
 
@@ -42,7 +41,6 @@ impl fmt::Display for Ty {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Value(t) => write!(f, "{t:?}"),
-
             Self::Never => write!(f, "Never"),
         }
     }
@@ -193,6 +191,76 @@ impl Module {
             Type::Outcome(id) => &self.outcomes[id].scalars,
             Type::Unit => &[],
             _ => std::slice::from_ref(ty),
+        }
+    }
+}
+
+impl Expr {
+    pub(crate) fn visit_mut(&mut self, visit: &mut impl FnMut(&mut Expr)) {
+        fn block(items: &mut Block, visit: &mut impl FnMut(&mut Expr)) {
+            for expr in items {
+                expr.visit_mut(visit);
+            }
+        }
+        visit(self);
+        match &mut self.kind {
+            Kind::Set(_, inner)
+            | Kind::Field(inner, _)
+            | Kind::Try(inner)
+            | Kind::Fail(inner)
+            | Kind::Break(Some(inner)) => inner.visit_mut(visit),
+            Kind::Binary(_, left, right) => {
+                left.visit_mut(visit);
+                right.visit_mut(visit);
+            }
+            Kind::Call { args, .. } => block(args, visit),
+            Kind::Loop {
+                control,
+                body,
+                otherwise,
+            } => {
+                match control {
+                    Loop::While(inner) | Loop::For(_, inner) => inner.visit_mut(visit),
+                    Loop::Forever => {}
+                }
+                block(body, visit);
+                block(otherwise, visit);
+            }
+            Kind::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                condition.visit_mut(visit);
+                block(then, visit);
+                block(otherwise, visit);
+            }
+            Kind::Match { value, ok, err, .. } => {
+                value.visit_mut(visit);
+                block(ok, visit);
+                block(err, visit);
+            }
+            Kind::Switch {
+                value,
+                arms,
+                fallback,
+            } => {
+                value.visit_mut(visit);
+                for (_, arm) in arms {
+                    block(arm, visit);
+                }
+                block(fallback, visit);
+            }
+            Kind::Int(_)
+            | Kind::Bool(_)
+            | Kind::Array(_)
+            | Kind::Unit
+            | Kind::Get(_)
+            | Kind::Move(_)
+            | Kind::Borrow(_)
+            | Kind::Tag(_)
+            | Kind::Break(None)
+            | Kind::Continue => {}
         }
     }
 }

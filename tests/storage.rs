@@ -1,8 +1,12 @@
-use panda_lang::{check, compile_with_profile, execute_profiled};
+use panda_lang::{check, compile_configured, execute_profiled};
 use std::collections::BTreeMap;
 
 fn measured(source: &str, expected: &str) -> BTreeMap<String, u64> {
-    let wasm = compile_with_profile(source, true)
+    measure_with(source, expected, true)
+}
+
+fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String, u64> {
+    let wasm = compile_configured(source, true, last_use)
         .unwrap_or_else(|err| panic!("{}", err.render("memory.panda", source)));
     let mut out = vec![];
     let metrics = execute_profiled(&wasm, &mut out).unwrap();
@@ -194,4 +198,68 @@ match read()
   Err(_) -> do print(9)",
         "9\n",
     );
+}
+
+#[test]
+fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
+    let source = "input = Array(16384, 0)
+mut next = input
+match next.set!(16383, 42)
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+match next.get(16383)
+  Ok(n) -> do print(n)
+  Err(_) -> do print(-2)";
+    let optimized = measured(source, "42\n");
+    let baseline = measure_with(source, "42\n", false);
+    assert_eq!(optimized["allocations"], 1);
+    assert_eq!(optimized["copiedBytes"], 0);
+    assert_eq!(optimized["retains"], 0);
+    assert_eq!(baseline["copiedBytes"], 131072);
+    assert_eq!(baseline["peakLiveBytes"], 2 * optimized["peakLiveBytes"]);
+    let shared = format!(
+        "{source}\nmatch input.get(16383)\n  Ok(n) -> do print(n)\n  Err(_) -> do print(-1)"
+    );
+    for enabled in [true, false] {
+        assert_eq!(
+            measure_with(&shared, "42\n0\n", enabled)["copiedBytes"],
+            131072
+        );
+    }
+}
+
+#[test]
+fn last_use_preserves_loop_inputs_and_mutable_destinations() {
+    let source = "fn edit(mut data: Array[Int])
+  fails Bounds
+  try data.set!(0, try data.get(1))
+mut data = Array(3, 9)
+for i in [1,2]
+  copy = data
+  do print(copy.length())
+match edit(mut data)
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+for n in data
+  do print(n)";
+    for enabled in [true, false] {
+        measure_with(source, "3\n3\n9\n9\n9\n", enabled);
+    }
+}
+
+#[test]
+fn last_use_preserves_a_reference_on_each_branch() {
+    let source = "fn select(flag: Bool, data: Array[Int]) -> Array[Int]
+  if flag
+    data
+  else
+    data
+original = Array(2, 9)
+for n in select(false, original)
+  do print(n)
+for n in select(true, original)
+  do print(n)";
+    let metrics = measured(source, "9\n9\n9\n9\n");
+    assert_eq!(metrics["retains"], 1);
+    assert_eq!(metrics["copiedBytes"], 0);
 }
