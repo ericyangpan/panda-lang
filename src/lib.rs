@@ -5,6 +5,7 @@ pub mod ast;
 mod check;
 mod diagnostic;
 mod effects;
+mod format;
 mod host;
 pub mod ir;
 mod lexer;

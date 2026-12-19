@@ -14,6 +14,8 @@ Usage:
   panda build [<file.panda>|<directory>] [-o <output>] [--target wasm|native]
   panda run [--profile memory [--no-last-use]] [<file.panda>|<directory>]
   panda test [--json] [<directory>]
+  panda fmt [--check] [--json] [<file.panda>|<directory>]
+  panda fix --safe [--check] [--json] [<file.panda>|<directory>]
   panda add <name> --path <relative-path> [--version <requirement>]
   panda remove <name>
   panda lock [<directory>]
@@ -44,6 +46,10 @@ pub enum Action {
         last_use: bool,
     },
     Test,
+    Edit {
+        mode: panda_lang::project::EditMode,
+        preview: bool,
+    },
 }
 
 pub struct Request {
@@ -125,6 +131,21 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         "test" => {
             json = flags.remove("--json");
             Action::Test
+        }
+        "fix" | "fmt" => {
+            use panda_lang::project::EditMode;
+            json = flags.remove("--json");
+            let mode = if command == "fmt" {
+                EditMode::Format
+            } else if flags.remove("--safe") {
+                EditMode::Safe
+            } else {
+                return Err("fix requires --safe".into());
+            };
+            Action::Edit {
+                mode,
+                preview: flags.remove("--check"),
+            }
         }
         "build" => {
             let native = match values.remove("--target").as_deref() {

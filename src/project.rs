@@ -1,4 +1,6 @@
 //! Local packages, reproducible resolution and multi-file source locations.
+mod edit;
+pub use edit::{Edit, EditMode, edit};
 mod files;
 mod link;
 mod manifest;

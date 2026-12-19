@@ -370,7 +370,15 @@ impl Project {
     }
 
     pub(super) fn lower(&self, linked: &Linked, last_use: bool) -> Result<ir::Module> {
-        let mut checked = check::lower(&linked.module)?;
+        self.validate(linked, check::lower(&linked.module)?, last_use)
+    }
+
+    pub(super) fn validate(
+        &self,
+        linked: &Linked,
+        mut checked: ir::Module,
+        last_use: bool,
+    ) -> Result<ir::Module> {
         // Methods are selected by the receiver's resolved nominal type.
         for caller in checked.functions.iter_mut().chain([&mut checked.script]) {
             let mut error = None;

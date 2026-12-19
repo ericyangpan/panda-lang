@@ -229,6 +229,20 @@ fn perform(request: Request) -> Result<bool> {
                 panda_lang::execute(&bytes, io::stdout().lock()).map_err(fail)?;
             }
         }
+        Action::Edit { mode, preview } => {
+            let edits = project::edit(&input, mode, preview)?;
+            let ok = !preview || edits.is_empty();
+            if json {
+                print_line(
+                    json!({"version":1,"ok":ok,"preview":preview,"edits":edits,"diagnostics":[]}),
+                )?;
+            } else {
+                for edit in edits {
+                    print_line(edit.file.display())?;
+                }
+            }
+            return Ok(ok);
+        }
         Action::Test => {
             let tests = Project::open(&input, policy)?.test()?;
             let passed = tests.iter().filter(|t| t.passed).count();

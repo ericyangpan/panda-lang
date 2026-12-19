@@ -152,6 +152,15 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
 }
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
+    lower_inner(module, None)
+}
+
+// Used only to check a proposed source repair. All other diagnostics,
+// including missing effect markers, are still errors.
+pub(crate) fn lower_inner(
+    module: &ast::Module,
+    mut redundant: Option<&mut Vec<Span>>,
+) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
     let mut aliases = Aliases::collect(module)?;
     let mut signatures = Signatures::new();
@@ -237,7 +246,13 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     for f in &module.functions {
         let sig = &signatures[&key(f)];
         let failures = sig.failures.map_or(&[][..], |id| &types.error_sets[id]);
-        let mut checker = Checker::new(&types, &signatures, failures, sig.effects.clone());
+        let mut checker = Checker::new(
+            &types,
+            &signatures,
+            failures,
+            sig.effects.clone(),
+            redundant.as_deref_mut(),
+        );
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
@@ -287,7 +302,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
         });
     }
     // Script permissions never flow into a named function.
-    let mut entry = Checker::new(&types, &signatures, &[], effects::console());
+    let mut entry = Checker::new(&types, &signatures, &[], effects::console(), redundant);
     let body = entry.block(&module.script)?;
     if let Some(last) = module.script.last() {
         entry.require_handled(tail(&body), last.span)?;
@@ -358,6 +373,7 @@ struct Local {
 }
 
 struct Checker<'a> {
+    redundant: Option<&'a mut Vec<Span>>,
     types: &'a Types,
     signatures: &'a Signatures,
     fails: &'a [usize],
@@ -378,8 +394,10 @@ impl<'a> Checker<'a> {
         signatures: &'a Signatures,
         fails: &'a [usize],
         effects: Effects,
+        redundant: Option<&'a mut Vec<Span>>,
     ) -> Self {
         Self {
+            redundant,
             types,
             signatures,
             fails,
@@ -903,6 +921,9 @@ impl<'a> Checker<'a> {
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
                     .with(json!({"requiredEffects":sig.effects}))
                     .suggest_marker(chain_end));
+            }
+            (false, Some(at)) if self.redundant.is_some() => {
+                self.redundant.as_mut().unwrap().push(at);
             }
             (false, Some(at)) => {
                 return Err(at.issue(

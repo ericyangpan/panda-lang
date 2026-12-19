@@ -542,3 +542,153 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
         panda(&app, &args, 2);
     }
 }
+
+#[test]
+fn formatting_is_idempotent_and_preserves_the_wasm_of_all_single_file_examples() {
+    use panda_lang::{
+        compile,
+        project::{EditMode, edit},
+    };
+    let temp = Temp::new();
+    let file = temp.0.join("program.panda");
+    for dir in ["0.1", "0.2", "0.3", "design"] {
+        for entry in fs::read_dir(Path::new("examples").join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|s| s != "panda") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            fs::write(&file, text.replace('\n', "  \r\n")).unwrap();
+            let before = compile(&text).unwrap();
+            edit(&file, EditMode::Format, false).unwrap();
+            assert_eq!(
+                before,
+                compile(&fs::read_to_string(&file).unwrap()).unwrap(),
+                "{path:?}"
+            );
+            assert!(
+                edit(&file, EditMode::Format, true).unwrap().is_empty(),
+                "{path:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dep = temp.package("dep", true);
+    let other = dep.join("src/math.panda");
+    let messy = "pub fn   value(  )->Int\n     7\n";
+    fs::write(&other, messy).unwrap();
+    edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
+    panda(&app, &["fmt", "--check"], 0);
+    let main = app.join("src/main.panda");
+    let src = "use dep . math . value\r\n# keep 🐼\r\ndo   print(   value(  ) ) # hi";
+    fs::write(&main, src).unwrap();
+    let bad = app.join("src/z.panda");
+    fs::write(&bad, "fn unfinished()").unwrap();
+    panda(&app, &["fmt"], 1);
+    assert_eq!(fs::read_to_string(&main).unwrap(), src);
+    fs::remove_file(bad).unwrap();
+    let preview = json_output(&app, &["fmt", "--json", "--check"], 1);
+    assert_eq!(preview["edits"].as_array().unwrap().len(), 1);
+    assert_eq!(fs::read_to_string(&main).unwrap(), src);
+    let output = json_output(&app, &["fmt", "--json"], 0);
+    assert_eq!(preview["edits"], output["edits"]);
+    assert_eq!(
+        fs::read_to_string(&main).unwrap(),
+        "use dep.math.value\n# keep 🐼\ndo print(value())  # hi\n"
+    );
+    assert_eq!(fs::read_to_string(&other).unwrap(), messy);
+    panda(&app, &["fmt", "--check"], 0);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"7\n");
+}
+
+#[test]
+fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
+    use sha2::{Digest, Sha256};
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    let util = app.join("src/tools.panda");
+    let one = "# 🐼\nuse tools.answer\ndo print(do answer())\ndo answer()\n";
+    let two = "fn n() -> Int\n  42\npub fn answer() -> Int\n  do   n()\n";
+    fs::write(&main, one).unwrap();
+    fs::write(&util, two).unwrap();
+    let preview = json_output(&app, &["fix", "--safe", "--check", "--json"], 1);
+    let list = preview["edits"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(
+        list[0]["sha256"],
+        format!("{:x}", Sha256::digest(one.as_bytes()))
+    );
+    let spans = list[0]["replacements"].as_array().unwrap();
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0]["startByte"], one.find("do answer").unwrap());
+    assert_eq!(spans[1]["endByte"], one.rfind("do answer").unwrap() + 3);
+    assert_eq!(fs::read_to_string(&main).unwrap(), one);
+    assert_eq!(fs::read_to_string(&util).unwrap(), two);
+    let applied = json_output(&app, &["fix", "--safe", "--json"], 0);
+    assert_eq!(applied["edits"], preview["edits"]);
+    assert_eq!(
+        fs::read_to_string(&main).unwrap(),
+        one.replace("do answer", "answer")
+    );
+    assert_eq!(
+        fs::read_to_string(util).unwrap(),
+        two.replace("do   n", "n")
+    );
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"42\n");
+    assert!(
+        panda(&app, &["fix", "--safe", "--check"], 0)
+            .stdout
+            .is_empty()
+    );
+    let file = temp.0.join("script.panda");
+    fs::write(&file, "fn f() -> Int\n  7\ndo print(do f())").unwrap();
+    panda(&temp.0, &["fix", "--safe", "script.panda"], 0);
+    assert_eq!(panda(&temp.0, &["run", "script.panda"], 0).stdout, b"7\n");
+}
+
+#[test]
+fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    let util = app.join("src/tools.panda");
+    let redundant = "fn n() -> Int\n  7\nfn m() -> Int\n  do n()";
+    fs::write(&util, redundant).unwrap();
+    for (text, code) in [
+        ("print(7)", "E0502"),
+        ("fn emit()\n  do print(7)", "E0501"),
+        ("fn set(mut n: Int)\n  n = 1\nmut x = 0\nset(x)", "E0401"),
+        ("x = 0\nx = 1", "E0401"),
+        ("fn f() -> Int\n  try (1 + 1)", "E0602"),
+        ("1 + 1", "E0601"),
+        (
+            "fn consume(take data: Buffer[Int])\n  ()\nb = Buffer(1,0)\nconsume(b)",
+            "E0805",
+        ),
+        (
+            "effects Log = Console\nfn emit()\n  uses Log\n  print(3)",
+            "E0502",
+        ),
+    ] {
+        fs::write(&main, text).unwrap();
+        let issue = json_output(&app, &["fix", "--safe", "--json"], 1);
+        assert_eq!(issue["diagnostics"][0]["code"], code, "{text}\n{issue}");
+        assert_eq!(fs::read_to_string(&main).unwrap(), text);
+        assert_eq!(fs::read_to_string(&util).unwrap(), redundant);
+    }
+    fs::write(main, "do print(42)").unwrap();
+    let dep = temp.package("dep", true);
+    let file = dep.join("src/error.panda");
+    fs::write(&file, redundant).unwrap();
+    edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
+    panda(&app, &["fix"], 2);
+    panda(&app, &["fix", "--safe"], 1);
+    assert_eq!(fs::read_to_string(file).unwrap(), redundant);
+    assert_eq!(fs::read_to_string(util).unwrap(), redundant);
+}
