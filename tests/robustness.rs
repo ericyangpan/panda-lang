@@ -94,3 +94,47 @@ fn cached_layouts_and_effects_obey_the_same_depth_limit_in_both_orders() {
         }
     }
 }
+
+fn wide_record(width: usize) -> String {
+    let fields = (0..width)
+        .map(|i| format!("  a{i}: Int\n"))
+        .collect::<String>();
+    format!("type Wide\n{fields}")
+}
+
+#[test]
+fn large_signatures_reach_the_same_limit_in_check_and_build() {
+    let params = (0..8)
+        .map(|i| format!("mut p{i}: Wide"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    for (width, suffix, expected) in [
+        (125, "\n  ()", None),
+        (126, "\n  ()", Some("scalar parameters")),
+        (125, "\n  fails Overflow\n  ()", Some("scalar results")),
+        (125, " -> Int\n  42", Some("scalar results")),
+    ] {
+        let source = format!("{}fn large({params}){suffix}", wide_record(width));
+        if let Some(message) = expected {
+            let err = panda_lang::check(&source).unwrap_err();
+            assert_eq!(err.code, Code::LIMIT);
+            assert_eq!(&source[err.span.start..err.span.end], "large");
+            assert!(err.message.contains(message));
+            assert_eq!(compile(&source).unwrap_err().code, err.code);
+        } else {
+            let wasm = compile(&source).unwrap();
+            panda_lang::execute(&wasm, std::io::sink()).unwrap();
+        }
+    }
+}
+
+#[test]
+fn oversized_function_has_a_source_location_before_wasm_validation() {
+    let mut source = format!("{}fn large(p: Wide)\n", wide_record(128));
+    for i in 1..=255 {
+        source.push_str(&format!("  x{i} = p\n"));
+    }
+    let issue = panda_lang::check(&source).unwrap_err();
+    assert_eq!(issue.code, Code::LIMIT);
+    assert_eq!(&source[issue.span.start..issue.span.end], "x255");
+}

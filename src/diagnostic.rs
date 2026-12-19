@@ -22,6 +22,7 @@ impl Code {
     pub const PURE: Self = Self("E0503", "unexpected_effect_marker");
     pub const UNHANDLED: Self = Self("E0601", "unhandled_failure");
     pub const PROPAGATION: Self = Self("E0602", "invalid_propagation");
+    pub const LIMIT: Self = Self("E0702", "target_limit");
     pub const BACKEND: Self = Self("E0701", "invalid_module");
 }
 

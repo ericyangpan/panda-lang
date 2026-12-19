@@ -22,6 +22,33 @@ struct Signature {
     span: Option<Span>,
 }
 
+impl Signature {
+    fn check_layout(&self, types: &Types, at: Span) -> Result<()> {
+        // Wasm counts scalar values after flattening records. The return list
+        // includes successful write-backs and the optional failure tag.
+        let mut inputs = 0;
+        let mut outputs = types.width(self.result);
+        for &(ty, mutable) in &self.params {
+            let width = types.width(ty);
+            inputs += width;
+            if mutable {
+                outputs += width;
+            }
+        }
+        for (kind, size) in [("parameters", inputs), ("results", outputs)] {
+            if size > 1000 {
+                return Err(at
+                    .issue(
+                        Code::LIMIT,
+                        format!("Wasm allows at most 1000 scalar {kind}, found {size}"),
+                    )
+                    .with(json!({"limit":1000,"actual":size})));
+            }
+        }
+        Ok(())
+    }
+}
+
 type Signatures = HashMap<String, Signature>;
 
 fn key(f: &ast::Function) -> String {
@@ -91,6 +118,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
             effects: aliases.expand(&f.effects)?,
             span: Some(f.name.span),
         };
+        signature.check_layout(&types, f.name.span)?;
         if let Some(previous) = signatures.insert(key(f), signature) {
             let error = f.name.span.issue(
                 Code::DUPLICATE,
@@ -225,6 +253,7 @@ struct Checker<'a> {
     fails: &'a [usize],
     effects: Effects,
     locals: Vec<Type>,
+    scalar_slots: usize,
     scopes: Vec<HashMap<String, Local>>,
     loops: Vec<Option<(Ty, Span)>>,
     active_writes: Vec<(Place, Span)>,
@@ -244,6 +273,7 @@ impl<'a> Checker<'a> {
             fails,
             effects,
             locals: vec![],
+            scalar_slots: 1, // Wasm status register
             scopes: vec![HashMap::new()],
             loops: vec![],
             active_writes: vec![],
@@ -256,6 +286,19 @@ impl<'a> Checker<'a> {
             .iter()
             .rev()
             .find_map(|scope| scope.get(&name.text).copied())
+    }
+
+    // Wasmi represents local indices with signed 16-bit registers and
+    // reserves the top index. Include lowering temporaries in this count.
+    fn reserve_slots(&mut self, count: usize, at: Span) -> Result<()> {
+        self.scalar_slots += count;
+        if self.scalar_slots > 32766 {
+            return Err(at.issue(
+                Code::LIMIT,
+                "function exceeds the Wasm host limit of 32766 scalar slots",
+            ));
+        }
+        Ok(())
     }
 
     fn declare(&mut self, name: &Name, ty: Type, mutable: bool) -> Result<usize> {
@@ -283,6 +326,7 @@ impl<'a> Checker<'a> {
             }
             self.pending.insert(slot, name.span);
         }
+        self.reserve_slots(self.types.width(ty), name.span)?;
         self.locals.push(ty);
         self.scopes.last_mut().unwrap().insert(
             name.text.clone(),
@@ -413,6 +457,7 @@ impl<'a> Checker<'a> {
                 return Err(span.issue(Code::TYPE, "variant match requires an enum or error union"));
             }
         };
+        self.reserve_slots(1, span)?; // Switch tag
         let mut missing = ids
             .iter()
             .flat_map(|&id| self.types.enums[id].variants.iter())
@@ -501,6 +546,7 @@ impl<'a> Checker<'a> {
             ast::Loop::While(test) => ir::Loop::While(Box::new(self.expect(test, Bool)?)),
             ast::Loop::For(name, source) => {
                 let array = self.expect(source, ArrayInt)?;
+                self.reserve_slots(2, span)?; // Iteration cursor and end
                 let slot = self.declare(name, Int, false)?;
                 ir::Loop::For(slot, Box::new(array))
             }
@@ -760,7 +806,10 @@ impl<'a> Checker<'a> {
                 offset: base.offset + field.offset,
                 ty: field.ty,
             }),
-            _ => Kind::Field(Box::new(receiver), field.offset),
+            _ => {
+                self.reserve_slots(self.types.width(field.ty), name.span)?;
+                Kind::Field(Box::new(receiver), field.offset)
+            }
         };
         Ok(Expr::new(Value(field.ty), kind))
     }
