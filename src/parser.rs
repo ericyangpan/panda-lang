@@ -291,6 +291,22 @@ impl<'s> Parser<'s> {
     }
 
     fn line(&mut self) -> Result<Expr> {
+        if matches!(self.peek(), Word("break" | "continue" | "fail")) {
+            return self.exit_line();
+        }
+        // Assignment is a line form. Any writable target is a local or a
+        // chain of fields, so the desugaring below never repeats a call.
+        let assignment = self.tokens[self.pos..]
+            .iter()
+            .take_while(|t| t.kind != Newline)
+            .any(|t| matches!(t.kind, Symbol("=" | "-=" | "+=" | "*=")));
+        if assignment {
+            return self.assignment();
+        }
+        self.value()
+    }
+
+    fn exit_line(&mut self) -> Result<Expr> {
         let span = self.current().span;
         if self.eat(Word("break")).is_some() {
             let value = if self.peek() == Newline {
@@ -311,127 +327,79 @@ impl<'s> Parser<'s> {
                 kind: Kind::Continue,
             });
         }
-        if self.eat(Word("fail")).is_some() {
-            let error = Box::new(self.expr(0, 0)?);
-            self.expect(Newline)?;
-            return Ok(Expr {
-                span,
-                kind: Kind::Fail(error),
-            });
-        }
-        // Assignment is a line form. Any writable target is a local or a
-        // chain of fields, so the desugaring below never repeats a call.
-        let assignment = self.tokens[self.pos..]
-            .iter()
-            .take_while(|t| t.kind != Newline)
-            .any(|t| matches!(t.kind, Symbol("=" | "-=" | "+=" | "*=")));
-        if assignment {
-            let mutable = self.eat(Word("mut")).is_some();
-            let propagate = self.eat(Word("try"));
-            let target = Box::new(self.prefix(1)?);
-            let operator = self.current();
-            let value = match operator.kind {
-                Symbol("=") if propagate.is_none() => {
-                    self.pos += 1;
-                    self.value()?
+        self.expect(Word("fail"))?;
+        let error = Box::new(self.expr(0, 0)?);
+        self.expect(Newline)?;
+        Ok(Expr {
+            span,
+            kind: Kind::Fail(error),
+        })
+    }
+
+    fn assignment(&mut self) -> Result<Expr> {
+        let mutable = self.eat(Word("mut")).is_some();
+        let propagate = self.eat(Word("try"));
+        let target = Box::new(self.prefix(1)?);
+        let operator = self.current();
+        let value = match operator.kind {
+            Symbol("=") if propagate.is_none() => {
+                self.pos += 1;
+                self.value()?
+            }
+            Symbol("-=" | "+=" | "*=") if !mutable => {
+                let Some(at) = propagate else {
+                    return Err(operator.span.error(format!(
+                        "checked update requires 'try name {} value'",
+                        match operator.kind {
+                            Symbol(s) => s,
+                            _ => unreachable!(),
+                        }
+                    )));
+                };
+                self.pos += 1;
+                let op = match operator.kind {
+                    Symbol("-=") => Op::Sub,
+                    Symbol("+=") => Op::Add,
+                    _ => Op::Mul,
+                };
+                let right = Box::new(self.expr(0, 0)?);
+                self.expect(Newline)?;
+                let operation = Expr {
+                    span: operator.span,
+                    kind: Kind::Binary {
+                        op,
+                        left: target.clone(),
+                        right,
+                    },
+                };
+                Expr {
+                    span: at,
+                    kind: Kind::Try(Box::new(operation)),
                 }
-                Symbol("-=" | "+=" | "*=") if !mutable => {
-                    let Some(at) = propagate else {
-                        return Err(operator.span.error(format!(
-                            "checked update requires 'try name {} value'",
-                            match operator.kind {
-                                Symbol(s) => s,
-                                _ => unreachable!(),
-                            }
-                        )));
-                    };
-                    self.pos += 1;
-                    let op = match operator.kind {
-                        Symbol("-=") => Op::Sub,
-                        Symbol("+=") => Op::Add,
-                        _ => Op::Mul,
-                    };
-                    let right = Box::new(self.expr(0, 0)?);
-                    self.expect(Newline)?;
-                    let operation = Expr {
-                        span: operator.span,
-                        kind: Kind::Binary {
-                            op,
-                            left: target.clone(),
-                            right,
-                        },
-                    };
-                    Expr {
-                        span: at,
-                        kind: Kind::Try(Box::new(operation)),
-                    }
-                }
-                _ => {
-                    return Err(operator
-                        .span
-                        .error("expected assignment to a local or field"));
-                }
-            };
-            return Ok(Expr {
-                span: target.span,
-                kind: Kind::Assign {
-                    mutable,
-                    target,
-                    value: Box::new(value),
-                },
-            });
-        }
-        self.value()
+            }
+            _ => {
+                return Err(operator
+                    .span
+                    .error("expected assignment to a local or field"));
+            }
+        };
+        Ok(Expr {
+            span: target.span,
+            kind: Kind::Assign {
+                mutable,
+                target,
+                value: Box::new(value),
+            },
+        })
     }
 
     // A block expression consumes its own final newline and dedent.
     fn value(&mut self) -> Result<Expr> {
         if matches!(self.peek(), Word("loop" | "while" | "for")) {
-            let span = self.current().span;
-            let control = if self.eat(Word("loop")).is_some() {
-                Loop::Forever
-            } else if self.eat(Word("while")).is_some() {
-                Loop::While(Box::new(self.expr(0, 0)?))
-            } else {
-                self.expect(Word("for"))?;
-                let name = self.name()?;
-                self.expect(Word("in"))?;
-                Loop::For(name, Box::new(self.expr(0, 0)?))
-            };
-            let body = self.suite()?;
-            let otherwise = if let Some(at) = self.eat(Word("else")) {
-                if matches!(control, Loop::Forever) {
-                    return Err(at.issue(crate::Code::CONTROL, "loop has no natural exit for else"));
-                }
-                self.suite()?
-            } else {
-                vec![]
-            };
-            return Ok(Expr {
-                span,
-                kind: Kind::Loop {
-                    control,
-                    body,
-                    otherwise,
-                },
-            });
+            return self.loop_expr();
         }
         if let Some(span) = self.eat(Word("if")) {
-            let condition = Box::new(self.expr(0, 0)?);
-            let then = self.suite()?;
-            let otherwise = if self.eat(Word("else")).is_some() {
-                self.suite()?
-            } else {
-                vec![]
-            };
-            return Ok(Expr {
-                span,
-                kind: Kind::If {
-                    condition,
-                    then,
-                    otherwise,
-                },
-            });
+            return self.if_expr(span);
         }
         if let Some(span) = self.eat(Word("match")) {
             return self.match_expr(span);
@@ -439,6 +407,55 @@ impl<'s> Parser<'s> {
         let value = self.expr(0, 0)?;
         self.expect(Newline)?;
         Ok(value)
+    }
+
+    fn loop_expr(&mut self) -> Result<Expr> {
+        let span = self.current().span;
+        let control = if self.eat(Word("loop")).is_some() {
+            Loop::Forever
+        } else if self.eat(Word("while")).is_some() {
+            Loop::While(Box::new(self.expr(0, 0)?))
+        } else {
+            self.expect(Word("for"))?;
+            let name = self.name()?;
+            self.expect(Word("in"))?;
+            Loop::For(name, Box::new(self.expr(0, 0)?))
+        };
+        let body = self.suite()?;
+        let otherwise = if let Some(at) = self.eat(Word("else")) {
+            if matches!(control, Loop::Forever) {
+                return Err(at.issue(crate::Code::CONTROL, "loop has no natural exit for else"));
+            }
+            self.suite()?
+        } else {
+            vec![]
+        };
+        Ok(Expr {
+            span,
+            kind: Kind::Loop {
+                control,
+                body,
+                otherwise,
+            },
+        })
+    }
+
+    fn if_expr(&mut self, span: Span) -> Result<Expr> {
+        let condition = Box::new(self.expr(0, 0)?);
+        let then = self.suite()?;
+        let otherwise = if self.eat(Word("else")).is_some() {
+            self.suite()?
+        } else {
+            vec![]
+        };
+        Ok(Expr {
+            span,
+            kind: Kind::If {
+                condition,
+                then,
+                otherwise,
+            },
+        })
     }
 
     fn match_expr(&mut self, span: Span) -> Result<Expr> {
@@ -633,26 +650,7 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Int(n)
             }
-            Symbol("[") => {
-                self.pos += 1;
-                let mut values = Vec::new();
-                if self.peek() != Symbol("]") {
-                    loop {
-                        let item = self.expr(0, depth)?;
-                        let Kind::Int(n) = item.kind else {
-                            return Err(item
-                                .span
-                                .issue(crate::Code::TYPE, "Array[Int] requires integer literals"));
-                        };
-                        values.push(n);
-                        if self.eat(Symbol(",")).is_none() {
-                            break;
-                        }
-                    }
-                }
-                self.expect(Symbol("]"))?;
-                Kind::Array(values)
-            }
+            Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),
             Symbol("-") => {
                 self.pos += 1;
@@ -680,32 +678,8 @@ impl<'s> Parser<'s> {
                     return Ok(inner);
                 }
             }
-            Word("do") => {
-                self.pos += 1;
-                let mut value = self.expr(5, depth)?;
-                let Kind::Call { marker, .. } = &mut value.kind else {
-                    return Err(span.error("do requires a call"));
-                };
-                if marker.replace(span).is_some() {
-                    return Err(span.error("duplicate do"));
-                }
-                return Ok(value);
-            }
-            Symbol("@") => {
-                self.pos += 1;
-                let receiver = Expr {
-                    span,
-                    kind: Kind::Name(Name {
-                        span,
-                        text: "@".into(),
-                    }),
-                };
-                if matches!(self.peek(), Word(_)) {
-                    let name = self.name()?;
-                    return self.member(receiver, name, depth);
-                }
-                return Ok(receiver);
-            }
+            Word("do") => return self.effectful(span, depth),
+            Symbol("@") => return self.receiver(span, depth),
             Word(_) => {
                 let name = self.name()?;
                 if self.peek() == Symbol("(") {
@@ -717,6 +691,55 @@ impl<'s> Parser<'s> {
             _ => return Err(span.error(format!("expected an expression, found {kind}"))),
         };
         Ok(Expr { span, kind })
+    }
+
+    fn array(&mut self, depth: usize) -> Result<Kind> {
+        self.pos += 1;
+        let mut values = Vec::new();
+        if self.peek() != Symbol("]") {
+            loop {
+                let item = self.expr(0, depth)?;
+                let Kind::Int(n) = item.kind else {
+                    return Err(item
+                        .span
+                        .issue(crate::Code::TYPE, "Array[Int] requires integer literals"));
+                };
+                values.push(n);
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
+        }
+        self.expect(Symbol("]"))?;
+        Ok(Kind::Array(values))
+    }
+
+    fn effectful(&mut self, span: Span, depth: usize) -> Result<Expr> {
+        self.pos += 1;
+        let mut value = self.expr(5, depth)?;
+        let Kind::Call { marker, .. } = &mut value.kind else {
+            return Err(span.error("do requires a call"));
+        };
+        if marker.replace(span).is_some() {
+            return Err(span.error("duplicate do"));
+        }
+        Ok(value)
+    }
+
+    fn receiver(&mut self, span: Span, depth: usize) -> Result<Expr> {
+        self.pos += 1;
+        let receiver = Expr {
+            span,
+            kind: Kind::Name(Name {
+                span,
+                text: "@".into(),
+            }),
+        };
+        if matches!(self.peek(), Word(_)) {
+            let name = self.name()?;
+            return self.member(receiver, name, depth);
+        }
+        Ok(receiver)
     }
 
     fn number(&mut self, sign: Option<Span>) -> Result<Expr> {

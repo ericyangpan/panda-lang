@@ -695,6 +695,220 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn binding(&mut self, name: &Name) -> Result<Expr> {
+        let span = name.span;
+        if let Some(&(id, tag)) = self.types.variants.get(&name.text) {
+            return Ok(Expr {
+                ty: Value(Enum(id)),
+                kind: Kind::Tag(tag),
+            });
+        }
+        let Some(local) = self.lookup(name) else {
+            if self.signatures.contains_key(name.text.as_str()) {
+                return Err(span.issue(
+                    Code::TYPE,
+                    format!("function '{}' requires parentheses", name.text),
+                ));
+            }
+            return Err(span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text)));
+        };
+        self.pending.remove(&local.slot);
+        let ty = self.locals[local.slot];
+        Ok(Expr::new(
+            Value(ty),
+            Kind::Get(Place {
+                slot: local.slot,
+                offset: 0,
+                ty,
+            }),
+        ))
+    }
+
+    fn field(&mut self, source: &ast::Expr, name: &Name) -> Result<Expr> {
+        let receiver = self.value(source)?;
+        let Value(Record(id)) = receiver.ty else {
+            return Err(name
+                .span
+                .issue(Code::TYPE, "field access requires a record"));
+        };
+        let record = &self.types.records[id];
+        let Some(field) = record.fields.iter().find(|f| f.name == name.text) else {
+            return Err(name.span.issue(
+                Code::UNKNOWN,
+                format!("unknown field '{}.{}'", record.name, name.text),
+            ));
+        };
+        let kind = match receiver.kind {
+            Kind::Get(base) => Kind::Get(Place {
+                slot: base.slot,
+                offset: base.offset + field.offset,
+                ty: field.ty,
+            }),
+            _ => Kind::Field(Box::new(receiver), field.offset),
+        };
+        Ok(Expr::new(Value(field.ty), kind))
+    }
+
+    fn assign(
+        &mut self,
+        span: Span,
+        mutable: bool,
+        target: &ast::Expr,
+        value: &ast::Expr,
+    ) -> Result<Expr> {
+        let (place, rhs) = if let ast::Kind::Name(name) = &target.kind
+            && (mutable || self.lookup(name).is_none())
+        {
+            let rhs = self.expr(value)?;
+            let Value(ty) = rhs.ty else {
+                return Err(span.issue(Code::TYPE, "binding requires a value"));
+            };
+            let slot = self.declare(name, ty, mutable)?;
+            (
+                Place {
+                    slot,
+                    offset: 0,
+                    ty,
+                },
+                rhs,
+            )
+        } else {
+            if mutable {
+                return Err(span.issue(Code::MUTATION, "mut declarations require a fresh name"));
+            }
+            let lhs = self.value(target)?;
+            let place = self.writable(&lhs, target.span)?;
+            (place, self.expect(value, place.ty)?)
+        };
+        Ok(Expr::new(Value(Unit), Kind::Set(place, Box::new(rhs))))
+    }
+
+    fn binary(&mut self, span: Span, op: Op, left: &ast::Expr, right: &ast::Expr) -> Result<Expr> {
+        let left = self.value(left)?;
+        let (operand, output) = match op {
+            Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
+            Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
+                (Int, Value(Bool))
+            }
+            Op::Add | Op::Sub | Op::Mul => (Int, Value(Outcome(0))),
+        };
+        if left.ty != Value(operand) {
+            return Err(span.issue(
+                Code::TYPE,
+                format!("expected {operand:?} operand, found {}", left.ty),
+            ));
+        }
+        let right = self.expect(right, operand)?;
+        Ok(Expr::new(
+            output,
+            Kind::Binary(op, Box::new(left), Box::new(right)),
+        ))
+    }
+
+    fn try_expr(&mut self, span: Span, inner: &ast::Expr) -> Result<Expr> {
+        let (expr, ty, set) = self.fallible(inner, span, "try")?;
+        self.propagate(span, &self.types.error_sets[set])?;
+        Ok(Expr::new(Value(ty), Kind::Try(Box::new(expr))))
+    }
+
+    fn fail(&mut self, span: Span, error: &ast::Expr) -> Result<Expr> {
+        let value = self.value(error)?;
+        match value.ty {
+            Value(Enum(id)) => self.propagate(span, &[id])?,
+            Value(Errors(set)) => self.propagate(span, &self.types.error_sets[set])?,
+            _ => {
+                return Err(error
+                    .span
+                    .issue(Code::TYPE, "fail requires an error enum value"));
+            }
+        }
+        Ok(Expr::new(Never, Kind::Fail(Box::new(value))))
+    }
+
+    fn break_expr(&mut self, span: Span, value: Option<&ast::Expr>) -> Result<Expr> {
+        let value = value.map(|v| self.value(v).map(Box::new)).transpose()?;
+        let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
+        let Some(exit) = self.loops.last_mut() else {
+            return Err(span.issue(Code::CONTROL, "break outside a loop"));
+        };
+        if let Some((previous, at)) = *exit {
+            if ty != previous {
+                return Err(span
+                    .issue(
+                        Code::TYPE,
+                        format!("incompatible break results: {previous} and {ty}"),
+                    )
+                    .note(at, "first break here"));
+            }
+        } else {
+            *exit = Some((ty, span));
+        }
+        Ok(Expr::new(Never, Kind::Break(value)))
+    }
+
+    fn if_expr(
+        &mut self,
+        span: Span,
+        condition: &ast::Expr,
+        then: &ast::Block,
+        otherwise: &ast::Block,
+    ) -> Result<Expr> {
+        let condition = Box::new(self.expect(condition, Bool)?);
+        let yes = self.block(then)?;
+        let no = self.block(otherwise)?;
+        let ty = join(span, (then, &yes), (otherwise, &no))?;
+        Ok(Expr::new(
+            ty,
+            Kind::If {
+                condition,
+                then: yes,
+                otherwise: no,
+            },
+        ))
+    }
+
+    fn match_result(
+        &mut self,
+        span: Span,
+        value: &ast::Expr,
+        binding: Option<&Name>,
+        error: Option<&Name>,
+        ok: &ast::Block,
+        err: &ast::Block,
+    ) -> Result<Expr> {
+        let (expr, success, set) = self.fallible(value, span, "match")?;
+        self.scopes.push(HashMap::new());
+        if binding.is_none() && matches!(success, Outcome(_)) {
+            return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
+        }
+        let slot = binding
+            .map(|name| self.declare(name, success, false))
+            .transpose()?;
+        let yes = self.block(ok)?;
+        self.scopes.pop();
+        self.scopes.push(HashMap::new());
+        let error_ty = match self.types.error_sets[set].as_slice() {
+            [id] => Enum(*id),
+            _ => Errors(set),
+        };
+        let error_slot = error
+            .map(|name| self.declare(name, error_ty, false))
+            .transpose()?;
+        let no = self.block(err)?;
+        self.scopes.pop();
+        let ty = join(span, (ok, &yes), (err, &no))?;
+        Ok(Expr::new(
+            ty,
+            Kind::Match {
+                error_slot,
+                value: Box::new(expr),
+                slot,
+                ok: yes,
+                err: no,
+            },
+        ))
+    }
+
     fn expr(&mut self, source: &ast::Expr) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
@@ -703,134 +917,22 @@ impl<'a> Checker<'a> {
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),
-            A::Name(name) => {
-                if let Some(&(id, tag)) = self.types.variants.get(&name.text) {
-                    return Ok(Expr {
-                        ty: Value(Enum(id)),
-                        kind: Kind::Tag(tag),
-                    });
-                }
-                let Some(local) = self.lookup(name) else {
-                    if self.signatures.contains_key(name.text.as_str()) {
-                        return Err(span.issue(
-                            Code::TYPE,
-                            format!("function '{}' requires parentheses", name.text),
-                        ));
-                    }
-                    return Err(
-                        span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text))
-                    );
-                };
-                self.pending.remove(&local.slot);
-                let ty = self.locals[local.slot];
-                (
-                    Value(ty),
-                    Kind::Get(Place {
-                        slot: local.slot,
-                        offset: 0,
-                        ty,
-                    }),
-                )
-            }
-            A::Field(source, name) => {
-                let receiver = self.value(source)?;
-                let Value(Record(id)) = receiver.ty else {
-                    return Err(name
-                        .span
-                        .issue(Code::TYPE, "field access requires a record"));
-                };
-                let record = &self.types.records[id];
-                let Some(field) = record.fields.iter().find(|f| f.name == name.text) else {
-                    return Err(name.span.issue(
-                        Code::UNKNOWN,
-                        format!("unknown field '{}.{}'", record.name, name.text),
-                    ));
-                };
-                let kind = match receiver.kind {
-                    Kind::Get(base) => Kind::Get(Place {
-                        slot: base.slot,
-                        offset: base.offset + field.offset,
-                        ty: field.ty,
-                    }),
-                    _ => Kind::Field(Box::new(receiver), field.offset),
-                };
-                (Value(field.ty), kind)
-            }
+            A::Name(name) => return self.binding(name),
+            A::Field(source, name) => return self.field(source, name),
             A::Assign {
                 mutable,
                 target,
                 value,
-            } => {
-                let (place, rhs) = if let A::Name(name) = &target.kind
-                    && (*mutable || self.lookup(name).is_none())
-                {
-                    let rhs = self.expr(value)?;
-                    let Value(ty) = rhs.ty else {
-                        return Err(span.issue(Code::TYPE, "binding requires a value"));
-                    };
-                    let slot = self.declare(name, ty, *mutable)?;
-                    (
-                        Place {
-                            slot,
-                            offset: 0,
-                            ty,
-                        },
-                        rhs,
-                    )
-                } else {
-                    if *mutable {
-                        return Err(
-                            span.issue(Code::MUTATION, "mut declarations require a fresh name")
-                        );
-                    }
-                    let lhs = self.value(target)?;
-                    let place = self.writable(&lhs, target.span)?;
-                    (place, self.expect(value, place.ty)?)
-                };
-                (Value(Unit), Kind::Set(place, Box::new(rhs)))
-            }
-            A::Binary { op, left, right } => {
-                let left = self.value(left)?;
-                let (operand, output) = match op {
-                    Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
-                    Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
-                        (Int, Value(Bool))
-                    }
-                    Op::Add | Op::Sub | Op::Mul => (Int, Value(Outcome(0))),
-                };
-                if left.ty != Value(operand) {
-                    return Err(span.issue(
-                        Code::TYPE,
-                        format!("expected {operand:?} operand, found {}", left.ty),
-                    ));
-                }
-                let right = self.expect(right, operand)?;
-                (output, Kind::Binary(*op, Box::new(left), Box::new(right)))
-            }
+            } => return self.assign(span, *mutable, target, value),
+            A::Binary { op, left, right } => return self.binary(span, *op, left, right),
             A::Call {
                 receiver,
                 marker,
                 name,
                 args,
             } => return self.call(receiver.as_deref(), name, *marker, args),
-            A::Try(inner) => {
-                let (expr, ty, set) = self.fallible(inner, span, "try")?;
-                self.propagate(span, &self.types.error_sets[set])?;
-                (Value(ty), Kind::Try(Box::new(expr)))
-            }
-            A::Fail(error) => {
-                let value = self.value(error)?;
-                match value.ty {
-                    Value(Enum(id)) => self.propagate(span, &[id])?,
-                    Value(Errors(set)) => self.propagate(span, &self.types.error_sets[set])?,
-                    _ => {
-                        return Err(error
-                            .span
-                            .issue(Code::TYPE, "fail requires an error enum value"));
-                    }
-                }
-                (Never, Kind::Fail(Box::new(value)))
-            }
+            A::Try(inner) => return self.try_expr(span, inner),
+            A::Fail(error) => return self.fail(span, error),
             A::Loop {
                 control,
                 body,
@@ -838,29 +940,7 @@ impl<'a> Checker<'a> {
             } => {
                 return self.loop_expr(span, control, body, otherwise);
             }
-            A::Break(value) => {
-                let value = value
-                    .as_ref()
-                    .map(|v| self.value(v).map(Box::new))
-                    .transpose()?;
-                let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
-                let Some(exit) = self.loops.last_mut() else {
-                    return Err(span.issue(Code::CONTROL, "break outside a loop"));
-                };
-                if let Some((previous, at)) = *exit {
-                    if ty != previous {
-                        return Err(span
-                            .issue(
-                                Code::TYPE,
-                                format!("incompatible break results: {previous} and {ty}"),
-                            )
-                            .note(at, "first break here"));
-                    }
-                } else {
-                    *exit = Some((ty, span));
-                }
-                (Never, Kind::Break(value))
-            }
+            A::Break(value) => return self.break_expr(span, value.as_deref()),
             A::Continue => {
                 if self.loops.is_empty() {
                     return Err(span.issue(Code::CONTROL, "continue outside a loop"));
@@ -871,20 +951,7 @@ impl<'a> Checker<'a> {
                 condition,
                 then,
                 otherwise,
-            } => {
-                let condition = Box::new(self.expect(condition, Bool)?);
-                let yes = self.block(then)?;
-                let no = self.block(otherwise)?;
-                let ty = join(span, (then, &yes), (otherwise, &no))?;
-                (
-                    ty,
-                    Kind::If {
-                        condition,
-                        then: yes,
-                        otherwise: no,
-                    },
-                )
-            }
+            } => return self.if_expr(span, condition, then, otherwise),
             A::Switch { value, arms } => return self.switch(value, arms, span),
             A::Match {
                 error,
@@ -892,41 +959,7 @@ impl<'a> Checker<'a> {
                 binding,
                 ok,
                 err,
-            } => {
-                let (expr, success, set) = self.fallible(value, span, "match")?;
-                self.scopes.push(HashMap::new());
-                if binding.is_none() && matches!(success, Outcome(_)) {
-                    return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
-                }
-                let slot = binding
-                    .as_ref()
-                    .map(|name| self.declare(name, success, false))
-                    .transpose()?;
-                let yes = self.block(ok)?;
-                self.scopes.pop();
-                self.scopes.push(HashMap::new());
-                let error_ty = match self.types.error_sets[set].as_slice() {
-                    [id] => Enum(*id),
-                    _ => Errors(set),
-                };
-                let error_slot = error
-                    .as_ref()
-                    .map(|name| self.declare(name, error_ty, false))
-                    .transpose()?;
-                let no = self.block(err)?;
-                self.scopes.pop();
-                let ty = join(span, (ok, &yes), (err, &no))?;
-                (
-                    ty,
-                    Kind::Match {
-                        error_slot,
-                        value: Box::new(expr),
-                        slot,
-                        ok: yes,
-                        err: no,
-                    },
-                )
-            }
+            } => return self.match_result(span, value, binding.as_ref(), error.as_ref(), ok, err),
         };
         Ok(Expr { ty, kind })
     }

@@ -49,6 +49,12 @@ pub struct Expr {
     pub kind: Kind,
 }
 
+impl Expr {
+    pub(crate) fn new(ty: Ty, kind: Kind) -> Self {
+        Self { ty, kind }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
     Print,
