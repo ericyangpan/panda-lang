@@ -86,7 +86,7 @@ panda check --locked
 
 ## Reproducible builds
 
-Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the UTF-8 module stem and source text. Each field is preceded by its byte length as a little-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
+Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the UTF-8 module stem and source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
 
 The lock excludes machine paths and timestamps. Moving a package without changing its identity, dependency graph or source bytes preserves the resolution. A change to dependency source bytes, including a line ending, changes the digest. The lock checks consistency with the selected local inputs. It does not authenticate a package author.
 

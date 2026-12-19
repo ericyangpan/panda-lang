@@ -62,6 +62,20 @@ fn lock_is_relocatable_and_checks_dependency_contents() {
 }
 
 #[test]
+fn format_one_hashes_sorted_length_prefixed_utf8_bytes() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    let lib = temp.package("numbers", true);
+    fs::write(lib.join("src/值.panda"), "# 🐼\r\n").unwrap();
+    fs::write(lib.join("src/math.panda"), "pub fn seven() -> Int\n  7\n").unwrap();
+    edit_dependency(&app, "numbers", Some(("../numbers", "*"))).unwrap();
+    let lock = fs::read_to_string(app.join("Panda.lock")).unwrap();
+    // SHA-256 of math, its source, 值 and its source, each prefixed with
+    // the UTF-8 byte count as a big-endian u64. Line endings are significant.
+    assert!(lock.contains("cc81555a066ec23753e7ab8284efb58928a6c523164fd95671807a45b3fbd962"));
+}
+
+#[test]
 fn dependencies_are_transactional_and_check_every_requirement() {
     let temp = Temp::new();
     let app = temp.package("app", false);
