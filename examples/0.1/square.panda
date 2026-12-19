@@ -1,4 +1,8 @@
 fn square(x: Int) -> Int
-  x * x
+  fails Overflow
 
-do print(square(12))
+  try (x * x)
+
+match square(12)
+  Ok(value) -> do print(value)
+  Err(_)    -> do print(-1)

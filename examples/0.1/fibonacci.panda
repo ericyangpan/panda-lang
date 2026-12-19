@@ -1,9 +1,20 @@
 fn fibonacci(n: Int) -> Int
+  fails Overflow
+
   if n < 2
     n
   else
-    fibonacci(n - 1) + fibonacci(n - 2)
+    a = try fibonacci(try (n - 1))
+    b = try fibonacci(try (n - 2))
+    try (a + b)
 
-do print(fibonacci(0))
-do print(fibonacci(1))
-do print(fibonacci(10))
+fn show(n: Int)
+  uses Console
+
+  match fibonacci(n)
+    Ok(value) -> do print(value)
+    Err(_)    -> do print(-1)
+
+do show(0)
+do show(1)
+do show(10)

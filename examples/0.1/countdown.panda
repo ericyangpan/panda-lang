@@ -1,5 +1,12 @@
-mut remaining = 3
+fn countdown()
+  fails Overflow
+  uses Console
 
-while remaining > 0
-  do print(remaining)
-  remaining -= 1
+  mut remaining = 3
+  while remaining > 0
+    do print(remaining)
+    try remaining -= 1
+
+match do countdown()
+  Ok(_)  -> ()
+  Err(_) -> do print(-1)

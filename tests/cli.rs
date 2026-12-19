@@ -122,3 +122,80 @@ fn command_line_errors_and_paths() {
     fs::rename(p.0.join("program.panda"), p.0.join("-试 例.panda")).unwrap();
     p.success(&["run", "--", "-试 例.panda"], "7\n");
 }
+
+const SQUARE: &str = include_str!("../examples/0.1/square.panda");
+const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.panda");
+const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.panda");
+
+fn both_hosts(source: &str, expected: &str) {
+    let p = Project::new(source);
+    p.success(&["check", "program.panda"], "");
+    p.success(&["run", "program.panda"], expected);
+    p.success(&["build", "program.panda", "-o", "out.wasm"], "");
+    p.node("out.wasm", expected);
+}
+
+#[test]
+fn acceptance_01_examples_and_recompilation() {
+    both_hosts(SQUARE, "144\n");
+    both_hosts(FIBONACCI, "0\n1\n55\n");
+    both_hosts(COUNTDOWN, "3\n2\n1\n");
+    both_hosts(&SQUARE.replace("12", "7"), "49\n");
+    both_hosts(&SQUARE.replace("x * x", "x + x"), "24\n");
+    both_hosts(&SQUARE.replace("12", "50000"), "2500000000\n");
+    both_hosts(&SQUARE.replace("12", "3037000499"), "9223372030926249001\n");
+    both_hosts(&SQUARE.replace("12", "3037000500"), "-1\n");
+}
+
+#[test]
+fn acceptance_01_invalid_sources_fail_before_execution() {
+    for (source, reason) in [
+        (
+            SQUARE.replace("square(12)", "square()"),
+            "expects 1 argument",
+        ),
+        (
+            SQUARE.replace("square(12)", "square(1 < 2)"),
+            "expected Int, found Bool",
+        ),
+        (
+            SQUARE.replace("do print(value)", "print(value)"),
+            "requires do",
+        ),
+        (
+            SQUARE.replace("try (x * x)", "do print(x)\n  try (x * x)"),
+            "uses Console",
+        ),
+        (
+            SQUARE.replace("match square", "match do square"),
+            "pure call",
+        ),
+        (
+            COUNTDOWN.replace("mut remaining", "remaining"),
+            "immutable binding declared here",
+        ),
+        (
+            FIBONACCI.replace("    n\n", "    n < 1\n"),
+            "incompatible branch results",
+        ),
+        (SQUARE.replace("  fails Overflow\n", ""), "fails Overflow"),
+        (SQUARE.replace("try (x * x)", "x * x"), "unhandled"),
+        (
+            SQUARE.replace("  Err(_)    -> do print(-1)", ""),
+            "missing Err",
+        ),
+    ] {
+        let p = Project::new(&format!("do print(999)\n{source}"));
+        for cmd in ["check", "build", "run"] {
+            let result = p.panda(&[cmd, "program.panda"]);
+            assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
+            assert!(result.stdout.is_empty(), "{result:?}");
+            let error = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                error.starts_with("program.panda:") && error.contains(reason),
+                "{error}"
+            );
+        }
+        assert!(!p.0.join("program.wasm").exists());
+    }
+}
