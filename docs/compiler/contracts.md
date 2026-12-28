@@ -65,7 +65,7 @@ fn square(n: Int) -> Result[Int, Overflow]
 
 saved = square(3037000500)
 match saved
-  Ok(n)  -> do print(n)
+  Ok(n) -> do print(n)
   Err(_) -> do print(-1)
 ```
 

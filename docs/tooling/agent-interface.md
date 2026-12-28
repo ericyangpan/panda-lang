@@ -112,7 +112,7 @@ A successful query or diff sets `ok` to true. `checked` reports whether the curr
 
 ## Formatting and safe repairs
 
-`panda fmt` normalizes spacing, two-space nesting, blank lines and LF endings. It preserves comments and checks that the token sequence, significant newlines and indentation boundaries stay identical. It parses all selected files before writing. A project edit affects only the root package.
+`panda fmt` normalizes spacing, two-space nesting, blank lines and LF endings as defined in the [Panda style guide](../language/style.md). It preserves comments and checks that the token sequence, significant newlines and indentation boundaries stay identical. It parses all selected files before writing. A project edit affects only the root package.
 
 `panda fix --safe` removes redundant `do` markers on calls the checker proves pure. The repair pass tolerates this one diagnostic, checks the resulting program in strict mode and compares both generated Wasm binaries. Any other error prevents installation of the edit set. The command does not add `mut`, `take`, `do`, `uses` or `fails`, widen aliases, discard failures or select a recovery policy.
 

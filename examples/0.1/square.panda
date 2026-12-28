@@ -5,4 +5,4 @@ fn square(x: Int) -> Int
 
 match square(12)
   Ok(value) -> do print(value)
-  Err(_)    -> do print(-1)
+  Err(_) -> do print(-1)

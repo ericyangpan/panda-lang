@@ -1,5 +1,6 @@
 fn show(values: View[Int])
   uses Console
+
   for n in values
     do print(n)
 

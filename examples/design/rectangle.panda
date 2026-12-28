@@ -30,5 +30,5 @@ fn show_areas()
   do print(try scaled.area())
 
 match do show_areas()
-  Ok(_)  -> ()
+  Ok(_) -> ()
   Err(_) -> do print(-1)

@@ -40,7 +40,7 @@ mut alice = Account(1000, false)
 mut bob = Account(500, true)
 
 match transfer(mut alice, mut bob, 100)
-  Ok(_)  -> do print(1)
+  Ok(_) -> do print(1)
   Err(_) -> do print(0)
 
 do print(alice.balance)

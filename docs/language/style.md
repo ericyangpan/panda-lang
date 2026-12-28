@@ -1,0 +1,75 @@
+# Panda style guide
+
+**Accepted style for Panda 0.4.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. Authors choose names and organize declarations using the conventions in this guide.
+
+[Countdown](../../examples/0.1/countdown.panda) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
+
+```panda
+fn countdown()
+  fails Overflow
+  uses Console
+
+  mut remaining = 3
+  while remaining > 0
+    do print(remaining)
+    try remaining -= 1
+
+match do countdown()
+  Ok(_) -> ()
+  Err(_) -> do print(-1)
+```
+
+## Syntax rules
+
+- Write UTF-8 source in `.panda` files. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
+- Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
+- Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
+- Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
+- Always include call parentheses. Compare the field `rect.width` with the method `rect.area()`. Write `mut` and `take` on both parameters and corresponding arguments. Use `do` for an effectful call and `try do` to propagate its failure.
+
+See [function contracts](../compiler/contracts.md) and [ownership](../compiler/ownership.md) for the checks behind these forms.
+
+## Standard layout
+
+Indent **two spaces per level**. The parser accepts other consistent widths. Use LF, end a nonempty file with a newline and remove trailing whitespace. Leave at most one blank line between groups and none at file boundaries.
+
+| Position | Layout | Examples |
+| --- | --- | --- |
+| Comma or type colon | One space after, none before | `fn add(x: Int, y: Int) -> Int` |
+| Assignment, binary operator or arrow | One space on either side, with no column padding | `n = try (x + y)`, `Err(_) -> -1` |
+| Unary minus | Attach to the operand | `x - -1` |
+| Call, grouping or brackets | No padding inside delimiters. Attach call and type arguments to the name | `show(n)`, `try (x * x)`, `Array[Int]`, `[1, 2]` |
+| Member, receiver or range | Keep adjacent parts together | `@width`, `data.view(1..3)`, `use math.square` |
+| End-of-line comment | Two spaces before the comment | `limit = 3  # retries` |
+
+## Naming conventions
+
+Names are case-sensitive and support Unicode. A name starts with an underscore or a Unicode identifier start character. Digits can follow. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
+
+| Kind | Convention | Examples |
+| --- | --- | --- |
+| Package and module | `snake_case` | `sensor_tools`, `src/raw_data.panda` |
+| Type, enum variant and effect alias | `UpperCamelCase` | `ReadingError`, `NegativeReading`, `Report` |
+| Function, method, field, parameter and local | `snake_case` | `first_positive`, `after_debit`, `raw_value` |
+| Predicate | A question ending in `?` | `rect.square?()` |
+| Method with a writable receiver | A verb ending in `!` | `rect.scale!(2)` |
+| Test entry | `test_` followed by the behavior | `test_rollback` |
+
+The suffixes affect the function contract. A predicate must return `Bool` on success. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
+
+## Organization conventions
+
+- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place executable script lines last. In a project only the root package's `src/main.panda` can contain a script.
+- Leave one blank line between top-level declarations, between methods and after the last contract clause. With no clauses, begin the body directly below the signature. Omit `-> Unit` when the success type is `Unit`.
+- Keep short arms on one line. Use an indented block for several steps or a nested `match`. For a long expression, name an intermediate value or extract a helper. Preserve evaluation order and each `try` boundary.
+- Start comment text with a space after `#`. Indent a standalone comment with the code it describes. Explain a constraint or unit that the names alone cannot express.
+
+## Checking a file or project
+
+```sh
+panda fmt --check examples/0.1/countdown.panda
+panda fmt --check examples/0.4/report
+panda check examples/0.4/report --locked
+```
+
+`panda fmt --check` reports pending edits without writing. Omit `--check` to apply them. The [formatter](../tooling/agent-interface.md#formatting-and-safe-repairs) preserves significant line breaks and single blank lines between groups. It does not introduce missing section breaks, rename symbols, reorder declarations or wrap lines. Run `panda check` separately to verify the program.

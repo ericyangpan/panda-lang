@@ -12,7 +12,7 @@ fn square(x: Int) -> Int
 
 match square(12)
   Ok(value) -> do print(value)
-  Err(_)    -> do print(-1)
+  Err(_) -> do print(-1)
 ```
 
 The program prints `144`. Multiplication is pure, but the square of a signed 64-bit integer can overflow. `try` propagates that failure. The caller chooses how to handle it. `do` marks the console interaction.
@@ -90,7 +90,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 The [roadmap](docs/roadmap.md) lists compiler capabilities and open language design areas. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
-- [Core and simplifications](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
+- [Panda style guide](docs/language/style.md) · [Core and simplifications](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
 - [Basic types](docs/language/types.md) · [Numeric conversions](docs/language/numeric-conversions.md) · [Arithmetic](docs/language/arithmetic.md)
 - [Type identity](docs/language/type-identity.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
 - [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)

@@ -608,14 +608,13 @@ fn formatting_is_idempotent_and_preserves_the_wasm_of_all_single_file_examples()
                 continue;
             }
             let text = fs::read_to_string(&path).unwrap();
-            fs::write(&file, text.replace('\n', "  \r\n")).unwrap();
-            let before = compile(&text).unwrap();
+            let unformatted = text.replace('\n', "  \r\n");
+            fs::write(&file, &unformatted).unwrap();
+            let before = compile(&unformatted).unwrap();
             edit(&file, EditMode::Format, false).unwrap();
-            assert_eq!(
-                before,
-                compile(&fs::read_to_string(&file).unwrap()).unwrap(),
-                "{path:?}"
-            );
+            let formatted = fs::read_to_string(&file).unwrap();
+            assert_eq!(formatted, text, "run panda fmt {}", path.display());
+            assert_eq!(before, compile(&formatted).unwrap(), "{path:?}");
             assert!(
                 edit(&file, EditMode::Format, true).unwrap().is_empty(),
                 "{path:?}"

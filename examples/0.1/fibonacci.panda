@@ -13,7 +13,7 @@ fn show(n: Int)
 
   match fibonacci(n)
     Ok(value) -> do print(value)
-    Err(_)    -> do print(-1)
+    Err(_) -> do print(-1)
 
 do show(0)
 do show(1)

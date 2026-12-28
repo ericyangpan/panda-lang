@@ -217,7 +217,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
         (SQUARE.replace("  fails Overflow\n", ""), "fails Overflow"),
         (SQUARE.replace("try (x * x)", "x * x"), "unhandled"),
         (
-            SQUARE.replace("  Err(_)    -> do print(-1)", ""),
+            SQUARE.replace("  Err(_) -> do print(-1)", ""),
             "missing Err",
         ),
     ] {

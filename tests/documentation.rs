@@ -12,10 +12,13 @@ fn snippets<'a>(doc: &'a str, language: &'a str) -> impl Iterator<Item = &'a str
 }
 
 #[test]
-fn quick_start_and_contract_examples_match_their_programs() {
+fn guide_examples_match_their_programs() {
     let readme = include_str!("../README.md");
     let intro = snippets(readme, "panda").next().unwrap();
     assert_eq!(intro, include_str!("../examples/0.1/square.panda"));
+    let style = include_str!("../docs/language/style.md");
+    let countdown = snippets(style, "panda").next().unwrap();
+    assert_eq!(countdown, include_str!("../examples/0.1/countdown.panda"));
     let contracts = include_str!("../docs/compiler/contracts.md");
     let mut examples = snippets(contracts, "panda");
     let transfer = examples.next().unwrap();

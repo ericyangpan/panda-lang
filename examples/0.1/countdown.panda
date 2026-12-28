@@ -8,5 +8,5 @@ fn countdown()
     try remaining -= 1
 
 match do countdown()
-  Ok(_)  -> ()
+  Ok(_) -> ()
   Err(_) -> do print(-1)
