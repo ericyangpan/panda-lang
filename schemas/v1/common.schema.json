@@ -151,14 +151,34 @@
     },
     "test": {
       "type": "object",
-      "required": ["name", "passed"],
+      "required": ["name", "passed", "kind", "status", "assertions", "location"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "passed": {"type": "boolean"},
-        "error": {"type": "string"}
+        "kind": {"const": "unit"},
+        "status": {"enum": ["passed", "assertionFailed", "unchecked", "trap"]},
+        "assertions": {"type": "integer", "minimum": 0},
+        "location": {"$ref": "#/$defs/location"},
+        "failureLocation": {"$ref": "#/$defs/location"},
+        "expression": {"type": "string", "minLength": 1},
+        "error": {"type": "string", "minLength": 1}
       },
-      "if": {"required": ["error"]},
-      "then": {"properties": {"passed": {"const": false}}}
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "passed"}}},
+          "then": {"properties": {"passed": {"const": true}, "assertions": {"minimum": 1}}, "not": {"required": ["error"]}},
+          "else": {"properties": {"passed": {"const": false}}, "required": ["error"]}
+        },
+        {
+          "if": {"properties": {"status": {"const": "assertionFailed"}}},
+          "then": {"required": ["failureLocation", "expression"], "properties": {"assertions": {"minimum": 1}}},
+          "else": {"not": {"anyOf": [{"required": ["failureLocation"]}, {"required": ["expression"]}]}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "unchecked"}}},
+          "then": {"properties": {"assertions": {"const": 0}}}
+        }
+      ]
     },
     "passedTests": {
       "type": "array",

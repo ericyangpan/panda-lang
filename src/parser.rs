@@ -487,13 +487,17 @@ impl<'s> Parser<'s> {
                 .error("only a method may declare a mutable receiver with !"));
         }
         self.parameters(&mut params, false)?;
+        let mut result_span = None;
         let result = if name.text.ends_with('?') {
             if let Some(span) = self.eat(Symbol("->")) {
                 return Err(span.error("a predicate already declares Bool with '?'"));
             }
             Type::Bool
         } else if self.eat(Symbol("->")).is_some() {
-            self.ty()?
+            let at = self.current().span;
+            let ty = self.ty()?;
+            result_span = Some(at.through(self.tokens[self.pos - 1].span));
+            ty
         } else {
             Type::Unit
         };
@@ -504,6 +508,7 @@ impl<'s> Parser<'s> {
                 name,
                 params,
                 result,
+                result_span,
                 fails: vec![],
                 effects: vec![],
                 body,
@@ -532,6 +537,7 @@ impl<'s> Parser<'s> {
             name,
             params,
             result,
+            result_span,
             fails,
             effects,
             body,
@@ -1027,6 +1033,7 @@ impl<'s> Parser<'s> {
         let end = self.expect(Symbol(")"))?.end;
         Ok(Kind::Call {
             receiver,
+            end,
             chain_end: (self.peek() == Symbol(".")).then_some(end),
             name,
             marker: None,

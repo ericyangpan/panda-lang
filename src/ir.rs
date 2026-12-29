@@ -74,6 +74,7 @@ pub enum Host {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
+    Assert,
     Host(Host),
     TextCompare { exact: bool },
     Constructor,

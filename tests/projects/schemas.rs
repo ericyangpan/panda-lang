@@ -342,7 +342,7 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     let mut blocked = verify("fn main()\n  uses Console\n\n  do   print(unknown)\n");
     let check_error = blocked["diagnostics"][0].clone();
     assert_eq!(check_error["code"], "E0201");
-    let mut executed = verify("fn test_result() -> Bool\n  false\n");
+    let mut executed = verify("fn test_result()\n  assert(false)\n");
     assert_eq!(executed["stages"]["check"]["status"], "passed");
     executed["diagnostics"] = json!([check_error]);
     assert!(!schema.is_valid(&executed));

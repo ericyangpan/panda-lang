@@ -23,14 +23,14 @@ fn main()
         do print("正常")
     Err(_) -> do print("输入错误")
 
-fn test_detects_error() -> Bool
-  has_error?("ERROR")
+fn test_detects_error()
+  assert(has_error?("ERROR"))
 
-fn test_accepts_info() -> Bool
+fn test_accepts_info()
   if has_error?("INFO")
-    false
+    assert(false)
   else
-    true
+    assert(true)
 ```
 
 ## Text and console operations

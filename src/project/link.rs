@@ -40,7 +40,7 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     let mut declare = |name: &Name, variants: &[Name], kind| -> Result<()> {
         if matches!(
             name.text.as_str(),
-            "print" | "read_stdin" | "Clock" | "Network" | "pub" | "use"
+            "print" | "read_stdin" | "assert" | "Clock" | "Network" | "pub" | "use"
         ) || crate::records::builtin_error(&name.text)
         {
             return Err(name.span.issue(

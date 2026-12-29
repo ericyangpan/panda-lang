@@ -88,12 +88,24 @@ pub struct Function {
     pub name: Name,
     pub params: Vec<Parameter>,
     pub result: Type,
+    pub result_span: Option<Span>,
     pub fails: Vec<Name>,
     pub effects: Vec<Name>,
     pub body: Block,
 }
 
 impl Function {
+    pub(crate) fn test_entry(&self) -> bool {
+        self.owner.is_none()
+            && self
+                .name
+                .text
+                .rsplit('.')
+                .next()
+                .unwrap()
+                .starts_with("test_")
+    }
+
     pub(crate) fn type_method(&self) -> bool {
         self.owner.is_some() && !self.params.first().is_some_and(|p| p.name.text == "@")
     }
@@ -145,6 +157,8 @@ pub enum Kind {
     Call {
         receiver: Option<Box<Expr>>,
         marker: Option<Span>,
+        /// Offset immediately after the closing parenthesis.
+        end: usize,
         /// End of the call when followed by a member access. Inserting a
         /// marker here requires parentheses around just this call.
         chain_end: Option<usize>,

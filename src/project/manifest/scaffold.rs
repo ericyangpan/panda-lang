@@ -16,15 +16,15 @@ const MATH: &str = "pub fn square(_ n: Int) -> Int
 
   try (n * n)
 
-fn test_square() -> Bool
+fn test_square()
   match square(12)
-    Ok(value) -> value == 144
-    Err(_) -> false
+    Ok(value) -> assert(value == 144)
+    Err(_) -> assert(false)
 
-fn test_overflow() -> Bool
+fn test_overflow()
   match square(Int.max)
-    Ok(_) -> false
-    Err(_) -> true
+    Ok(_) -> assert(false)
+    Err(_) -> assert(true)
 ";
 
 const MAIN: &str = "use math.square

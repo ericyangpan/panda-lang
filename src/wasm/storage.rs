@@ -106,6 +106,7 @@ pub(crate) const COUNTERS: &[&str] = &[
 pub(super) struct Storage {
     pub base: u32,
     pub imports: u32,
+    pub test_assert: Option<u32>,
     pub profile: bool,
 }
 

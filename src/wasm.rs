@@ -130,9 +130,17 @@ fn module(
     if program.hosts.contains(&Host::PrintText) || program.hosts.contains(&Host::ReadStdin) {
         exports.export("memory", ExportKind::Memory, 0);
     }
+    let test_assert = (!tests.is_empty()).then(|| {
+        let import = imports.len();
+        let index = types.len();
+        types.ty().function([I32, I64, I64], []);
+        imports.import("panda.test", "assert", EntityType::Function(index));
+        import
+    });
     let first_user = imports.len() + ARITHMETIC.len() as u32;
     let after_functions = first_user + program.functions.len() as u32;
     let storage = Storage {
+        test_assert,
         base: after_functions,
         imports: imports.len(),
         profile,

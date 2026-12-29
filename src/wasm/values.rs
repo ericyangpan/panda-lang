@@ -128,6 +128,18 @@ impl Body<'_> {
         }
         self.pending.truncate(saved);
         let conditional = match target {
+            Target::Assert => {
+                if let Some(id) = self.storage.test_assert {
+                    self.w
+                        .i64_const(span.start as i64)
+                        .i64_const(span.end as i64)
+                        .call(id);
+                } else {
+                    // No test host, counters or source offsets in production.
+                    self.w.i32_eqz().if_(BlockType::Empty).unreachable().end();
+                }
+                return;
+            }
             Target::Constructor => return,
             Target::Host(host) => {
                 self.host_call(host);

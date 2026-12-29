@@ -668,7 +668,7 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
     let dep = temp.package("lib", true);
     fs::write(
         dep.join("src/test.pnd"),
-        "fn test_unrelated() -> Bool\n  false",
+        "fn test_unrelated()\n  assert(false)",
     )
     .unwrap();
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
@@ -684,24 +684,33 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
     let main = app.join("src/main.pnd");
     fs::write(
         &main,
-        "fn main()\n  uses Console\n\n  do print(777)\nfn test_wrong() -> Bool\n  false",
+        "fn main()\n  uses Console\n\n  do print(777)\nfn test_wrong()\n  assert(false)",
     )
     .unwrap();
     let fail = json_output(&app, &["test", "--json"], 1);
     assert_eq!(fail["ok"], false);
+    let failed = &fail["tests"][0];
+    assert_eq!(failed["name"], "app.test_wrong");
+    assert_eq!(failed["passed"], false);
+    assert_eq!(failed["status"], "assertionFailed");
+    assert_eq!(failed["assertions"], 1);
     assert_eq!(
-        fail["tests"][0],
-        json!({"name":"app.test_wrong","passed":false})
+        failed["failureLocation"]["startByte"],
+        fs::read_to_string(&main).unwrap().find("assert").unwrap()
     );
     let text = String::from_utf8(panda(&app, &["test"], 1).stdout).unwrap();
     assert_eq!(
         text,
-        "FAILED app.test_wrong\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n"
+        format!(
+            "FAILED app.test_wrong\n  assertion failed at {}:6:3\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n",
+            Path::new(".").join("src/main.pnd").display()
+        )
     );
     for invalid in [
-        "fn test_f(_ x: Int) -> Bool\n  true",
-        "fn test_f() -> Bool\n  uses Console\n  do print(7)\n  true",
-        "fn test_f() -> Bool\n  fails Overflow\n  true",
+        "fn test_f(_ x: Int)\n  assert(true)",
+        "fn test_f() -> Bool\n  true",
+        "fn test_f()\n  uses Console\n  do print(7)\n  assert(true)",
+        "fn test_f()\n  fails Overflow\n  assert(true)",
         "fn test_f() -> Int\n  7",
     ] {
         fs::write(&main, invalid).unwrap();

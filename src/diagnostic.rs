@@ -26,6 +26,7 @@ diagnostic_codes! {
     PRIVATE => ("E0203", "private_declaration"),
     IMPORT => ("E0204", "invalid_import"),
     ENTRY => ("E0205", "invalid_entry"),
+    TEST_ONLY => ("E0206", "test_only_call"),
     TYPE => ("E0301", "type_mismatch"),
     ARITY => ("E0302", "argument_count"),
     CONTROL => ("E0303", "invalid_control_flow"),

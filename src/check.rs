@@ -1,5 +1,6 @@
 mod closure;
 mod construct;
+mod test_access;
 
 use crate::{
     Code,
@@ -222,6 +223,20 @@ fn lower_inner(
     let mut aliases = Aliases::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
+        "assert".into(),
+        Signature {
+            target: Target::Assert,
+            params: vec![(Bool, Access::Value)],
+            result: Unit,
+            success: Unit,
+            failures: None,
+            effects: Effects::new(),
+            span: None,
+            labels: vec![None],
+            param_spans: vec![],
+        },
+    );
+    signatures.insert(
         "print".into(),
         Signature {
             target: Target::Host(Host::PrintInt),
@@ -394,6 +409,7 @@ fn lower_inner(
         return Err(e);
     }
     functions.extend(lifted.functions);
+    test_access::check(module, &mut functions)?;
     let mut entry_errors = BTreeMap::new();
     if let Some(entry) = module.entry
         && let Some(set) = signatures[&key(&module.functions[entry])].failures
@@ -1715,10 +1731,24 @@ impl<'a> Checker<'a> {
             A::Call {
                 receiver,
                 marker,
+                end,
                 chain_end,
                 name,
                 args,
-            } => return self.call(span, receiver.as_deref(), name, *marker, *chain_end, args),
+            } => {
+                let mut call =
+                    self.call(span, receiver.as_deref(), name, *marker, *chain_end, args)?;
+                if matches!(
+                    call.kind,
+                    Kind::Call {
+                        target: Target::Assert,
+                        ..
+                    }
+                ) {
+                    call.span.end = *end;
+                }
+                return Ok(call);
+            }
             A::Discard(inner) => return self.discard(span, inner),
             A::Take(inner) => return self.take(span, inner),
             A::Try(inner) => return self.try_expr(span, inner),

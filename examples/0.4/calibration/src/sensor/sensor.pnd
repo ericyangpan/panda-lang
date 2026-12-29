@@ -8,18 +8,18 @@ pub fn calibrate(raw: Int) -> Int
     fail Negative
   try (raw + 1)
 
-fn test_boundary() -> Bool
+fn test_boundary()
   match calibrate(raw: Int.max)
-    Ok(_) -> false
+    Ok(_) -> assert(false)
     Err(error) ->
       match error
-        Overflow -> true
-        Negative -> false
+        Overflow -> assert(true)
+        Negative -> assert(false)
 
-fn test_negative() -> Bool
+fn test_negative()
   match calibrate(raw: -1)
-    Ok(_) -> false
+    Ok(_) -> assert(false)
     Err(error) ->
       match error
-        Negative -> true
-        Overflow -> false
+        Negative -> assert(true)
+        Overflow -> assert(false)

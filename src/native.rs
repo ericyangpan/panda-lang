@@ -169,6 +169,7 @@ impl<'a> Body<'a> {
             .collect::<Vec<_>>()
             .join(",");
         let index = match target {
+            Target::Assert => return format!("assert!({args})"),
             Target::Host(Host::PrintInt) => return format!("print({args})"),
             Target::Host(Host::ReadStdin) => {
                 return format!(

@@ -102,6 +102,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | --- | --- |
 | `E0203`, `E0204` | A private declaration or invalid import |
 | `E0205` · `invalid_entry` | Missing or invalid `main` or executable statements outside functions |
+| `E0206` · `test_only_call` | An assertion is reachable outside the test graph |
 | `E0301`, `E0302` | Expected and actual types or arity, with parameter origins when available |
 | `E0304` | Missing cases for an incomplete variant match |
 | `E0305` | Actual type of an unused expression and options for explicit consumption |
@@ -112,7 +113,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |
 | `E0601`, `E0602` | Failure types, whether propagation is covered, missing failure declarations and review options |
 | `E0801` through `E0805` | [Ownership diagnostics](../compiler/ownership.md#acceptance) with previous moves, view uses or possible writes |
-| `E1001` · `invalid_test_signature` | A root test declaration violates the [test entry requirements](../compiler/projects.md#tests-and-documentation). The primary range selects its name. |
+| `E1001` · `invalid_test_signature` | A root test declaration violates the [test entry requirements](../compiler/projects.md#tests-and-documentation). The primary range selects an incompatible result type, parameter or declaration name. |
 | `E1002` · `test_setup_error` | The runner could not prepare the Wasm module, instance or test export. The primary location is the project root at byte zero. |
 
 `test` and `verify` use the same test diagnostics. A signature or setup error omits `tests` from `test --json` and leaves it empty in [`verify --json`](verification.md#aggregate-verification). Individual test failures appear in the result array.

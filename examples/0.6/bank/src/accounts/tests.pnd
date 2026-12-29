@@ -1,0 +1,17 @@
+fn test_credit_changes_only_the_receiving_value()
+  mut account = Account.open(owner: "Ada")
+  let original = account
+  match account.credit!(amount: 20)
+    Ok(_) ->
+      assert(original.current() == 0)
+      assert(account.current() == 20)
+    Err(_) -> assert(false)
+
+fn test_negative_credit_preserves_balance()
+  mut account = Account.open(owner: "Ada")
+  match account.credit!(amount: -1)
+    Ok(_) -> assert(false)
+    Err(reason) ->
+      match reason
+        NonPositive -> assert(account.current() == 0)
+        Overflow -> assert(false)

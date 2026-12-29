@@ -169,7 +169,7 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     let dep = temp.package("lib", true);
     fs::write(
         dep.join("src/math/square.pnd"),
-        "fn test_bad() -> Bool\n    false",
+        "fn test_bad()\n    assert(false)",
     )
     .unwrap();
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
@@ -181,13 +181,13 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     }
     assert_eq!(
         success["tests"],
-        json_output(&app, &["test", "--locked", "--json"], 0)["tests"]
+        json_output(&temp.0, &["test", "demo", "--locked", "--json"], 0)["tests"]
     );
     let lock = app.join("Panda.lock");
     let locked = fs::read(&lock).unwrap();
     fs::write(
         dep.join("src/math/square.pnd"),
-        "fn test_bad() -> Bool\n  true\n",
+        "fn test_bad()\n  assert(true)\n",
     )
     .unwrap();
     for missing in [false, true] {
@@ -227,7 +227,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
     let messy =
-        "# 🐼\nfn main()\n  uses Console\n\n  do   print(777)\nfn test_result() -> Bool\n  false\n";
+        "# 🐼\nfn main()\n  uses Console\n\n  do   print(777)\nfn test_result()\n  assert(false)\n";
     fs::write(&main, messy).unwrap();
     let lint = json_output(&app, &["lint", "--json"], 1);
     let report = json_output(&app, &["verify", "--json"], 1);
@@ -465,4 +465,84 @@ fn naming_requires_a_stem_even_with_an_allowed_suffix() {
     let report = json_output(&temp.0, &["lint", "example.pnd", "--json"], 1);
     assert_eq!(report["diagnostics"][0]["code"], "E0901");
     assert_eq!(report["diagnostics"][0]["name"], "_?");
+}
+
+#[test]
+fn assertion_outcomes_are_per_case_and_cannot_be_caught_as_failures() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    let helper = app.join("src/helper.pnd");
+    let code = "# 🐼\nfn checked(_ n: Int)\n  fails Overflow\n  assert(n == 7)\n  fail Overflow\n";
+    fs::write(&helper, code).unwrap();
+    fs::write(&main,"fn test_false()\n  assert(true)\n  match checked(5)\n    Ok(_) -> assert(true)\n    Err(_) -> assert(true)\n\nfn test_unchecked()\n  if false\n    assert(true)\n\nfn recurse() => recurse()\n\nfn test_trap()\n  assert(true)\n  recurse()\n\nfn test_helper()\n  match checked(7)\n    Ok(_) -> ()\n    Err(_) -> ()\n\nfn test_after()\n  assert(true)\n  assert(true)\n\nfn main()\n  uses Console\n\n  do print(123)\n").unwrap();
+    let report = json_output(&app, &["test", "--json"], 1);
+    let tests = report["tests"].as_array().unwrap();
+    assert!(report["diagnostics"].as_array().unwrap().is_empty());
+    for (i, (status, count)) in [
+        ("assertionFailed", 2),
+        ("unchecked", 0),
+        ("trap", 1),
+        ("passed", 1),
+        ("passed", 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(tests[i]["status"], status, "{report}");
+        assert_eq!(tests[i]["assertions"], count);
+        assert_eq!(tests[i]["passed"], status == "passed");
+    }
+    let failure = &tests[0]["failureLocation"];
+    assert!(failure["file"].as_str().unwrap().ends_with("helper.pnd"));
+    let start = failure["startByte"].as_u64().unwrap() as usize;
+    let end = failure["endByte"].as_u64().unwrap() as usize;
+    assert_eq!(&code[start..end], "assert(n == 7)");
+    assert_eq!(tests[0]["expression"], &code[start..end]);
+    assert_eq!(
+        json_output(&app, &["verify", "--json"], 1)["tests"],
+        report["tests"]
+    );
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"123\n");
+    panda(&app, &["build", "--locked"], 0);
+    let bytes = fs::read(app.join("target/wasm/demo.wasm")).unwrap();
+    assert!(
+        !bytes
+            .windows(b"panda.test".len())
+            .any(|w| w == b"panda.test")
+    );
+}
+
+#[test]
+fn production_paths_cannot_invoke_test_only_helpers_or_assertions() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    for source in [
+        "fn main() => assert(true)\n",
+        "fn helper() => assert(true)\nfn test_ok() => helper()\nfn main() => helper()\n",
+        "fn helper() => assert(true)\nfn wrapper() => helper()\nfn test_ok() => wrapper()\npub fn api() => wrapper()\n",
+        "fn test_ok() => assert(true)\nfn main() => test_ok()\n",
+        "fn main()\n  let run = fn() => assert(true)\n  run()\n",
+    ] {
+        fs::write(&main, source).unwrap();
+        let check = json_output(&app, &["check", "--json"], 1);
+        assert_eq!(check["diagnostics"][0]["code"], "E0206", "{source}");
+        let report = json_output(&app, &["verify", "--json"], 1);
+        assert_eq!(report["stages"]["test"]["status"], "blocked");
+        assert_eq!(report["tests"], json!([]));
+        panda(&app, &["build"], 1);
+    }
+    let legacy = "# 🐼\nfn test_ok() -> Bool\n  if true\n    true\n  else\n    false\n";
+    fs::write(&main, legacy).unwrap();
+    let error = json_output(&app, &["test", "--json"], 1)["diagnostics"][0].clone();
+    assert_eq!(error["code"], "E1001");
+    assert_eq!(error["primary"]["startByte"], legacy.find("Bool").unwrap());
+    assert_eq!(
+        error["primary"]["endByte"],
+        legacy.find("Bool").unwrap() + 4
+    );
+    assert!(error.get("suggestions").is_none());
+    panda(&app, &["fix"], 0);
+    assert_eq!(fs::read_to_string(main).unwrap(), legacy);
 }

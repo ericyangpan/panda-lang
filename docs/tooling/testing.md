@@ -6,9 +6,18 @@
 
 ## Test entry contract
 
-**Design target.** Every test entry returns `Unit`, written by omitting the result type. A case passes only when it completes normally and at least one assertion ran, directly or in a helper. Each generated input starts with a fresh assertion count. Predicates can return `Bool` for reuse in assertions. The runner never interprets a predicate's return value as a test verdict.
+Every test entry returns `Unit`, written by omitting the result type. A case passes only when it completes normally and at least one assertion ran, directly or in a helper. Each generated input starts with a fresh assertion count. Predicates can return `Bool` for reuse in assertions. The runner never interprets a predicate's return value as a test verdict.
 
-[Panda 0.4](../compiler/projects.md#tests-and-documentation) currently accepts only zero-argument `test_` functions returning `Bool`. The migration replaces that convention in a single change. The runner, project template, examples and test fixtures must switch together. Reject legacy `-> Bool` entries with a diagnostic pointing to the result type. Preserve all branches during migration and split distinct failure causes into separate checks. Simply deleting the return type can lose a check.
+[Panda projects](../compiler/projects.md#tests-and-documentation) use zero-argument `test_` functions for fixed cases. Test discovery rejects legacy `-> Bool` entries with `E1001` at the result type. Preserve each branch when migrating to assertions. Neither `fmt` nor `fix` rewrites a verdict.
+
+| Status | Condition | Evidence |
+| --- | --- | --- |
+| `passed` | Normal completion after checks | A positive `assertions` count |
+| `assertionFailed` | A check evaluated to false | `failureLocation` and `expression` identify the full assertion in its defining file |
+| `unchecked` | Normal completion without a check | Zero assertions |
+| `trap` | Unexpected runtime termination, including exhausted test fuel | The runtime error and number of checks already executed |
+
+Every result carries `name`, `kind`, `passed`, `location`, `status` and `assertions`. Failure results include `error`. Test discovery errors precede execution and use the diagnostic envelope. [Runner tests](../../tests/projects/verification.rs) check helper locations, isolation, legacy signatures and production reachability.
 
 ## One runner, two independent choices · Draft
 
@@ -24,11 +33,11 @@ A unit test isolates a unit of behavior. Both fixed cases and generated cases ca
 - Discover executable Panda blocks in `##` documentation. Check them against the public API and report errors at the original source lines. Only an explicit test invocation runs examples. Generating or reading documentation never executes them.
 - Use one result format and one test command. Identify the source location, test kind and case count. Keep existing tests reproducible and isolate generated cases from each other.
 
-## Assertions · Design direction
+## Assertions
 
-The proposed test library exposes `assert(_ condition: Bool)` with a success result of `Unit`. The compiler resolves an ordinary call and records the assertion site for the runner. No new keyword is needed. In this proposal only test entries, test helpers and executable documentation can depend on the assertion facility. Checking the production dependency graph must reject transitive calls to test helpers that use it. A release build must never silently erase such a call.
+`assert(_ condition: Bool)` is a test function returning `Unit`. A call evaluates its argument once. The compiler checks calls through helpers and closures. The runner records the site, including the source file and original UTF-8 byte range. Code reachable from a production entry, a public or package-visible API, or a separate production helper cannot depend on an assertion.
 
-Assume `square(_ x: Int)` has one recoverable failure, `Overflow`. This target example checks for that expected failure.
+For a square operation that can fail with `Overflow`, the test can match the failure before checking the verdict.
 
 ```panda
 fn test_square_overflow()
@@ -39,7 +48,7 @@ fn test_square_overflow()
   assert(overflowed)
 ```
 
-The [batch rollback test](../../examples/0.4/report/src/batch/batch.pnd) has three distinct failure sites. In the target syntax a report can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
+The [batch rollback test](../../examples/0.4/report/src/batch/batch.pnd) has three distinct failure sites. The runner can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
 
 ```panda
 fn test_rollback()
