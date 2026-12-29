@@ -1,3 +1,7 @@
 *.pnd text eol=lf
 Panda.lock text eol=lf
 Panda.toml text eol=lf
+*.md text eol=lf
+*.rs text eol=lf
+*.json text eol=lf
+*.yml text eol=lf

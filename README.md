@@ -62,7 +62,7 @@ panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 
-Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer.
+Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22.
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm

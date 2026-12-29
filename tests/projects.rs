@@ -849,10 +849,19 @@ fn project_guide_commands_and_source_snippets_stay_executable() {
         manifests.next().unwrap(),
         include_str!("../examples/0.4/report/Panda.toml")
     );
+    let attributes = fs::read_to_string(temp.0.join("demo/.gitattributes")).unwrap();
     assert_eq!(
-        fs::read_to_string(temp.0.join("demo/.gitattributes")).unwrap(),
-        include_str!("../.gitattributes")
+        attributes,
+        "*.pnd text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n"
     );
+    // The compiler repository also pins line endings for its own test fixtures.
+    for rule in attributes.lines() {
+        assert!(
+            include_str!("../.gitattributes")
+                .lines()
+                .any(|line| line == rule)
+        );
+    }
 }
 
 #[test]
