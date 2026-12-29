@@ -58,9 +58,22 @@ pub struct Module {
     pub effects: Vec<(Name, Vec<Name>)>,
     pub errors: Vec<(Name, Vec<Name>)>,
     pub restrictions: Vec<(Name, Vec<Name>)>,
+    pub interfaces: Vec<Interface>,
+    pub implementations: Vec<Implementation>,
     pub functions: Vec<Function>,
     /// Index of the root application entry, absent for libraries.
     pub entry: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Interface {
+    pub name: Name,
+}
+
+#[derive(Debug, Clone)]
+pub struct Implementation {
+    pub owner: Name,
+    pub interface: Name,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +113,7 @@ pub struct Field {
 pub struct Function {
     pub generics: Vec<Name>,
     pub owner: Option<Name>,
+    pub implementation: Option<Name>,
     pub name: Name,
     pub params: Vec<Parameter>,
     pub result: Type,
@@ -111,6 +125,11 @@ pub struct Function {
 }
 
 impl Function {
+    /// Only interface requirements can omit a function body.
+    pub(crate) fn requirement(&self) -> bool {
+        self.owner.is_some() && self.body.is_empty()
+    }
+
     pub(crate) fn test_entry(&self) -> bool {
         self.documentation_test()
             || self.owner.is_none()
@@ -211,6 +230,7 @@ pub enum Kind {
     Unit,
     Name(Name),
     Field(Box<Expr>, Name),
+    As(Box<Expr>, Name),
     Call {
         type_args: Vec<Type>,
         receiver: Option<Box<Expr>>,
@@ -324,7 +344,7 @@ impl Expr {
         visit(self);
         match &self.kind {
             Closure { body, .. } | Sequence(body) | Elements(body) => block(body, visit),
-            Field(x, _) | Take(x) | Try(x) | Discard(x) | Fail(x) | Break(Some(x)) => {
+            As(x, _) | Field(x, _) | Take(x) | Try(x) | Discard(x) | Fail(x) | Break(Some(x)) => {
                 x.visit(visit)
             }
             Call { receiver, args, .. } => {

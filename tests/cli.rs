@@ -1975,3 +1975,92 @@ fn main()
         "1\n2\n3\n4\n5\n-6\n7\n8\n",
     );
 }
+
+#[test]
+fn interface_values_keep_receiver_identity_across_calls_and_branches() {
+    all_targets(
+        r#"interface CacheKey
+  fn key() -> String
+
+interface PartitionKey
+  fn key() -> String
+
+type Order
+  code: String
+  region: String
+
+type Customer
+  email: String
+
+extend Order
+  fn key() -> String => "ordinary"
+
+extend Order as CacheKey
+  fn key() -> String => @code
+
+extend Order as PartitionKey
+  fn key() -> String => @region
+
+extend Customer as CacheKey
+  fn key() -> String => @email
+
+fn choose(_ use_order: Bool, _ order: Order) -> CacheKey
+  if use_order
+    order as CacheKey
+  else
+    Customer(email: "hello") as CacheKey
+
+fn render(_ value: CacheKey) -> String => value.key()
+
+fn main()
+  uses Console
+
+  let order = Order(code: "A42", region: "west")
+  let cached = order as CacheKey
+  do print(order.key())
+  do print(render(cached))
+  do print((order as PartitionKey).key())
+  do print(render(choose(false, order)))
+  do print(choose(true, order).key())
+"#,
+        "ordinary\nA42\nwest\nhello\nA42\n",
+    );
+}
+
+#[test]
+fn mutating_interface_views_commit_on_success_and_keep_value_semantics() {
+    all_targets(
+        r#"interface Counter
+  fn value() -> Int
+  fn add!(by: Int) -> Int
+    fails Overflow
+
+type Total
+  mut amount: Int
+
+extend Total as Counter
+  fn value() -> Int => @amount
+
+  fn add!(by: Int) -> Int
+    fails Overflow
+
+    @amount = try (@amount + by)
+    @amount
+
+fn main()
+  fails Overflow
+  uses Console
+
+  let original = Total(amount: 41)
+  mut count = original as Counter
+  let saved = count
+  do print(try count.add!(by: 1))
+  match count.add!(by: Int.max)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(count.value())
+  do print(saved.value())
+  do print(original.amount)
+"#,
+        "42\n42\n41\n41\n",
+    );
+}

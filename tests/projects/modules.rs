@@ -439,3 +439,63 @@ fn main()
     let e = check_error(&root, "E0806");
     assert_eq!(e["operation"], "String.words");
 }
+
+#[test]
+fn public_views_cross_packages_while_implementations_stay_with_the_concrete_type() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let lib = temp.package("model", true);
+    let declared = module_path(&lib, "view");
+    fs::write(
+        &declared,
+        "## A display label.\npub interface Label\n  fn label() -> String\n",
+    )
+    .unwrap();
+    let item = module_path(&lib, "item");
+    fs::write(
+        &item,
+        r#"use view.Label
+
+pub type User
+  name: String
+
+extend User as Label
+  fn label() -> String => @name
+
+pub fn example() -> User => User(name: "panda")
+"#,
+    )
+    .unwrap();
+    edit_dependency(&app, "model", Some(("../model", "*"))).unwrap();
+    let main = app.join("src/main.pnd");
+    fs::write(
+        &main,
+        r#"use model.item.example
+use model.view
+
+fn render(_ value: view.Label) -> String => value.label()
+
+fn main()
+  uses Console
+
+  do print(render(example() as view.Label))
+"#,
+    )
+    .unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"panda\n");
+    json_output(&app, &["verify", "--json"], 0);
+    let view = json_output(&app, &["inspect", "model.view.Label", "--json"], 0);
+    assert_eq!(view["symbol"]["contract"]["kind"], "interface");
+    assert_eq!(view["symbol"]["contract"]["methods"], json!(["label"]));
+    let doc = json_output(&lib, &["doc", "--json"], 0).to_string();
+    assert!(doc.contains("model.item.User as model.view.Label"));
+    assert!(doc.contains("A display label."));
+    fs::write(&main,"use model.item.User\nuse model.view.Label\nextend User as Label\n  fn label() -> String => \"new\"\n").unwrap();
+    check_error(&app, "E0204");
+    fs::write(
+        &main,
+        "use model.item.example\nfn wrong() -> String => example().label()\n",
+    )
+    .unwrap();
+    check_error(&app, "E0201");
+}

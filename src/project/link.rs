@@ -81,6 +81,9 @@ fn walk_declarations(
     for record in &module.records {
         declare(&record.name, &[], Declaration::Type)?;
     }
+    for interface in &module.interfaces {
+        declare(&interface.name, &[], Declaration::Type)?;
+    }
     for decl in &module.enums {
         declare(&decl.name, &decl.variants, Declaration::Type)?;
     }
@@ -340,6 +343,13 @@ impl<'a> Scope<'a> {
 
     fn module(&mut self, source: &Source, unit: &mut Unit) -> Result<()> {
         let ast = &mut unit.module;
+        for interface in &mut ast.interfaces {
+            self.qualify(&mut interface.name);
+        }
+        for implementation in &mut ast.implementations {
+            self.type_name(&mut implementation.owner, Visibility::Private)?;
+            self.type_name(&mut implementation.interface, Visibility::Private)?;
+        }
         for (name, expr) in &mut ast.constants {
             self.qualify(name);
             self.caller.clone_from(&name.text);
@@ -413,6 +423,9 @@ impl<'a> Scope<'a> {
             self.effects(members)?;
         }
         for f in &mut ast.functions {
+            if let Some(interface) = &mut f.implementation {
+                self.type_name(interface, Visibility::Private)?;
+            }
             let public = ast
                 .access
                 .get(&f.name.span.start)
@@ -481,6 +494,18 @@ impl<'a> Scope<'a> {
 
     fn expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
         match &mut expr.kind {
+            Kind::As(value, view) => {
+                self.expr(value)?;
+                self.type_name(view, Visibility::Private)?;
+                if let Some(refs) = &mut self.refs {
+                    refs.push(Reference {
+                        from: self.caller.clone(),
+                        to: view.text.clone(),
+                        kind: "type",
+                        span: view.span,
+                    });
+                }
+            }
             Kind::Field(base, name) if matches!(&base.kind, Kind::Name(n) if self.modules.contains_key(&n.text)) =>
             {
                 let Kind::Name(n) = &base.kind else {
@@ -803,6 +828,10 @@ impl Project {
             module.records.append(&mut unit.module.records);
             module.domains.append(&mut unit.module.domains);
             module.enums.append(&mut unit.module.enums);
+            module.interfaces.append(&mut unit.module.interfaces);
+            module
+                .implementations
+                .append(&mut unit.module.implementations);
             module.effects.append(&mut unit.module.effects);
             module.errors.append(&mut unit.module.errors);
             module.restrictions.append(&mut unit.module.restrictions);
@@ -812,6 +841,17 @@ impl Project {
                 module.entry = Some(module.functions.len() + index);
             }
             module.functions.append(&mut unit.module.functions);
+        }
+        let visibility = |id: &str| {
+            id.rsplit_once('.')
+                .and_then(|(owner, item)| table.get(owner)?.get(item))
+                .map_or(Visibility::Private, |s| s.visibility)
+        };
+        for i in &module.implementations {
+            module.access.insert(
+                i.interface.span.start,
+                visibility(&i.owner.text).min(visibility(&i.interface.text)),
+            );
         }
         Ok(Linked {
             module,

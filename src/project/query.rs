@@ -92,6 +92,8 @@ impl Contract {
             }
         };
         match self {
+            Self::Interface { methods } => format!("interface {id} ({})", list(methods)),
+            Self::Implementation { .. } => format!("extend {id}"),
             Self::Function {
                 generics,
                 parameters: params,

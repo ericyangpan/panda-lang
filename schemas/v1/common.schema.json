@@ -69,6 +69,23 @@
       "oneOf": [
         {
           "type": "object",
+          "required": ["kind", "methods"],
+          "properties": {
+            "kind": {"const": "interface"},
+            "methods": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "owner", "interface"],
+          "properties": {
+            "kind": {"const": "implementation"},
+            "owner": {"type": "string", "minLength": 1},
+            "interface": {"type": "string", "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
           "required": ["kind", "parameters", "returns", "fails", "effects"],
           "properties": {
             "kind": {"const": "function"},

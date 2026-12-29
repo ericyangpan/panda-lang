@@ -66,6 +66,8 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
     let mut enums = vec![];
     let mut records = vec![];
     let mut domains = vec![];
+    let mut interfaces = vec![];
+    let mut implementations = vec![];
     let mut functions = vec![];
     let mut entry = None;
     while parser.peek() != Eof {
@@ -101,16 +103,24 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         if project && let Some((span, visibility)) = parser.visibility() {
             if !matches!(
                 parser.peek(),
-                Word("fn" | "type" | "alias" | "effects" | "errors" | "restrictions" | "const")
+                Word(
+                    "fn" | "interface"
+                        | "type"
+                        | "alias"
+                        | "effects"
+                        | "errors"
+                        | "restrictions"
+                        | "const"
+                )
             ) {
                 return Err(span.error(
-                    "visibility requires fn, type, alias, effects, errors, restrictions or const",
+                    "visibility requires fn, interface, type, alias, effects, errors, restrictions or const",
                 ));
             }
             access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
         if parser.eat(Word("fn")).is_some() {
-            let f = parser.function(None, false)?;
+            let f = parser.function(None, false, false)?;
             if f.name.text == "main" {
                 if access.contains_key(&f.name.span.start)
                     || !f.params.is_empty()
@@ -200,18 +210,44 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             }
             parser.expect(Dedent)?;
             records.push(Record { name, init, fields });
-        } else if parser.eat(Word("extend")).is_some() {
-            let type_level = parser.eat(Word("type")).is_some();
-            let owner = parser.name()?;
+        } else if parser.eat(Word("interface")).is_some() {
+            let name = parser.name()?;
+            let visibility = access.get(&name.span.start).copied().unwrap_or_default();
             parser.expect(Newline)?;
             parser.expect(Indent)?;
             while parser.peek() != Dedent {
-                let exported = project.then(|| parser.visibility()).flatten();
+                parser.expect(Word("fn"))?;
+                access.insert(parser.current().span.start, visibility);
+                functions.push(parser.function(Some(name.clone()), false, true)?);
+            }
+            parser.expect(Dedent)?;
+            interfaces.push(Interface { name });
+        } else if parser.eat(Word("extend")).is_some() {
+            let type_level = parser.eat(Word("type")).is_some();
+            let owner = parser.name()?;
+            let implementation = if parser.eat(Word("as")).is_some() {
+                let interface = parser.type_name()?;
+                implementations.push(Implementation {
+                    owner: owner.clone(),
+                    interface: interface.clone(),
+                });
+                Some(interface)
+            } else {
+                None
+            };
+            parser.expect(Newline)?;
+            parser.expect(Indent)?;
+            while parser.peek() != Dedent {
+                let exported = (project && implementation.is_none())
+                    .then(|| parser.visibility())
+                    .flatten();
                 parser.expect(Word("fn"))?;
                 if let Some((_, visibility)) = exported {
                     access.insert(parser.current().span.start, visibility);
                 }
-                functions.push(parser.function(Some(owner.clone()), type_level)?);
+                let mut function = parser.function(Some(owner.clone()), type_level, false)?;
+                function.implementation = implementation.clone();
+                functions.push(function);
             }
             parser.expect(Dedent)?;
         } else {
@@ -234,6 +270,8 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             enums,
             records,
             domains,
+            interfaces,
+            implementations,
             functions,
             entry,
         },
@@ -307,6 +345,8 @@ impl<'s> Parser<'s> {
                 | "take"
                 | "type"
                 | "extend"
+                | "interface"
+                | "as"
                 | "if"
                 | "else"
                 | "while"
@@ -709,7 +749,12 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn function(&mut self, owner: Option<Name>, type_level: bool) -> Result<Function> {
+    fn function(
+        &mut self,
+        owner: Option<Name>,
+        type_level: bool,
+        requirement: bool,
+    ) -> Result<Function> {
         let name = self.name()?;
         let generics = self.generics()?;
         self.expect(Symbol("("))?;
@@ -750,51 +795,43 @@ impl<'s> Parser<'s> {
         } else {
             Type::Unit
         };
-        if self.eat(Symbol("=>")).is_some() {
-            let body = vec![self.expression_line()?];
-            return Ok(Function {
-                generics,
-                owner,
-                name,
-                params,
-                result,
-                result_span,
-                fails: vec![],
-                effects: vec![],
-                forbids: vec![],
-                body,
-            });
-        }
-        self.expect(Newline)?;
-        self.expect(Indent)?;
-        let fails = if self.eat(Word("fails")).is_some() {
-            self.error_list()?
-        } else {
-            vec![]
-        };
-        let effects = if self.eat(Word("uses")).is_some() {
-            self.effect_list()?
-        } else {
-            vec![]
-        };
-        let forbids = if self.eat(Word("forbids")).is_some() {
-            self.effect_list()?
-        } else {
-            vec![]
-        };
-        let body = self.block()?;
-        Ok(Function {
+        let mut function = Function {
             generics,
             owner,
+            implementation: None,
             name,
             params,
             result,
             result_span,
-            fails,
-            effects,
-            forbids,
-            body,
-        })
+            fails: vec![],
+            effects: vec![],
+            forbids: vec![],
+            body: vec![],
+        };
+        if !requirement && self.eat(Symbol("=>")).is_some() {
+            function.body.push(self.expression_line()?);
+            return Ok(function);
+        }
+        self.expect(Newline)?;
+        if requirement && self.peek() != Indent {
+            return Ok(function);
+        }
+        self.expect(Indent)?;
+        if self.eat(Word("fails")).is_some() {
+            function.fails = self.error_list()?;
+        }
+        if self.eat(Word("uses")).is_some() {
+            function.effects = self.effect_list()?;
+        }
+        if self.eat(Word("forbids")).is_some() {
+            function.forbids = self.effect_list()?;
+        }
+        if requirement {
+            self.expect(Dedent)?;
+        } else {
+            function.body = self.block()?;
+        }
+        Ok(function)
     }
 
     fn suite(&mut self) -> Result<Block> {
@@ -1138,6 +1175,14 @@ impl<'s> Parser<'s> {
                 && let Some(at) = self.eat(Symbol("|>"))
             {
                 left = self.stage(left, at, depth)?;
+                continue;
+            }
+            if minimum <= 7 && self.eat(Word("as")).is_some() {
+                let view = self.type_name()?;
+                left = Expr {
+                    span: left.span.through(view.span),
+                    kind: Kind::As(Box::new(left), view),
+                };
                 continue;
             }
             if let Word(word @ ("and" | "or")) = self.peek() {

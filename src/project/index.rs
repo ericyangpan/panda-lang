@@ -34,6 +34,13 @@ pub(super) struct Field {
 #[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
+    Interface {
+        methods: BTreeSet<String>,
+    },
+    Implementation {
+        owner: String,
+        interface: String,
+    },
     Constant {
         #[serde(rename = "type")]
         ty: String,
@@ -186,6 +193,34 @@ fn contracts(
         );
     };
     let constants = crate::constant::collect(ast)?;
+    for view in &ast.interfaces {
+        let methods = ast
+            .functions
+            .iter()
+            .filter(|f| {
+                f.requirement() && f.owner.as_ref().is_some_and(|o| o.text == view.name.text)
+            })
+            .map(|f| f.name.text.clone())
+            .collect();
+        add(
+            view.name.text.clone(),
+            view.name.span,
+            Contract::Interface { methods },
+        );
+    }
+    for imp in &ast.implementations {
+        let id = format!("{} as {}", imp.owner.text, imp.interface.text);
+        reference(refs, &id, &imp.owner, "type");
+        reference(refs, &id, &imp.interface, "type");
+        add(
+            id,
+            imp.interface.span,
+            Contract::Implementation {
+                owner: imp.owner.text.clone(),
+                interface: imp.interface.text.clone(),
+            },
+        );
+    }
     for (name, (span, constant)) in &constants {
         let (ty, value) = constant.contract();
         add(

@@ -80,6 +80,7 @@ impl<'a> Types<'a> {
             variants.insert(name.to_string(), (id, tag));
         }
         let mut templates = vec![choices::option()];
+        templates.extend(crate::check::interfaces::layouts(module)?);
         for decl in &module.enums {
             if !decl.generics.is_empty() || decl.payloads.iter().any(|f| !f.is_empty()) {
                 templates.push(decl.clone());

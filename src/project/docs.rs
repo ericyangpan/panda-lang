@@ -87,6 +87,15 @@ impl Project {
         for d in &module.domains {
             add(d.name.text.clone(), d.name.span);
         }
+        for view in &module.interfaces {
+            add(view.name.text.clone(), view.name.span);
+        }
+        for imp in &module.implementations {
+            add(
+                format!("{} as {}", imp.owner.text, imp.interface.text),
+                imp.interface.span,
+            );
+        }
         for f in &module.functions {
             add(check::key(f), f.name.span);
         }

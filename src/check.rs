@@ -3,6 +3,7 @@ mod construct;
 mod costs;
 mod domains;
 mod generics;
+pub(crate) mod interfaces;
 mod numeric;
 mod patterns;
 mod test_access;
@@ -99,9 +100,10 @@ impl Signature {
 type Signatures = HashMap<String, Signature>;
 
 pub(crate) fn key(f: &ast::Function) -> String {
-    match &f.owner {
-        Some(owner) => format!("{}.{}", owner.text, f.name.text),
-        None => f.name.text.clone(),
+    match (&f.owner, &f.implementation) {
+        (Some(owner), Some(view)) => interfaces::member(&owner.text, &view.text, &f.name.text),
+        (Some(owner), None) => format!("{}.{}", owner.text, f.name.text),
+        (None, _) => f.name.text.clone(),
     }
 }
 
@@ -486,6 +488,7 @@ fn lower_inner(
             });
         }
     }
+    interfaces::validate(&types, &signatures)?;
     domains::validators(&types, &signatures)?;
     for (name, (span, _)) in &types.constants {
         if signatures.contains_key(name) {
@@ -512,6 +515,13 @@ fn lower_inner(
             sites.as_deref_mut().map(|s| (index, s)),
         );
         checker.substitutions = std::mem::take(&mut substitutions[index]);
+        let dispatch;
+        let f = if f.requirement() {
+            dispatch = interfaces::dispatch(f, module, &signatures)?;
+            &dispatch
+        } else {
+            f
+        };
         match checker
             .function(f, sig)
             .map_err(|e| e.enclosing(key(f), f.name.span))
@@ -1457,6 +1467,19 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.signatures.get(&key)
         };
         let Some(sig) = sig else {
+            if let Some(Expr { ty: Value(ty), .. }) = values.first() {
+                let views = self.view_candidates(*ty, name);
+                if !views.is_empty() {
+                    let options = views
+                        .iter()
+                        .map(|s| format!("as {s}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(name.span.issue(Code::UNKNOWN,
+                        format!("unknown ordinary method '{key}', select an interface view with {options}"))
+                        .with(json!({"interfaceCandidates":views})));
+                }
+            }
             let category = if receiver.is_some() {
                 "method"
             } else {
@@ -2043,6 +2066,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             A::Name(name) => return self.binding(name),
             A::Field(source, name) => return self.field(source, name),
+            A::As(input, view) => return self.as_view(input, view, span),
             A::Assign {
                 mode,
                 annotation,

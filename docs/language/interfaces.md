@@ -1,6 +1,6 @@
 # Interfaces and associated declarations
 
-**Accepted design beyond 0.4.** Compatibility can be inferred. Intent must be declared. Matching methods alone never establish conformance. Use an explicit `extend ... as ...` implementation. A type can have one implementation for a given interface instantiation. Imported names cannot silently select another implementation.
+**Compatibility can be inferred. Intent must be declared.** Matching methods alone never establish conformance. Use an explicit `extend ... as ...` implementation. A type can have one implementation for a given interface instantiation. Imported names cannot silently select another implementation.
 
 ## Instance behavior
 
@@ -20,6 +20,33 @@ fn render_typed[T: Printable](_ item: T) -> String => item.text()
 - **Same value, different views.** `(order as CacheKey).key()` and `(order as PartitionKey).key()` select distinct implementations. `order.key()` names an ordinary method. `order.CacheKey` can remain ordinary field access. A view grants no additional mutation permission.
 - A generic bound with one matching member supplies its interface view. Multiple applicable declarations require disambiguation. An expected return type, failure set or argument value cannot select an implementation.
 - Implementations preserve labels, access modes and value contracts. Follow the [contract compatibility rules](contracts.md#compatibility-and-diagnostics). [Capability encapsulation](effects.md) has a dedicated bound check.
+
+### Executable instance views
+
+Use `value as Interface` to create an interface value. Implementations belong to the module defining the concrete type. An implementation is visible wherever both declarations are visible. Methods in the implementation have no separate visibility modifier. A direct call to a missing ordinary method reports accessible `interfaceCandidates` without choosing one.
+
+```panda
+interface Label
+  fn label() -> String
+
+type User
+  name: String
+
+extend User as Label
+  fn label() -> String => @name
+
+fn show(_ item: Label) -> String => item.label()
+
+fn main()
+  uses Console
+
+  let user = User(name: "Ada")
+  do print(show(user as Label))
+```
+
+The linked program implements dynamic selection through a tagged value and checked dispatch over the known implementations. The representation is private to the compiler. A view follows value semantics. A `mut` view can call a `!` method. On success it commits the updated payload to the view. Copies of that view and the original concrete binding retain their own values. An immutable view or a temporary conversion cannot be used as a writable receiver.
+
+The [runtime tests](../../tests/cli.rs) cover independent views with conflicting method names, heterogeneous return branches and mutation with rollback. [Module tests](../../tests/projects/modules.rs) cover imports, visibility, API documentation and inspection.
 
 ## Type-level behavior
 

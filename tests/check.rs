@@ -1100,3 +1100,67 @@ fn logical_operators_require_bool_and_check_unreachable_calls() {
     assert!(check("fn f?() => false and 3").is_err());
     rejected("fn f?() => true or missing()", "unknown");
 }
+
+#[test]
+fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
+    let source = "interface Label\n  fn show(prefix: String) -> String\ntype User\n  name: String\nextend User as Label\n  fn show(prefix: String) -> String => @name\n";
+    check(source).unwrap();
+    for bad in [
+        source.replace("as Label", "as Other"),
+        source.replace("as Label", "as User"),
+        source.replace(
+            "  fn show(prefix: String) -> String =>",
+            "  fn show(_ prefix: String) -> String =>",
+        ),
+        source.replace(" -> String => @name", " -> Int => 1"),
+        source.replace(
+            " -> String => @name",
+            " -> String\n    uses Console\n    @name",
+        ),
+        source.replace(
+            " -> String => @name",
+            " -> String\n    fails Bounds\n    @name",
+        ),
+        source.replace(
+            "  fn show(prefix: String) -> String =>",
+            "  fn missing(prefix: String) -> String =>",
+        ),
+        format!("{source}  fn more() => ()\n"),
+        format!("{source}extend User as Label\n  fn show(prefix: String) -> String => @name"),
+        format!("{source}fn f(_ user: User) -> String => user.show(prefix: \"\")"),
+        format!("{source}fn f(_ user: User) -> Label => user as Label")
+            .replace(" as Label\n", "\n"),
+        format!("{source}fn f(_ user: User) -> Label => user as User"),
+    ] {
+        assert!(check(&bad).is_err(), "accepted: {bad}");
+    }
+}
+
+#[test]
+fn interface_members_do_not_create_ordinary_methods_or_grant_write_access() {
+    use panda_lang::Code;
+    let source = "interface A\n  fn key() -> Int\ninterface B\n  fn key() -> Int\ntype Item\n  id: Int\nextend Item as A\n  fn key() -> Int => @id\nextend Item as B\n  fn key() -> Int => 2\n";
+    let error = check(&format!(
+        "{source}fn show(_ item: Item) -> Int => item.key()"
+    ))
+    .unwrap_err();
+    assert_eq!(error.code, Code::UNKNOWN);
+    assert!(
+        error.message.contains("as A") && error.message.contains("as B"),
+        "{error:?}"
+    );
+    let read_only = "interface Set\n  fn set!(_ value: Int)\ntype Row\n  mut value: Int\nextend Row as Set\n  fn set!(_ value: Int)\n    @value = value\n";
+    check(&format!(
+        "{read_only}fn run()\n  mut view = Row(value: 1) as Set\n  view.set!(2)"
+    ))
+    .unwrap();
+    for source in [
+        "  let view = Row(value: 1) as Set\n  view.set!(2)",
+        "  let item = Row(value: 1)\n  (item as Set).set!(2)",
+    ] {
+        let e = check(&format!("{read_only}fn run()\n{source}")).unwrap_err();
+        assert_eq!(e.code, Code::MUTATION);
+    }
+    check("interface Abstract\n  fn get() -> Int\nfn read(_ v: Abstract) -> Int => v.get()")
+        .unwrap();
+}
