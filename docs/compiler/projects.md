@@ -42,8 +42,10 @@ name = "DemoApp"
   - `panda init` treats each grapheme containing a Unicode variation selector as a separator. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
   - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. Ordinary combining accents stay with their base letters. The application name retains the original directory spelling.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
-- `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
+- `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml` or `Panda.lock` in any ASCII case.
 - `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
+
+Portable filenames exclude control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. These restrictions apply on every host to sources, package and module names, application names and output filenames. Parent directories follow the host filesystem rules.
 
 Changing `app.name` leaves imports, public contracts and the lockfile unchanged. Moving the project directory preserves both manifest names.
 

@@ -960,6 +960,86 @@ fn app_name_selects_artifacts_and_package_name_selects_contracts() {
 }
 
 #[test]
+fn artifact_names_are_portable_before_any_project_files_are_written() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let manifest = app.join("Panda.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    for name in [
+        "CON",
+        "nUl.App",
+        "prn",
+        "Aux",
+        "Com1",
+        "lpt9",
+        "COM¹",
+        "LPT².txt",
+        "com³",
+        "foo.",
+        "foo ",
+        "a<b",
+        "a>b",
+        "a|b",
+        "a?b",
+        "a*b",
+        "a\"b",
+        "bad:name",
+        "a\\b",
+        "Demo.pnd",
+        "Demo.PND",
+        "Panda.lock",
+        "PANDA.toml",
+    ] {
+        let mut doc = text.parse::<toml_edit::DocumentMut>().unwrap();
+        doc["app"]["name"] = toml_edit::value(name);
+        fs::write(&manifest, doc.to_string()).unwrap();
+        let problem = Project::open(&app, Lock::Read).unwrap_err();
+        assert!(problem.rendered.contains("app.name"), "{name}: {problem}");
+        #[cfg(unix)]
+        {
+            panda(&temp.0, &["init", name], 1);
+            assert!(!temp.0.join(name).exists(), "{name}");
+        }
+    }
+    for (name, valid) in [
+        ("气".repeat(83), true),
+        ("气".repeat(84), false),
+        ("com10".into(), true),
+        ("Nulled.App".into(), true),
+    ] {
+        fs::write(
+            &manifest,
+            text.replacen(
+                "[app]\nname = \"demo\"",
+                &format!("[app]\nname = \"{name}\""),
+                1,
+            ),
+        )
+        .unwrap();
+        assert_eq!(Project::open(&app, Lock::Read).is_ok(), valid);
+    }
+    let existing = temp.0.join("demo.pnd");
+    fs::create_dir(&existing).unwrap();
+    panda(&existing, &["init"], 1);
+    assert_eq!(fs::read_dir(&existing).unwrap().count(), 0);
+    panda(&existing, &["init", "--lib"], 0);
+    panda(&existing, &["verify"], 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn reserved_device_names_cannot_be_modules_sources_or_outputs() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let file = app.join("src/CoN.pnd");
+    fs::write(&file, "do print(7)\n").unwrap();
+    panda(&app, &["verify"], 1);
+    panda(&app, &["run", "src/CoN.pnd"], 1);
+    panda(&app, &["build", "src/math.pnd", "-o", "nul.txt"], 1);
+    assert!(!app.join("nul.txt").exists());
+}
+
+#[test]
 fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
     let temp = Temp::new();
     for (directory, package) in [

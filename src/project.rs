@@ -9,6 +9,8 @@ pub use lint::lint;
 mod query;
 pub use query::{Answer, Query};
 mod manifest;
+mod names;
+use names::{has_source_extension, project_filename, reserved_output};
 mod test;
 mod verify;
 pub use test::Test;
@@ -71,27 +73,18 @@ pub struct Project {
     sources: Vec<Source>,
 }
 
-fn has_source_extension(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext == "pnd")
-}
-
-fn project_filename(name: &std::ffi::OsStr) -> Option<&'static str> {
-    ["Panda.toml", "Panda.lock"]
-        .into_iter()
-        .find(|file| name.eq_ignore_ascii_case(std::ffi::OsStr::new(file)))
-}
-
-fn reserved_output(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("pnd")))
-        || path.file_name().and_then(project_filename).is_some()
-}
-
 /// Keep build artifacts and generated documentation out of Panda input paths,
 /// even for standalone builds that have no package graph.
 pub fn validate_output_path(output: &Path) -> Result<()> {
-    if output.file_name().is_none() {
-        return Err(Problem::input(output, "invalid output path"));
+    if !output
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(names::portable_filename)
+    {
+        return Err(Problem::input(
+            output,
+            "expected a portable output filename",
+        ));
     }
     // Check existing destinations using their on-disk spelling as well.
     let resolved = match output.canonicalize() {
@@ -126,6 +119,15 @@ fn require_source_path(path: &Path) -> Result<&Path> {
     let resolved = path.canonicalize().map_err(|e| Problem::input(path, e))?;
     if !has_source_extension(&resolved) {
         return Err(invalid());
+    }
+    for file in [path, resolved.as_path()] {
+        if !file
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .is_some_and(names::portable_filename)
+        {
+            return Err(Problem::input(path, "expected a portable source filename"));
+        }
     }
     Ok(path)
 }

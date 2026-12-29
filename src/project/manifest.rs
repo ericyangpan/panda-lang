@@ -3,6 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Change},
+    names::artifact_stem,
 };
 use icu_properties::{
     CodePointSetData,
@@ -60,11 +61,14 @@ struct Application {
     name: String,
 }
 
-fn valid_app_name(name: &str) -> bool {
-    !name.trim().is_empty()
-        && !matches!(name, "." | "..")
-        && !name.contains(['/', '\\', ':'])
-        && !name.contains(char::is_control)
+fn check_app_name(path: &Path, name: &str) -> Result<()> {
+    if !artifact_stem(name) {
+        return Err(Problem::input(
+            path,
+            "app.name must be a portable output name of at most 250 UTF-8 bytes, excluding .pnd sources, Panda.toml and Panda.lock",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq)]
@@ -120,6 +124,7 @@ pub enum Lock {
 fn identifier(s: &str) -> bool {
     let mut chars = s.chars();
     s != "_"
+        && artifact_stem(s)
         && chars
             .next()
             .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
@@ -204,11 +209,8 @@ impl Project {
         })
         .map_err(|e| fail(e.to_string()))?;
         let app_name = manifest.app.map(|app| app.name);
-        if app_name
-            .as_deref()
-            .is_some_and(|name| !valid_app_name(name))
-        {
-            return Err(fail("app.name must be a single nonempty filename".into()));
+        if let Some(app) = &app_name {
+            check_app_name(&manifest_path, app)?;
         }
         let Identity { name, version } = manifest.package;
         let version: Version = version
@@ -497,7 +499,6 @@ fn names(dir: &Path) -> Result<(&str, String)> {
     let app = dir
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|n| valid_app_name(n))
         .ok_or_else(invalid)?;
     let package = package_name(app);
     if !identifier(&package) {
@@ -508,6 +509,9 @@ fn names(dir: &Path) -> Result<(&str, String)> {
 
 pub fn create(root: &Path, library: bool) -> Result<()> {
     let (app, package) = names(root)?;
+    if !library {
+        check_app_name(root, app)?;
+    }
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
     scaffold(root, &package, app, library)
 }
@@ -559,11 +563,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     }
 
     let src = root.join("src");
-    let created = match fs::create_dir(&src) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
-        Err(e) => return Err(Problem::input(&src, e)),
-    };
+    let created = !src.try_exists().map_err(|e| Problem::input(&src, e))?;
     let sources = if created {
         vec![]
     } else {
@@ -571,6 +571,12 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     };
     let application =
         !library && (sources.is_empty() || sources.iter().any(|s| s.module == "main"));
+    if application {
+        check_app_name(root, app)?;
+    }
+    if created {
+        fs::create_dir(&src).map_err(|e| Problem::input(&src, e))?;
+    }
     let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
     if application {
         manifest.push_str(&format!("[app]\nname = {}\n\n", value(app)));
