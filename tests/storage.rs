@@ -89,8 +89,8 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
       match reason
         Bounds -> do print(1)
   match data.get({index})
-    Ok(n) -> do print(n)
-    Err(_) -> do print(2)
+    Some(n) -> do print(n)
+    None -> do print(2)
   for x in data
     do print(x)
   do print(saved.length())"
@@ -100,7 +100,7 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
         assert_eq!(metrics["copiedBytes"], 0);
     }
     measured(
-        "fn main()\n  uses Console\n\n  let empty = Array(0, 0)\n  do print(empty.length())\n  match empty.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)",
+        "fn main()\n  uses Console\n\n  let empty = Array(0, 0)\n  do print(empty.length())\n  match empty.get(0)\n    Some(n) -> do print(n)\n    None -> do print(-1)",
         "0\n-1\n",
     );
     for source in [
@@ -221,7 +221,7 @@ fn a_failed_index_expression_releases_the_temporary_collection() {
     measured(
         "fn read() -> Int
   fails Overflow, Bounds
-  try Array(8, 3).get(try (Int.max + 1))
+  try Array(8, 3).get(try (Int.max + 1)).require(Bounds)
 fn main()
   uses Console
 
@@ -243,8 +243,8 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
     Ok(_) -> ()
     Err(_) -> do print(-1)
   match next.get(16383)
-    Ok(n) -> do print(n)
-    Err(_) -> do print(-2)";
+    Some(n) -> do print(n)
+    None -> do print(-2)";
     let optimized = measured(source, "42\n");
     let baseline = measure_with(source, "42\n", false);
     assert_eq!(optimized["allocations"], 1);
@@ -253,7 +253,7 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
     assert_eq!(baseline["copiedBytes"], 131072);
     assert_eq!(baseline["peakLiveBytes"], 2 * optimized["peakLiveBytes"]);
     let shared = format!(
-        "{source}\n  match input.get(16383)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)"
+        "{source}\n  match input.get(16383)\n    Some(n) -> do print(n)\n    None -> do print(-1)"
     );
     for enabled in [true, false] {
         assert_eq!(
@@ -267,7 +267,7 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
 fn last_use_preserves_loop_inputs_and_mutable_destinations() {
     let source = "fn edit(mut _ data: Array[Int])
   fails Bounds
-  try data.set!(0, try data.get(1))
+  try data.set!(0, try data.get(1).require(Bounds))
 fn main()
   uses Console
 

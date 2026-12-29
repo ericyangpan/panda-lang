@@ -20,7 +20,7 @@ panda build examples/0.3/views.pnd --target native -o target/views
 `Array(1024, 0)` and `Buffer(1024, 0)` create fixed-length collections initialized to zero. The length must be an integer literal from 0 through 16,777,216. Integer array literals such as `[2, 3, 5]` remain available. The compiler rejects negative or oversized lengths. Exhausting host memory is a resource failure.
 
 - `data.length()` returns `Int`.
-- `data.get(i)` returns `Result[Int, Bounds]`. Indices start at zero. Negative indices and indices at or above the length produce `Bounds`.
+- `data.get(i)` returns `Option[Int]`. Indices start at zero. Negative indices and indices at or above the length produce `None`. Use `.require(Bounds)` when absence should give a recoverable failure.
 - `data.set!(i, value)` returns `Result[Unit, Bounds]`. It checks the full signed 64-bit index before modifying any element.
 - `data.fill!(n)` sets every element and returns `Unit`. Empty input is valid.
 - `data.view()` borrows all elements. `data.view(lo..hi)` borrows the half-open range and returns `Result[View[Int], Bounds]`. Valid endpoints satisfy `0 <= lo <= hi <= data.length()`.
@@ -67,7 +67,7 @@ This function prepares the only fallible computations before committing either w
 fn replace(mut left: Buffer[Int], mut right: Buffer[Int], increment: Int)
   fails Bounds, Overflow
 
-  let first = try left.get(0)
+  let first = try left.get(0).require(Bounds)
   let next = try (first + increment)
   left.fill!(next)
   right.fill!(first)

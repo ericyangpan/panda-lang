@@ -21,6 +21,41 @@ pub(super) fn label(expected: Option<&Name>, found: Option<&Name>, at: Span) -> 
 }
 
 impl Checker<'_, '_> {
+    pub(super) fn require(
+        &mut self,
+        site: Span,
+        payload: Type,
+        receiver: Expr,
+        args: &[ast::Argument],
+    ) -> Result<Expr> {
+        let [arg] = args else {
+            return Err(site.issue(Code::ARITY, "Option.require expects one error"));
+        };
+        label(None, arg.label.as_ref(), arg.value.span)?;
+        self.argument_access(arg, Access::Value, 0)?;
+        let error = self.value(&arg.value)?;
+        let set = match error.ty {
+            Value(Enum(id)) => self.types.intern_errors(vec![id]),
+            Value(Errors(set)) => set,
+            _ => {
+                return Err(arg
+                    .value
+                    .span
+                    .issue(Code::TYPE, "Option.require expects an error enum value"));
+            }
+        };
+        let result = self.types.outcome(payload, set);
+        Ok(Expr::new(
+            site,
+            Value(result),
+            Kind::Call {
+                target: Target::Require,
+                args: vec![receiver, error],
+                writes: vec![],
+            },
+        ))
+    }
+
     fn completed(
         &mut self,
         name: &Name,

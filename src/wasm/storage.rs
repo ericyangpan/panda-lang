@@ -406,10 +406,8 @@ impl Storage {
             .i64_extend_i32_u()
             .i64_ge_u()
             .if_(Empty);
-        w.i64_const(0)
-            .i32_const(crate::records::BOUNDS_TAG)
-            .return_()
-            .end();
+        // Option[Int] uses tag 0 for Some, 1 for None.
+        w.i64_const(0).i32_const(1).return_().end();
         w.local_get(0)
             .local_get(2)
             .i32_wrap_i64()

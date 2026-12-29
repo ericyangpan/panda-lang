@@ -71,7 +71,9 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | `demo.main.main` in a tool query | The root entry is `demo.main` in any direct file under `src/`. Imported declarations have stable directory-qualified names. | 0.6 |
 | Final `_` in a closed enum match | Name every outer variant. Ignore individual payloads with `_`. | 0.6 |
 | Test functions return `Bool` | Return `Unit` and use `assert(condition)`. Check every branch. A case without an executed assertion fails. | 0.6 |
+| `match data.get(i)` with `Ok(x)` and `Err(_)` | Use `Some(x)` and `None`. The write operation `set!` still fails with `Bounds`. | 0.7 |
+| `try data.get(i)` | Use `try data.get(i).require(Bounds)` to keep the old propagation policy. A caller may choose another error or locally handle absence. | 0.7 |
 
 Refresh dependency locks with `panda pkg lock` after moving source files. Run `panda verify` on the library and each consumer. Review any change to evaluation order, failure sets or capability requirements. See the [cross-package example](../../examples/README.md#06-projects).
 
-In 0.6, `data.get(i)` still returns `Result[Int, Bounds]`. The [collection design](types.md#collection-access) introduces optional lookup in 0.7. Platform capabilities remain fixed until the [interface stage](../roadmap.md#08--interfaces-and-capabilities).
+The [collection design](types.md#collection-access) distinguishes a missing value from a failed update. Platform capabilities remain fixed until the [interface stage](../roadmap.md#08--interfaces-and-capabilities).

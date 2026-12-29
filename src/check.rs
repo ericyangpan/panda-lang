@@ -100,7 +100,9 @@ pub(crate) fn key(f: &ast::Function) -> String {
     }
 }
 
-fn collections(types: &mut Types, signatures: &mut Signatures) {
+fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
+    let optional =
+        types.instantiate(crate::records::OPTION, vec![Int], Span { start: 0, end: 0 })?;
     use Access::{Mut, Value as Input};
     use Collection::*;
     let int = (Int, Input);
@@ -143,8 +145,8 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
             &format!("{name}[Int].get"),
             Read,
             vec![receiver, int],
-            Int,
-            true,
+            optional,
+            false,
         );
         builtin(
             &format!("{name}[Int].view"),
@@ -193,6 +195,7 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
         BufferInt,
         false,
     );
+    Ok(())
 }
 
 pub(crate) struct MethodSite {
@@ -280,7 +283,7 @@ fn lower_inner(
             param_spans: vec![],
         },
     );
-    collections(&mut types, &mut signatures);
+    collections(&mut types, &mut signatures)?;
     for (index, record) in types.records.iter().take(module.records.len()).enumerate() {
         let span = module.records[index].name.span;
         if signatures.contains_key(&record.name) {
@@ -1165,6 +1168,17 @@ impl<'a, 'm> Checker<'a, 'm> {
         let reads = self.active_reads.len();
         let mut values = Vec::new();
         let key = self.call_key(receiver, name, args, site, &mut values)?;
+        if name.text == "require"
+            && let Some(v) = values.first()
+            && let Value(Choice(id)) = v.ty
+            && self.types.choices[&id].template == crate::records::OPTION
+        {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "Option.require does not require do"));
+            }
+            let payload = self.types.choices[&id].args[0];
+            return self.require(site, payload, values.pop().unwrap(), args);
+        }
         let closure = if receiver.is_none() {
             self.local_closure(name)?
         } else {

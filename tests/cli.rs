@@ -1330,3 +1330,42 @@ fn main()
         "first\nlast\nnone\nempty\n",
     );
 }
+
+#[test]
+fn absence_and_required_values_agree_on_all_hosts() {
+    let source = r#"type LookupError
+  Missing
+
+fn reason(mut _ called: Int) -> LookupError
+  called = 42
+  Missing
+
+fn read(_ data: View[Int], _ index: Int) -> Int
+  fails LookupError
+
+  try data.get(index).require(Missing)
+
+fn main()
+  fails Bounds, LookupError
+  uses Console
+
+  let a = [0, 9]
+  let b = Buffer(1, 7)
+  let view = a.view()
+  do print(try a.get(0).require(Bounds))
+  do print(try b.get(0).require(Bounds))
+  mut called = 0
+  do print(try view.get(1).require(reason(mut called)))
+  do print(called)
+  for index in [-1, 2, 0]
+    match read(view, index)
+      Ok(n) -> do print(n)
+      Err(Missing) -> do print(-1)
+  let saved = a.get(1)
+  match saved
+    Some(x) -> do print(x)
+    None -> do print(-2)
+  let word = Some("你好")
+  do print(try word.require(Bounds))"#;
+    all_targets(source, "0\n7\n9\n42\n-1\n-1\n0\n9\n你好\n");
+}

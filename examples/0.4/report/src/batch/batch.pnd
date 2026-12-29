@@ -15,8 +15,8 @@ fn test_commit()
   match normalize(readings: mut data)
     Ok(_) ->
       match data.get(1)
-        Ok(n) -> assert(n == 42)
-        Err(_) -> assert(false)
+        Some(n) -> assert(n == 42)
+        None -> assert(false)
     Err(_) -> assert(false)
 
 fn test_rollback()
@@ -25,5 +25,5 @@ fn test_rollback()
     Ok(_) -> assert(false)
     Err(_) ->
       match data.get(0)
-        Ok(n) -> assert(n == 7)
-        Err(_) -> assert(false)
+        Some(n) -> assert(n == 7)
+        None -> assert(false)

@@ -88,6 +88,7 @@ pub enum Target {
     },
     Success,
     Failure(Type),
+    Require,
     Function(usize),
     Collection(Collection),
 }

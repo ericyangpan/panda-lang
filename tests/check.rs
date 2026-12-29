@@ -731,3 +731,26 @@ fn nested_coverage_reports_the_missing_path() {
     rejected("fn f() -> Option[View[Int]] => None", "view");
     rejected("fn f() -> Option[Int] => Ok(2)", "Result");
 }
+
+#[test]
+fn optional_lookup_does_not_grant_a_failure_policy() {
+    check("fn read(_ a: Array[Int]) -> Option[Int] => a.get(0)").unwrap();
+    rejected(
+        "fn read(_ a: Array[Int]) -> Int\n  fails Bounds\n  try a.get(1)",
+        "requires a fallible",
+    );
+    rejected(
+        "fn read(_ a: Array[Int]) -> Int => try a.get(1).require(Bounds)",
+        "fails Bounds",
+    );
+    rejected("fn f()\n  discard Some(1).require(0)", "error enum");
+    rejected("fn f()\n  discard Some(1).require(Bounds)", "unhandled");
+    rejected(
+        "fn read(_ a: Array[Int]) -> Result[Int, Bounds] => a.get(1)",
+        "Option[Int]",
+    );
+    rejected(
+        "fn f(mut _ data: Array[Int]) => data.set!(3, 4)",
+        "unhandled",
+    );
+}

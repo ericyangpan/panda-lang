@@ -83,7 +83,11 @@ impl Types<'_> {
             starts.push(fields.len());
             for field in payload {
                 let ty = self.substitute(&field.ty, &substitutions)?;
-                let issue_span = if template == 0 { at } else { field.name.span };
+                let issue_span = if template == OPTION {
+                    at
+                } else {
+                    field.name.span
+                };
                 if self.has_view(ty) {
                     return Err(issue_span
                         .issue(Code::ESCAPE, "a borrowed view cannot be stored in an enum"));

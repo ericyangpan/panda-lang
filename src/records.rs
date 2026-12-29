@@ -11,6 +11,7 @@ use std::collections::HashMap;
 mod choices;
 pub(crate) use choices::Choice;
 
+pub(crate) const OPTION: usize = 0;
 pub(crate) const BOUNDS_TAG: i32 = 2;
 pub(crate) const BOUNDS_SET: usize = 1;
 pub(crate) const INPUT_TAG: i32 = 3;
@@ -377,13 +378,17 @@ impl<'a> Types<'a> {
             };
             set.push(*id);
         }
+        Ok(Some(self.intern_errors(set)))
+    }
+
+    pub fn intern_errors(&mut self, mut set: Vec<usize>) -> usize {
         set.sort_unstable();
         set.dedup();
         if let Some(id) = self.error_sets.iter().position(|s| s == &set) {
-            return Ok(Some(id));
+            return id;
         }
         self.error_sets.push(set);
-        Ok(Some(self.error_sets.len() - 1))
+        self.error_sets.len() - 1
     }
 
     pub fn describe(&self, ty: Ty) -> String {

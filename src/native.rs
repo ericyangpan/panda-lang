@@ -173,7 +173,12 @@ impl<'a> Body<'a> {
 
     fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
         if let Target::Collection(op) = target {
-            return self.collection(op, args, writes);
+            return self.collection(ty, op, args, writes);
+        }
+        if let Target::Require = target {
+            let receiver = self.expr(&args[0]);
+            let error = self.expr(&args[1]);
+            return format!("({receiver}).0.ok_or({error})");
         }
         if let Target::Variant { layout, start, tag } = target {
             let mut out = format!("R{layout}(");
@@ -223,7 +228,7 @@ impl<'a> Body<'a> {
             Target::Failure(t) => {
                 return format!("Err::<{},i32>({args})", rust_type(self.module, t));
             }
-            Target::Variant { .. } => unreachable!(),
+            Target::Require | Target::Variant { .. } => unreachable!(),
             Target::Function(i) => i,
             Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };
@@ -246,7 +251,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn collection(&mut self, op: Collection, args: &[Expr], writes: &[Place]) -> String {
+    fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
         let data = &values[0];
         match op {
@@ -254,7 +259,15 @@ impl<'a> Body<'a> {
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
             Collection::Length => format!("(({data}).view().count as i64)"),
-            Collection::Read => format!("({data}).view().read({})", values[1]),
+            Collection::Read => {
+                let Ty::Value(Type::Choice(id)) = ty else {
+                    unreachable!()
+                };
+                format!(
+                    "{{let item=({data}).view().read({});R{id}(item,i32::from(item.is_none()))}}",
+                    values[1]
+                )
+            }
             Collection::View => format!("({data}).view()"),
             Collection::Slice => format!("({data}).view().slice({},{})", values[1], values[2]),
             Collection::Fill | Collection::Write => {

@@ -150,6 +150,12 @@ impl Body<'_> {
                 return;
             }
             Target::Constructor | Target::Failure(_) => return,
+            Target::Require => {
+                // Both arguments have run. Convert the 0/1 Option tag into
+                // success or the exact user-supplied failure tag.
+                self.w.i32_mul();
+                return;
+            }
             Target::Success => {
                 self.w.i32_const(0);
                 return;

@@ -246,7 +246,7 @@ fn preparing_both_buffers_and_local_drafts_before_committing_is_legal() {
   mut draft = Buffer(1, 0)
   draft.fill!(7)
   let value = try (n + 1)
-  let first = try draft.get(0)
+  let first = try draft.get(0).require(Bounds)
   a.fill!(first)
   b.fill!(value)
 fn main()
@@ -269,7 +269,7 @@ fn main()
 fn stored_error_is_not_the_failure_of_the_mutating_call() {
     let source = "fn store(mut _ data: Buffer[Int]) -> Result[Int, Bounds]
   data.fill!(2)
-  data.get(9)
+  data.get(9).require(Bounds)
 fn propagate(mut _ data: Buffer[Int]) -> Int
   fails Bounds
   try store(mut data)";
@@ -349,7 +349,7 @@ fn views_share_the_original_data_through_nested_calls_and_slices() {
   uses Console
   let sub = try v.view(1..3)
   do print(sub.length())
-  do print(try sub.get(0))
+  do print(try sub.get(0).require(Bounds))
   for x in sub
     do print(x)
 fn main()
@@ -390,7 +390,7 @@ fn range_endpoints_and_view_reads_are_checked_in_full_width() {
     }
     assert_eq!(
         output(
-            "fn main()\n  uses Console\n\n  let a = []\n  let v = a.view()\n  for n in v\n    do print(n)\n  match v.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)"
+            "fn main()\n  uses Console\n\n  let a = []\n  let v = a.view()\n  for n in v\n    do print(n)\n  match v.get(0)\n    Some(n) -> do print(n)\n    None -> do print(-1)"
         ),
         "-1\n"
     );

@@ -98,11 +98,8 @@ impl Window {
         })
     }
 
-    fn read(&self, index: i64) -> Result<i64, i32> {
-        let i = usize::try_from(index).map_err(|_| BOUNDS)?;
-        if i >= self.count {
-            return Err(BOUNDS);
-        }
-        Ok(self.source.0.borrow()[self.offset + i])
+    fn read(&self, index: i64) -> Option<i64> {
+        let i = usize::try_from(index).ok()?;
+        (i < self.count).then(||self.source.0.borrow()[self.offset + i])
     }
 }
