@@ -460,7 +460,7 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
             args,
             ..
         } => match op {
-            C::New | C::NewBytes | C::MapNew | C::TextArray => "allocate",
+            C::New | C::Words | C::NewBytes | C::MapNew | C::TextArray => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
             C::Thaw => "possibleCopy",

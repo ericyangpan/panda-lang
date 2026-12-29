@@ -14,6 +14,16 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     let entry = module.require_entry()?;
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
+    if module.unicode {
+        let table = crate::unicode::tables();
+        writeln!(
+            out,
+            "const RANGES:&[u32]=&{:?};const EDGES:&[u8]=&{:?};const CLASSES:usize={};",
+            table.ranges, table.edges, table.classes
+        )
+        .unwrap();
+        out.push_str(include_str!("native/segments.rs"));
+    }
     writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
     for (id, r) in module.records.iter().enumerate() {
         write!(out, "#[derive(Clone)] struct R{id}(").unwrap();
@@ -59,7 +69,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
 fn rust_type(module: &ir::Module, ty: Type) -> String {
     match ty {
         Type::Int => "i64".into(),
-        Type::Text => "Text".into(),
+        Type::Text | Type::Scalars | Type::Graphemes => "Text".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Rc<Vec<Text>>".into(),
@@ -328,6 +338,14 @@ impl<'a> Body<'a> {
                     values[1]
                 )
             }
+            Collection::View if matches!(ty, Ty::Value(Type::Scalars | Type::Graphemes)) => {
+                data.clone()
+            }
+            Collection::Count => format!(
+                "(segments(({data}).as_str(),{}).count() as i64)",
+                args[0].ty == Ty::Value(Type::Graphemes)
+            ),
+            Collection::Words => format!("words(({data}).as_str())"),
             Collection::View => format!("({data}).view()"),
             Collection::Slice => format!("({data}).view().slice({},{})", values[1], values[2]),
             Collection::Fill | Collection::Write => {
@@ -364,6 +382,13 @@ impl<'a> Body<'a> {
                 format!("'l{id}: loop {{ if !({condition}) {{break 'l{id} {normal};}} {body}; }}")
             }
             Loop::For(slot, values) => {
+                if matches!(values.ty, Ty::Value(Type::Scalars | Type::Graphemes)) {
+                    let groups = values.ty == Ty::Value(Type::Graphemes);
+                    let source = self.expr(values);
+                    return format!(
+                        "{{let text={source};let mut cursor=segments(text.as_str(),{groups});'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
+                    );
+                }
                 let strings = matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. }));
                 let keys = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
                     ".keys"

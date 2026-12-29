@@ -169,6 +169,29 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         );
     }
     builtin("String.bytes", View, vec![(Text, Input)], ViewByte, false);
+    builtin("String.words", Words, vec![(Text, Input)], ArrayText, false);
+    builtin("String.scalars", View, vec![(Text, Input)], Scalars, false);
+    builtin(
+        "String.graphemes",
+        View,
+        vec![(Text, Input)],
+        Graphemes,
+        false,
+    );
+    builtin(
+        "String.Scalars.count",
+        Count,
+        vec![(Scalars, Input)],
+        Int,
+        false,
+    );
+    builtin(
+        "String.Graphemes.count",
+        Count,
+        vec![(Graphemes, Input)],
+        Int,
+        false,
+    );
     builtin("Buffer[Byte]", NewBytes, vec![int, int], BufferByte, false);
     builtin(
         "Buffer[Byte].set!",
@@ -536,9 +559,18 @@ fn lower_inner(
         }
     }
     let mut hosts = std::collections::BTreeSet::new();
+    let mut unicode = false;
     for f in &mut functions {
         for e in &mut f.body {
             e.visit_mut(&mut |expr| {
+                unicode |= matches!(expr.ty, Value(Scalars | Graphemes))
+                    || matches!(
+                        expr.kind,
+                        Kind::Call {
+                            target: Target::Collection(Collection::Words),
+                            ..
+                        }
+                    );
                 if let Kind::Call {
                     target: Target::Host(host),
                     ..
@@ -550,6 +582,7 @@ fn lower_inner(
         }
     }
     Ok(ir::Module {
+        unicode,
         specializations,
         hosts,
         records: types.records,
@@ -926,7 +959,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 let mut array = self.value(source)?;
                 match array.ty {
                     Value(ArrayInt | ArrayText | Map { .. }) => {}
-                    Value(ViewInt | ViewByte) => self.lock_view(&array, source.span)?,
+                    Value(ViewInt | ViewByte | Scalars | Graphemes) => {
+                        self.lock_view(&array, source.span)?
+                    }
                     Value(BufferInt | BufferByte) => {
                         if matches!(array.kind, Kind::Get(_)) {
                             self.shared(&mut array, source.span)?;
@@ -935,12 +970,15 @@ impl<'a, 'm> Checker<'a, 'm> {
                     _ => {
                         return Err(source.span.issue(
                             Code::TYPE,
-                            "expected Array[Int], Buffer[Int] or View[Int] for iteration",
+                            "expected Array, Buffer, Map or an iterable view",
                         ));
                     }
                 }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
-                let item = if matches!(array.ty, Value(ArrayText | Map { .. })) {
+                let item = if matches!(
+                    array.ty,
+                    Value(ArrayText | Map { .. } | Scalars | Graphemes)
+                ) {
                     Text
                 } else {
                     Int
@@ -1251,7 +1289,8 @@ impl<'a, 'm> Checker<'a, 'm> {
                 self.borrow(&value, source.span)?;
             } else if ty.view() {
                 self.lock_view(&value, source.span)?;
-            } else if ty == Text && name.text == "bytes" {
+            } else if ty == Text && matches!(name.text.as_str(), "bytes" | "graphemes" | "scalars")
+            {
                 if matches!(value.kind, Kind::Get(_)) {
                     self.shared(&mut value, source.span)?;
                 } else {

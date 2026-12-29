@@ -803,3 +803,21 @@ fn map_updates_respect_type_and_mutation_contracts() {
         "expected String",
     );
 }
+
+#[test]
+fn scanned_views_cannot_claim_constant_time_length() {
+    for receiver in ["text", "text.scalars()", "text.graphemes()"] {
+        rejected(
+            &format!("fn count(_ text: String) -> Int => {receiver}.length()"),
+            "unknown method",
+        );
+    }
+    rejected(
+        "fn f(_ text: String) -> Int => text.bytes().count()",
+        "unknown method",
+    );
+    rejected(
+        "fn f(_ text: String) -> Int => text.graphemes().get(0)",
+        "unknown method",
+    );
+}

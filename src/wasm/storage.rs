@@ -3,6 +3,7 @@
 //! reserved header at address zero is its sentinel and the null handle.
 
 mod maps;
+pub(super) mod segments;
 use wasm_encoder::{
     BlockType::Empty,
     CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection, GlobalSection,
@@ -60,6 +61,13 @@ pub(super) enum Op {
     ReadByte,
     WriteByte,
     SliceBytes,
+    Decode,
+    Category,
+    NextSegment,
+    CountSegments,
+    CopyText,
+    Split,
+    Words,
 }
 
 #[derive(Clone, Copy)]
@@ -119,6 +127,7 @@ pub(crate) const COUNTERS: &[&str] = &[
 
 #[derive(Clone, Copy)]
 pub(super) struct Storage {
+    pub unicode: Option<segments::Layout>,
     pub base: u32,
     pub imports: u32,
     pub test_assert: Option<u32>,
@@ -216,6 +225,25 @@ impl Storage {
             self.write_byte(),
         );
         add(Op::SliceBytes, &[I64, I64, I64], &[I64, I32], self.slice(1));
+        if let Some(layout) = self.unicode {
+            add(Op::Decode, &[I32], &[I32, I32], segments::decode());
+            add(Op::Category, &[I32], &[I32], segments::category(layout));
+            add(
+                Op::NextSegment,
+                &[I32, I32, I32],
+                &[I32],
+                self.next_segment(layout),
+            );
+            add(
+                Op::CountSegments,
+                &[I64, I32],
+                &[I64],
+                self.count_segments(),
+            );
+            add(Op::CopyText, &[I32, I32], &[I32], self.copy_text());
+            add(Op::Split, &[I32, I32], &[I32], self.split());
+            add(Op::Words, &[I32], &[I32], self.words());
+        }
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {

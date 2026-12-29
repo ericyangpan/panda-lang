@@ -228,3 +228,22 @@ fn stdin_requires_an_explicit_effect_and_failure_decision() {
         assert_eq!(check(body).unwrap_err().code, code);
     }
 }
+
+#[test]
+fn word_count_agrees_across_runners() {
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.7/word_count");
+    let program = Program::build(tempfile::tempdir().unwrap(), package);
+    for (input, output) in [
+        ("", "0\n"),
+        (" \t\n\u{2003}", "0\n"),
+        ("red blue red", "2\nred\n2\nblue\n1\n"),
+        (
+            "熊猫　🐼\n熊猫\tcafé\u{a0}cafe\u{301}",
+            "4\n熊猫\n2\n🐼\n1\ncafé\n1\ncafe\u{301}\n1\n",
+        ),
+        ("a, A a a,", "3\na,\n2\nA\n1\na\n1\n"),
+    ] {
+        program.verify(input.as_bytes(), output, None);
+    }
+    program.verify(&[0xff], "", Some("main failed: InputError"));
+}

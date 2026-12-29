@@ -88,3 +88,19 @@ panda run examples/0.6/statement --locked
 ```
 
 The application prints `小熊猫`, `0`, `120` and `CNY` on separate lines. The opening snapshot retains its initial balance. The currency comes from a constant field default.
+
+## 0.7 programs
+
+The [word counter](0.7/word_count/src/main.pnd) splits UTF-8 input at Unicode white space, dropping empty pieces. Case, punctuation and the original spelling of Unicode characters are significant. The first line gives the number of distinct words. Each key and its count follow on separate lines, in first occurrence order.
+
+| Input | Output lines |
+| --- | --- |
+| Empty or whitespace only | `0` |
+| `red blue red` | `2`, `red`, `2`, `blue`, `1` |
+| `熊猫　🐼 熊猫 café café` | `4`, `熊猫`, `2`, `🐼`, `1`, `café`, `1`, `café`, `1` |
+| Invalid UTF-8 | Empty output, `InputError` on standard error, unsuccessful exit |
+
+```sh
+panda verify examples/0.7/word_count
+printf 'red blue red\n' | panda run examples/0.7/word_count --locked
+```

@@ -1,0 +1,7 @@
+format = 1
+root = "word_count"
+
+[[package]]
+name = "word_count"
+version = "0.1.0"
+dependencies = []

@@ -44,7 +44,9 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
     scalars
         .iter()
         .filter_map(|t| match t {
-            Type::Int | Type::ViewInt | Type::ViewByte => Some(I64),
+            Type::Int | Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes => {
+                Some(I64)
+            }
             Type::Bool
             | Type::Text
             | Type::Map { .. }
@@ -66,7 +68,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
 fn iteration_stride(ty: Ty) -> i32 {
     match ty {
         Ty::Value(Type::Map { .. }) => 16,
-        Ty::Value(Type::BufferByte | Type::ViewByte) => 1,
+        Ty::Value(Type::BufferByte | Type::ViewByte | Type::Scalars | Type::Graphemes) => 1,
         _ => 8,
     }
 }
@@ -78,7 +80,9 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(Type::Record(id) | Type::Choice(id)) => {
             BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32)
         }
-        Ty::Value(Type::Int | Type::ViewInt | Type::ViewByte) => BlockType::Result(I64),
+        Ty::Value(Type::Int | Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes) => {
+            BlockType::Result(I64)
+        }
         Ty::Value(
             Type::Bool
             | Type::Text
@@ -160,6 +164,9 @@ fn module(
     let first_user = imports.len() + ARITHMETIC.len() as u32;
     let after_functions = first_user + program.functions.len() as u32;
     let storage = Storage {
+        unicode: program
+            .unicode
+            .then(|| storage::segments::layout(&mut data)),
         test_assert,
         base: after_functions,
         imports: imports.len(),
@@ -503,9 +510,21 @@ impl Body<'_> {
             self.block(otherwise, true);
             self.w.br(2).end();
         }
-        if let (ir::Loop::For(slot, values), Some((ptr, _, _))) = (control, cursor) {
+        if let (ir::Loop::For(slot, values), Some((ptr, end, _))) = (control, cursor) {
             let dest = self.slots[*slot].start;
-            if matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. })) {
+            let scan = matches!(values.ty, Ty::Value(Type::Scalars | Type::Graphemes));
+            if scan {
+                self.release_local(dest);
+                self.w
+                    .local_get(ptr)
+                    .local_get(ptr)
+                    .local_get(end)
+                    .i32_const(i32::from(values.ty == Ty::Value(Type::Graphemes)));
+                self.heap(HeapOp::NextSegment);
+                self.w.local_tee(ptr);
+                self.storage_call(values.span, "segment", HeapOp::CopyText);
+                self.w.local_set(dest);
+            } else if matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. })) {
                 self.release_local(dest);
                 self.w.local_get(ptr).i32_load(LOAD);
                 self.heap(HeapOp::Retain);
@@ -519,12 +538,14 @@ impl Body<'_> {
                 self.w.local_get(ptr).i64_load(LOAD).local_set(dest);
             }
             // Advance before body evaluation so continue always makes progress.
-            let stride = iteration_stride(values.ty);
-            self.w
-                .local_get(ptr)
-                .i32_const(stride)
-                .i32_add()
-                .local_set(ptr);
+            if !scan {
+                let stride = iteration_stride(values.ty);
+                self.w
+                    .local_get(ptr)
+                    .i32_const(stride)
+                    .i32_add()
+                    .local_set(ptr);
+            }
         }
         self.depth = 0;
         self.block(body, false);

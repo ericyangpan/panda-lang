@@ -287,6 +287,12 @@ impl Body<'_> {
                 }
                 self.release_local(root);
             }
+            Collection::Words => self.storage_call(span, "words", HeapOp::Words),
+            Collection::Count => {
+                self.w
+                    .i32_const(i32::from(args[0].ty == Ty::Value(Type::Graphemes)));
+                self.heap(HeapOp::CountSegments);
+            }
             Collection::View | Collection::Slice => {
                 if !view {
                     let owner = self.temp(I32);

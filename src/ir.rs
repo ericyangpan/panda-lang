@@ -8,6 +8,7 @@ use std::fmt;
 
 #[derive(Debug)]
 pub struct Module {
+    pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
@@ -99,6 +100,8 @@ pub enum Target {
 pub enum Collection {
     TextArray,
     NewBytes,
+    Count,
+    Words,
     MapNew,
     Lookup,
     Insert,
@@ -184,6 +187,8 @@ pub enum Type {
     ViewInt,
     BufferByte,
     ViewByte,
+    Scalars,
+    Graphemes,
     Record(usize),
     Choice(usize),
     /// An opaque type used only when checking a generic declaration.
@@ -236,7 +241,10 @@ impl Type {
         matches!(self, Type::BufferInt | Type::BufferByte)
     }
     pub fn view(self) -> bool {
-        matches!(self, Type::ViewInt | Type::ViewByte)
+        matches!(
+            self,
+            Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes
+        )
     }
     pub fn byte_storage(self) -> bool {
         matches!(self, Type::ViewByte | Type::BufferByte)

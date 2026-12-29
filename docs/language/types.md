@@ -34,11 +34,22 @@ Rounding each of three `0.005` amounts to two places with ties away from zero gi
 
 ## Collections and text
 
-**Accepted target.** Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. The [0.4 collection methods](../compiler/ownership.md#choose-a-storage-contract) describe the current implementation.
+Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. See [collection ownership](../compiler/ownership.md#choose-a-storage-contract) for the distinction between shared arrays, exclusive buffers and borrowed views.
+
+| Value | Iteration | Access |
+| --- | --- | --- |
+| `Array[Int]`, `Array[String]` | Elements in order | `get(i)`, checked `set!(i, value)` |
+| `Map[String, Int]`, `Map[String, Option[Int]]` | Keys in first insertion order | `get(key)`, `set!(key, value)`. Replacing a value keeps the original position. |
+| `Buffer[Int]`, `Buffer[Byte]` | Elements in order | `get(i)`, checked `set!(i, value)`, `view()` |
+| `View[Int]`, `View[Byte]` | Elements in order | `get(i)` and checked `view(start..end)` |
+
+Byte buffers store one byte per element. Reads and iteration yield an `Int` between 0 and 255. A write outside the byte range or the index range fails with `Bounds`. A `String` byte view borrows the original UTF-8 storage. A slice excludes its end position.
 
 **The view defines the unit. Length means the number of elements you iterate.** The collection contract for `length() -> Int` guarantees O(1) time, including the first call. Its result equals the number of steps in a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero. A view requiring a scan exposes `count()`, which may take linear time. A lazy cache with a linear first call cannot satisfy the length guarantee.
 
-`String` has no `length()`. Select a unit explicitly for counting and iteration. The UTF-8 byte view exposes `text.bytes().length()`. Count Unicode scalars with `text.scalars().count()` and extended grapheme clusters with `text.graphemes().count()`. Identifier normalization in the [style guide](style.md) does not decide string equality.
+`String` has no `length()`. Select a unit explicitly for counting and iteration. The UTF-8 byte view exposes `text.bytes().length()`. Count Unicode scalars with `text.scalars().count()` and extended grapheme clusters with `text.graphemes().count()`. Each scanned view borrows the string. Counting scans the bytes without allocating element strings. Iteration yields an owned `String` for each scalar or cluster. Grapheme boundaries use the Unicode 18 default extended grapheme rules. Identifier normalization in the [style guide](style.md) does not decide string equality.
+
+`text.words()` produces an `Array[String]` of maximal nonempty runs separated by the Unicode `White_Space` property. It preserves punctuation, case and the original scalar sequence. Each word occupies a separate string. See the [word counter](../../examples/README.md#07-programs).
 
 | Text | UTF-8 bytes | Unicode scalar values | Extended grapheme clusters |
 | --- | --- | --- | --- |
@@ -56,7 +67,7 @@ let user = try entry.require(UserNotFound)
 let token = try tokens.get(i).require(UnexpectedEnd)
 ```
 
-`Option.require(error)` returns the payload on `Some` and fails with the supplied error on `None`. Normal argument evaluation applies even on success. The caller can also handle absence with an exhaustive match. `try` alone cannot propagate an `Option`. Array writes still require a valid position and can fail with `Bounds`. Whether scalar and grapheme views expose positional access remains open.
+`Option.require(error)` returns the payload on `Some` and fails with the supplied error on `None`. Normal argument evaluation applies even on success. The caller can also handle absence with an exhaustive match. `try` alone cannot propagate an `Option`. Array writes still require a valid position and can fail with `Bounds`. Scalar and grapheme views support traversal and counting only.
 
 ## Absence
 

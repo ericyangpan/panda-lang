@@ -462,6 +462,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
             "new" => assert!(matches!(text, "Array" | "Buffer")),
             "thaw" => assert_eq!(text, "Buffer"),
             "array" => assert_eq!(text, "["),
+            "segment" => assert!(matches!(text, "text.scalars" | "text.graphemes"), "{text}"),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
         assert_eq!(location["file"], "memory.pnd");
@@ -647,5 +648,54 @@ fn main()
         assert_eq!(report["memory"]["liveBlocks"], 0);
         assert_eq!(report["memory"]["liveBytes"], 0);
         check_sites(&source, &report);
+    }
+}
+
+#[test]
+fn dynamic_text_views_release_each_segment_on_all_exits() {
+    let source = r#"fn first(_ text: String)
+  fails Bounds
+  uses Console
+
+  for item in text.graphemes()
+    do print(item)
+    fail Bounds
+
+fn main()
+  fails InputError
+  uses Console
+
+  let text = try do read_stdin()
+  let words = text.words()
+  do print(words.length())
+  do print(text.scalars().count())
+  do print(text.graphemes().count())
+  for item in words
+    do print(item)
+    break
+  for scalar in text.scalars()
+    do print(scalar)
+  match do first(text)
+    Ok(_) -> do print(0)
+    Err(_) -> do print(1)"#;
+    for optimize in [true, false] {
+        let mut output = vec![];
+        let report = panda_lang::trace(source, "memory.pnd", optimize)
+            .unwrap()
+            .execute_with_input("e\u{301}　🐼".as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(
+            output,
+            "2\n4\n3\ne\u{301}\ne\n\u{301}\n　\n🐼\ne\u{301}\n1\n".as_bytes()
+        );
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        assert_eq!(
+            report["memory"]["allocations"].as_u64().unwrap()
+                + report["memory"]["poolHits"].as_u64().unwrap(),
+            9,
+            "{report}"
+        );
+        check_sites(source, &report);
     }
 }

@@ -394,6 +394,8 @@ impl<'a> Types<'a> {
             Type::ViewInt => "View[Int]",
             Type::BufferByte => "Buffer[Byte]",
             Type::ViewByte => "View[Byte]",
+            Type::Scalars => "String.Scalars",
+            Type::Graphemes => "String.Graphemes",
             Type::Record(id) | Type::Choice(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",

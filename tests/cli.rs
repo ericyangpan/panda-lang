@@ -1530,3 +1530,70 @@ fn main()
         "3\n195\n169\n0\n10\n169\n1\n2\n2\n0\n255\n3\n65\n0\n255\n",
     );
 }
+
+#[test]
+fn utf8_views_count_their_own_units_and_iterate_exact_segments() {
+    use unicode_segmentation::UnicodeSegmentation;
+    let samples = [
+        "",
+        "熊猫🐼",
+        "é",
+        "e\u{301}",
+        "🇦🇺🇯🇵🇶",
+        "🏳️‍🌈👩🏽‍🚒👨‍👩‍👧‍👦",
+        "\r\n",
+        "\u{600}a",
+        "🇪🇸\0é",
+        "각",
+        "क्षि",
+        "a \u{3000}b\u{a0}三",
+    ];
+    let mut source = r#"fn inspect(_ text: String)
+  uses Console
+
+  do print(text.bytes().length())
+  do print(text.scalars().count())
+  do print(text.graphemes().count())
+  for scalar in text.scalars()
+    do print(scalar)
+  for glyph in text.graphemes()
+    do print(glyph)
+  let words = text.words()
+  do print(words.length())
+  for word in words
+    do print(word)
+
+fn main()
+  uses Console
+
+"#
+    .to_owned();
+    let mut expected = String::new();
+    use std::fmt::Write;
+    for s in samples {
+        let literal = s
+            .replace('\r', "\\r")
+            .replace('\n', "\\n")
+            .replace('\0', "\\0");
+        writeln!(source, "  do inspect(\"{literal}\")").unwrap();
+        writeln!(
+            expected,
+            "{}\n{}\n{}",
+            s.len(),
+            s.chars().count(),
+            s.graphemes(true).count()
+        )
+        .unwrap();
+        for c in s.chars() {
+            writeln!(expected, "{c}").unwrap()
+        }
+        for g in s.graphemes(true) {
+            writeln!(expected, "{g}").unwrap()
+        }
+        writeln!(expected, "{}", s.split_whitespace().count()).unwrap();
+        for w in s.split_whitespace() {
+            writeln!(expected, "{w}").unwrap()
+        }
+    }
+    all_targets(&source, &expected);
+}

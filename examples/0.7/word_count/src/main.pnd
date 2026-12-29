@@ -1,0 +1,30 @@
+fn frequencies(_ text: String) -> Map[String, Int]
+  fails Overflow
+
+  mut counts = Map[String, Int]()
+  for word in text.words()
+    let previous = match counts.get(word)
+      Some(n) -> n
+      None -> 0
+    counts.set!(word, try (previous + 1))
+  counts
+
+fn main()
+  fails InputError, Overflow, Bounds
+  uses Console
+
+  let text = try do read_stdin()
+  let counts = try frequencies(text)
+  do print(counts.length())
+  for word in counts
+    do print(word)
+    do print(try counts.get(word).require(Bounds))
+
+fn test_repeated_words()
+  match frequencies("熊猫 panda 熊猫")
+    Ok(counts) ->
+      assert(counts.length() == 2)
+      match counts.get("熊猫")
+        Some(n) -> assert(n == 2)
+        None -> assert(false)
+    Err(_) -> assert(false)
