@@ -115,7 +115,22 @@ fn resolve_source_path(path: &Path) -> Result<PathBuf> {
     // file that project discovery would skip. Keep the original path for
     // diagnostics and for the editor's symlink checks.
     paths::check_parents(path)?;
-    let resolved = path.canonicalize().map_err(|e| Problem::input(path, e))?;
+    let resolved = match path.canonicalize() {
+        Ok(resolved) => resolved,
+        // A final-path query can exceed the host buffer for a legal long
+        // stem. Only reconstruct a regular leaf with verified spelling.
+        #[cfg(windows)]
+        Err(e)
+            if e.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_MORE_DATA as i32)
+                && paths::required(path)?.is_file() =>
+        {
+            paths::directory(path.parent().unwrap())
+                .canonicalize()
+                .map_err(|e| Problem::input(path, e))?
+                .join(path.file_name().unwrap())
+        }
+        Err(e) => return Err(Problem::input(path, e)),
+    };
     if !has_source_extension(&resolved) {
         return Err(invalid());
     }

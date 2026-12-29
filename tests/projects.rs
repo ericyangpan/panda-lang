@@ -220,7 +220,10 @@ fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected()
             panda(&app, &[cmd, "-o", alias], 1);
             assert_eq!(fs::read(app.join(original)).unwrap(), before);
         }
-        fs::rename(app.join(original), app.join(alias)).unwrap();
+        // Some case-insensitive filesystems treat a case-only rename as
+        // a no-op. Use a distinct intermediate name to set up the alias.
+        fs::rename(app.join(original), app.join("saved")).unwrap();
+        fs::rename(app.join("saved"), app.join(alias)).unwrap();
         for args in [
             &["verify"][..],
             &["build", "-o", alias],

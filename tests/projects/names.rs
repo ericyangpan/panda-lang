@@ -276,7 +276,8 @@ fn reserved_directories_must_have_the_exact_spelling_before_writes() {
 
         let app = temp.package("demo", false);
         if name == "SRC" {
-            fs::rename(app.join("src"), app.join(name)).unwrap();
+            fs::rename(app.join("src"), app.join("saved")).unwrap();
+            fs::rename(app.join("saved"), app.join(name)).unwrap();
         } else {
             fs::create_dir(app.join(name)).unwrap();
             fs::write(app.join("TARGET/demo.wasm"), "safe").unwrap();
