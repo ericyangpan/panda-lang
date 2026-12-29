@@ -928,6 +928,27 @@ fn app_name_selects_artifacts_and_package_name_selects_contracts() {
 }
 
 #[test]
+fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
+    let temp = Temp::new();
+    for (directory, package) in [
+        ("cafe\u{301}", "cafe\u{301}"),
+        ("Cafe\u{301}App", "cafe\u{301}_app"),
+        ("परीक्षण", "परीक्षण"),
+        ("温度", "温度"),
+        ("_x\u{301}_data", "_x\u{301}_data"),
+        ("HTTP2Server", "http2_server"),
+        ("My--Demo_App", "my_demo_app"),
+    ] {
+        panda(&temp.0, &["init", directory], 0);
+        let app = temp.0.join(directory);
+        let project = Project::open(&app, Lock::Locked).unwrap();
+        assert_eq!(project.name(), package);
+        assert_eq!(project.app_name(), directory);
+        panda(&app, &["verify"], 0);
+    }
+}
+
+#[test]
 fn libraries_use_only_package_identity_and_acronyms_stay_together() {
     let temp = Temp::new();
     panda(&temp.0, &["init", "HTTPClient", "--lib"], 0);

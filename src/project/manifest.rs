@@ -4,7 +4,6 @@ use super::{
     Problem, Project, Result, Source,
     files::{self, Change},
 };
-use heck::ToSnakeCase;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -416,6 +415,42 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
+// Only identifier separators and case transitions delimit words. In particular,
+// combining marks stay with their base letter even across a case transition.
+fn package_name(app: &str) -> String {
+    let mut words = Vec::new();
+    for part in app.split(|c| c == '_' || !unicode_ident::is_xid_continue(c)) {
+        if part.is_empty() {
+            continue;
+        }
+        let mut letters = part
+            .char_indices()
+            .filter(|(_, c)| c.is_uppercase() || c.is_lowercase())
+            .peekable();
+        let mut start = 0;
+        let mut previous_upper = None;
+        while let Some((i, c)) = letters.next() {
+            let upper = c.is_uppercase();
+            // Split Demo|App and HTTP|Client, keeping acronyms together.
+            if upper
+                && previous_upper.is_some_and(|was_upper: bool| {
+                    !was_upper || letters.peek().is_some_and(|(_, next)| next.is_lowercase())
+                })
+            {
+                words.push(&part[start..i]);
+                start = i;
+            }
+            previous_upper = Some(upper);
+        }
+        words.push(&part[start..]);
+    }
+    let mut package = words.join("_").to_lowercase();
+    if app.starts_with('_') {
+        package.insert(0, '_');
+    }
+    package
+}
+
 fn names(dir: &Path) -> Result<(&str, String)> {
     let invalid = || {
         Problem::input(
@@ -428,10 +463,7 @@ fn names(dir: &Path) -> Result<(&str, String)> {
         .and_then(|n| n.to_str())
         .filter(|n| valid_app_name(n))
         .ok_or_else(invalid)?;
-    let mut package = app.to_snake_case();
-    if app.starts_with('_') {
-        package.insert(0, '_');
-    }
+    let package = package_name(app);
     if !identifier(&package) {
         return Err(invalid());
     }
