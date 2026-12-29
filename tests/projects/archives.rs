@@ -444,3 +444,73 @@ fn main()
         panda(&fresh, &["run", "--locked"], 0).stdout
     );
 }
+
+#[test]
+fn library_upgrade_reports_public_labels_and_transitive_effects_at_call_sites() {
+    let temp = Temp::new();
+    let lib = temp.package("sensor", true);
+    let file = lib.join("src/reading.pnd");
+    let pure =
+        "fn echo(_ n: Int) -> Int => n\n\npub fn read(from sample: Int) -> Int => echo(sample)\n";
+    fs::write(&file, pure).unwrap();
+    pack(&lib, "../old_bin");
+    fs::write(&file, pure.replace("from sample", "at sample")).unwrap();
+    pack(&lib, "../new_label");
+    let logged = r#"fn echo(_ n: Int) -> Int
+  uses Console
+
+  do print(n)
+  n
+
+pub fn read(from sample: Int) -> Int
+  uses Console
+
+  do echo(sample)
+"#;
+    fs::write(&file, logged).unwrap();
+    pack(&lib, "../logged");
+    let main = "use sensor.read\n\nfn probe() -> Int => read(from: 23)\n\nfn main()\n  uses Console\n\n  do print(probe())\n";
+    let consumer = |id: &str, path: &str| {
+        let dir = temp.package(id, false);
+        rename_package(&dir, "demo");
+        fs::write(dir.join("src/main.pnd"), main).unwrap();
+        panda(&dir, &["pkg", "add", "sensor", "--path", path], 0);
+        dir
+    };
+    let old = consumer("old", "../old_bin");
+    assert_eq!(panda(&old, &["run", "--locked"], 0).stdout, b"23\n");
+    let changed = consumer("label", "../new_label");
+    json_output(&changed, &["check", "--json", "--locked"], 1);
+    let report = json_output(&changed, &["diff", "../old", "--json", "--locked"], 0);
+    assert_eq!(report["checked"], false);
+    let delta = &report["changes"][0];
+    assert_eq!(delta["name"], "sensor.read", "{report}");
+    assert_eq!(delta["before"]["parameters"][0]["name"], "from");
+    assert_eq!(delta["after"]["parameters"][0]["name"], "at");
+    assert_eq!(delta["affected"], json!(["demo.main", "demo.probe"]));
+    fs::write(changed.join("src/main.pnd"), main.replace("from:", "at:")).unwrap();
+    assert_eq!(panda(&changed, &["run", "--locked"], 0).stdout, b"23\n");
+
+    let app = consumer("updated", "../logged");
+    let new = consumer("fresh", "../sensor");
+    let report = json_output(
+        &app,
+        &["diff", "../old", "--effects", "--json", "--locked"],
+        0,
+    );
+    assert_eq!(report["checked"], false);
+    let delta = &report["changes"][0];
+    assert_eq!(delta["name"], "sensor.read", "{report}");
+    assert_eq!(delta["addedEffects"], json!(["Console"]));
+    assert_eq!(delta["affected"], json!(["demo.main", "demo.probe"]));
+    let migrated = main
+        .replace(" => read(", "\n  uses Console\n\n  do read(")
+        .replace("print(probe())", "print(do probe())");
+    for dir in [&app, &new] {
+        fs::write(dir.join("src/main.pnd"), &migrated).unwrap();
+        panda(dir, &["verify"], 0);
+        assert_eq!(panda(dir, &["run", "--locked"], 0).stdout, b"23\n23\n");
+        let view = json_output(dir, &["inspect", "probe", "--json"], 0);
+        assert_eq!(view["hostRequirements"]["effects"], json!(["Console"]));
+    }
+}
