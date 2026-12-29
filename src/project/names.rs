@@ -1,8 +1,8 @@
 //! Portable filename and package rules, independent of the filesystem.
 use super::{Problem, Result};
 use icu_properties::{
-    CodePointSetData,
-    props::{BidiControl, DefaultIgnorableCodePoint, VariationSelector},
+    CodePointMapData, CodePointSetData,
+    props::{BidiControl, DefaultIgnorableCodePoint, GeneralCategory, VariationSelector},
 };
 use std::path::Path;
 use unicode_segmentation::UnicodeSegmentation;
@@ -99,7 +99,7 @@ pub(super) fn identifier(name: &str) -> bool {
 }
 
 pub(super) fn initial_package(root: &Path, app: &str, requested: Option<&str>) -> Result<String> {
-    let name = requested.map_or_else(|| infer_package(app), str::to_owned);
+    let name = requested.map_or_else(|| infer_package(app).unwrap_or_default(), str::to_owned);
     if !identifier(&name) || !crate::identifier::snake_case(&name) {
         let message = if requested.is_some() {
             "invalid --name, expected a portable ASCII snake_case package identifier"
@@ -111,19 +111,39 @@ pub(super) fn initial_package(root: &Path, app: &str, requested: Option<&str>) -
     Ok(name)
 }
 
-fn infer_package(app: &str) -> String {
+fn infer_package(app: &str) -> Option<String> {
     let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let selectors = CodePointSetData::new::<VariationSelector>();
-    // Classify whole emoji sequences before dropping invisible joiners.
-    // Other default-ignorables must not hide a case boundary or erase a letter.
+    let category = CodePointMapData::<GeneralCategory>::new();
     let mut visible = String::new();
     for cluster in app.graphemes(true) {
-        if cluster.chars().any(|c| {
-            selectors.contains(c) || (!ignorable.contains(c) && !unicode_ident::is_xid_continue(c))
+        // Variation sequences and keycap emoji are whole separators. Other
+        // combining marks must survive classification, even on punctuation.
+        let keycap = cluster
+            .strip_suffix('\u{20e3}')
+            .is_some_and(|base| matches!(base.as_bytes(), [b'#' | b'*' | b'0'..=b'9']));
+        if keycap || cluster.chars().any(|c| selectors.contains(c)) {
+            visible.push(' ');
+            continue;
+        }
+        let significant = cluster.chars().filter(|&c| !ignorable.contains(c));
+        if significant.clone().any(|c| {
+            matches!(
+                category.get(c),
+                GeneralCategory::NonspacingMark
+                    | GeneralCategory::SpacingMark
+                    | GeneralCategory::EnclosingMark
+            )
         }) {
+            return None;
+        }
+        if significant
+            .clone()
+            .any(|c| !unicode_ident::is_xid_continue(c))
+        {
             visible.push(' ');
         } else {
-            visible.extend(cluster.chars().filter(|&c| !ignorable.contains(c)));
+            visible.extend(significant);
         }
     }
     let mut package = String::new();
@@ -131,7 +151,7 @@ fn infer_package(app: &str) -> String {
     let mut clusters = visible.graphemes(true).peekable();
     while let Some(cluster) = clusters.next() {
         let first = cluster.chars().next().unwrap();
-        if matches!(first, '_' | ' ') {
+        if matches!(cluster, "_" | " ") {
             previous = None;
             continue;
         }
@@ -157,5 +177,5 @@ fn infer_package(app: &str) -> String {
     if visible.starts_with('_') {
         package.insert(0, '_');
     }
-    package.to_ascii_lowercase()
+    Some(package.to_ascii_lowercase())
 }

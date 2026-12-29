@@ -452,3 +452,39 @@ fn unicode_case_conventions_apply_to_the_stem_after_a_private_prefix() {
         assert_eq!(lint["diagnostics"][0]["code"], "E0901");
     }
 }
+
+#[test]
+fn marks_on_separators_require_an_explicit_name() {
+    for dir in [
+        "Foo_\u{301}Bar",
+        "Foo-\u{301}Bar",
+        "Foo_\u{20dd}Bar",
+        "Foo_\u{903}Bar",
+    ] {
+        let temp = Temp::new();
+        let result = panda(&temp.0, &["init", dir], 1);
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--name"));
+        assert!(!temp.0.join(dir).exists());
+        fs::create_dir(temp.0.join(dir)).unwrap();
+        panda(&temp.0, &["init", dir, "--lib"], 1);
+        assert_eq!(fs::read_dir(temp.0.join(dir)).unwrap().count(), 0);
+        panda(&temp.0, &["init", dir, "--name", "foo_bar"], 0);
+        let project = Project::open(&temp.0.join(dir), Lock::Locked).unwrap();
+        assert_eq!(project.name(), "foo_bar");
+        assert_eq!(project.app_name(), dir);
+    }
+    for dir in [
+        "Foo1\u{20e3}Bar",
+        "Foo1\u{fe0f}\u{20e3}Bar",
+        "Foo_\u{34f}Bar",
+    ] {
+        let temp = Temp::new();
+        panda(&temp.0, &["init", dir], 0);
+        assert_eq!(
+            Project::open(&temp.0.join(dir), Lock::Locked)
+                .unwrap()
+                .name(),
+            "foo_bar"
+        );
+    }
+}
