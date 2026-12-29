@@ -30,8 +30,10 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo test --locked --release
-      - name: Test case-sensitive APFS and exFAT volumes
-        if: runner.os == 'macOS'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Test project lifecycle and filesystem protections
         run: |
           cargo build --locked --release
-          python3 tools/test-filesystems.py target/release/panda
+          python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
