@@ -75,6 +75,7 @@ pub(super) struct Checked {
 }
 
 pub(super) struct Index<'a> {
+    pub documentation: BTreeMap<String, super::docs::Documentation>,
     pub project: &'a Project,
     pub symbols: BTreeMap<String, Symbol>,
     pub incoming: BTreeMap<String, Vec<Reference>>,
@@ -300,6 +301,7 @@ impl Project {
             Err(e) => return Err(self.problem(e)),
         };
         let symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
+        let documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
         let mut sites = vec![];
@@ -388,6 +390,7 @@ impl Project {
             incoming.entry(r.to.clone()).or_default().push(r);
         }
         let mut index = Index {
+            documentation,
             project: self,
             symbols,
             incoming,

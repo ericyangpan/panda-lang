@@ -35,6 +35,7 @@ pub struct Edit {
 
 #[derive(PartialEq, Eq)]
 struct Evidence {
+    documentation: BTreeMap<String, super::docs::Documentation>,
     contracts: BTreeMap<String, (crate::ast::Visibility, super::index::Contract)>,
     references: Vec<(String, String, &'static str)>,
     wasm: Vec<u8>,
@@ -61,6 +62,7 @@ impl Project {
         references.sort();
         let wasm = emit_checked(program, false).map_err(|e| self.problem(e))?;
         Ok(Evidence {
+            documentation: index.documentation,
             contracts,
             references,
             wasm,

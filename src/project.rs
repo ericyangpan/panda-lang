@@ -1,4 +1,5 @@
 //! Local packages, reproducible resolution and multi-file source locations.
+mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};
 mod files;

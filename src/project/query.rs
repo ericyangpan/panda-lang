@@ -168,9 +168,20 @@ impl Index<'_> {
         }
     }
 
-    fn symbol(&self, id: &str) -> Value {
+    fn symbol(&self, id: &str, public_only: bool) -> Value {
         let symbol = &self.symbols[id];
-        json!({"name":id,"public":symbol.visibility == Visibility::Public, "visibility":symbol.visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)})
+        let mut data = json!({"name":id,"public":symbol.visibility == Visibility::Public, "visibility":symbol.visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)});
+        if let Some(doc) = self.documentation.get(id) {
+            if !doc.text.is_empty() {
+                data["documentation"] = json!(doc.text);
+            }
+            for (name, (access, detail)) in &doc.members {
+                if !public_only || *access == Visibility::Public {
+                    data["memberDocumentation"][name] = json!(detail);
+                }
+            }
+        }
+        data
     }
 
     fn reference(&self, r: &Reference) -> Value {
@@ -250,7 +261,7 @@ impl Project {
         let id = index.id(name)?;
         let symbol = &index.symbols[id];
         let mut out = String::new();
-        let mut data = json!({"view":query, "symbol":index.symbol(id)});
+        let mut data = json!({"view":query, "symbol":index.symbol(id, false)});
         writeln!(
             out,
             "{}{}  {}",
@@ -259,6 +270,9 @@ impl Project {
             self.describe(symbol.span)
         )
         .unwrap();
+        if let Some(text) = data["symbol"]["documentation"].as_str() {
+            writeln!(out, "{text}").unwrap();
+        }
         match query {
             Query::Inspect | Query::Memory => {
                 if index.problem.is_none()
@@ -349,7 +363,22 @@ impl Project {
             }
             let contract = symbol.contract.exported();
             writeln!(out, "\n- `{}`", contract.signature(id)).unwrap();
-            let mut data = index.symbol(id);
+            let mut data = index.symbol(id, true);
+            if let Some(text) = data["documentation"].as_str() {
+                for line in text.lines() {
+                    writeln!(out, "  {line}").unwrap();
+                }
+            }
+            if let Some(members) = data["memberDocumentation"].as_object() {
+                for (field, text) in members {
+                    writeln!(
+                        out,
+                        "  - `{field}` {}",
+                        text.as_str().unwrap().replace('\n', "\n    ")
+                    )
+                    .unwrap();
+                }
+            }
             data["contract"] = json!(contract);
             symbols.push(data);
         }

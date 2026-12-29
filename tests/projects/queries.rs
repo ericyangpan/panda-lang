@@ -701,3 +701,67 @@ fn closure_implementation_is_private_and_its_calls_are_resolved() {
     panda(app, &["run", "--locked"], 0);
     panda(app, &["verify", "--json"], 0);
 }
+
+#[test]
+fn declaration_docs_share_one_source_and_keep_hidden_state_private() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let file = app.join("src/main.pnd");
+    let source = "# private note\n## A point 🐼\n##\n## Coordinates in pixels.\npub type Point\n    ## Horizontal position.\n    pub x: Int\n    ## Internal ID.\n    hidden: Int\n\nextend Point\n    ## Report x.\n    pub fn read() -> Int => @x  # implementation note\n\n## Detached.\n\npub fn answer() -> Int => 42\n\n## Also detached.\n# helper\npub const one = 1\n\npub type Status\n    ## Ready to draw.\n    Ready\n    Waiting\n\n## Not exported.\nfn helper() => ()\n";
+    fs::write(&file, source.replace('\n', "\r\n")).unwrap();
+    let docs = json_output(&app, &["doc", "--json"], 0);
+    let symbol = |name| {
+        docs["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(
+        symbol("demo.Point")["documentation"],
+        "A point 🐼\n\nCoordinates in pixels."
+    );
+    assert_eq!(
+        symbol("demo.Point")["memberDocumentation"],
+        json!({"x":"Horizontal position."})
+    );
+    assert_eq!(
+        symbol("demo.Status")["memberDocumentation"],
+        json!({"Ready":"Ready to draw."})
+    );
+    assert_eq!(symbol("demo.Point.read")["documentation"], "Report x.");
+    let inspect = json_output(&app, &["inspect", "Point", "--json"], 0);
+    assert_eq!(
+        inspect["symbol"]["documentation"],
+        symbol("demo.Point")["documentation"]
+    );
+    assert_eq!(
+        inspect["symbol"]["memberDocumentation"]["hidden"],
+        "Internal ID."
+    );
+    let md = || String::from_utf8(panda(&app, &["doc"], 0).stdout).unwrap();
+    let before = md();
+    for hidden in [
+        "private note",
+        "implementation note",
+        "Detached.",
+        "Also detached.",
+        "Not exported.",
+        "Internal ID.",
+        "hidden",
+    ] {
+        assert!(!docs.to_string().contains(hidden));
+        assert!(!before.contains(hidden));
+    }
+    assert!(before.contains("Coordinates in pixels.") && before.contains("Report x."));
+    panda(&app, &["fmt"], 0);
+    assert_eq!(md(), before);
+    let formatted = fs::read_to_string(&file).unwrap();
+    assert!(formatted.contains("# private note") && formatted.contains("# implementation note"));
+    panda(&app, &["fmt"], 0);
+    assert_eq!(fs::read_to_string(&file).unwrap(), formatted);
+    snapshot(&temp, &app);
+    fs::write(&file, formatted.replace("in pixels", "in points")).unwrap();
+    assert_eq!(change(&app, false)["changes"], json!([]));
+}

@@ -139,6 +139,8 @@
         "name": {"type": "string", "minLength": 1},
         "public": {"type": "boolean"},
         "visibility": {"enum": ["private", "pkg", "pub"]},
+        "documentation": {"type": "string"},
+        "memberDocumentation": {"type": "object", "additionalProperties": {"type": "string"}},
         "location": {"$ref": "#/$defs/location"},
         "contract": {"$ref": "#/$defs/contract"}
       }
