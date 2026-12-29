@@ -5,7 +5,7 @@ use super::{
     index::{Checked, Contract, Index},
     input,
 };
-use crate::{Code, Diagnostic, Span, ast, format, parser};
+use crate::{Code, Diagnostic, Span, ast, bindings::Scopes, format, parser};
 use serde_json::json;
 use std::{
     collections::BTreeSet,
@@ -73,48 +73,45 @@ pub(super) struct LintReport {
 // Only a fresh local target introduces a binding. Its initializer can itself
 // contain suites, so visit those before putting the target in scope.
 #[derive(Default)]
-struct Bindings<'a> {
-    scopes: Vec<BTreeSet<&'a str>>,
+struct Bindings {
+    scopes: Scopes<()>,
     spans: Vec<Span>,
 }
 
-impl<'a> Bindings<'a> {
-    fn declare(&mut self, name: &'a ast::Name) {
-        if name.text == "@"
-            || self
-                .scopes
-                .iter()
-                .rev()
-                .any(|scope| scope.contains(name.text.as_str()))
-        {
-            return;
+impl Bindings {
+    fn declare(&mut self, name: &ast::Name) {
+        if name.text != "@" && self.scopes.lookup(name).is_none() {
+            self.scopes.insert(name, ());
+            self.spans.push(name.span);
         }
-        self.scopes.last_mut().unwrap().insert(&name.text);
-        self.spans.push(name.span);
     }
 
-    fn block(&mut self, body: &'a ast::Block, parameters: impl IntoIterator<Item = &'a ast::Name>) {
-        self.scopes.push(BTreeSet::new());
+    fn block<'a>(
+        &mut self,
+        body: &ast::Block,
+        parameters: impl IntoIterator<Item = &'a ast::Name>,
+    ) {
+        self.scopes.enter();
         for name in parameters {
             self.declare(name);
         }
         for line in body {
             self.line(line);
         }
-        self.scopes.pop();
+        self.scopes.leave();
     }
 
     // Assignments and suites occur only in line position or as an initializer.
-    fn line(&mut self, expr: &'a ast::Expr) {
+    fn line(&mut self, expr: &ast::Expr) {
         use ast::Kind::*;
         match &expr.kind {
-            Assign { target, value, .. } => {
+            Assign {
+                mode,
+                target,
+                value,
+            } => {
                 self.line(value);
-                // In a desugared "try x += y", the try marker precedes the
-                // target. Such an update can never introduce a new binding.
-                if let Name(name) = &target.kind
-                    && value.span.start > target.span.start
-                {
+                if let Some(name) = self.scopes.declaration(*mode, target) {
                     self.declare(name);
                 }
             }

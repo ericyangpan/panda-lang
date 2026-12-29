@@ -5,6 +5,7 @@ use crate::{
 use crate::{
     Span,
     ast::{self, Access, Name, Op},
+    bindings::Scopes,
     diagnostic::Result,
     ir::{self, Collection, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
     records::Types,
@@ -369,7 +370,7 @@ struct Checker<'a> {
     effects: Effects,
     locals: Vec<Type>,
     scalar_slots: usize,
-    scopes: Vec<HashMap<String, Local>>,
+    scopes: Scopes<Local>,
     loops: Vec<Option<(Ty, Span)>>,
     active_writes: Vec<(Place, Span)>,
     active_reads: Vec<(Place, Span)>,
@@ -395,7 +396,7 @@ impl<'a> Checker<'a> {
             effects,
             locals: vec![],
             scalar_slots: 1, // Wasm status register
-            scopes: vec![HashMap::new()],
+            scopes: Scopes::default(),
             loops: vec![],
             active_writes: vec![],
             active_reads: vec![],
@@ -473,13 +474,6 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn lookup(&self, name: &Name) -> Option<Local> {
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(&name.text).copied())
-    }
-
     // Wasmi represents local indices with signed 16-bit registers and
     // reserves the top index. Include lowering temporaries in this count.
     fn reserve_slots(&mut self, count: usize, at: Span) -> Result<()> {
@@ -505,7 +499,7 @@ impl<'a> Checker<'a> {
                 format!("'{}' is an enum variant", name.text),
             ));
         }
-        if let Some(original) = self.lookup(name) {
+        if let Some(original) = self.scopes.lookup(name) {
             return Err(name
                 .span
                 .issue(
@@ -525,8 +519,8 @@ impl<'a> Checker<'a> {
         }
         self.reserve_slots(self.types.width(ty), name.span)?;
         self.locals.push(ty);
-        self.scopes.last_mut().unwrap().insert(
-            name.text.clone(),
+        self.scopes.insert(
+            name,
             Local {
                 slot,
                 declared: name.span,
@@ -537,7 +531,7 @@ impl<'a> Checker<'a> {
     }
 
     fn block(&mut self, source: &ast::Block) -> Result<ir::Block> {
-        self.scopes.push(HashMap::new());
+        self.scopes.enter();
         let mut body = vec![];
         for (index, line) in source.iter().enumerate() {
             if tail(&body) == Never {
@@ -551,7 +545,7 @@ impl<'a> Checker<'a> {
             }
             body.push(expr);
         }
-        self.scopes.pop();
+        self.scopes.leave();
         Ok(body)
     }
 
@@ -753,7 +747,7 @@ impl<'a> Checker<'a> {
         body: &ast::Block,
         otherwise: &ast::Block,
     ) -> Result<Expr> {
-        self.scopes.push(HashMap::new());
+        self.scopes.enter();
         let reads = self.active_reads.len();
         let control = match control {
             ast::Loop::Forever => ir::Loop::Forever,
@@ -786,7 +780,7 @@ impl<'a> Checker<'a> {
         self.require_handled(tail(&body), last)?;
         let exit = self.loops.pop().unwrap();
         self.active_reads.truncate(reads);
-        self.scopes.pop();
+        self.scopes.leave();
         let fallback = self.block(otherwise)?;
         let natural = if matches!(control, ir::Loop::Forever) {
             Never
@@ -837,12 +831,7 @@ impl<'a> Checker<'a> {
             return Err(at.issue(Code::MUTATION, "mut requires a writable binding or field"));
         };
         self.unlocked(place.slot, at)?;
-        let local = self
-            .scopes
-            .iter()
-            .flat_map(|s| s.values())
-            .find(|l| l.slot == place.slot)
-            .unwrap();
+        let local = self.scopes.values().find(|l| l.slot == place.slot).unwrap();
         if !local.mutable {
             return Err(at
                 .issue(
@@ -1001,7 +990,7 @@ impl<'a> Checker<'a> {
                 .with(json!({"argument":i,"requiredAccess":if mutable {"mut"}else{"value"}}));
             if mutable
                 && let ast::Kind::Name(name) = &arg.value.kind
-                && let Some(local) = self.lookup(name)
+                && let Some(local) = self.scopes.lookup(name)
             {
                 if local.mutable {
                     issue = issue.suggest_mut(arg.start);
@@ -1162,7 +1151,7 @@ impl<'a> Checker<'a> {
                 kind: Kind::Tag(tag),
             });
         }
-        let Some(local) = self.lookup(name) else {
+        let Some(local) = self.scopes.lookup(name) else {
             if self.signatures.contains_key(name.text.as_str()) {
                 return Err(span.issue(
                     Code::TYPE,
@@ -1215,13 +1204,12 @@ impl<'a> Checker<'a> {
     fn assign(
         &mut self,
         span: Span,
-        mutable: bool,
+        mode: ast::Assignment,
         target: &ast::Expr,
         value: &ast::Expr,
     ) -> Result<Expr> {
-        let (place, rhs) = if let ast::Kind::Name(name) = &target.kind
-            && (mutable || self.lookup(name).is_none())
-        {
+        let mutable = mode == ast::Assignment::Mutable;
+        let (place, rhs) = if let Some(name) = self.scopes.declaration(mode, target) {
             let rhs = self.expr(value)?;
             let Value(ty) = rhs.ty else {
                 return Err(span.issue(Code::TYPE, "binding requires a value"));
@@ -1384,7 +1372,7 @@ impl<'a> Checker<'a> {
         err: &ast::Block,
     ) -> Result<Expr> {
         let (expr, success, set) = self.fallible(value, span, "match")?;
-        self.scopes.push(HashMap::new());
+        self.scopes.enter();
         if binding.is_none() && matches!(success, Outcome(_)) {
             return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
         }
@@ -1397,8 +1385,8 @@ impl<'a> Checker<'a> {
             self.view_sources.insert(slot, self.origin(&expr)?);
         }
         let yes = self.block(ok)?;
-        self.scopes.pop();
-        self.scopes.push(HashMap::new());
+        self.scopes.leave();
+        self.scopes.enter();
         let error_ty = match self.types.error_sets[set].as_slice() {
             [id] => Enum(*id),
             _ => Errors(set),
@@ -1407,7 +1395,7 @@ impl<'a> Checker<'a> {
             .map(|name| self.declare(name, error_ty, false))
             .transpose()?;
         let no = self.block(err)?;
-        self.scopes.pop();
+        self.scopes.leave();
         let ty = join(self.types, span, (ok, &yes), (err, &no))?;
         Ok(Expr::new(
             span,
@@ -1433,10 +1421,10 @@ impl<'a> Checker<'a> {
             A::Name(name) => return self.binding(name),
             A::Field(source, name) => return self.field(source, name),
             A::Assign {
-                mutable,
+                mode,
                 target,
                 value,
-            } => return self.assign(span, *mutable, target, value),
+            } => return self.assign(span, *mode, target, value),
             A::Binary { op, left, right } => return self.binary(span, *op, left, right),
             A::Call {
                 receiver,

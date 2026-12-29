@@ -86,7 +86,7 @@ pub enum Kind {
     Try(Box<Expr>),
     Fail(Box<Expr>),
     Assign {
-        mutable: bool,
+        mode: Assignment,
         target: Box<Expr>,
         value: Box<Expr>,
     },
@@ -113,6 +113,13 @@ pub enum Kind {
         ok: Block,
         err: Block,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assignment {
+    Plain,
+    Mutable,
+    Update,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

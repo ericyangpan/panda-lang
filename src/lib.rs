@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+mod bindings;
 mod check;
 mod diagnostic;
 mod effects;

@@ -466,7 +466,13 @@ impl<'s> Parser<'s> {
         Ok(Expr {
             span: target.span,
             kind: Kind::Assign {
-                mutable,
+                mode: if mutable {
+                    Assignment::Mutable
+                } else if propagate.is_some() {
+                    Assignment::Update
+                } else {
+                    Assignment::Plain
+                },
                 target,
                 value: Box::new(value),
             },
