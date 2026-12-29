@@ -66,6 +66,7 @@ impl Checker<'_, '_> {
         hint: Option<Type>,
     ) -> Result<Expr> {
         let scrutinee = self.expr(value)?;
+        let hint = hint.or_else(|| self.numeric_hint(arms.iter().map(|(_, body)| body)));
         let rows = arms
             .iter()
             .map(|(p, b)| {

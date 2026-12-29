@@ -94,8 +94,13 @@ impl Checker<'_, '_> {
                                 }
                             }
                         } else {
-                            constrain(left, Int, &mut known);
-                            constrain(right, Int, &mut known);
+                            let ty = [left, right]
+                                .iter()
+                                .filter_map(|e| self.operand_type(e, &known))
+                                .find(|&t| t == Float)
+                                .unwrap_or(Int);
+                            constrain(left, ty, &mut known);
+                            constrain(right, ty, &mut known);
                         }
                     }
                     A::If { condition, .. }
@@ -140,9 +145,14 @@ impl Checker<'_, '_> {
             .collect()
     }
 
-    fn operand_type(&self, expr: &ast::Expr, known: &BTreeMap<String, Type>) -> Option<Type> {
+    pub(super) fn operand_type(
+        &self,
+        expr: &ast::Expr,
+        known: &BTreeMap<String, Type>,
+    ) -> Option<Type> {
         match &expr.kind {
-            A::Int(_) => Some(Int),
+            A::Int(_) | A::IntLimit(_) => Some(Int),
+            A::Float(_) => Some(Float),
             A::Text(_) => Some(Text),
             A::Bool(_) => Some(Bool),
             A::Field(base, name) => {

@@ -287,7 +287,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     );
     fs::write(&file, "fn main()\n  uses Console\n\n  do print(false)").unwrap();
     let d = &check(false)[0];
-    assert_eq!(d["expected"], "Int or String");
+    assert_eq!(d["expected"], "Int, Float or String");
     assert_eq!(d["actual"], "Bool");
     fs::write(&file, b"12\xff").unwrap();
     assert_eq!(check(false)[0]["primary"]["startByte"], 2);
@@ -1654,4 +1654,108 @@ fn main()
         }
     }
     all_targets(&source, &output);
+}
+
+#[test]
+fn binary64_literals_operations_and_contextual_integers_agree() {
+    all_targets(
+        r#"type Point
+  x: Float
+  y: Float
+fn average(_ p: Point) -> Float
+  (p.x + p.y) / 2
+
+fn choose(_ left: Bool) -> Float
+  if left
+    2
+  else
+    0.25
+
+fn main()
+  uses Console
+
+  let exact: Float = 9007199254740994
+  do print(average(Point(x: 1, y: 2.0)))
+  do print(1 + 0.5)
+  do print(exact)
+  do print(choose(false))
+  do print(0.1 + 0.2)
+  do print(1.0 / 0.0)
+  do print(1.0 / -0.0)
+  do print(0.0 / 0.0)
+  do print(1.25e-3 * 100)
+  if 1.0 < 2
+    do print(4.5 - 1)
+  else
+    do print(-1)"#,
+        "1.5\n1.5\n9007199254740994\n0.25\n0.30000000000000004\ninf\n-inf\nNaN\n0.125\n3.5\n",
+    );
+}
+
+#[test]
+fn binary64_conversions_check_full_int_range_and_round_only_on_request() {
+    all_targets(
+        r#"fn as_float(_ n: Int)
+  uses Console
+
+  match Float(n)
+    Ok(value) -> do print(value)
+    Err(PrecisionLoss) -> do print("precision")
+
+fn as_int(_ n: Float)
+  uses Console
+
+  match Int(n)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("overflow")
+    Err(PrecisionLoss) -> do print("precision")
+    Err(NonFinite) -> do print("nonfinite")
+
+fn main()
+  fails Overflow, NonFinite
+  uses Console
+
+  do as_float(9007199254740992)
+  do as_float(9007199254740993)
+  do as_float(9007199254740994)
+  do as_float(Int.min)
+  do as_float(Int.max)
+  do print(Float(9007199254740993, rounding: HalfEven))
+  do as_int(9223372036854775808.0)
+  do as_int(-9223372036854775808.0)
+  do as_int(0.5)
+  do as_int(1.0 / 0.0)
+  do as_int(0.0 / 0.0)
+  do print(try Int(-3.5, rounding: HalfEven))
+  do print(try Int(2.5, rounding: HalfEven))
+  do print(try Int(3.5, rounding: HalfEven))"#,
+        "9007199254740992\nprecision\n9007199254740994\n-9223372036854776000\nprecision\n9007199254740992\noverflow\n-9223372036854775808\nprecision\nnonfinite\nnonfinite\n-4\n2\n4\n",
+    );
+}
+
+#[test]
+fn floating_point_output_uses_shortest_decimal_and_signed_zero() {
+    all_targets(
+        r#"const quarter = 1.0 / 4
+fn main()
+  uses Console
+
+  let zero = 0.0
+  do print(-zero)
+  do print(1.0 / -zero)
+  do print(1.0e-10)
+  do print(-1.0e+21)
+  do print(quarter)
+  let f = if true
+    1
+  else
+    0.5
+  do print(f * quarter)
+  let g = match [1].get(1)
+    Some(_) -> 1
+    None -> 0.25
+  do print(g)
+  do print(1000000000000000.25)"#,
+        "-0\n-inf\n0.0000000001\n-1000000000000000000000\n0.25\n0.25\n0.25\n1000000000000000.2\n",
+    );
 }

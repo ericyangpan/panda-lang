@@ -14,6 +14,7 @@ use std::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Constant {
     Int(i64),
+    Float(u64),
     Bool(bool),
     Text(Arc<str>),
     Array(Arc<[i64]>),
@@ -27,6 +28,7 @@ impl Constant {
         use ir::Kind as K;
         let (ty, kind) = match self {
             Self::Int(n) => (Type::Int, K::Int(*n)),
+            Self::Float(n) => (Type::Float, K::Float(*n)),
             Self::Bool(b) => (Type::Bool, K::Bool(*b)),
             Self::Text(t) => (Type::Text, K::Text(t.to_string())),
             Self::Array(a) => (Type::ArrayInt, K::Array(a.to_vec())),
@@ -38,6 +40,7 @@ impl Constant {
     pub(crate) fn contract(&self) -> (&'static str, String) {
         match self {
             Self::Int(n) => ("Int", n.to_string()),
+            Self::Float(n) => ("Float", format!("{:?}", f64::from_bits(*n))),
             Self::Bool(b) => ("Bool", b.to_string()),
             Self::Text(t) => ("String", format!("{t:?}")),
             Self::Array(a) => ("Array[Int]", format!("{a:?}")),
@@ -53,7 +56,8 @@ pub(crate) fn evaluate(
     use Constant::*;
     let span = expr.span;
     Ok(match &expr.kind {
-        Kind::Int(n) => Int(*n),
+        Kind::Int(n) | Kind::IntLimit(n) => Int(*n),
+        Kind::Float(n) => Float(*n),
         Kind::Bool(b) => Bool(*b),
         Kind::Text(t) => Text(t.as_str().into()),
         Kind::Array(a) => Array(a.as_slice().into()),
@@ -67,6 +71,42 @@ pub(crate) fn evaluate(
         Kind::Binary { op, left, right } => {
             let a = evaluate(left, resolve)?;
             let b = evaluate(right, resolve)?;
+            if matches!(a, Float(_)) || matches!(b, Float(_)) {
+                let as_float = |source: &Expr, v: Constant| match v {
+                    Float(bits) => Ok(f64::from_bits(bits)),
+                    Int(n) if matches!(source.kind, Kind::Int(_)) => crate::numbers::exact_float(n)
+                        .map_err(|_| {
+                            source.span.issue(
+                                Code::LITERAL,
+                                "integer literal cannot be represented exactly as Float",
+                            )
+                        }),
+                    _ => Err(source
+                        .span
+                        .issue(Code::TYPE, "expected Float in constant expression")),
+                };
+                let a = if *op == Op::Sub && left.span == span {
+                    -0.0
+                } else {
+                    as_float(left, a)?
+                };
+                let b = as_float(right, b)?;
+                return Ok(match op {
+                    Op::Add => Float((a + b).to_bits()),
+                    Op::Sub => Float((a - b).to_bits()),
+                    Op::Mul => Float((a * b).to_bits()),
+                    Op::Div => Float((a / b).to_bits()),
+                    Op::Less => Bool(a < b),
+                    Op::LessEqual => Bool(a <= b),
+                    Op::Greater => Bool(a > b),
+                    Op::GreaterEqual => Bool(a >= b),
+                    Op::Equal => Bool(a == b),
+                    _ => {
+                        return Err(span
+                            .issue(Code::TYPE, "floor division and modulo require Int operands"));
+                    }
+                });
+            }
             let checked = |v: Option<i64>| {
                 v.map(Int).ok_or_else(|| {
                     span.issue(Code::CONSTANT, "integer overflow in constant expression")

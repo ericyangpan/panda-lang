@@ -129,6 +129,7 @@ pub enum Type {
     ViewByte,
     Byte(Span),
     Int,
+    Float,
     Text,
     Bool,
     Unit,
@@ -172,6 +173,8 @@ pub enum Kind {
         body: Block,
     },
     Int(i64),
+    Float(u64),
+    IntLimit(i64),
     Text(String),
     Bool(bool),
     Array(Vec<i64>),
@@ -339,7 +342,8 @@ impl Expr {
                     block(body, visit);
                 }
             }
-            Int(_) | Text(_) | Bool(_) | Array(_) | Unit | Name(_) | Continue | Break(None) => {}
+            Int(_) | Float(_) | IntLimit(_) | Text(_) | Bool(_) | Array(_) | Unit | Name(_)
+            | Continue | Break(None) => {}
         }
     }
 }

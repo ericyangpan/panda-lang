@@ -168,6 +168,10 @@ impl Body<'_> {
                 self.w.i32_const(tag);
                 return;
             }
+            Target::Numeric(op) => {
+                self.numeric(op);
+                return;
+            }
             Target::Host(host) => {
                 self.host_call(host, span);
                 return;

@@ -4,6 +4,28 @@ pub const OVERFLOW: i32 = 1;
 pub const DIVISION_BY_ZERO: i32 = 4;
 pub const INEXACT_DIVISION: i32 = 5;
 pub const PRECISION_LOSS: i32 = 6;
+pub const NONFINITE: i32 = 7;
+
+pub fn float_text(value: f64) -> String {
+    let shortest = value.to_string();
+    // Resolve decimal ties to even, matching the independent JS host.
+    if let Some((_, frac)) = shortest.split_once('.') {
+        let candidate = format!("{:.*}", frac.len(), value);
+        if candidate.parse::<f64>() == Ok(value) {
+            return candidate;
+        }
+    }
+    shortest
+}
+
+pub fn exact_float(n: i64) -> Result<f64, i32> {
+    let value = n as f64;
+    if value as i128 == i128::from(n) {
+        Ok(value)
+    } else {
+        Err(PRECISION_LOSS)
+    }
+}
 
 pub fn quotient(x: i64, y: i64, floor: bool) -> Result<i64, i32> {
     if y == 0 {

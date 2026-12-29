@@ -1,6 +1,7 @@
 mod closure;
 mod construct;
 mod generics;
+mod numeric;
 mod patterns;
 mod test_access;
 mod variants;
@@ -597,6 +598,16 @@ fn lower_inner(
 
 fn tail(block: &ir::Block) -> Ty {
     block.last().map_or(Value(Unit), |e| e.ty)
+}
+
+fn float_literal(span: Span, n: i64) -> Result<Expr> {
+    let f = crate::numbers::exact_float(n).map_err(|_| {
+        span.issue(
+            Code::LITERAL,
+            "integer literal cannot be represented exactly as Float",
+        )
+    })?;
+    Ok(Expr::new(span, Value(Float), Kind::Float(f.to_bits())))
 }
 
 fn join(
@@ -1447,6 +1458,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 let value = self.value(&arg.value)?;
                 target = match value.ty {
                     Value(Int) => Target::Host(Host::PrintInt),
+                    Value(Float) => Target::Host(Host::PrintFloat),
                     Value(Text) => Target::Host(Host::PrintText),
                     other => {
                         let actual = self.types.describe(other);
@@ -1455,9 +1467,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                             .span
                             .issue(
                                 Code::TYPE,
-                                format!("expected Int or String, found {actual}"),
+                                format!("expected Int, Float or String, found {actual}"),
                             )
-                            .with(json!({"expected":"Int or String","actual":actual})));
+                            .with(json!({"expected":"Int, Float or String","actual":actual})));
                     }
                 };
                 values.push(value);
@@ -1735,7 +1747,8 @@ impl<'a, 'm> Checker<'a, 'm> {
     }
 
     fn binary(&mut self, span: Span, op: Op, left: &ast::Expr, right: &ast::Expr) -> Result<Expr> {
-        let left = self.value(left)?;
+        let source = left;
+        let mut left = self.value(source)?;
         if op == Op::Equal && left.ty == Value(Text) {
             let right = self.expect(right, Text)?;
             return Ok(Expr::new(
@@ -1748,7 +1761,29 @@ impl<'a, 'm> Checker<'a, 'm> {
                 },
             ));
         }
+        let right = self.expr_hint(right, (left.ty == Value(Float)).then_some(Float))?;
+        self.require_handled(right.ty, right.span)?;
+        if right.ty == Value(Float)
+            && let ast::Kind::Int(n) = source.kind
+        {
+            left = if op == Op::Sub && span == source.span && n == 0 {
+                Expr::new(span, Value(Float), Kind::Float((-0.0f64).to_bits()))
+            } else {
+                float_literal(source.span, n)?
+            };
+        }
         let (operand, output) = match op {
+            _ if left.ty == Value(Float) => (
+                Float,
+                Value(match op {
+                    Op::Floor | Op::Mod => {
+                        return Err(span
+                            .issue(Code::TYPE, "floor division and modulo require Int operands"));
+                    }
+                    Op::Div | Op::Add | Op::Sub | Op::Mul => Float,
+                    _ => Bool,
+                }),
+            ),
             Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
             Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
                 (Int, Value(Bool))
@@ -1773,7 +1808,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 ),
             ));
         }
-        let right = self.expect(right, operand)?;
+        if right.ty != Value(operand) {
+            return Err(self.mismatch(right.span, operand, right.ty));
+        }
         Ok(Expr::new(
             span,
             output,
@@ -1863,6 +1900,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         hint: Option<Type>,
     ) -> Result<Expr> {
         let condition = Box::new(self.expect(condition, Bool)?);
+        let hint = hint.or_else(|| self.numeric_hint([then, otherwise]));
         let yes = self.block_hint(then, hint)?;
         let no = self.block_hint(
             otherwise,
@@ -1906,7 +1944,9 @@ impl<'a, 'm> Checker<'a, 'm> {
         let (ty, kind) = match &source.kind {
             A::Closure { .. } => return Err(span.issue(Code::TYPE, "declare a closure with 'let'")),
             A::Sequence(body) => return self.sequence(span, body, hint),
-            A::Int(n) => (Value(Int), Kind::Int(*n)),
+            A::Int(n) if hint == Some(Float) => return float_literal(span, *n),
+            A::Int(n) | A::IntLimit(n) => (Value(Int), Kind::Int(*n)),
+            A::Float(n) => (Value(Float), Kind::Float(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
             A::Array(values) if values.is_empty() && hint == Some(ArrayText) => {
                 return self.text_array(span, &[]);
@@ -1936,6 +1976,15 @@ impl<'a, 'm> Checker<'a, 'm> {
                 end,
                 ..
             } => {
+                if receiver.is_none() && matches!(name.text.as_str(), "Int" | "Float") {
+                    if let Some(at) = marker {
+                        return Err(at.issue(Code::PURE, "numeric conversion does not require do"));
+                    }
+                    if !type_args.is_empty() {
+                        return Err(span.issue(Code::ARITY, "unexpected conversion type arguments"));
+                    }
+                    return self.conversion(name, args);
+                }
                 if receiver.is_none()
                     && (matches!(name.text.as_str(), "Ok" | "Err")
                         || self.types.constructors.contains_key(&name.text))

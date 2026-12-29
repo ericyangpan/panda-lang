@@ -108,6 +108,7 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
     match ty {
         Type::Infer(_) => "_".into(),
         Type::Int => "Int".into(),
+        Type::Float => "Float".into(),
         Type::Text => "String".into(),
         Type::Bool => "Bool".into(),
         Type::Unit => "Unit".into(),
@@ -372,7 +373,7 @@ impl Project {
                         expr.visit_mut(&mut |e| {
                             if let ir::Kind::Call{target,..}=e.kind {
                                 let callee=match target {
-                                    ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintText)=>Some(("print",&console)),
+                                    ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintFloat | ir::Host::PrintText)=>Some(("print",&console)),
                                     ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
                                     ir::Target::Function(i)=>{
                                         let decl=program.specializations.get(&i).copied().unwrap_or(i);

@@ -110,6 +110,18 @@ pub(crate) fn linker<R: Read, W: Write>(
     )?;
     linker.func_wrap(
         "panda",
+        "print_float",
+        |mut caller: Caller<'_, Option<Console<R, W>>>, bits: i64| {
+            writeln!(
+                console(caller.data_mut())?.output,
+                "{}",
+                crate::numbers::float_text(f64::from_bits(bits as u64))
+            )
+            .map_err(|e| Error::new(format!("console output: {e}")))
+        },
+    )?;
+    linker.func_wrap(
+        "panda",
         "print_text",
         |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
             let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);

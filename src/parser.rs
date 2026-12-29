@@ -296,6 +296,8 @@ impl<'s> Parser<'s> {
                 | "true"
                 | "false"
                 | "Int"
+                | "Float"
+                | "HalfEven"
                 | "String"
                 | "Bool"
                 | "Unit"
@@ -463,6 +465,7 @@ impl<'s> Parser<'s> {
         }
         let ty = match self.peek() {
             Word("Int") => Type::Int,
+            Word("Float") => Type::Float,
             Word("Byte") => Type::Byte(self.current().span),
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
@@ -1212,14 +1215,17 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Bool(kind == Word("true"))
             }
-            Word("None") => {
+            Word(word @ ("None" | "HalfEven")) => {
                 self.pos += 1;
                 Kind::Name(Name {
-                    text: "None".into(),
+                    text: word.into(),
                     span,
                 })
             }
-            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err" | "Map")) => {
+            Word("Int") if self.tokens[self.pos + 1].kind == Symbol(".") => {
+                return self.int_limit(span);
+            }
+            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err" | "Map" | "Int" | "Float")) => {
                 self.pos += 1;
                 self.call(
                     None,
@@ -1230,7 +1236,6 @@ impl<'s> Parser<'s> {
                     depth,
                 )?
             }
-            Word("Int") => return self.int_limit(span),
             Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),
             Quoted(raw) => {
@@ -1265,7 +1270,7 @@ impl<'s> Parser<'s> {
         self.pos += 1;
         Ok(Expr {
             span,
-            kind: Kind::Int(n),
+            kind: Kind::IntLimit(n),
         })
     }
 
@@ -1314,12 +1319,15 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect(Symbol("]"))?;
-        if values.iter().all(|e| matches!(e.kind, Kind::Int(_))) {
+        if values
+            .iter()
+            .all(|e| matches!(e.kind, Kind::Int(_) | Kind::IntLimit(_)))
+        {
             Ok(Kind::Array(
                 values
                     .into_iter()
                     .map(|e| {
-                        if let Kind::Int(n) = e.kind {
+                        if let Kind::Int(n) | Kind::IntLimit(n) = e.kind {
                             n
                         } else {
                             unreachable!()
@@ -1369,6 +1377,24 @@ impl<'s> Parser<'s> {
             unreachable!()
         };
         self.pos += 1;
+        if text.contains(['.', 'e', 'E']) {
+            let span = sign.map_or(span, |at| at.through(span));
+            let value = text
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| {
+                    span.issue(
+                        crate::Code::LITERAL,
+                        "literal outside the finite Float range",
+                    )
+                })?;
+            let value = if sign.is_some() { -value } else { value };
+            return Ok(Expr {
+                span,
+                kind: Kind::Float(value.to_bits()),
+            });
+        }
         let (span, parsed) = match sign {
             Some(minus) => (minus.through(span), format!("-{text}").parse::<i64>()),
             None => (span, text.parse::<i64>()),

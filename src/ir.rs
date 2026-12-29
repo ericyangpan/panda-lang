@@ -71,14 +71,22 @@ impl Expr {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Host {
     PrintInt,
+    PrintFloat,
     PrintText,
     ReadStdin,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Numeric {
+    FloatToInt { round: bool },
+    IntToFloat { round: bool },
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
     Assert,
     Host(Host),
+    Numeric(Numeric),
     TextCompare {
         exact: bool,
     },
@@ -120,6 +128,7 @@ pub enum Collection {
 pub enum Kind {
     Sequence(Block),
     Int(i64),
+    Float(u64),
     Text(String),
     Bool(bool),
     Array(Vec<i64>),
@@ -175,6 +184,7 @@ pub enum Loop {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,
+    Float,
     Text,
     Bool,
     Unit,
@@ -340,6 +350,7 @@ impl Expr {
                 block(fallback, visit);
             }
             Kind::Int(_)
+            | Kind::Float(_)
             | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Array(_)

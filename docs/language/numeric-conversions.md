@@ -48,11 +48,11 @@ Constant folding, branch analysis and cross-function inlining do not grant liter
 
 ## Explicit conversions
 
-`Target(value)` requests an exact conversion. An in-range finite input that cannot be represented exactly produces [`PrecisionLoss`](arithmetic.md#numeric-error-identities). Out-of-range results produce `Overflow`. A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The exact rounding modes and the error identity for nonfinite inputs remain open.
+`Target(value)` requests an exact conversion. An in-range finite input that cannot be represented exactly produces [`PrecisionLoss`](arithmetic.md#numeric-error-identities). Out-of-range results produce `Overflow`. A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The supported rounding policy is `HalfEven`. Conversion of NaN or either infinity to a finite domain fails with `NonFinite`.
 
 ```panda
-fn scale(count: Int, factor: Float) -> Float
-  fails ConversionError
+fn scale(_ count: Int, _ factor: Float) -> Float
+  fails PrecisionLoss
 
   let n = try Float(count)
   n * factor
@@ -79,4 +79,4 @@ A declared [Pixel](refinements.md) domain can fit entirely in `Float`. An ordina
 | NaN, infinities and binary64 2⁶³ to `Int` | Nonfinite or out-of-range errors |
 | Compare bound integer 9007199254740993 and float 9007199254740992.0 | Reject implicit comparison |
 
-Lossless conversion guarantees values at the conversion point. Binary arithmetic can still round and fixed-capacity decimals can still overflow. Signed zero, trailing zeros, extended number types and API names remain open.
+Lossless conversion guarantees values at the conversion point. Binary arithmetic can still round and fixed-capacity decimals can still overflow. Float output preserves signed zero and prints a shortest round-tripping decimal in fixed notation. Ties use an even last digit. Nonfinite values print as `inf`, `-inf` and `NaN`.

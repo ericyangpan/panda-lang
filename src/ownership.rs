@@ -248,6 +248,7 @@ impl Flow<'_> {
             }
             Kind::Continue => self.loops.last().unwrap().0,
             Kind::Int(_)
+            | Kind::Float(_)
             | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Unit

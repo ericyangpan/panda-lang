@@ -182,6 +182,24 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 }
                 '0'..='9' => {
                     while chars.next_if(|(_, c)| c.is_ascii_digit()).is_some() {}
+                    // A decimal point must precede a digit. Preserve 0..2 and 1.method().
+                    if let Some(&(dot, '.')) = chars.peek()
+                        && code.as_bytes().get(dot + 1).is_some_and(u8::is_ascii_digit)
+                    {
+                        chars.next();
+                        while chars.next_if(|(_, c)| c.is_ascii_digit()).is_some() {}
+                    }
+                    if chars.next_if(|(_, c)| matches!(c, 'e' | 'E')).is_some() {
+                        chars.next_if(|(_, c)| matches!(c, '+' | '-'));
+                        if chars.next_if(|(_, c)| c.is_ascii_digit()).is_none() {
+                            return Err(Span {
+                                start,
+                                end: base + chars.peek().map_or(code.len(), |p| p.0),
+                            }
+                            .error("expected exponent digits"));
+                        }
+                        while chars.next_if(|(_, c)| c.is_ascii_digit()).is_some() {}
+                    }
                     Number(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 c if c == '_' || is_xid_start(c) => {

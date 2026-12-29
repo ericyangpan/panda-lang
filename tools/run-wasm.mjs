@@ -61,6 +61,23 @@ const instance = await WebAssembly.instantiate(module, {
       if (typeof value !== "bigint") throw new Error("Expected an i64 argument");
       process.stdout.write(value.toString() + "\n");
     },
+    print_float(bits) {
+      const raw = new DataView(new ArrayBuffer(8));
+      raw.setBigInt64(0, bits);
+      const value = raw.getFloat64(0);
+      let text = String(value);
+      if (Object.is(value, -0)) text = "-0";
+      if (!Number.isFinite(value)) text = text.replace("Infinity", "inf");
+      if (text.includes("e")) {
+        const [mantissa, exponent] = text.replace(/^-/, "").split("e");
+        const digits = mantissa.replace(".", "");
+        const point = 1 + Number(exponent);
+        text = (value < 0 ? "-" : "") + (point <= 0
+          ? "0." + "0".repeat(-point) + digits
+          : digits.padEnd(point, "0"));
+      }
+      process.stdout.write(text + "\n");
+    },
     print_text(offset, length) {
       const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);

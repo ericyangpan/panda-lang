@@ -38,7 +38,7 @@ impl Body<'_> {
             .map(|&op| super::abi(op).len() as u32)
             .sum();
         match host {
-            Host::PrintInt => {
+            Host::PrintInt | Host::PrintFloat => {
                 self.w.call(id);
             }
             Host::ReadStdin => self.read_stdin(id, span),

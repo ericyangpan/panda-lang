@@ -1,6 +1,7 @@
 //! Binary Wasm lowering. A fallible call leaves its success payload (if any)
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
+mod numeric;
 mod storage;
 mod text;
 mod values;
@@ -29,6 +30,7 @@ type Import = (&'static str, &'static [ValType], &'static [ValType]);
 fn abi(host: Host) -> &'static [Import] {
     match host {
         Host::PrintInt => &[("print", &[I64], &[])],
+        Host::PrintFloat => &[("print_float", &[I64], &[])],
         Host::PrintText => &[("print_text", &[I32, I32], &[])],
         Host::ReadStdin => &[
             ("stdin_size", &[], &[I32]),
@@ -44,9 +46,12 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
     scalars
         .iter()
         .filter_map(|t| match t {
-            Type::Int | Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes => {
-                Some(I64)
-            }
+            Type::Int
+            | Type::Float
+            | Type::ViewInt
+            | Type::ViewByte
+            | Type::Scalars
+            | Type::Graphemes => Some(I64),
             Type::Bool
             | Type::Text
             | Type::Map { .. }
@@ -80,9 +85,14 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(Type::Record(id) | Type::Choice(id)) => {
             BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32)
         }
-        Ty::Value(Type::Int | Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes) => {
-            BlockType::Result(I64)
-        }
+        Ty::Value(
+            Type::Int
+            | Type::Float
+            | Type::ViewInt
+            | Type::ViewByte
+            | Type::Scalars
+            | Type::Graphemes,
+        ) => BlockType::Result(I64),
         Ty::Value(
             Type::Bool
             | Type::Text
@@ -623,6 +633,9 @@ impl Body<'_> {
 
     fn emit_expr(&mut self, e: &Expr) {
         match &e.kind {
+            Kind::Float(bits) => {
+                self.w.i64_const(*bits as i64);
+            }
             Kind::Int(n) => {
                 self.w.i64_const(*n);
             }
@@ -658,6 +671,24 @@ impl Body<'_> {
                 for i in keep.into_iter().rev() {
                     self.w.local_get(i);
                 }
+            }
+            Kind::Binary(op, left, right) if left.ty == Ty::Value(Type::Float) => {
+                self.expr(left);
+                self.w.f64_reinterpret_i64();
+                self.expr(right);
+                self.w.f64_reinterpret_i64();
+                match op {
+                    Op::Add => self.w.f64_add().i64_reinterpret_f64(),
+                    Op::Sub => self.w.f64_sub().i64_reinterpret_f64(),
+                    Op::Mul => self.w.f64_mul().i64_reinterpret_f64(),
+                    Op::Div => self.w.f64_div().i64_reinterpret_f64(),
+                    Op::Less => self.w.f64_lt(),
+                    Op::LessEqual => self.w.f64_le(),
+                    Op::Greater => self.w.f64_gt(),
+                    Op::GreaterEqual => self.w.f64_ge(),
+                    Op::Equal => self.w.f64_eq(),
+                    _ => unreachable!(),
+                };
             }
             Kind::Binary(op, left, right) => {
                 self.expr(left);

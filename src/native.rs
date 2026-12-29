@@ -70,6 +70,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
 fn rust_type(module: &ir::Module, ty: Type) -> String {
     match ty {
         Type::Int => "i64".into(),
+        Type::Float => "f64".into(),
         Type::Text | Type::Scalars | Type::Graphemes => "Text".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
@@ -223,7 +224,18 @@ impl<'a> Body<'a> {
             .join(",");
         let index = match target {
             Target::Assert => return format!("assert!({args})"),
+            Target::Numeric(op) => {
+                use ir::Numeric::*;
+                return match op {
+                    IntToFloat { round: true } => format!("(({args}) as f64)"),
+                    IntToFloat { round: false } => format!("numbers::exact_float({args})"),
+                    FloatToInt { round } => format!("float_to_int({args},{round})"),
+                };
+            }
             Target::Host(Host::PrintInt) => return format!("print({args})"),
+            Target::Host(Host::PrintFloat) => {
+                return format!("println!(\"{{}}\", numbers::float_text({args}))");
+            }
             Target::Host(Host::ReadStdin) => {
                 return format!(
                     "read_text(std::io::stdin().lock()).map(|s|Text::Owned(Rc::new(s))).ok_or({}i32)",
@@ -415,8 +427,24 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
     }
 
     fn binary(&mut self, op: Op, left: &Expr, right: &Expr) -> String {
+        let float = left.ty == Ty::Value(Type::Float);
         let left = self.expr(left);
         let right = self.expr(right);
+        if float {
+            let symbol = match op {
+                Op::Add => "+",
+                Op::Sub => "-",
+                Op::Div => "/",
+                Op::Mul => "*",
+                Op::Equal => "==",
+                Op::Less => "<",
+                Op::Greater => ">",
+                Op::LessEqual => "<=",
+                Op::GreaterEqual => ">=",
+                _ => unreachable!(),
+            };
+            return format!("(({left}){symbol}({right}))");
+        }
         let method = match op {
             Op::Add => "checked_add",
             Op::Sub => "checked_sub",
@@ -437,6 +465,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
     fn expr(&mut self, expr: &Expr) -> String {
         match &expr.kind {
             Kind::Int(n) => format!("({n}i64)"),
+            Kind::Float(bits) => format!("f64::from_bits({bits}u64)"),
             Kind::Text(text) => format!("Text::Literal({text:?})"),
             Kind::Bool(b) => b.to_string(),
             Kind::Unit => "()".into(),

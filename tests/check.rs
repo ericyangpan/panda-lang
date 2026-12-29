@@ -64,7 +64,7 @@ fn names_and_types() {
         ),
         (
             "fn main()\n  uses Console\n\n  do print(false)",
-            "expected Int or String, found Bool",
+            "expected Int, Float or String, found Bool",
         ),
         ("fn main()\n  while 1\n    ()", "expected Bool"),
         ("fn main()\n  if true\n    2", "requires else"),
@@ -846,4 +846,20 @@ fn integer_operators_have_distinct_contracts_and_constant_diagnostics() {
         rejected(&format!("const bad = {value}"), issue);
     }
     check("const ok = -9223372036854775808 % -1").unwrap();
+}
+
+#[test]
+fn binary64_context_never_rounds_an_implicit_conversion() {
+    for (body, problem) in [
+        ("let n = 1\n  n + 0.5", "expected Int, found Float"),
+        ("let n = 1\n  0.5 * n", "expected Float, found Int"),
+        ("9007199254740993 + 0.5", "exactly as Float"),
+        ("1.0 / 9007199254740993", "exactly as Float"),
+        ("1.0 % 2", "require Int"),
+        ("1.0 // 2", "require Int"),
+        ("1e500", "finite Float"),
+    ] {
+        rejected(&format!("fn compute() -> Float\n  {body}"), problem);
+    }
+    check("fn x() -> Float => 9007199254740994").unwrap();
 }

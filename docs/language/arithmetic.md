@@ -77,9 +77,9 @@ errors ArithmeticError = DivisionError, PrecisionLoss
 
 These [transparent sets](contracts.md#aliases) illustrate grouping. A function declaring only `fails DivisionError` cannot propagate `PrecisionLoss` from a newly added conversion. It must handle that error locally or change its public contract. A caller handling an inexact quotient can keep that recovery specific to division.
 
-**Open.** The exact spelling of a rounded division call remains undecided. The following floating-point cases are proposals.
+**Open.** The exact spelling of a rounded division call remains undecided. Binary64 arithmetic uses IEEE 754 operations. Floating-point division produces a value without adding a recoverable failure.
 
-| Expression | Proposed behavior |
+| Expression | Behavior |
 | --- | --- |
 | `5.0 / 2` | 2 can be typed directly as `Float`. A bound `Int` requires conversion. |
 | `1.0 / 0.0`, `0.0 / 0.0` | IEEE 754 positive infinity and NaN. Finiteness is a separate check. |

@@ -23,6 +23,7 @@ const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("DivisionByZero", crate::numbers::DIVISION_BY_ZERO),
     ("InexactDivision", crate::numbers::INEXACT_DIVISION),
     ("PrecisionLoss", crate::numbers::PRECISION_LOSS),
+    ("NonFinite", crate::numbers::NONFINITE),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {
@@ -185,9 +186,23 @@ impl<'a> Types<'a> {
                 }
                 let ty = types.resolve(ty)?;
                 if let Some(expr) = &field.default {
-                    let value = crate::constant::evaluate(expr, &|n| {
+                    let mut value = crate::constant::evaluate(expr, &|n| {
                         types.constants.get(&n.text).map(|(_, v)| v.clone())
                     })?;
+                    if ty == Type::Float
+                        && let ast::Kind::Int(n) = expr.kind
+                    {
+                        value = crate::constant::Constant::Float(
+                            crate::numbers::exact_float(n)
+                                .map_err(|_| {
+                                    expr.span.issue(
+                                        Code::LITERAL,
+                                        "integer literal cannot be represented exactly as Float",
+                                    )
+                                })?
+                                .to_bits(),
+                        );
+                    }
                     let actual = value.literal(expr.span).ty;
                     if actual != crate::ir::Ty::Value(ty) {
                         return Err(expr
@@ -315,6 +330,7 @@ impl<'a> Types<'a> {
                 return Err(span.issue(Code::TYPE, "expected a type annotation"));
             }
             ast::Type::Int => Type::Int,
+            ast::Type::Float => Type::Float,
             ast::Type::Text => Type::Text,
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
@@ -386,6 +402,7 @@ impl<'a> Types<'a> {
         match ty {
             Type::Parameter(i) => &self.parameters[i],
             Type::Int => "Int",
+            Type::Float => "Float",
             Type::Text => "String",
             Type::Bool => "Bool",
             Type::Unit => "Unit",
