@@ -393,7 +393,7 @@ impl LockPlan {
         self.original.as_ref().is_none_or(|r| r.text != self.text)
     }
 
-    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+    fn check_directory(&self) -> Result<()> {
         let parent = super::paths::directory(self.path.parent().unwrap());
         super::paths::check_directory(parent)?;
         if super::install::identity(parent)? != self.directory {
@@ -402,14 +402,34 @@ impl LockPlan {
                 "project directory changed during resolution",
             ));
         }
-        files::apply_then(
-            &[Change {
-                path: &self.path,
-                original: self.original.as_ref().map(Revision::original),
-                text: &self.text,
-            }],
-            finish,
-        )
+        Ok(())
+    }
+
+    fn already_resolved(&self) -> Result<bool> {
+        self.check_directory()?;
+        if !super::paths::entry(&self.path)?.is_some_and(|kind| kind.is_file()) {
+            return Ok(false);
+        }
+        Ok(files::read(&self.path)?.as_deref() == Some(&self.text))
+    }
+
+    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.check_directory()?;
+        let changes = [Change {
+            path: &self.path,
+            original: self.original.as_ref().map(Revision::original),
+            text: &self.text,
+        }];
+        let installed = match files::install(&changes) {
+            Ok(installed) => installed,
+            // Another target may have completed this exact refresh. Never
+            // adopt a replacement for an already-current or locked revision.
+            Err(_) if self.changes() && self.already_resolved()? => return finish(),
+            Err(error) => return Err(error),
+        };
+        finish()?;
+        installed.keep();
+        Ok(())
     }
 }
 

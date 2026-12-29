@@ -105,26 +105,49 @@ impl Change<'_> {
 }
 
 pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
-    apply_then(changes, || Ok(()))
+    install(changes).map(Installed::keep)
 }
 
-// The final operation (for builds, publishing the binary) is part of the
-// failure boundary. A failure there also rolls back the text changes.
-pub(super) fn apply_then(
-    changes: &[Change<'_>],
-    finish: impl FnOnce() -> Result<()>,
-) -> Result<()> {
-    apply_with(changes, |_| {}, finish)
+// A caller can publish one last artifact before accepting the text changes.
+// Until then every exit path rolls back only the revisions this batch wrote.
+#[must_use]
+pub(super) struct Installed<'a> {
+    changes: &'a [Change<'a>],
+    dirs: BTreeMap<&'a Path, Staging>,
+    published: Vec<(usize, Snapshot)>,
 }
 
-fn apply_with(
-    changes: &[Change<'_>],
+impl Installed<'_> {
+    pub fn keep(mut self) {
+        self.published.clear();
+    }
+}
+
+impl Drop for Installed<'_> {
+    fn drop(&mut self) {
+        for (index, snapshot) in self.published.iter().rev() {
+            let change = &self.changes[*index];
+            let dir = &self.dirs[change.path.parent().unwrap()];
+            let _ = change.rollback(dir, self.changes.len() + index, snapshot);
+        }
+    }
+}
+
+pub(super) fn install<'a>(changes: &'a [Change<'a>]) -> Result<Installed<'a>> {
+    install_with(changes, |_| {})
+}
+
+fn install_with<'a>(
+    changes: &'a [Change<'a>],
     mut published: impl FnMut(usize),
-    finish: impl FnOnce() -> Result<()>,
-) -> Result<()> {
+) -> Result<Installed<'a>> {
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
-    let mut dirs = BTreeMap::new();
+    let mut batch = Installed {
+        changes,
+        dirs: BTreeMap::new(),
+        published: Vec::new(),
+    };
     let mut staged = vec![];
     for (i, change) in changes.iter().enumerate() {
         if let Some((text, original)) = change.original {
@@ -134,37 +157,29 @@ fn apply_with(
             }
         }
         let parent = change.path.parent().unwrap();
-        if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
+        if let std::collections::btree_map::Entry::Vacant(slot) = batch.dirs.entry(parent) {
             slot.insert(Staging::new(parent)?);
         }
-        let tmp = stage(&dirs[parent], i, change.text, change.expected())
+        let tmp = stage(&batch.dirs[parent], i, change.text, change.expected())
             .map_err(|e| Problem::input(change.path, e))?;
-        staged.push((change, parent, tmp));
+        staged.push((i, tmp));
     }
     if staged.is_empty() {
-        return finish();
+        return Ok(batch);
     }
     check_names()?;
-    let mut installed = Vec::new();
-    let result = (|| {
-        for (i, (change, parent, tmp)) in staged.iter().enumerate() {
-            let file = dirs[*parent].publish(tmp, change.path, change.expected())?;
-            installed.push(Snapshot::for_text(change.path, file, change.text)?);
-            published(i);
-        }
-        // A sibling can appear after preflight on case-sensitive volumes.
-        // One final scan per directory preserves linear batch behaviour.
-        check_names()?;
-        finish()
-    })();
-    if result.is_err() {
-        for (i, snapshot) in installed.iter().enumerate().rev() {
-            let (change, parent, _) = &staged[i];
-            // Best effort, never restore over another writer's replacement.
-            let _ = change.rollback(&dirs[*parent], changes.len() + i, snapshot);
-        }
+    for (i, tmp) in staged {
+        let change = &changes[i];
+        let dir = &batch.dirs[change.path.parent().unwrap()];
+        let file = dir.publish(&tmp, change.path, change.expected())?;
+        let revision = Snapshot::for_text(change.path, file, change.text)?;
+        batch.published.push((i, revision));
+        published(i);
     }
-    result
+    // A sibling can appear after preflight on case-sensitive volumes.
+    // One final scan per directory preserves linear batch behaviour.
+    check_names()?;
+    Ok(batch)
 }
 
 #[cfg(test)]
@@ -202,18 +217,15 @@ mod tests {
                     fs::rename(tmp, path).unwrap();
                 };
                 let mut replacement = None;
-                let result = apply_with(
-                    &changes,
-                    |index| {
-                        assert_eq!(index, 0);
-                        if replace_first {
-                            swap(&first, "after");
-                            replacement = Some(Revision::required(&first).unwrap());
-                        }
-                        swap(&second, "old");
-                    },
-                    || Ok(()),
-                );
+                let result = install_with(&changes, |index| {
+                    assert_eq!(index, 0);
+                    if replace_first {
+                        swap(&first, "after");
+                        replacement = Some(Revision::required(&first).unwrap());
+                    }
+                    swap(&second, "old");
+                })
+                .map(Installed::keep);
                 assert!(result.unwrap_err().rendered.contains("changed"));
                 if let Some(other) = replacement {
                     other.snapshot.verify(&first).unwrap();
@@ -242,11 +254,8 @@ mod tests {
             original: Some(revision.original()),
             text: "after",
         };
-        let result = apply_with(
-            &[change],
-            |_| fs::write(&alias, "other").unwrap(),
-            || Ok(()),
-        );
+        let result =
+            install_with(&[change], |_| fs::write(&alias, "other").unwrap()).map(Installed::keep);
         assert!(result.unwrap_err().rendered.contains("conflicts"));
         assert_eq!(required(&path).unwrap(), "before");
         assert_eq!(required(&alias).unwrap(), "other");

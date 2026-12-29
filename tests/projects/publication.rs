@@ -93,12 +93,16 @@ fn build_never_replaces_an_output_that_appeared_after_planning() {
 
 #[test]
 fn lock_changes_abort_publication_even_when_the_replacement_has_identical_bytes() {
-    for policy in [Lock::Locked, Lock::Update] {
+    for (policy, stale) in [
+        (Lock::Locked, false),
+        (Lock::Update, false),
+        (Lock::Update, true),
+    ] {
         let temp = Temp::new();
         let app = temp.package("demo", false);
         let project = Project::open(&app, Lock::Read).unwrap();
         let lock = app.join("Panda.lock");
-        if policy == Lock::Update {
+        if stale {
             fs::write(&lock, "stale").unwrap();
         }
         let before = snapshot(&app);
@@ -179,4 +183,76 @@ fn an_explicit_external_output_cannot_refresh_a_replaced_project_directory() {
     output.write(b"generated").unwrap_err();
     assert!(!target.exists());
     assert_eq!(fs::read_dir(&app).unwrap().count(), 0);
+}
+
+#[test]
+fn parallel_targets_reuse_only_the_requested_lock_refresh() {
+    for stale in [false, true] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let lock = app.join("Panda.lock");
+        let project = Project::open(&app, Lock::Read).unwrap();
+        if stale {
+            fs::write(&lock, "stale").unwrap();
+        } else {
+            fs::remove_file(&lock).unwrap();
+        }
+        // Give every plan the same initial state without depending on timing.
+        let plan = |native| {
+            Artifact::Package(&project)
+                .plan(None, native, Lock::Update)
+                .unwrap()
+        };
+        let wasm = plan(false);
+        let native = plan(true);
+        let failed = Artifact::Package(&project)
+            .plan(Some(app.join("other")), false, Lock::Update)
+            .unwrap();
+
+        wasm.write(b"wasm").unwrap();
+        let refreshed = same_file::Handle::from_path(&lock).unwrap();
+        native.write(b"native").unwrap();
+        failed.write_with(|_| Ok(())).unwrap_err();
+        assert_eq!(same_file::Handle::from_path(&lock).unwrap(), refreshed);
+        Project::open(&app, Lock::Locked).unwrap();
+        assert_eq!(
+            fs::read(app.join("target/wasm/demo.wasm")).unwrap(),
+            b"wasm"
+        );
+        let exe = format!("target/native/demo{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(fs::read(app.join(exe)).unwrap(), b"native");
+        assert!(!app.join("other").exists());
+    }
+}
+
+#[test]
+fn a_different_resolution_or_spelling_never_satisfies_a_pending_refresh() {
+    for stale in [false, true] {
+        for alias in [false, true] {
+            let temp = Temp::new();
+            let app = temp.package("demo", false);
+            let lock = app.join("Panda.lock");
+            let expected = fs::read(&lock).unwrap();
+            let project = Project::open(&app, Lock::Read).unwrap();
+            if stale {
+                fs::write(&lock, "stale").unwrap();
+            } else {
+                fs::remove_file(&lock).unwrap();
+            }
+            let output = Artifact::Package(&project)
+                .plan(None, false, Lock::Update)
+                .unwrap();
+            if alias {
+                if stale {
+                    fs::rename(&lock, app.join("previous")).unwrap();
+                }
+                fs::write(app.join("panda.lock"), expected).unwrap();
+            } else {
+                fs::write(&lock, [expected.as_slice(), b"\n"].concat()).unwrap();
+            }
+            let before = snapshot(&app);
+            output.write(b"new").unwrap_err();
+            assert_eq!(snapshot(&app), before);
+        }
+    }
 }
