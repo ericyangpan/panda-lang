@@ -1407,3 +1407,27 @@ fn prelude_and_source_bindings_have_one_visible_identity() {
     );
     check("type Page\n  print: Int\nextend Page\n  fn read_stdin() -> Int => @print\nfn f(_ x: Page) -> Int => x.read_stdin()").unwrap();
 }
+
+#[test]
+fn result_obligations_belong_to_the_implementation_body() {
+    let source = "interface Receiver
+  fn accept(_ value: Result[Int, Overflow])
+
+interface type Build
+  fn from(_ value: Result[Int, Overflow]) -> Self
+
+type Boxed
+  n: Int
+
+extend type Boxed as Build
+  fn from(_ value: Result[Int, Overflow]) -> Self
+    match value
+      Ok(n) -> Boxed(n: n)
+      Err(_) -> Boxed(n: 0)
+
+fn main()
+  ()";
+    check(source).unwrap();
+    let body = source.split_once("    match value").unwrap().0;
+    rejected(&format!("{body}    Boxed(n: 0)"), "never used");
+}

@@ -890,10 +890,11 @@ impl<'a, 'm> Checker<'a, 'm> {
         let body = if f.requirement() || f.binding.is_some() {
             vec![Expr::new(f.name.span, Never, Kind::Unreachable)]
         } else {
-            self.block_hint(&f.body, Some(result))?
+            let body = self.block_hint(&f.body, Some(result))?;
+            self.finish()?;
+            body
         };
         let ty = tail(&body);
-        self.finish()?;
         if ty != Never && !matches!(result, Outcome(_)) {
             self.require_handled(ty, f.body.last().unwrap().span)?;
         }
