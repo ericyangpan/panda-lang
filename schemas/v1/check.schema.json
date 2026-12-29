@@ -3,5 +3,5 @@
   "title": "Panda v1 language check",
   "$ref": "common.schema.json#/$defs/envelope",
   "oneOf": [{"$ref": "common.schema.json#/$defs/success"}, {"$ref": "common.schema.json#/$defs/failure"}],
-  "properties": {"diagnostics": {"items": {"properties": {"code": {"not": {"pattern": "^E09"}}}}}}
+  "properties": {"diagnostics": {"items": {"$ref": "common.schema.json#/$defs/checkDiagnostic"}}}
 }

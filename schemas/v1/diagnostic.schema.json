@@ -97,6 +97,16 @@
     {
       "if": {"properties": {"code": {"const": "E0905"}}},
       "then": {"properties": {"kind": {"const": "non_canonical_layout"}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "E1001"}}},
+      "then": {"properties": {"kind": {"const": "invalid_test_signature"}}},
+      "else": {"properties": {"kind": {"not": {"const": "invalid_test_signature"}}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "E1002"}}},
+      "then": {"properties": {"kind": {"const": "test_setup_error"}}},
+      "else": {"properties": {"kind": {"not": {"const": "test_setup_error"}}}}
     }
   ]
 }

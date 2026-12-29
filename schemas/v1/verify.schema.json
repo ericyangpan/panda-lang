@@ -20,11 +20,11 @@
           }
         },
         "diagnostics": {
-          "contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}},
+          "contains": {"$ref": "common.schema.json#/$defs/checkDiagnostic"},
           "maxContains": 1,
           "items": {
             "anyOf": [
-              {"not": {"$ref": "#/$defs/lintDiagnostic"}},
+              {"$ref": "common.schema.json#/$defs/checkDiagnostic"},
               {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}}
             ]
           }
@@ -57,7 +57,6 @@
   ],
   "$defs": {
     "lintDiagnostic": {"properties": {"code": {"pattern": "^E09"}}},
-    "testDiagnostic": {"properties": {"code": {"enum": ["E0001", "E0301"]}}},
     "lintOutcome": {
       "oneOf": [
         {
@@ -82,8 +81,8 @@
             "stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}},
             "tests": {"maxItems": 0},
             "diagnostics": {
-              "items": {"anyOf": [{"$ref": "#/$defs/lintDiagnostic"}, {"$ref": "#/$defs/testDiagnostic"}]},
-              "contains": {"$ref": "#/$defs/testDiagnostic"},
+              "items": {"anyOf": [{"$ref": "#/$defs/lintDiagnostic"}, {"$ref": "common.schema.json#/$defs/testDiagnostic"}]},
+              "contains": {"$ref": "common.schema.json#/$defs/testDiagnostic"},
               "maxContains": 1
             }
           }

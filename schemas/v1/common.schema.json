@@ -11,6 +11,8 @@
         "diagnostics": {"type": "array", "items": {"$ref": "diagnostic.schema.json"}}
       }
     },
+    "checkDiagnostic": {"properties": {"code": {"not": {"pattern": "^E(09|10)"}}}},
+    "testDiagnostic": {"properties": {"code": {"enum": ["E1001", "E1002"]}}},
     "success": {"properties": {"ok": {"const": true}, "diagnostics": {"maxItems": 0}}},
     "failure": {"properties": {"ok": {"const": false}, "diagnostics": {"minItems": 1}}},
     "query": {

@@ -1,8 +1,9 @@
 //! Extra exports are confined to the in-memory test module. Each test
 //! receives fresh Wasm globals and memory. No invocation runs _start.
 use super::{Problem, Project, Result};
-use crate::{Code, ast, ir, wasm};
+use crate::{Code, Span, ast, ir, wasm};
 use serde::Serialize;
+use std::path::Path;
 use wasmi::{Engine, Error, Linker, Module, Store};
 
 #[derive(Serialize)]
@@ -39,7 +40,7 @@ impl Project {
                 || !f.effects.is_empty()
             {
                 return Err(self.problem(f.name.span.issue(
-                    Code::TYPE,
+                    Code::TEST_SIGNATURE,
                     "expected a pure 'fn test_name() -> Bool' without parameters or failures",
                 )));
             }
@@ -49,37 +50,63 @@ impl Project {
             return Ok(vec![]);
         }
         let bytes = wasm::emit_with_tests(checked, false, &tests);
-        let engine = Engine::default();
-        let fail = |error: Error| Problem::input(&self.root, error);
-        let module = Module::new(&engine, &bytes[..]).map_err(fail)?;
-        let mut linker = Linker::<()>::new(&engine);
-        linker
-            .func_wrap(
-                "panda",
-                "print",
-                |_: i64| -> std::result::Result<(), Error> {
-                    Err(Error::new("unexpected Console effect in a pure test"))
-                },
-            )
-            .map_err(|e| Problem::input(&self.root, e))?;
-        let mut results = vec![];
-        for (_, name) in tests {
-            let mut store = Store::new(&engine, ());
-            let instance = linker
-                .instantiate(&mut store, &module)
-                .map_err(fail)?
-                .ensure_no_start(&mut store)
-                .map_err(|e| Problem::input(&self.root, e))?;
-            let function = instance
-                .get_typed_func::<(), i32>(&store, name)
-                .map_err(fail)?;
-            let result = function.call(&mut store, ());
-            results.push(Test {
-                name: name.to_owned(),
-                passed: matches!(result, Ok(1)),
-                error: result.err().map(|e| e.to_string()),
-            });
+        run_tests(&self.root, &bytes, &tests)
+    }
+}
+
+// Errors building the test host belong to the suite. A trap during a call
+// belongs to that individual test and leaves the remaining tests runnable.
+fn run_tests(root: &Path, bytes: &[u8], tests: &[(usize, &str)]) -> Result<Vec<Test>> {
+    let fail = |error: Error| {
+        let issue = Span { start: 0, end: 0 }.issue(Code::TEST_SETUP, error.to_string());
+        Problem {
+            rendered: issue.render(&root.to_string_lossy(), ""),
+            diagnostic: issue.json(&root.to_string_lossy()),
         }
-        Ok(results)
+    };
+    let engine = Engine::default();
+    let module = Module::new(&engine, bytes).map_err(fail)?;
+    let mut linker = Linker::<()>::new(&engine);
+    linker
+        .func_wrap(
+            "panda",
+            "print",
+            |_: i64| -> std::result::Result<(), Error> {
+                Err(Error::new("unexpected Console effect in a pure test"))
+            },
+        )
+        .map_err(|e| fail(e.into()))?;
+    let mut results = vec![];
+    for &(_, name) in tests {
+        let mut store = Store::new(&engine, ());
+        let instance = linker
+            .instantiate(&mut store, &module)
+            .map_err(fail)?
+            .ensure_no_start(&mut store)
+            .map_err(|e| fail(e.into()))?;
+        let function = instance
+            .get_typed_func::<(), i32>(&store, name)
+            .map_err(fail)?;
+        let result = function.call(&mut store, ());
+        results.push(Test {
+            name: name.to_owned(),
+            passed: matches!(result, Ok(1)),
+            error: result.err().map(|e| e.to_string()),
+        });
+    }
+    Ok(results)
+}
+
+#[test]
+fn invalid_test_modules_and_missing_exports_are_setup_errors() {
+    for bytes in [&b"invalid"[..], b"\0asm\x01\0\0\0"] {
+        let Err(problem) = run_tests(Path::new("demo"), bytes, &[(0, "demo.math.test_square")])
+        else {
+            panic!("invalid test host setup succeeded");
+        };
+        assert_eq!(problem.diagnostic["code"], "E1002");
+        assert_eq!(problem.diagnostic["kind"], "test_setup_error");
+        assert_eq!(problem.diagnostic["primary"]["file"], "demo");
+        assert!(problem.rendered.contains("E1002"));
     }
 }

@@ -211,7 +211,7 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     let mut setup = verify("use math.square\nfn test_wrong() -> Int\n  1\n");
     assert_eq!(setup["tests"], json!([]));
     assert_eq!(setup["diagnostics"][0]["code"], "E0903");
-    assert_eq!(setup["diagnostics"][1]["code"], "E0301");
+    assert_eq!(setup["diagnostics"][1]["code"], "E1001");
     blocked["diagnostics"][1] = setup["diagnostics"][0].clone();
     assert!(!schema.is_valid(&blocked)); // Semantic lint was blocked.
     executed["diagnostics"] = json!([setup["diagnostics"][1]]);
@@ -220,6 +220,51 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     assert!(!schema.is_valid(&setup));
     setup["diagnostics"].as_array_mut().unwrap().pop();
     assert!(!schema.is_valid(&setup)); // A lint error cannot explain missing tests.
+}
+
+#[test]
+fn check_and_test_setup_diagnostics_cannot_change_stages() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    fs::write(&main, "fn test_wrong() -> Int\n  1\n").unwrap();
+    json_output(&app, &["check", "--json"], 0);
+    let mut setup = json_output(&app, &["verify", "--json"], 1);
+    let mut test = json_output(&app, &["test", "--json"], 1);
+    assert_eq!(setup["diagnostics"], test["diagnostics"]);
+    let signature = test["diagnostics"][0].clone();
+    assert_eq!(signature["code"], "E1001");
+    let host = json!({
+        "code": "E1002", "kind": "test_setup_error", "severity": "error",
+        "message": "missing test export",
+        "primary": {"file": ".", "startByte": 0, "endByte": 0}
+    });
+    fs::write(&main, "fn f() -> Int\n  true\n").unwrap();
+    let mut failed_check = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(failed_check["diagnostics"][0]["code"], "E0301");
+    let type_error = failed_check["diagnostics"].clone();
+    assert_eq!(
+        json_output(&app, &["test", "--json"], 1)["diagnostics"][0]["code"],
+        "E0301"
+    );
+    fs::write(app.join("Panda.lock"), "# stale\n").unwrap();
+    let stale = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(stale["diagnostics"][0]["code"], "E0001");
+    for diagnostic in [signature, host] {
+        test["diagnostics"] = json!([diagnostic]);
+        setup["diagnostics"] = test["diagnostics"].clone();
+        failed_check["diagnostics"] = test["diagnostics"].clone();
+        validate("test", &test);
+        validate("verify", &setup);
+        assert!(!SCHEMAS["check"].is_valid(&test));
+        assert!(!SCHEMAS["verify"].is_valid(&failed_check));
+        test["diagnostics"][0]["kind"] = json!("type_mismatch");
+        assert!(!SCHEMAS["test"].is_valid(&test));
+    }
+    for diagnostics in [type_error, stale["diagnostics"].clone()] {
+        setup["diagnostics"] = diagnostics;
+        assert!(!SCHEMAS["verify"].is_valid(&setup));
+    }
 }
 
 #[test]

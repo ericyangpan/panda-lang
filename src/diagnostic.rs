@@ -24,6 +24,7 @@ impl Code {
     pub const PURE: Self = Self("E0503", "unexpected_effect_marker");
     pub const UNHANDLED: Self = Self("E0601", "unhandled_failure");
     pub const PROPAGATION: Self = Self("E0602", "invalid_propagation");
+    pub const BACKEND: Self = Self("E0701", "invalid_module");
     pub const LIMIT: Self = Self("E0702", "target_limit");
     pub const MOVE: Self = Self("E0801", "use_after_move");
     pub const BORROW: Self = Self("E0802", "borrow_conflict");
@@ -35,7 +36,8 @@ impl Code {
     pub const UNUSED_IMPORT: Self = Self("E0903", "unused_import");
     pub const UNUSED_EFFECT: Self = Self("E0904", "unused_effect");
     pub const LAYOUT: Self = Self("E0905", "non_canonical_layout");
-    pub const BACKEND: Self = Self("E0701", "invalid_module");
+    pub const TEST_SIGNATURE: Self = Self("E1001", "invalid_test_signature");
+    pub const TEST_SETUP: Self = Self("E1002", "test_setup_error");
 }
 
 /// Half-open UTF-8 byte range within one source file.
@@ -214,7 +216,11 @@ impl Diagnostic {
                 .unwrap();
             }
         };
-        label(self.span, "error", &self.message);
+        if matches!(self.code, Code::TEST_SIGNATURE | Code::TEST_SETUP) {
+            label(self.span, &format!("error[{}]", self.code.0), &self.message);
+        } else {
+            label(self.span, "error", &self.message);
+        }
         if let Some((span, message)) = &self.related {
             label(*span, "note", message);
         }

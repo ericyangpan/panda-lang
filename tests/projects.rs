@@ -599,7 +599,10 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
     ] {
         fs::write(&main, invalid).unwrap();
         let issue = json_output(&app, &["test", "--json"], 1);
-        assert_eq!(issue["diagnostics"][0]["code"], "E0301");
+        assert_eq!(issue["diagnostics"][0]["code"], "E1001");
+        assert_eq!(issue["diagnostics"][0]["kind"], "invalid_test_signature");
+        assert!(issue.get("tests").is_none());
+        assert!(String::from_utf8_lossy(&panda(&app, &["test"], 1).stderr).contains("E1001"));
     }
     for args in [
         vec!["test", "--target", "native"],

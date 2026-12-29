@@ -198,7 +198,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     fs::write(&main, "fn test_wrong() -> Int\n  1\n").unwrap();
     let report = json_output(&app, &["verify", "--json"], 1);
     assert_eq!(report["stages"]["test"]["status"], "failed");
-    assert_eq!(report["diagnostics"][0]["code"], "E0301");
+    assert_eq!(report["diagnostics"][0]["code"], "E1001");
     fs::write(&main, "do print(777)\n").unwrap();
     fs::remove_file(app.join("src/math.panda")).unwrap();
     let report = json_output(&app, &["verify", "--json"], 0);
