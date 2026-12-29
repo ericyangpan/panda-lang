@@ -1,8 +1,8 @@
 # Panda roadmap
 
-**Implementation target through 1.0.** [Continuous task](#continuous-task-through-10) · [0.5 first program](compiler/first-programs.md) · [Language decisions](language/core-scope.md) · [Self-hosting criteria](compiler/bootstrap.md)
+**Implementation target through 1.0.** [Continuous implementation brief](implementation-1.0.md) · [Design freeze](freeze-1.0.md) · [0.5 first program](compiler/first-programs.md) · [Language decisions](language/core-scope.md) · [Self-hosting criteria](compiler/bootstrap.md)
 
-The [0.4 compiler](compiler/projects.md) is the working baseline. The following release scopes and example names are a proposed sequence. A decision about the language does not imply that a feature ships in a given release. Each milestone depends on the previous one and needs both its specific evidence and the [shared checks](#shared-release-checks). A blocked or untested requirement stays open.
+The [0.4 compiler](compiler/projects.md) is the working baseline. The following milestones define implementation and acceptance targets. The [freeze](freeze-1.0.md) distinguishes accepted design from working defaults. Each milestone depends on the previous one and needs both its specific evidence and the [shared checks](#shared-release-checks). A blocked or untested requirement stays open.
 
 | Target | Usable outcome | Primary evidence |
 | --- | --- | --- |
@@ -16,20 +16,15 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 
 ## Continuous task through 1.0
 
-> Work toward all 0.5–1.0 gates in this checkout. Start at the earliest unmet gate. Use the [0.5 brief](compiler/first-programs.md) for the first milestone. Continue through each subsequent milestone without waiting for another prompt. Deliver the working programs, rejection tests and reproducible evidence for every stage.
-
-- Establish the branch, worktree and baseline tests. Preserve unrelated edits. Use focused Conventional Commits. Keep release tags, publication and pushes outside this task.
-- Use the [accepted design](language/core-scope.md) for semantics and the [PIL design](compiler/pil.md) for compiler boundaries. Keep proposed spellings and mechanisms distinguishable from accepted language rules. Choose reversible implementation details locally. If an unresolved public contract blocks one feature, identify the decision and continue independent work.
-- Check each milestone against its examples, negative cases and [shared checks](#shared-release-checks). Migrate earlier fixtures together with intentional language changes. Keep testing their original behavior. Distinguish a passed check, a failure and a check that could not run.
-- The 1.0 target requires all preceding gates and the clean-checkout checks below. Keep the last verified milestone visible if time expires. Report the revision, verified targets, outstanding gates and next executable check. A version bump, a passing demo or a reduced test matrix cannot establish completion.
+Use the [implementation brief](implementation-1.0.md) for execution order, migration dependencies, clean builds and handoff. The stage criteria below are cumulative.
 
 ## 0.5 · Text and standard input
 
 **Deliverable.** Build `examples/0.5/log_check`. A developer can pipe input into a program, inspect its failures and ship a native executable or Wasm module.
 
 - Execute the [reference program and matrix](compiler/first-programs.md#acceptance-matrix) using the embedded runner, an independent Node Wasm host and the native executable. Verify exact UTF-8 output, empty and malformed input, escapes and NUL.
-- The application entry runs once. Dependencies and tests cannot start it. Invalid signatures, mixed entry styles and missing effects fail with precise diagnostics.
-- Run `init` through `verify`, `run` and both builds in a fresh directory. Preserve the earlier integer, snapshot and rollback examples. Use the current module and test rules until their 0.6 migration.
+- Standalone files and applications run an [explicit `main`](language/programs.md#entry-and-scripts) exactly once. Accept `Unit` success and declared failures and effects. Reject top-level execution even without `main`, duplicate or missing executable entries, invalid signatures and undeclared failures or effects. Dependencies and tests cannot start the application.
+- Run `init` through `verify`, `run` and both builds in a fresh directory. Migrate executable examples, templates and generated fixtures to `main`. Preserve integer, snapshot and rollback behavior. Keep file-based modules and Boolean tests until their 0.6 migration.
 
 ## 0.6 · Source contracts and modules
 
@@ -37,14 +32,14 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 
 - Apply [binding and call rules](language/core.md). Reject undeclared assignments, live shadowing, writes without permission, missing or reordered labels, record shorthand, implicit non-Unit discard and invalid suffixes. Test `=>`, value capture and a `$` pipeline stage whose input is evaluated once. Reject missing or duplicate placeholders.
 - Enforce [directory scope](language/namespaces.md), grouped imports, `pkg`, `pub`, `pub init`, constant field defaults, type methods and private fields. Moving a helper between sibling files preserves access. Moving it to a submodule loses private access. Reject construction that bypasses a factory. Check both consumer packages.
-- Complete the [Unit and assertion migration](tooling/testing.md#test-entry-contract). Legacy Boolean entries are rejected. Distinguish an assertion failure, an unchecked test and a trap. Extract `##` API documentation while preserving ordinary comments. Run formatting twice and verify the second pass has no edits.
-- Publish a migration table for breaking syntax, module paths and tests. Preserve evaluation order and diagnostic spans. No repair may grant access, invent a field label or convert assertions by dropping a branch.
+- Check that the root module owns its single entry even after a sibling file move. Complete the [Unit and assertion migration](tooling/testing.md#test-entry-contract). Legacy Boolean entries are rejected. Distinguish an assertion failure, an unchecked test and a trap. Extract `##` API documentation while preserving ordinary comments. Run formatting twice and verify the second pass has no edits.
+- Publish a migration table for breaking syntax, module paths and tests. Preserve evaluation order and diagnostic spans. Check [tool responsibilities](tooling/verification.md#command-responsibilities) on an invalid constructor. Neither completion nor repair may infer labels from bare variables. No repair may grant access or convert assertions by dropping a branch.
 
 ## 0.7 · Generic data and numbers
 
 **Deliverable.** Implement a word counter over UTF-8 input and a checked calculator. Define the word boundary policy in the example. Publish expected output for empty, repeated and multilingual input.
 
-- Exercise `Array[String]`, `Map[String, Int]`, `Option[T]`, `Result[T, E]`, generic functions and byte buffers. Migrate [lookup](language/types.md#collection-access) to `Option` across the runner, examples and tests. Check negative and upper-bound indices, a missing key, stored zero, stored `None` and propagation via `require(Bounds)`. Reject an escaping view, an overlapping write and use after move.
+- Check generic enum payloads, an explicitly unlabeled single payload, nested patterns and missing `Ok(None)`. Reject outer wildcard matches on closed enums and preserve payload wildcards. Exercise `Array[String]`, `Map[String, Int]`, `Option[T]`, `Result[T, E]`, generic functions and byte buffers. Migrate [lookup](language/types.md#collection-access) to `Option` across the runner, examples and tests. Check negative and upper-bound indices, a missing key, stored zero, stored `None` and propagation via `require(Bounds)`. Reject an escaping view, an overlapping write and use after move.
 - Check [text views](language/types.md#collections-and-text) against UTF-8 bytes, Unicode scalars and grapheme fixtures. Reject bare `String.length()`. Verify that every standard collection length agrees with iteration and reads bounded metadata even on its first call.
 - Check the [conversion matrix](language/numeric-conversions.md), binary64 `Float`, [128-bit Decimal](language/types.md#decimals) with 34 significant digits, integer overflow, [exact and floor division](language/arithmetic.md). Cover both divisor signs, nonzero remainders, zero divisors and minimum integer edges. Check terminating and repeating decimal quotients, the precision boundary and explicit rounding at a tie. Verify that no implicit fallback changes an exact failure to a rounded success.
 - Check [numeric error identities](language/arithmetic.md#numeric-error-identities) independently. An inexact quotient reports `InexactDivision`. Adding a potentially inexact conversion to a division-only contract must expose the missing `PrecisionLoss` until explicitly handled or declared.
@@ -59,14 +54,15 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 - Check [instance and type-level interfaces](language/interfaces.md) with explicit implementations, two conflicting method names, interface values, constrained generics, `Self`, associated types and error sets. Reject the wrong factory result and ambiguous selection.
 - Exercise [bounded associated effects and capability interfaces](language/effects.md). Reject an implementation exceeding its ceiling, direct network access under `uses Payment`, and effects on a pure method. Check the conservative bound for unknown dispatch. A report traces an added host requirement even when the business signature is unchanged.
 - Keep `main` free of `within` and `Panda.toml` free of permission lists. On a supported host demonstrate a denied file read and an allowed read using the same artifact. Report unsupported host features explicitly.
-- Test malformed JSON, invalid refined fields and private construction. Round-trip a valid public value. Reordered JSON keys do not alter construction semantics. Document the supported codec and numeric policies.
+- Enforce [derive](language/derivation.md) independently for encoding and decoding. Reject empty or mixed bodies, duplicate implementations, field lists, user-defined derivation and unsupported field types. Reject a hidden field even with a default. A record with public fields and no `pub init` can derive encoding alone. Compare manual and generated behavior on the same wire representation.
+- Run the [JSON matrix](language/programs.md#json), including malformed input, exact numbers, missing keys, defaults, explicit null, duplicate keys and private construction. Invalid refined data must fail at the original field path. Round-trip a valid public value. Reordered JSON keys do not alter construction semantics. Document the supported codec and numeric policies.
 
 ## 0.9 · Module interfaces and external libraries
 
 **Deliverable.** Distribute a precompiled Panda library and a checked compression binding. Consume both through ordinary imports using the [module interface model](compiler/module-interfaces.md).
 
 - Generate the public view, documentation and agent metadata from one checked model. Check a consumer without the producer's private source and link a compatible artifact. Reject missing implementation, wrong target, incompatible ABI and a stale public contract.
-- Classify a private edit, public label change and transitive effect expansion correctly. Compare results with a clean rebuild. Preserve private layout information without exposing private fields.
+- Classify a private edit, public label change, derived JSON field change and transitive effect expansion correctly. Compare results with a clean rebuild. Preserve private layout information without exposing private fields.
 - Exercise a zlib-style adapter with byte round-trips, empty input, checked lengths, invalid level, insufficient capacity and partial native writes. Preserve the caller's inputs on failure. Reject an untrusted binding, missing lifetime evidence and an unsupported no-allocation promise.
 - Demonstrate a bounded build or generation step with declared inputs, reproducible output and a refused undeclared resource. Generated code passes ordinary checking. Record target support and trust assumptions. Do not require every native dependency to run on every host.
 
@@ -76,10 +72,10 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 
 **Deliverable.** An independent checkout can install or build a pinned toolchain, create a package, consume a library, verify it and run a real program using published documentation.
 
-- Publish the supported syntax, standard library surface, target matrix, limitations and compatibility policy for source, interfaces, artifacts and versioned CLI JSON. Mark experimental features explicitly. Every stable rule has a conformance test or a linked executable example.
+- Publish the supported syntax, [standard library and prelude](language/programs.md#standard-library), target matrix, limitations and compatibility policy for source, interfaces, artifacts and versioned CLI JSON. Mark experimental features explicitly. Every stable rule has a conformance test or a linked executable example.
 - Run the 0.5–0.9 acceptance corpus on the supported targets, including rejection cases and cross-host output comparisons. Document any target-specific dependencies. A successful release has no unexplained regressions or hidden fallback.
 - Rebuild locked Wasm examples from separate clean directories and compare bytes. Verify native behavior, diagnostics and permissions. Test a clean package upgrade and document breaking migrations from 0.x.
-- Retain a known-good seed compiler with build instructions and versioned fixtures. Verify the seed from a clean checkout. Identify any unsupported language or host operations still required by the compiler port.
+- Run the [independent rebuild](implementation-1.0.md#independent-rebuild). Retain a known-good seed compiler with build instructions and versioned fixtures. Verify the seed from a clean checkout. Identify any unsupported language or host operations still required by the compiler port.
 
 ## Future · Self-hosting
 
@@ -98,7 +94,7 @@ cargo build --locked --release
 export PATH="$PWD/target/release:$PATH"
 panda --version
 panda verify examples/0.4/report --json
-node tools/memory-workloads.mjs
+node tools/memory-workloads.mjs target/release/panda 16384
 ```
 
 Keep the [report regression](../examples/0.4/report/Panda.toml) available through migrations. Verify new locked packages too. Record commit, toolchain versions, targets, commands, observed results and remaining gaps. For each new rule include a success, a boundary and a violation when applicable. Validate changed JSON against the versioned schemas. Preserve prior artifacts on failed builds. No test-count threshold replaces these checks.

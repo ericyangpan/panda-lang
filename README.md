@@ -17,7 +17,7 @@ match square(12)
 
 The program prints `144`. Multiplication is pure, but the square of a signed 64-bit integer can overflow. `try` propagates that failure. The caller chooses how to handle it. `do` marks the console interaction.
 
-**Next milestone** · [0.5 implementation brief and acceptance matrix](docs/compiler/first-programs.md) · [0.5–1.0 roadmap](docs/roadmap.md) · [Self-hosting plan](docs/compiler/bootstrap.md)
+**Toward Panda 1.0** · [Design freeze](docs/freeze-1.0.md) · [Continuous implementation brief](docs/implementation-1.0.md) · [Release criteria](docs/roadmap.md) · [Self-hosting plan](docs/compiler/bootstrap.md)
 
 ## Quick start
 
@@ -102,8 +102,9 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.4 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines proposed release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.4 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
+- [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
 - [Basic types](docs/language/types.md) · [Numeric conversions](docs/language/numeric-conversions.md) · [Arithmetic](docs/language/arithmetic.md)
 - [Type identity](docs/language/type-identity.md) · [Modules, names and visibility](docs/language/namespaces.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
