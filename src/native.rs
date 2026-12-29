@@ -17,8 +17,13 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
     for (id, r) in module.records.iter().enumerate() {
         write!(out, "#[derive(Clone)] struct R{id}(").unwrap();
-        for f in &r.fields {
-            write!(out, "{},", rust_type(module, f.ty)).unwrap();
+        for (i, f) in r.fields.iter().enumerate() {
+            let field = rust_type(module, f.ty);
+            if r.tagged && i + 1 < r.fields.len() {
+                write!(out, "Option<{field}>,").unwrap();
+            } else {
+                write!(out, "{field},").unwrap();
+            }
         }
         writeln!(out, ");").unwrap();
     }
@@ -60,7 +65,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::Enum(_) | Type::Errors(_) => "i32".into(),
-        Type::Record(i) => format!("R{i}"),
+        Type::Record(i) | Type::Choice(i) => format!("R{i}"),
         Type::Outcome(i) => format!(
             "Result<{},i32>",
             rust_type(module, module.outcomes[i].success)
@@ -127,25 +132,41 @@ impl<'a> Body<'a> {
 
     // The common IR identifies a field by its scalar range. Reconstruct a
     // type-correct tuple projection, including zero-width fields.
-    fn path(&self, root: Type, offset: usize, target: Type) -> Option<String> {
+    fn path(&self, root: Type, offset: usize, target: Type, owned: bool) -> Option<String> {
         if root == target && offset == 0 {
             return Some(String::new());
         }
-        let Type::Record(id) = root else { return None };
+        let (Type::Record(id) | Type::Choice(id)) = root else {
+            return None;
+        };
         for (i, field) in self.module.records[id].fields.iter().enumerate() {
             if let Some(relative) = offset.checked_sub(field.offset)
                 && relative <= self.module.scalars(&field.ty).len()
-                && let Some(tail) = self.path(field.ty, relative, target)
+                && let Some(tail) = self.path(field.ty, relative, target, owned)
             {
-                return Some(format!(".{i}{tail}"));
+                let record = &self.module.records[id];
+                let unwrap = if record.tagged && i + 1 < record.fields.len() {
+                    if owned {
+                        ".unwrap()"
+                    } else {
+                        ".as_ref().unwrap()"
+                    }
+                } else {
+                    ""
+                };
+                return Some(format!(".{i}{unwrap}{tail}"));
             }
         }
         None
     }
 
     fn place(&self, p: Place) -> String {
+        self.projection(p, false)
+    }
+
+    fn projection(&self, p: Place, owned: bool) -> String {
         let suffix = self
-            .path(self.f.locals[p.slot], p.offset, p.ty)
+            .path(self.f.locals[p.slot], p.offset, p.ty, owned)
             .expect("checked place");
         format!("v{}{suffix}", p.slot)
     }
@@ -153,6 +174,18 @@ impl<'a> Body<'a> {
     fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
         if let Target::Collection(op) = target {
             return self.collection(op, args, writes);
+        }
+        if let Target::Variant { layout, start, tag } = target {
+            let mut out = format!("R{layout}(");
+            for i in 0..self.module.records[layout].fields.len() - 1 {
+                if let Some(e) = i.checked_sub(start).and_then(|j| args.get(j)) {
+                    write!(out, "Some({}),", self.expr(e)).unwrap();
+                } else {
+                    out.push_str("None,");
+                }
+            }
+            write!(out, "{tag}i32)").unwrap();
+            return out;
         }
         if let Target::TextCompare { exact } = target {
             let left = self.expr(&args[0]);
@@ -186,6 +219,11 @@ impl<'a> Body<'a> {
                 };
                 return format!("R{id}({args})");
             }
+            Target::Success => return format!("Ok::<_,i32>({args})"),
+            Target::Failure(t) => {
+                return format!("Err::<{},i32>({args})", rust_type(self.module, t));
+            }
+            Target::Variant { .. } => unreachable!(),
             Target::Function(i) => i,
             Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };
@@ -291,12 +329,14 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
             Kind::Array(values) => format!("Data::from(vec!{values:?})"),
             Kind::Tag(tag) => format!("{tag}i32"),
             Kind::Get(p) | Kind::Borrow(p) => format!("{}.clone()", self.place(*p)),
-            Kind::Move(p) => self.place(*p),
+            Kind::Move(p) => self.projection(*p, true),
             Kind::Field(source, offset) => {
                 let (Ty::Value(root), Ty::Value(field)) = (source.ty, expr.ty) else {
                     unreachable!()
                 };
-                let path = self.path(root, *offset, field).expect("checked field");
+                let path = self
+                    .path(root, *offset, field, true)
+                    .expect("checked field");
                 format!("({}){path}", self.expr(source))
             }
             Kind::Set(place, rhs) => format!("{}={}", self.place(*place), self.expr(rhs)),

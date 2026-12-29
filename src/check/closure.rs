@@ -32,7 +32,7 @@ struct Environment {
     closures: Vec<(Name, Arc<Closure>)>,
 }
 
-impl Checker<'_> {
+impl Checker<'_, '_> {
     pub(super) fn local_closure(&self, name: &Name) -> Result<Option<Arc<Closure>>> {
         let Some(local) = self.scopes.lookup(name) else {
             return Ok(None);
@@ -48,7 +48,11 @@ impl Checker<'_> {
             })
     }
 
-    fn parameter_types(&self, params: &[ast::Parameter], body: &ast::Block) -> Result<Vec<Type>> {
+    fn parameter_types(
+        &mut self,
+        params: &[ast::Parameter],
+        body: &ast::Block,
+    ) -> Result<Vec<Type>> {
         let mut known = BTreeMap::new();
         for p in params {
             if let Some(outer) = self.scopes.lookup(&p.name) {
@@ -59,7 +63,7 @@ impl Checker<'_> {
                     .note(outer.declared, "already bound here"));
             }
             if !matches!(p.ty, ast::Type::Infer(_)) {
-                known.insert(p.name.text.clone(), self.types.resolve(&p.ty)?);
+                known.insert(p.name.text.clone(), self.types.signature_type(&p.ty)?);
             }
         }
         // Only uniquely constrained inputs are inferred. The call sites
@@ -256,7 +260,7 @@ impl Checker<'_> {
         let mut checker = Checker::new(
             self.types,
             self.signatures,
-            &[],
+            vec![],
             Effects::new(),
             self.lifted,
             self.redundant.as_deref_mut(),

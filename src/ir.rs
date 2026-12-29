@@ -76,8 +76,18 @@ pub enum Host {
 pub enum Target {
     Assert,
     Host(Host),
-    TextCompare { exact: bool },
+    TextCompare {
+        exact: bool,
+    },
     Constructor,
+    /// Only the selected fields are evaluated. Inactive lanes carry no references.
+    Variant {
+        layout: usize,
+        start: usize,
+        tag: i32,
+    },
+    Success,
+    Failure(Type),
     Function(usize),
     Collection(Collection),
 }
@@ -151,7 +161,7 @@ pub enum Loop {
     For(usize, Box<Expr>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,
     Text,
@@ -161,6 +171,7 @@ pub enum Type {
     BufferInt,
     ViewInt,
     Record(usize),
+    Choice(usize),
     Enum(usize),
     Errors(usize),
     Outcome(usize),
@@ -168,6 +179,7 @@ pub enum Type {
 
 #[derive(Debug)]
 pub struct Record {
+    pub tagged: bool,
     pub name: String,
     pub fields: Vec<Field>,
     pub scalars: Vec<Type>,
@@ -221,7 +233,7 @@ impl Module {
 
     pub fn scalars<'t>(&'t self, ty: &'t Type) -> &'t [Type] {
         match *ty {
-            Type::Record(id) => &self.records[id].scalars,
+            Type::Record(id) | Type::Choice(id) => &self.records[id].scalars,
             Type::Outcome(id) => &self.outcomes[id].scalars,
             Type::Unit => &[],
             _ => std::slice::from_ref(ty),

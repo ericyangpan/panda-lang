@@ -700,3 +700,34 @@ fn record_defaults_are_type_checked_constants_and_factories_have_no_receiver() {
         rejected(source, reason);
     }
 }
+
+#[test]
+fn nested_coverage_reports_the_missing_path() {
+    let program = "fn read(_ input: Result[Option[Int], Bounds]) -> Int
+  match input
+    Ok(Some(n)) -> n
+    Err(_) -> -1";
+    let error = check(program).unwrap_err();
+    assert_eq!(
+        error.json("nested.pnd")["missingCases"],
+        serde_json::json!(["Ok(None)"])
+    );
+    check(&format!("{program}\n    Ok(None) -> 0")).unwrap();
+    rejected(
+        &format!("{program}\n    Ok(Some(other)) -> other"),
+        "duplicate",
+    );
+    rejected(&format!("{program}\n    _ -> 0"), "wildcard");
+    rejected("type Pair[T]\n  Both(_ a: T, b: T)", "label");
+    rejected(
+        "type Pair[T]\n  Both(a: T, b: T)\nfn pair() -> Pair[Int] => Both(b: 2, a: 1)",
+        "label",
+    );
+    rejected(
+        "type Pair[T]\n  Both(a: T, b: T)\nfn first(_ p: Pair[Int]) -> Int\n  match p\n    Both(b: x, a: _) -> x",
+        "label",
+    );
+    rejected("fn f() -> Option[Int] => Some(true)", "Int");
+    rejected("fn f() -> Option[View[Int]] => None", "view");
+    rejected("fn f() -> Option[Int] => Ok(2)", "Result");
+}

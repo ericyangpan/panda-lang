@@ -31,7 +31,7 @@ fn main()
     assert!(matches!(f.body[1].kind, Kind::If { .. }));
     assert!(matches!(
         module.functions[module.entry.unwrap()].body[0].kind,
-        Kind::Match { .. }
+        Kind::Switch { ref arms, .. } if arms[0].0.name.text=="Ok" && arms[1].0.name.text=="Err"
     ));
 }
 

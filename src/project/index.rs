@@ -114,6 +114,15 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
             reference(refs, from, n, "type");
             n.text.clone()
         }
+        Type::Applied(name, args) => {
+            reference(refs, from, name, "type");
+            let items = args
+                .iter()
+                .map(|a| self::ty(a, from, refs))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{}[{items}]", name.text)
+        }
         Type::Result(_, inner, errors) => {
             for n in errors {
                 reference(refs, from, n, "type");
@@ -209,7 +218,22 @@ fn contracts(
         let variants = e
             .variants
             .iter()
-            .map(|v| v.text.rsplit('.').next().unwrap().to_owned())
+            .zip(&e.payloads)
+            .map(|(v, fields)| {
+                let name = v.text.rsplit('.').next().unwrap();
+                if fields.is_empty() {
+                    return name.to_owned();
+                }
+                let fields = fields
+                    .iter()
+                    .map(|p| {
+                        let label = p.label.as_ref().map_or("_", |n| n.text.as_str());
+                        format!("{label}: {}", ty(&p.ty, &e.name.text, refs))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{name}({fields})")
+            })
             .collect();
         add(
             e.name.text.clone(),
@@ -320,7 +344,9 @@ impl Project {
             Ok(mut program) => {
                 let console = crate::effects::console();
                 let managed = |ty: ir::Type| match ty {
-                    ir::Type::Record(id) => program.records[id].scalars.iter().any(|t| t.managed()),
+                    ir::Type::Record(id) | ir::Type::Choice(id) => {
+                        program.records[id].scalars.iter().any(|t| t.managed())
+                    }
                     ir::Type::Outcome(id) => {
                         program.outcomes[id].scalars.iter().any(|t| t.managed())
                     }

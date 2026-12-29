@@ -4,10 +4,10 @@ use super::*;
 
 enum Input<'a> {
     Supplied(&'a ast::Argument),
-    Default(&'a crate::constant::Constant),
+    Default(crate::constant::Constant),
 }
 
-impl Checker<'_> {
+impl Checker<'_, '_> {
     pub(super) fn construct(
         &mut self,
         id: usize,
@@ -70,7 +70,7 @@ impl Checker<'_> {
                 .and_then(|a| a.label.as_ref())
                 .is_some_and(|n| n.text == field.name.text);
             if !matches && let Some(value) = self.types.defaults.get(&field.name.span.start) {
-                plan.push(Input::Default(value));
+                plan.push(Input::Default(value.clone()));
                 continue;
             }
             let Some(arg) = arg else {

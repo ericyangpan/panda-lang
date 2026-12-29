@@ -25,7 +25,7 @@ fn space(left: Option<Kind<'_>>, right: Kind<'_>, unary: bool) -> bool {
     match (left.unwrap(), right) {
         (Symbol("(" | "[" | "." | ".." | "@"), _)
         | (_, Symbol(")" | "]" | ":" | "," | "." | "..")) => false,
-        (Word("Array" | "Buffer" | "View" | "Result"), Symbol("[")) => false,
+        (Word(_), Symbol("[")) => !ends_operand(left),
         (_, Symbol("(")) => !ends_operand(left),
         _ => true,
     }

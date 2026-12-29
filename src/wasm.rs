@@ -52,7 +52,9 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Enum(_)
             | Type::Errors(_) => Some(I32),
             Type::Unit => None,
-            Type::Record(_) | Type::Outcome(_) => unreachable!("record layout must be flat"),
+            Type::Record(_) | Type::Choice(_) | Type::Outcome(_) => {
+                unreachable!("record layout must be flat")
+            }
         })
         .collect()
 }
@@ -61,7 +63,9 @@ const FIRST_RECORD_TYPE: u32 = 1;
 
 fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
-        Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
+        Ty::Value(Type::Record(id) | Type::Choice(id)) => {
+            BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32)
+        }
         Ty::Value(Type::Int | Type::ViewInt) => BlockType::Result(I64),
         Ty::Value(
             Type::Bool
@@ -375,16 +379,18 @@ impl Body<'_> {
         }
     }
 
-    fn fail(&mut self) {
-        // Return a placeholder of the enclosing function's type. This may
-        // differ from the operation's payload, e.g. try Int in a Bool function.
-        for scalar in layout(self.result, self.program) {
+    fn inactive(&mut self, ty: Type) {
+        for scalar in layout(ty, self.program) {
             if scalar == I64 {
                 self.w.i64_const(0);
             } else {
                 self.w.i32_const(0);
             }
         }
+    }
+
+    fn fail(&mut self) {
+        self.inactive(self.result);
         self.write_back();
         self.cleanup(true);
         self.w.local_get(self.status).return_();

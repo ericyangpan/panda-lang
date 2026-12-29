@@ -142,19 +142,19 @@ impl Bindings {
                 self.block(otherwise, None);
             }
             Switch { arms, .. } => {
-                for (_, arm) in arms {
-                    self.block(arm, None);
+                fn bindings<'a>(p: &'a ast::Pattern, out: &mut Vec<&'a ast::Name>) {
+                    for (_, child) in &p.fields {
+                        if child.binding() {
+                            out.push(&child.name)
+                        }
+                        bindings(child, out);
+                    }
                 }
-            }
-            Match {
-                binding,
-                error,
-                ok,
-                err,
-                ..
-            } => {
-                self.block(ok, binding);
-                self.block(err, error);
+                for (pattern, arm) in arms {
+                    let mut names = Vec::new();
+                    bindings(pattern, &mut names);
+                    self.block(arm, names);
+                }
             }
             _ => {}
         }
@@ -219,6 +219,9 @@ impl Project {
         }
         for enumeration in &module.enums {
             check(UpperCamel, "type", enumeration.name.span);
+            for f in enumeration.payloads.iter().flatten() {
+                check(Snake, "payload", f.name.span);
+            }
             for variant in &enumeration.variants {
                 check(UpperCamel, "variant", variant.span);
             }

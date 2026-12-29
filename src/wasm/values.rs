@@ -116,6 +116,15 @@ impl Body<'_> {
             self.collection(span, op, args, writes);
             return;
         }
+        match target {
+            Target::Variant { layout, start, .. } => {
+                for field in &self.program.records[layout].fields[..start] {
+                    self.inactive(field.ty);
+                }
+            }
+            Target::Failure(success) => self.inactive(success),
+            _ => {}
+        }
         let saved = self.pending.len();
         for (index, arg) in args.iter().enumerate() {
             self.expr(arg);
@@ -140,7 +149,19 @@ impl Body<'_> {
                 }
                 return;
             }
-            Target::Constructor => return,
+            Target::Constructor | Target::Failure(_) => return,
+            Target::Success => {
+                self.w.i32_const(0);
+                return;
+            }
+            Target::Variant { layout, start, tag } => {
+                let fields = &self.program.records[layout].fields;
+                for field in &fields[start + args.len()..fields.len() - 1] {
+                    self.inactive(field.ty);
+                }
+                self.w.i32_const(tag);
+                return;
+            }
             Target::Host(host) => {
                 self.host_call(host);
                 return;

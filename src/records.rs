@@ -8,6 +8,9 @@ use crate::{
 };
 use std::collections::HashMap;
 
+mod choices;
+pub(crate) use choices::Choice;
+
 pub(crate) const BOUNDS_TAG: i32 = 2;
 pub(crate) const BOUNDS_SET: usize = 1;
 pub(crate) const INPUT_TAG: i32 = 3;
@@ -32,6 +35,13 @@ pub(crate) struct Types<'a> {
     pub outcomes: Vec<Outcome>,
     pub variants: HashMap<String, (usize, i32)>,
     pub error_sets: Vec<Vec<usize>>,
+    pub choices: HashMap<usize, Choice>,
+    pub constructors: HashMap<String, (usize, usize)>,
+    pub templates: Vec<ast::Enum>,
+    generic_ids: HashMap<String, usize>,
+    instances: HashMap<(usize, Vec<Type>), usize>,
+    building: Vec<usize>,
+    ready: bool,
 }
 
 impl<'a> Types<'a> {
@@ -59,7 +69,12 @@ impl<'a> Types<'a> {
             });
             variants.insert(name.to_string(), (id, tag));
         }
+        let mut templates = vec![choices::option()];
         for decl in &module.enums {
+            if !decl.generics.is_empty() || decl.payloads.iter().any(|f| !f.is_empty()) {
+                templates.push(decl.clone());
+                continue;
+            }
             let id = enums.len();
             if ids.insert(decl.name.text.clone(), Type::Enum(id)).is_some() {
                 return Err(decl.name.span.issue(Code::DUPLICATE, "duplicate type"));
@@ -80,10 +95,31 @@ impl<'a> Types<'a> {
                 variants: cases,
             });
         }
+        let mut constructors = HashMap::new();
+        let mut generic_ids = HashMap::new();
+        for (i, decl) in templates.iter().enumerate() {
+            if ids.contains_key(&decl.name.text)
+                || generic_ids.insert(decl.name.text.clone(), i).is_some()
+            {
+                return Err(decl.name.span.issue(Code::DUPLICATE, "duplicate type"));
+            }
+            for (j, v) in decl.variants.iter().enumerate() {
+                if variants.contains_key(&v.text)
+                    || ids.contains_key(&v.text)
+                    || constructors.insert(v.text.clone(), (i, j)).is_some()
+                {
+                    return Err(v
+                        .span
+                        .issue(Code::DUPLICATE, format!("duplicate variant '{}'", v.text)));
+                }
+            }
+        }
         let constants = crate::constant::collect(module)?;
         for (name, (span, _)) in &constants {
             if ids.contains_key(name)
                 || variants.contains_key(name)
+                || constructors.contains_key(name)
+                || generic_ids.contains_key(name)
                 || module.effects.iter().any(|(n, _)| &n.text == name)
             {
                 return Err(span.issue(
@@ -97,13 +133,29 @@ impl<'a> Types<'a> {
             defaults: HashMap::new(),
             constants,
             ids,
-            records: vec![],
+            records: module
+                .records
+                .iter()
+                .map(|r| Record {
+                    name: r.name.text.clone(),
+                    tagged: false,
+                    fields: vec![],
+                    scalars: vec![],
+                })
+                .collect(),
+            templates,
+            constructors,
+            generic_ids,
+            instances: HashMap::new(),
+            building: vec![],
+            ready: false,
+            choices: HashMap::new(),
             enums,
             outcomes: vec![],
             variants,
             error_sets: (0..BUILTIN_ERRORS.len()).map(|id| vec![id]).collect(),
         };
-        for decl in &module.records {
+        for (i, decl) in module.records.iter().enumerate() {
             let mut names = HashMap::new();
             let mut fields = vec![];
             for field in &decl.fields {
@@ -165,16 +217,29 @@ impl<'a> Types<'a> {
                     offset: 0,
                 });
             }
-            types.records.push(Record {
-                name: decl.name.text.clone(),
-                fields,
-                scalars: vec![],
-            });
+            types.records[i].fields = fields;
+        }
+        // Check layout and names even for an unused generic declaration.
+        for i in 0..types.templates.len() {
+            let decl = &types.templates[i];
+            let args = vec![Type::Int; decl.generics.len()];
+            let span = decl.name.span;
+            let concrete = types.instantiate(i, args, span)?;
+            if types.templates[i].generics.is_empty() {
+                types
+                    .ids
+                    .insert(types.templates[i].name.text.clone(), concrete);
+            }
         }
         let mut states = vec![State::Pending; types.records.len()];
-        for (i, r) in module.records.iter().enumerate() {
-            types.layout(&mut states, i, 0, r.name.span)?;
+        for i in 0..types.records.len() {
+            let at = module.records.get(i).map_or_else(
+                || types.templates[types.choices[&i].template].name.span,
+                |r| r.name.span,
+            );
+            types.layout(&mut states, i, 0, at)?;
         }
+        types.ready = true;
         // The first result type is shared by all checked arithmetic operators.
         types.outcome(Type::Int, 0);
         Ok(types)
@@ -184,8 +249,35 @@ impl<'a> Types<'a> {
         self.ids.get(name).copied()
     }
 
-    pub fn resolve(&self, ty: &ast::Type) -> Result<Type> {
+    pub fn resolve(&mut self, ty: &ast::Type) -> Result<Type> {
+        self.substitute(ty, &HashMap::new())
+    }
+
+    pub fn substitute(
+        &mut self,
+        ty: &ast::Type,
+        substitutions: &HashMap<String, Type>,
+    ) -> Result<Type> {
         Ok(match ty {
+            ast::Type::Applied(name, params) => {
+                let Some(&i) = self.generic_ids.get(&name.text) else {
+                    return Err(name.span.issue(
+                        Code::UNKNOWN,
+                        format!("unknown generic type '{}'", name.text),
+                    ));
+                };
+                let args = params
+                    .iter()
+                    .map(|p| self.substitute(p, substitutions))
+                    .collect::<Result<Vec<_>>>()?;
+                self.instantiate(i, args, name.span)?
+            }
+            ast::Type::Named(name) if substitutions.contains_key(&name.text) => {
+                substitutions[&name.text]
+            }
+            ast::Type::Named(name) if self.generic_ids.contains_key(&name.text) => {
+                self.instantiate(self.generic_ids[&name.text], vec![], name.span)?
+            }
             ast::Type::Result(span, _, _) => {
                 return Err(span.issue(Code::TYPE, "Result fields are not supported in records"));
             }
@@ -231,7 +323,7 @@ impl<'a> Types<'a> {
             self.describe(Ty::Value(Type::Errors(errors)))
         );
         let mut scalars = match success {
-            Type::Record(id) => self.records[id].scalars.clone(),
+            Type::Record(id) | Type::Choice(id) => self.records[id].scalars.clone(),
             Type::Outcome(id) => self.outcomes[id].scalars.clone(),
             Type::Unit => vec![],
             ty => vec![ty],
@@ -264,7 +356,7 @@ impl<'a> Types<'a> {
             Type::ArrayInt => "Array[Int]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
-            Type::Record(id) => &self.source.records[id].name.text,
+            Type::Record(id) | Type::Choice(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",
             Type::Outcome(id) => &self.outcomes[id].name,
@@ -311,7 +403,7 @@ impl<'a> Types<'a> {
 
     pub fn width(&self, ty: Type) -> usize {
         match ty {
-            Type::Record(id) => self.records[id].scalars.len(),
+            Type::Record(id) | Type::Choice(id) => self.records[id].scalars.len(),
             Type::Outcome(id) => self.outcomes[id].scalars.len(),
             Type::Unit => 0,
             _ => 1,
@@ -340,7 +432,7 @@ impl<'a> Types<'a> {
             let member = &mut self.records[id].fields[field];
             member.offset = scalars.len();
             match member.ty {
-                Type::Record(child) => {
+                Type::Record(child) | Type::Choice(child) => {
                     height = height.max(1 + self.layout(states, child, depth + 1, at)?);
                     scalars.extend_from_slice(&self.records[child].scalars);
                 }

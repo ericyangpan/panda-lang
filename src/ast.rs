@@ -63,7 +63,10 @@ pub struct Module {
 #[derive(Debug, Clone)]
 pub struct Enum {
     pub name: Name,
+    pub generics: Vec<Name>,
     pub variants: Vec<Name>,
+    /// Parameter lists in declaration order. Empty variants have no parentheses.
+    pub payloads: Vec<Vec<Parameter>>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +119,7 @@ pub enum Type {
     Infer(Span),
     Result(Span, Box<Type>, Vec<Name>),
     Named(Name),
+    Applied(Name, Vec<Type>),
     ArrayInt,
     BufferInt,
     ViewInt,
@@ -129,6 +133,21 @@ pub enum Type {
 pub struct Name {
     pub text: String,
     pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub name: Name,
+    pub fields: Vec<(Option<Name>, Pattern)>,
+}
+
+impl Pattern {
+    pub(crate) fn binding(&self) -> bool {
+        self.fields.is_empty()
+            && self.name.text != "_"
+            && !self.name.text.contains('.')
+            && !self.name.text.starts_with(char::is_uppercase)
+    }
 }
 
 pub type Block = Vec<Expr>;
@@ -193,14 +212,7 @@ pub enum Kind {
     },
     Switch {
         value: Box<Expr>,
-        arms: Vec<(Name, Block)>,
-    },
-    Match {
-        error: Option<Name>,
-        value: Box<Expr>,
-        binding: Option<Name>,
-        ok: Block,
-        err: Block,
+        arms: Vec<(Pattern, Block)>,
     },
 }
 
@@ -315,11 +327,6 @@ impl Expr {
                 for (_, body) in arms {
                     block(body, visit);
                 }
-            }
-            Match { value, ok, err, .. } => {
-                value.visit(visit);
-                block(ok, visit);
-                block(err, visit);
             }
             Int(_) | Text(_) | Bool(_) | Array(_) | Unit | Name(_) | Continue | Break(None) => {}
         }

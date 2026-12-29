@@ -1,0 +1,207 @@
+//! Variant arguments are evaluated once, in source order. A context such as a
+//! function parameter supplies type arguments that no payload can identify.
+use super::*;
+
+pub(super) fn label(expected: Option<&Name>, found: Option<&Name>, at: Span) -> Result<()> {
+    let text = |n: Option<&Name>| n.map(|n| n.text.clone()).unwrap_or_else(|| "_".into());
+    if text(expected) != text(found) {
+        return Err(found
+            .map_or(at, |n| n.span)
+            .issue(
+                Code::LABEL,
+                format!(
+                    "expected payload label '{}', found '{}'",
+                    text(expected),
+                    text(found)
+                ),
+            )
+            .with(json!({"expected":text(expected),"actual":text(found)})));
+    }
+    Ok(())
+}
+
+impl Checker<'_, '_> {
+    fn completed(
+        &mut self,
+        name: &Name,
+        args: &[ast::Argument],
+        hint: Option<Type>,
+    ) -> Result<Expr> {
+        let Some(Outcome(id)) = hint else {
+            return Err(name.span.issue(
+                Code::TYPE,
+                format!("'{}' requires a Result type from its context", name.text),
+            ));
+        };
+        let [arg] = args else {
+            return Err(name
+                .span
+                .issue(Code::ARITY, "a Result variant requires one payload"));
+        };
+        label(None, arg.label.as_ref(), arg.value.span)?;
+        self.argument_access(arg, Access::Value, 0)?;
+        let outcome = &self.types.outcomes[id];
+        let success = outcome.success;
+        let (target, value) = if name.text == "Ok" {
+            (Target::Success, self.expect(&arg.value, success)?)
+        } else {
+            let set = outcome.errors;
+            let error = self.value(&arg.value)?;
+            if !self.accepts_error(set, error.ty) {
+                return Err(arg.value.span.issue(
+                    Code::TYPE,
+                    format!(
+                        "expected {}, found {}",
+                        self.types.describe(Value(Errors(set))),
+                        self.types.describe(error.ty)
+                    ),
+                ));
+            }
+            (Target::Failure(success), error)
+        };
+        Ok(Expr::new(
+            name.span,
+            Value(Outcome(id)),
+            Kind::Call {
+                target,
+                args: vec![value],
+                writes: vec![],
+            },
+        ))
+    }
+
+    fn accepts_error(&self, set: usize, actual: Ty) -> bool {
+        let allowed = &self.types.error_sets[set];
+        match actual {
+            Value(Enum(id)) => allowed.contains(&id),
+            Value(Errors(id)) => self.types.error_sets[id]
+                .iter()
+                .all(|e| allowed.contains(e)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn infer_arguments(
+        &self,
+        vars: &[Name],
+        param: &ast::Type,
+        actual: Type,
+        sub: &mut HashMap<String, Type>,
+        at: Span,
+    ) -> Result<()> {
+        match param {
+            ast::Type::Named(n) if vars.iter().any(|v| v.text == n.text) => {
+                if let Some(first) = sub.insert(n.text.clone(), actual)
+                    && first != actual
+                {
+                    return Err(self.mismatch(at, first, Value(actual)));
+                }
+            }
+            ast::Type::Applied(n, args) => {
+                if let Choice(id) = actual {
+                    let c = &self.types.choices[&id];
+                    if self.types.templates[c.template].name.text == n.text {
+                        for (p, t) in args.iter().zip(&c.args) {
+                            self.infer_arguments(vars, p, *t, sub, at)?;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(super) fn variant(
+        &mut self,
+        name: &Name,
+        call: Option<&[ast::Argument]>,
+        hint: Option<Type>,
+    ) -> Result<Expr> {
+        let args = call.unwrap_or_default();
+        if matches!(name.text.as_str(), "Ok" | "Err") {
+            return self.completed(name, args, hint);
+        }
+        let (template, tag) = self.types.constructors[&name.text];
+        let decl = &self.types.templates[template];
+        let params = &decl.payloads[tag];
+        if args.len() != params.len() || (call.is_some() && args.is_empty()) {
+            let message = if params.is_empty() {
+                "omit parentheses on an empty variant".into()
+            } else {
+                format!("'{}' requires {} payload(s)", name.text, params.len())
+            };
+            return Err(name.span.issue(Code::ARITY, message));
+        }
+        for (i, (p, arg)) in params.iter().zip(args).enumerate() {
+            label(p.label.as_ref(), arg.label.as_ref(), arg.value.span)?;
+            self.argument_access(arg, Access::Value, i)?;
+        }
+        let mut layout = hint.and_then(|t| {
+            if let Choice(id) = t
+                && self.types.choices[&id].template == template
+            {
+                Some(id)
+            } else {
+                None
+            }
+        });
+        let mut values = Vec::new();
+        if layout.is_none() {
+            let params = params.clone();
+            let vars = decl.generics.clone();
+            let mut sub = HashMap::new();
+            for (arg, p) in args.iter().zip(&params) {
+                let value = self.value(&arg.value)?;
+                let Value(t) = value.ty else {
+                    return Err(arg.value.span.issue(Code::TYPE, "payload requires a value"));
+                };
+                self.infer_arguments(&vars, &p.ty, t, &mut sub, arg.value.span)?;
+                values.push(value);
+            }
+            let types = vars
+                .iter()
+                .map(|v| {
+                    sub.get(&v.text).copied().ok_or_else(|| {
+                        name.span.issue(
+                            Code::TYPE,
+                            format!(
+                                "cannot infer '{}' for '{}', supply a typed context",
+                                v.text, name.text
+                            ),
+                        )
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let Choice(id) = self.types.instantiate(template, types, name.span)? else {
+                unreachable!()
+            };
+            layout = Some(id);
+        }
+        let layout = layout.unwrap();
+        let start = self.types.choices[&layout].starts[tag];
+        for (i, arg) in args.iter().enumerate() {
+            let expected = self.types.records[layout].fields[start + i].ty;
+            if let Some(val) = values.get(i) {
+                if val.ty != Value(expected) {
+                    return Err(self.mismatch(arg.value.span, expected, val.ty));
+                }
+            } else {
+                values.push(self.expect(&arg.value, expected)?);
+            }
+        }
+        Ok(Expr::new(
+            name.span,
+            Value(Choice(layout)),
+            Kind::Call {
+                target: Target::Variant {
+                    layout,
+                    start,
+                    tag: tag as i32,
+                },
+                args: values,
+                writes: vec![],
+            },
+        ))
+    }
+}

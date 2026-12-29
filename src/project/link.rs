@@ -259,6 +259,12 @@ impl<'a> Scope<'a> {
     fn ty(&self, ty: &mut Type, public: Visibility) -> Result<()> {
         match ty {
             Type::Named(name) => self.type_name(name, public)?,
+            Type::Applied(name, args) => {
+                self.type_name(name, public)?;
+                for arg in args {
+                    self.ty(arg, public)?
+                }
+            }
             Type::Result(_, inner, errors) => {
                 self.ty(inner, public)?;
                 for name in errors {
@@ -316,7 +322,18 @@ impl<'a> Scope<'a> {
             self.caller.clear();
         }
         for decl in &mut ast.enums {
+            let scope = ast
+                .access
+                .get(&decl.name.span.start)
+                .copied()
+                .unwrap_or_default();
             self.qualify(&mut decl.name);
+            for param in &decl.generics {
+                self.binding(param)?;
+            }
+            for payload in decl.payloads.iter_mut().flatten() {
+                self.ty(&mut payload.ty, scope)?;
+            }
             for variant in &mut decl.variants {
                 self.variant(variant);
             }
@@ -368,6 +385,17 @@ impl<'a> Scope<'a> {
     fn block(&mut self, block: &mut ast::Block) -> Result<()> {
         for expr in block {
             self.expr(expr)?;
+        }
+        Ok(())
+    }
+
+    fn pattern(&mut self, p: &mut ast::Pattern) -> Result<()> {
+        self.variant(&mut p.name);
+        for (_, child) in &mut p.fields {
+            if child.binding() && !self.variants.contains_key(&child.name.text) {
+                self.binding(&child.name)?;
+            }
+            self.pattern(child)?;
         }
         Ok(())
     }
@@ -443,6 +471,8 @@ impl<'a> Scope<'a> {
                             });
                         }
                     }
+                } else if self.variants.contains_key(&name.text) {
+                    self.variant(name);
                 } else {
                     self.qualify(name);
                     if let Some(refs) = &mut self.refs
@@ -514,28 +544,9 @@ impl<'a> Scope<'a> {
             Kind::Switch { value, arms } => {
                 self.expr(value)?;
                 for (pattern, body) in arms {
-                    self.variant(pattern);
+                    self.pattern(pattern)?;
                     self.block(body)?;
                 }
-            }
-            Kind::Match {
-                value,
-                binding,
-                error,
-                ok,
-                err,
-            } => {
-                self.expr(value)?;
-                if let Some(n) = binding {
-                    self.binding(n)?;
-                    self.value_name(n);
-                }
-                if let Some(n) = error {
-                    self.binding(n)?;
-                    self.value_name(n);
-                }
-                self.block(ok)?;
-                self.block(err)?;
             }
             Kind::Int(_)
             | Kind::Text(_)

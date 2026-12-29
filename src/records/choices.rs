@@ -1,0 +1,137 @@
+//! Intern concrete enum layouts. The last scalar is the tag. Each case has
+//! a disjoint payload range, so inactive references are always null in Wasm.
+use super::*;
+use ast::{Access, Name, Parameter};
+
+pub(crate) struct Choice {
+    pub template: usize,
+    pub args: Vec<Type>,
+    /// Start of each variant's field range, with a final sentinel.
+    pub starts: Vec<usize>,
+}
+
+pub(super) fn option() -> ast::Enum {
+    let name = |text: &str| Name {
+        text: text.into(),
+        span: Span { start: 0, end: 0 },
+    };
+    ast::Enum {
+        name: name("Option"),
+        generics: vec![name("T")],
+        variants: vec![name("Some"), name("None")],
+        payloads: vec![
+            vec![Parameter {
+                label: None,
+                name: name("value"),
+                ty: ast::Type::Named(name("T")),
+                access: Access::Value,
+            }],
+            vec![],
+        ],
+    }
+}
+
+impl Types<'_> {
+    pub fn instantiate(&mut self, template: usize, args: Vec<Type>, at: Span) -> Result<Type> {
+        let decl = &self.templates[template];
+        if args.len() != decl.generics.len() {
+            return Err(at.issue(
+                Code::ARITY,
+                format!(
+                    "'{}' requires {} type argument(s), found {}",
+                    decl.name.text,
+                    decl.generics.len(),
+                    args.len()
+                ),
+            ));
+        }
+        if let Some(id) = self.instances.get(&(template, args.clone())) {
+            return Ok(Type::Choice(*id));
+        }
+        if self.building.len() >= 64 || self.building.contains(&template) {
+            return Err(at.issue(
+                Code::TYPE,
+                "recursive enum requires infinite storage or exceeds nesting limit",
+            ));
+        }
+        if self.instances.len() >= 4096 {
+            return Err(at.issue(Code::LIMIT, "too many enum specializations"));
+        }
+        let mut name = decl.name.text.clone();
+        if !args.is_empty() {
+            name = format!(
+                "{name}[{}]",
+                args.iter()
+                    .map(|&t| self.label(t))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            if name.len() > 16384 {
+                return Err(at.issue(Code::LIMIT, "expanded type name is too long"));
+            }
+        }
+        let substitutions = decl
+            .generics
+            .iter()
+            .zip(&args)
+            .map(|(p, t)| (p.text.clone(), *t))
+            .collect();
+        let mut fields = Vec::new();
+        let mut starts = Vec::new();
+        self.building.push(template);
+        for payload in self.templates[template].payloads.clone() {
+            starts.push(fields.len());
+            for field in payload {
+                let ty = self.substitute(&field.ty, &substitutions)?;
+                let issue_span = if template == 0 { at } else { field.name.span };
+                if self.has_view(ty) {
+                    return Err(issue_span
+                        .issue(Code::ESCAPE, "a borrowed view cannot be stored in an enum"));
+                }
+                if ty == Type::BufferInt {
+                    return Err(issue_span.issue(
+                        Code::ESCAPE,
+                        "an exclusive Buffer cannot be stored in an enum",
+                    ));
+                }
+                if matches!(ty, Type::Outcome(_)) {
+                    return Err(issue_span
+                        .issue(Code::TYPE, "handle the Result before storing it in an enum"));
+                }
+                fields.push(Field {
+                    name: field.name.text,
+                    ty,
+                    offset: 0,
+                });
+            }
+        }
+        self.building.pop();
+        starts.push(fields.len());
+        fields.push(Field {
+            name: "$tag".into(),
+            ty: Type::Enum(0),
+            offset: 0,
+        });
+        let id = self.records.len();
+        self.records.push(Record {
+            name,
+            tagged: true,
+            fields,
+            scalars: vec![],
+        });
+        self.instances.insert((template, args.clone()), id);
+        self.choices.insert(
+            id,
+            Choice {
+                template,
+                args,
+                starts,
+            },
+        );
+        if self.ready {
+            let mut states = vec![State::Pending; self.records.len()];
+            self.layout(&mut states, id, 0, at)?;
+        }
+        Ok(Type::Choice(id))
+    }
+}

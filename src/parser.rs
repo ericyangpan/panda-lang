@@ -114,17 +114,17 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             effects.push((name, parser.effect_list()?));
         } else if parser.eat(Word("type")).is_some() {
             let name = parser.name()?;
+            let generics = parser.generics()?;
             parser.expect(Newline)?;
             parser.expect(Indent)?;
-            if parser.tokens[parser.pos + 1].kind == Newline {
-                let mut variants = vec![];
-                while parser.peek() != Dedent {
-                    variants.push(parser.name()?);
-                    parser.expect(Newline)?;
-                }
-                parser.expect(Dedent)?;
-                enums.push(Enum { name, variants });
+            if matches!(parser.tokens[parser.pos + 1].kind, Newline | Symbol("(")) {
+                enums.push(parser.enumeration(name, generics)?);
                 continue;
+            }
+            if !generics.is_empty() {
+                return Err(name
+                    .span
+                    .error("generic parameters require an enum declaration"));
             }
             let mut fields = vec![];
             let mut init = Visibility::Private;
@@ -280,6 +280,9 @@ impl<'s> Parser<'s> {
                 | "Buffer"
                 | "View"
                 | "Result"
+                | "Option"
+                | "Some"
+                | "None"
                 | "match"
                 | "do"
                 | "try"
@@ -326,7 +329,92 @@ impl<'s> Parser<'s> {
         Ok(name)
     }
 
+    fn generics(&mut self) -> Result<Vec<Name>> {
+        let mut parameters: Vec<Name> = vec![];
+        if self.eat(Symbol("[")).is_some() {
+            loop {
+                let p = self.binding_name()?;
+                if let Some(previous) = parameters.iter().find(|n| n.text == p.text) {
+                    return Err(p
+                        .span
+                        .issue(crate::Code::DUPLICATE, "duplicate type parameter")
+                        .note(previous.span, "first declared here"));
+                }
+                parameters.push(p);
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
+            self.expect(Symbol("]"))?;
+        }
+        Ok(parameters)
+    }
+
+    fn enumeration(&mut self, name: Name, generics: Vec<Name>) -> Result<Enum> {
+        let mut variants = vec![];
+        let mut payloads = vec![];
+        while self.peek() != Dedent {
+            let variant = self.binding_name()?;
+            let mut fields = vec![];
+            if self.eat(Symbol("(")).is_some() {
+                self.parameters(&mut fields, false)?;
+                if fields.is_empty() {
+                    return Err(variant.span.error("omit parentheses on an empty variant"));
+                }
+                for (i, p) in fields.iter().enumerate() {
+                    if p.access != Access::Value {
+                        return Err(p.name.span.error("variant payloads are values"));
+                    }
+                    if fields.len() > 1 && p.label.is_none() {
+                        return Err(p.name.span.issue(
+                            crate::Code::LABEL,
+                            "every payload of a multi-field variant requires a label",
+                        ));
+                    }
+                    if fields[..i]
+                        .iter()
+                        .any(|other| other.name.text == p.name.text)
+                    {
+                        return Err(p
+                            .name
+                            .span
+                            .issue(crate::Code::DUPLICATE, "duplicate payload name"));
+                    }
+                }
+            }
+            variants.push(variant);
+            payloads.push(fields);
+            self.expect(Newline)?;
+        }
+        self.expect(Dedent)?;
+        Ok(Enum {
+            name,
+            generics,
+            variants,
+            payloads,
+        })
+    }
+
+    fn type_arguments(&mut self) -> Result<Vec<Type>> {
+        self.expect(Symbol("["))?;
+        let mut args = vec![self.ty()?];
+        while self.eat(Symbol(",")).is_some() {
+            args.push(self.ty()?);
+        }
+        self.expect(Symbol("]"))?;
+        Ok(args)
+    }
+
     fn ty(&mut self) -> Result<Type> {
+        if let Some(span) = self.eat(Word("Option")) {
+            return Ok(Type::Applied(
+                Name {
+                    text: "Option".into(),
+                    span,
+                },
+                self.type_arguments()?,
+            ));
+        }
         if let Some(span) = self.eat(Word("Result")) {
             self.expect(Symbol("["))?;
             let success = self.ty()?;
@@ -354,7 +442,14 @@ impl<'s> Parser<'s> {
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
-            Word(_) => return Ok(Type::Named(self.type_name()?)),
+            Word(_) => {
+                let n = self.type_name()?;
+                return Ok(if self.peek() == Symbol("[") {
+                    Type::Applied(n, self.type_arguments()?)
+                } else {
+                    Type::Named(n)
+                });
+            }
             other => {
                 return Err(self.current().span.error(format!(
                     "expected Int, String, Bool, Unit or Array[Int], found {other}"
@@ -777,11 +872,81 @@ impl<'s> Parser<'s> {
         let value = Box::new(self.expr(0, 0)?);
         self.expect(Newline)?;
         self.expect(Indent)?;
-        if matches!(self.peek(), Word("Ok" | "Err")) {
-            self.result_arms(span, value)
-        } else {
-            self.variant_arms(span, value)
+        let mut arms = vec![];
+        let mut result = [false; 2];
+        let mut simple = [None; 2];
+        while self.peek() != Dedent {
+            let pattern = self.pattern()?;
+            let n = &pattern.name;
+            if n.text == "_" {
+                return Err(n.span.issue(
+                    crate::Code::CONTROL,
+                    "a closed match must name each outer variant, no wildcard is allowed",
+                ));
+            }
+            if matches!(n.text.as_str(), "Ok" | "Err") {
+                let i = usize::from(n.text == "Err");
+                result[i] = true;
+                if pattern.fields.len() == 1
+                    && (pattern.fields[0].1.binding() || pattern.fields[0].1.name.text == "_")
+                    && let Some(original) = simple[i].replace(n.span)
+                {
+                    return Err(n
+                        .span
+                        .error(format!("duplicate {} arm", n.text))
+                        .note(original, "first arm here"));
+                }
+            }
+            arms.push((pattern, self.arm_body()?));
         }
+        self.expect(Dedent)?;
+        if result[0] != result[1] {
+            let name = if result[0] { "Err" } else { "Ok" };
+            return Err(span
+                .issue(
+                    crate::Code::EXHAUSTIVE,
+                    format!("non-exhaustive match: missing {name} arm"),
+                )
+                .with(serde_json::json!({"missingCases":[name]})));
+        }
+        Ok(Expr {
+            span,
+            kind: Kind::Switch { value, arms },
+        })
+    }
+
+    fn pattern(&mut self) -> Result<Pattern> {
+        let name = match self.peek() {
+            Word(n @ ("_" | "Ok" | "Err" | "Some" | "None")) => {
+                let span = self.current().span;
+                self.pos += 1;
+                Name {
+                    text: n.into(),
+                    span,
+                }
+            }
+            _ => self.binding_name()?,
+        };
+        let mut fields = vec![];
+        if self.eat(Symbol("(")).is_some() {
+            loop {
+                let label = if matches!(self.peek(), Word(_))
+                    && self.tokens[self.pos + 1].kind == Symbol(":")
+                {
+                    let n = self.binding_name()?;
+                    self.expect(Symbol(":"))?;
+                    Some(n)
+                } else {
+                    None
+                };
+                fields.push((label, self.pattern()?));
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
+            self.expect(Symbol(")"))?;
+        }
+        Ok(Pattern { name, fields })
     }
 
     fn arm_body(&mut self) -> Result<Block> {
@@ -791,77 +956,6 @@ impl<'s> Parser<'s> {
         } else {
             Ok(vec![self.line()?])
         }
-    }
-
-    fn variant_arms(&mut self, span: Span, value: Box<Expr>) -> Result<Expr> {
-        let mut arms = vec![];
-        while self.peek() != Dedent {
-            let pattern = if let Some(at) = self.eat(Word("_")) {
-                Name {
-                    text: "_".into(),
-                    span: at,
-                }
-            } else {
-                self.name()?
-            };
-            arms.push((pattern, self.arm_body()?));
-        }
-        self.expect(Dedent)?;
-        Ok(Expr {
-            span,
-            kind: Kind::Switch { value, arms },
-        })
-    }
-
-    fn result_pattern(&mut self) -> Result<Option<Name>> {
-        self.pos += 1;
-        self.expect(Symbol("("))?;
-        let name = if self.eat(Word("_")).is_some() {
-            None
-        } else {
-            Some(self.name()?)
-        };
-        self.expect(Symbol(")"))?;
-        Ok(name)
-    }
-
-    fn result_arms(&mut self, span: Span, value: Box<Expr>) -> Result<Expr> {
-        let (mut ok, mut err) = (None, None);
-        while self.peek() != Dedent {
-            let arm = self.current();
-            let target = match arm.kind {
-                Word("Ok") => &mut ok,
-                Word("Err") => &mut err,
-                _ => return Err(arm.span.error("expected Ok(name) or Err(name)")),
-            };
-            if let Some((original, _, _)) = target {
-                return Err(arm
-                    .span
-                    .error(format!("duplicate {} arm", arm.kind))
-                    .note(*original, "first arm here"));
-            }
-            let binding = self.result_pattern()?;
-            *target = Some((arm.span, binding, self.arm_body()?));
-        }
-        self.expect(Dedent)?;
-        let missing = |name| {
-            span.issue(
-                crate::Code::EXHAUSTIVE,
-                format!("non-exhaustive match: missing {name} arm"),
-            )
-        };
-        let (_, binding, ok) = ok.ok_or_else(|| missing("Ok"))?;
-        let (_, error, err) = err.ok_or_else(|| missing("Err"))?;
-        Ok(Expr {
-            span,
-            kind: Kind::Match {
-                error,
-                value,
-                binding,
-                ok,
-                err,
-            },
-        })
     }
 
     fn expr(&mut self, minimum: u8, depth: usize) -> Result<Expr> {
@@ -1072,7 +1166,14 @@ impl<'s> Parser<'s> {
                 self.pos += 1;
                 Kind::Bool(kind == Word("true"))
             }
-            Word(word @ ("Array" | "Buffer")) => {
+            Word("None") => {
+                self.pos += 1;
+                Kind::Name(Name {
+                    text: "None".into(),
+                    span,
+                })
+            }
+            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err")) => {
                 self.pos += 1;
                 self.call(
                     None,

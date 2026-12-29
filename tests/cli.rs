@@ -1253,3 +1253,80 @@ fn main()
         "行\n42\n1\n2\n7\n8\n8\n",
     );
 }
+
+#[test]
+fn payload_layouts_and_nested_matches_are_portable() {
+    all_targets(
+        r#"type Event[T]
+  Idle
+  Received(_ data: T)
+  Renamed(from: T, to: T)
+
+type User
+  name: String
+
+fn describe(_ event: Event[String]) -> String
+  match event
+    Received(value) -> value
+    Idle -> "idle"
+    Renamed(from: _, to: name) -> name
+
+fn lookup(_ key: Int) -> Option[User]
+  fails Bounds
+
+  if key < 0
+    fail Bounds
+  if key == 0
+    None
+  else
+    Some(User(name: "熊猫"))
+
+fn display(_ response: Result[Option[User], Bounds]) -> String
+  match response
+    Ok(Some(user)) -> user.name
+    Ok(None) -> "missing"
+    Err(_) -> "failed"
+
+fn main()
+  uses Console
+
+  do print(describe(Idle))
+  let event = Received("ready")
+  do print(describe(event))
+  do print(describe(Renamed(from: "before", to: "after")))
+  do print(display(lookup(5)))
+  do print(display(lookup(0)))
+  do print(display(lookup(-1)))
+  do print(display(Ok(None)))
+  do print(display(Err(Bounds)))"#,
+        "idle\nready\nafter\n熊猫\nmissing\nfailed\nmissing\nfailed\n",
+    );
+}
+
+#[test]
+fn payloads_project_only_the_active_fields_in_records_and_products() {
+    all_targets(
+        r#"type Packet[T]
+  Empty
+  Pair(first: Option[T], last: Option[T])
+
+type Envelope
+  item: Packet[String]
+
+fn extract(_ envelope: Envelope) -> String
+  match envelope.item
+    Empty -> "empty"
+    Pair(first: Some(x), last: None) -> x
+    Pair(first: Some(_), last: Some(end)) -> end
+    Pair(first: None, last: _) -> "none"
+
+fn main()
+  uses Console
+
+  do print(extract(Envelope(item: Pair(first: Some("first"), last: None))))
+  do print(extract(Envelope(item: Pair(first: Some("skip"), last: Some("last")))))
+  do print(extract(Envelope(item: Pair(first: None, last: None))))
+  do print(extract(Envelope(item: Empty)))"#,
+        "first\nlast\nnone\nempty\n",
+    );
+}

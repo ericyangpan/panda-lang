@@ -256,3 +256,23 @@ fn construction_checks_hidden_defaults_and_preserves_public_contracts() {
         assert_eq!(fs::read_to_string(&main).unwrap(), source);
     }
 }
+
+#[test]
+fn generic_variants_cross_their_declared_module_boundary() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let data = module_path(&root, "data");
+    fs::write(&data, "pkg type Entry[T]\n  Found(_ item: T)\n  Empty\n").unwrap();
+    let main = root.join("src/main.pnd");
+    fs::write(&main,"use data.Entry\n\nfn label(_ item: Entry[String]) -> String\n  match item\n    Found(value) -> value\n    Empty -> \"empty\"\n\nfn main()\n  uses Console\n\n  do print(label(Found(\"ready\")))\n  do print(label(Empty))\n").unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"ready\nempty\n");
+    panda(&root, &["verify"], 0);
+    let info = json_output(&root, &["inspect", "Entry", "--json"], 0);
+    assert!(info.to_string().contains("Found(_: T)"), "{info}");
+    fs::write(
+        data,
+        "type Secret\n  value: String\n\npkg type Entry[T]\n  Found(_ item: Secret)\n  Empty\n",
+    )
+    .unwrap();
+    check_error(&root, "E0203");
+}

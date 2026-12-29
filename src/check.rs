@@ -1,6 +1,8 @@
 mod closure;
 mod construct;
+mod patterns;
 mod test_access;
+mod variants;
 
 use crate::{
     Code,
@@ -279,7 +281,7 @@ fn lower_inner(
         },
     );
     collections(&mut types, &mut signatures);
-    for (index, record) in types.records.iter().enumerate() {
+    for (index, record) in types.records.iter().take(module.records.len()).enumerate() {
         let span = module.records[index].name.span;
         if signatures.contains_key(&record.name) {
             return Err(span.issue(Code::DUPLICATE, format!("{} is reserved", record.name)));
@@ -384,9 +386,11 @@ fn lower_inner(
     let mut first_error = None;
     for (index, f) in module.functions.iter().enumerate() {
         let sig = &signatures[&key(f)];
-        let failures = sig.failures.map_or(&[][..], |id| &types.error_sets[id]);
+        let failures = sig
+            .failures
+            .map_or_else(Vec::new, |id| types.error_sets[id].clone());
         let checker = Checker::new(
-            &types,
+            &mut types,
             &signatures,
             failures,
             sig.effects.clone(),
@@ -491,14 +495,14 @@ struct Local {
     mutable: bool,
 }
 
-struct Checker<'a> {
+struct Checker<'a, 'm> {
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
     sites: Option<(usize, &'a mut Vec<MethodSite>)>,
-    types: &'a Types<'a>,
+    types: &'a mut Types<'m>,
     signatures: &'a Signatures,
-    fails: &'a [usize],
+    fails: Vec<usize>,
     effects: Effects,
     locals: Vec<Type>,
     scalar_slots: usize,
@@ -512,11 +516,11 @@ struct Checker<'a> {
     read_only: BTreeMap<usize, Span>,
 }
 
-impl<'a> Checker<'a> {
+impl<'a, 'm> Checker<'a, 'm> {
     fn new(
-        types: &'a Types<'a>,
+        types: &'a mut Types<'m>,
         signatures: &'a Signatures,
-        fails: &'a [usize],
+        fails: Vec<usize>,
         effects: Effects,
         lifted: &'a mut closure::Lifted,
         redundant: Option<&'a mut Vec<Span>>,
@@ -559,7 +563,7 @@ impl<'a> Checker<'a> {
                 mutable_params.push(slot);
             }
         }
-        let body = self.block(&f.body)?;
+        let body = self.block_hint(&f.body, Some(result))?;
         let ty = tail(&body);
         self.finish()?;
         if !matches!(result, Outcome(_)) {
@@ -620,7 +624,9 @@ impl<'a> Checker<'a> {
                 .issue(Code::DUPLICATE, "binding shadows a constant")
                 .note(*original, "constant declared here"));
         }
-        if self.types.variants.contains_key(&name.text) {
+        if self.types.variants.contains_key(&name.text)
+            || self.types.constructors.contains_key(&name.text)
+        {
             return Err(name.span.issue(
                 Code::DUPLICATE,
                 format!("'{}' is an enum variant", name.text),
@@ -658,6 +664,9 @@ impl<'a> Checker<'a> {
     }
 
     fn block(&mut self, source: &ast::Block) -> Result<ir::Block> {
+        self.block_hint(source, None)
+    }
+    fn block_hint(&mut self, source: &ast::Block, hint: Option<Type>) -> Result<ir::Block> {
         self.scopes.enter();
         let mut body = vec![];
         for (index, line) in source.iter().enumerate() {
@@ -666,7 +675,14 @@ impl<'a> Checker<'a> {
                     .span
                     .issue(Code::CONTROL, "unreachable after unconditional exit"));
             }
-            let expr = self.expr(line)?;
+            let expr = self.expr_hint(
+                line,
+                if index + 1 == source.len() {
+                    hint
+                } else {
+                    None
+                },
+            )?;
             if index + 1 != source.len() {
                 self.require_consumed(expr.ty, line.span)?;
             }
@@ -745,7 +761,7 @@ impl<'a> Checker<'a> {
     }
 
     fn expect(&mut self, source: &ast::Expr, ty: Type) -> Result<Expr> {
-        let expr = self.expr(source)?;
+        let expr = self.expr_hint(source, Some(ty))?;
         if !matches!(ty, Outcome(_)) {
             self.require_handled(expr.ty, source.span)?;
         }
@@ -786,86 +802,6 @@ impl<'a> Checker<'a> {
                 .with(json!({"missingFailures":missing,"reviewOptions":["match","reviewFailures"]})));
         }
         Ok(())
-    }
-
-    fn switch(
-        &mut self,
-        source: &ast::Expr,
-        arms: &[(Name, ast::Block)],
-        span: Span,
-    ) -> Result<Expr> {
-        let value = self.value(source)?;
-        let ids = match value.ty {
-            Value(Enum(id)) => vec![id],
-            Value(Errors(id)) => self.types.error_sets[id].clone(),
-            _ => {
-                return Err(span.issue(Code::TYPE, "variant match requires an enum or error union"));
-            }
-        };
-        self.reserve_slots(1, span)?; // Switch tag
-        let mut missing = ids
-            .iter()
-            .flat_map(|&id| self.types.enums[id].variants.iter())
-            .map(|(name, tag)| (name.as_str(), *tag))
-            .collect::<std::collections::BTreeMap<_, _>>();
-        let mut branches = vec![];
-        let mut result = Never;
-        let mut first = span;
-        for (pattern, body) in arms {
-            if pattern.text == "_" {
-                return Err(pattern.span.issue(
-                    Code::CONTROL,
-                    "a closed match must name each outer variant, no wildcard is allowed",
-                ));
-            }
-            let checked = self.block(body)?;
-            let ty = tail(&checked);
-            if result == Never {
-                result = ty;
-                first = body.last().unwrap().span;
-            } else if ty != Never && result != ty {
-                return Err(body
-                    .last()
-                    .unwrap()
-                    .span
-                    .issue(
-                        Code::TYPE,
-                        format!(
-                            "incompatible branch results: {} and {}",
-                            self.types.describe(result),
-                            self.types.describe(ty)
-                        ),
-                    )
-                    .note(first, "first result here"));
-            }
-            let Some(tag) = missing.remove(pattern.text.as_str()) else {
-                return Err(pattern.span.issue(
-                    Code::TYPE,
-                    format!("unexpected or duplicate pattern '{}'", pattern.text),
-                ));
-            };
-            branches.push((tag, checked));
-        }
-        let fallback = if missing.is_empty() {
-            branches.pop().unwrap().1
-        } else {
-            let names: Vec<_> = missing.keys().copied().collect();
-            return Err(span
-                .issue(
-                    Code::EXHAUSTIVE,
-                    format!("non-exhaustive match: missing {}", names.join(", ")),
-                )
-                .with(json!({"missingCases":names})));
-        };
-        Ok(Expr {
-            span,
-            ty: result,
-            kind: Kind::Switch {
-                value: Box::new(value),
-                arms: branches,
-                fallback,
-            },
-        })
     }
 
     fn loop_control(&mut self, span: Span, control: &ast::Loop) -> Result<ir::Loop> {
@@ -1415,6 +1351,7 @@ impl<'a> Checker<'a> {
         };
         let module = self.types.source;
         let decl = &module.records[id].fields[index];
+        let (offset, ty) = (field.offset, field.ty);
         if decl.visibility < module.boundary(name.span, decl.name.span) {
             return Err(name
                 .span
@@ -1432,15 +1369,15 @@ impl<'a> Checker<'a> {
         let kind = match receiver.kind {
             Kind::Get(base) => Kind::Get(Place {
                 slot: base.slot,
-                offset: base.offset + field.offset,
-                ty: field.ty,
+                offset: base.offset + offset,
+                ty,
             }),
             _ => {
-                self.reserve_slots(self.types.width(field.ty), name.span)?;
-                Kind::Field(Box::new(receiver), field.offset)
+                self.reserve_slots(self.types.width(ty), name.span)?;
+                Kind::Field(Box::new(receiver), offset)
             }
         };
-        Ok(Expr::new(name.span, Value(field.ty), kind))
+        Ok(Expr::new(name.span, Value(ty), kind))
     }
 
     fn assign(
@@ -1632,10 +1569,17 @@ impl<'a> Checker<'a> {
         condition: &ast::Expr,
         then: &ast::Block,
         otherwise: &ast::Block,
+        hint: Option<Type>,
     ) -> Result<Expr> {
         let condition = Box::new(self.expect(condition, Bool)?);
-        let yes = self.block(then)?;
-        let no = self.block(otherwise)?;
+        let yes = self.block_hint(then, hint)?;
+        let no = self.block_hint(
+            otherwise,
+            hint.or_else(|| match tail(&yes) {
+                Value(t) => Some(t),
+                Never => None,
+            }),
+        )?;
         let ty = join(self.types, span, (then, &yes), (otherwise, &no))?;
         Ok(Expr::new(
             span,
@@ -1648,56 +1592,8 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    fn match_result(
-        &mut self,
-        span: Span,
-        value: &ast::Expr,
-        binding: Option<&Name>,
-        error: Option<&Name>,
-        ok: &ast::Block,
-        err: &ast::Block,
-    ) -> Result<Expr> {
-        let (expr, success, set) = self.fallible(value, span, "match")?;
-        self.scopes.enter();
-        if binding.is_none() && matches!(success, Outcome(_)) {
-            return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
-        }
-        let slot = binding
-            .map(|name| self.declare(name, success, false))
-            .transpose()?;
-        if let Some(slot) = slot
-            && self.types.has_view(success)
-        {
-            self.view_sources.insert(slot, self.origin(&expr)?);
-        }
-        let yes = self.block(ok)?;
-        self.scopes.leave();
-        self.scopes.enter();
-        let error_ty = match self.types.error_sets[set].as_slice() {
-            [id] => Enum(*id),
-            _ => Errors(set),
-        };
-        let error_slot = error
-            .map(|name| self.declare(name, error_ty, false))
-            .transpose()?;
-        let no = self.block(err)?;
-        self.scopes.leave();
-        let ty = join(self.types, span, (ok, &yes), (err, &no))?;
-        Ok(Expr::new(
-            span,
-            ty,
-            Kind::Match {
-                error_slot,
-                value: Box::new(expr),
-                slot,
-                ok: yes,
-                err: no,
-            },
-        ))
-    }
-
-    fn sequence(&mut self, span: Span, body: &ast::Block) -> Result<Expr> {
-        let block = self.block(body)?;
+    fn sequence(&mut self, span: Span, body: &ast::Block, hint: Option<Type>) -> Result<Expr> {
+        let block = self.block_hint(body, hint)?;
         Ok(Expr::new(span, tail(&block), Kind::Sequence(block)))
     }
 
@@ -1710,16 +1606,23 @@ impl<'a> Checker<'a> {
     }
 
     fn expr(&mut self, source: &ast::Expr) -> Result<Expr> {
+        self.expr_hint(source, None)
+    }
+
+    fn expr_hint(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
         let (ty, kind) = match &source.kind {
             A::Closure { .. } => return Err(span.issue(Code::TYPE, "declare a closure with 'let'")),
-            A::Sequence(body) => return self.sequence(span, body),
+            A::Sequence(body) => return self.sequence(span, body, hint),
             A::Int(n) => (Value(Int), Kind::Int(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),
+            A::Name(name) if self.types.constructors.contains_key(&name.text) => {
+                return self.variant(name, None, hint);
+            }
             A::Name(name) => return self.binding(name),
             A::Field(source, name) => return self.field(source, name),
             A::Assign {
@@ -1736,6 +1639,17 @@ impl<'a> Checker<'a> {
                 name,
                 args,
             } => {
+                if receiver.is_none()
+                    && (matches!(name.text.as_str(), "Ok" | "Err")
+                        || self.types.constructors.contains_key(&name.text))
+                {
+                    if let Some(at) = marker {
+                        return Err(
+                            at.issue(Code::PURE, "constructing a variant does not require do")
+                        );
+                    }
+                    return self.variant(name, Some(args), hint);
+                }
                 let mut call =
                     self.call(span, receiver.as_deref(), name, *marker, *chain_end, args)?;
                 if matches!(
@@ -1771,15 +1685,8 @@ impl<'a> Checker<'a> {
                 condition,
                 then,
                 otherwise,
-            } => return self.if_expr(span, condition, then, otherwise),
-            A::Switch { value, arms } => return self.switch(value, arms, span),
-            A::Match {
-                error,
-                value,
-                binding,
-                ok,
-                err,
-            } => return self.match_result(span, value, binding.as_ref(), error.as_ref(), ok, err),
+            } => return self.if_expr(span, condition, then, otherwise, hint),
+            A::Switch { value, arms } => return self.switch(value, arms, span, hint),
         };
         Ok(Expr { span, ty, kind })
     }
