@@ -1,3 +1,5 @@
+mod closure;
+
 use crate::{
     Code,
     effects::{self, Aliases, Effects},
@@ -194,7 +196,7 @@ pub(crate) struct MethodSite {
 }
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
-    lower_inner(module, None, None)
+    crate::stack::run(module.deep, || lower_inner(module, None, None))
 }
 
 // Record resolved receivers before checking arguments and effects. Checking
@@ -205,7 +207,7 @@ pub(crate) fn index(
     sites: &mut Vec<MethodSite>,
     markers: Option<&mut Vec<Span>>,
 ) -> Result<ir::Module> {
-    lower_inner(module, markers, Some(sites))
+    crate::stack::run(module.deep, || lower_inner(module, markers, Some(sites)))
 }
 
 fn lower_inner(
@@ -353,6 +355,7 @@ fn lower_inner(
         }
     }
     let mut functions = Vec::new();
+    let mut lifted = closure::Lifted::new(module.functions.len());
     let mut first_error = None;
     for (index, f) in module.functions.iter().enumerate() {
         let sig = &signatures[&key(f)];
@@ -362,6 +365,7 @@ fn lower_inner(
             &signatures,
             failures,
             sig.effects.clone(),
+            &mut lifted,
             redundant.as_deref_mut(),
             sites.as_deref_mut().map(|s| (index, s)),
         );
@@ -379,6 +383,7 @@ fn lower_inner(
     if let Some(e) = first_error {
         return Err(e);
     }
+    functions.extend(lifted.functions);
     let mut entry_errors = BTreeMap::new();
     if let Some(entry) = module.entry
         && let Some(set) = signatures[&key(&module.functions[entry])].failures
@@ -461,6 +466,8 @@ struct Local {
 }
 
 struct Checker<'a> {
+    lifted: &'a mut closure::Lifted,
+    closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
     sites: Option<(usize, &'a mut Vec<MethodSite>)>,
     types: &'a Types,
@@ -484,10 +491,13 @@ impl<'a> Checker<'a> {
         signatures: &'a Signatures,
         fails: &'a [usize],
         effects: Effects,
+        lifted: &'a mut closure::Lifted,
         redundant: Option<&'a mut Vec<Span>>,
         sites: Option<(usize, &'a mut Vec<MethodSite>)>,
     ) -> Self {
         Self {
+            lifted,
+            closures: BTreeMap::new(),
             redundant,
             sites,
             types,
@@ -1162,7 +1172,20 @@ impl<'a> Checker<'a> {
         let reads = self.active_reads.len();
         let mut values = Vec::new();
         let key = self.call_key(receiver, name, args, site, &mut values)?;
-        let Some(sig) = self.signatures.get(&key) else {
+        let closure = if receiver.is_none() {
+            self.local_closure(name)?
+        } else {
+            None
+        };
+        let sig = if let Some(c) = &closure {
+            for &place in &c.captures {
+                values.push(Expr::new(name.span, Value(place.ty), Kind::Get(place)));
+            }
+            Some(c.signature.as_ref())
+        } else {
+            self.signatures.get(&key)
+        };
+        let Some(sig) = sig else {
             let category = if receiver.is_some() {
                 "method"
             } else {
@@ -1291,6 +1314,12 @@ impl<'a> Checker<'a> {
             }
             return Err(span.issue(Code::UNKNOWN, format!("unknown binding '{}'", name.text)));
         };
+        if self.closures.contains_key(&local.slot) {
+            return Err(span.issue(
+                Code::TYPE,
+                "a local closure requires a call or an immutable binding",
+            ));
+        }
         self.pending.remove(&local.slot);
         let ty = self.locals[local.slot];
         Ok(Expr::new(
@@ -1341,6 +1370,21 @@ impl<'a> Checker<'a> {
     ) -> Result<Expr> {
         let mutable = mode == ast::Assignment::Mutable;
         let (place, rhs) = if let Some(name) = self.scopes.declaration(mode, target) {
+            if let ast::Kind::Closure { params, body } = &value.kind {
+                if mode != ast::Assignment::Immutable {
+                    return Err(span.issue(Code::TYPE, "declare a closure with 'let'"));
+                }
+                return self.closure(name, params, body);
+            }
+            if mode == ast::Assignment::Immutable
+                && let ast::Kind::Name(source) = &value.kind
+                && let Some(local) = self.scopes.lookup(source)
+                && let Some(closure) = self.closures.get(&local.slot).cloned()
+            {
+                let slot = self.declare(name, Unit, false)?;
+                self.closures.insert(slot, closure);
+                return Ok(Expr::new(span, Value(Unit), Kind::Unit));
+            }
             let constant = if mode == ast::Assignment::Constant {
                 Some(crate::constant::evaluate(value, &|n| {
                     if let Some(local) = self.scopes.lookup(n) {
@@ -1587,6 +1631,7 @@ impl<'a> Checker<'a> {
         use ast::Kind as A;
         let span = source.span;
         let (ty, kind) = match &source.kind {
+            A::Closure { .. } => return Err(span.issue(Code::TYPE, "declare a closure with 'let'")),
             A::Sequence(body) => return self.sequence(span, body),
             A::Int(n) => (Value(Int), Kind::Int(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),

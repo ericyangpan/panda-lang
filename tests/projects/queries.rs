@@ -687,3 +687,19 @@ fn public_labels_survive_local_parameter_renaming() {
     assert_eq!(change["before"]["parameters"][0]["name"], "from");
     assert_eq!(change["after"]["parameters"][0]["name"], "at");
 }
+
+#[test]
+fn closure_implementation_is_private_and_its_calls_are_resolved() {
+    let (_temp, p) = program(&[
+        ("helpers", "pub fn id(_ n: Int) -> Int => n\n"),
+        (
+            "main",
+            "use helpers.id\n\nfn main()\n  uses Console\n\n  let plus = fn(_ n: Int) => id(n)\n  do print(plus(5))\n",
+        ),
+    ]);
+    let app = p.directory();
+    let calls = json_output(app, &["inspect", "id", "--callers", "--json"], 0);
+    assert_eq!(field(&calls["references"], "kind"), ["call"]);
+    panda(app, &["run", "--locked"], 0);
+    panda(app, &["verify", "--json"], 0);
+}

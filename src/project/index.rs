@@ -91,6 +91,7 @@ fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static 
 
 fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
     match ty {
+        Type::Infer(_) => "_".into(),
         Type::Int => "Int".into(),
         Type::Text => "String".into(),
         Type::Bool => "Bool".into(),
@@ -303,7 +304,7 @@ impl Project {
                                 let callee=match target {
                                     ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintText)=>Some(("print",&console)),
                                     ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
-                                    ir::Target::Function(i)=>match &symbols[&ids[i]].contract {
+                                    ir::Target::Function(i) if i < ids.len()=>match &symbols[&ids[i]].contract {
                                         Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((ids[i].as_str(),effects)),
                                         _=>None,
                                     },

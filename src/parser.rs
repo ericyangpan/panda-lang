@@ -23,14 +23,29 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
         e.span.end += base;
         e
     })?;
+    let (mut indentation, mut line) = (0usize, 0usize);
+    let mut deep = false;
     for token in &mut tokens {
         token.span.start += base;
         token.span.end += base;
+        match token.kind {
+            Indent => indentation += 1,
+            Dedent => indentation -= 1,
+            Newline => line = 0,
+            _ => line += 1,
+        }
+        // A suite can contain a full expression at its deepest point.
+        // This estimate never changes which inputs the parser accepts.
+        deep |= indentation * 4 + line >= 72;
     }
+    crate::stack::run(deep, || parse_tokens(&tokens, project, deep))
+}
+
+fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit> {
     let mut imports = vec![];
     let mut public = std::collections::BTreeSet::new();
     let mut parser = Parser {
-        tokens: &tokens,
+        tokens,
         pos: 0,
         pipe: None,
     };
@@ -137,6 +152,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
         imports,
         public,
         module: Module {
+            deep,
             constants,
             effects,
             enums,
@@ -317,6 +333,76 @@ impl<'s> Parser<'s> {
         Ok(effects)
     }
 
+    fn parameters(&mut self, params: &mut Vec<Parameter>, anonymous: bool) -> Result<()> {
+        if self.peek() != Symbol(")") {
+            loop {
+                let access = if self.eat(Word("mut")).is_some() {
+                    Access::Mut
+                } else if self.eat(Word("take")).is_some() {
+                    Access::Take
+                } else {
+                    Access::Value
+                };
+                let (label, param) = if self.eat(Word("_")).is_some() {
+                    (None, self.binding_name()?)
+                } else {
+                    let first = self.binding_name()?;
+                    if matches!(self.peek(), Word(_)) {
+                        (Some(first), self.binding_name()?)
+                    } else {
+                        (Some(first.clone()), first)
+                    }
+                };
+                let ty = if anonymous && matches!(self.peek(), Symbol("," | ")")) {
+                    Type::Infer(param.span)
+                } else {
+                    self.expect(Symbol(":"))?;
+                    self.ty()?
+                };
+                if let Some(label) = &label
+                    && let Some(prev) = params
+                        .iter()
+                        .filter_map(|p| p.label.as_ref())
+                        .find(|n| n.text == label.text)
+                {
+                    return Err(label
+                        .span
+                        .issue(
+                            crate::Code::DUPLICATE,
+                            format!("duplicate parameter label '{}'", label.text),
+                        )
+                        .note(prev.span, "first label here"));
+                }
+                params.push(Parameter {
+                    label,
+                    name: param,
+                    access,
+                    ty,
+                });
+                if self.eat(Symbol(",")).is_none() {
+                    break;
+                }
+            }
+        }
+        self.expect(Symbol(")"))?;
+        Ok(())
+    }
+
+    fn closure(&mut self, span: Span) -> Result<Expr> {
+        self.expect(Symbol("("))?;
+        let mut params = vec![];
+        self.parameters(&mut params, true)?;
+        let body = if self.eat(Symbol("=>")).is_some() {
+            vec![self.expression_line()?]
+        } else {
+            self.suite()?
+        };
+        Ok(Expr {
+            span,
+            kind: Kind::Closure { params, body },
+        })
+    }
+
     fn function(&mut self, owner: Option<Name>) -> Result<Function> {
         let name = self.name()?;
         self.expect(Symbol("("))?;
@@ -340,52 +426,7 @@ impl<'s> Parser<'s> {
                 .span
                 .error("only a method may declare a mutable receiver with !"));
         }
-        if self.peek() != Symbol(")") {
-            loop {
-                let access = if self.eat(Word("mut")).is_some() {
-                    Access::Mut
-                } else if self.eat(Word("take")).is_some() {
-                    Access::Take
-                } else {
-                    Access::Value
-                };
-                let (label, param) = if self.eat(Word("_")).is_some() {
-                    (None, self.binding_name()?)
-                } else {
-                    let first = self.binding_name()?;
-                    if matches!(self.peek(), Word(_)) {
-                        (Some(first), self.binding_name()?)
-                    } else {
-                        (Some(first.clone()), first)
-                    }
-                };
-                self.expect(Symbol(":"))?;
-                if let Some(label) = &label
-                    && let Some(prev) = params
-                        .iter()
-                        .filter_map(|p| p.label.as_ref())
-                        .find(|n| n.text == label.text)
-                {
-                    return Err(label
-                        .span
-                        .issue(
-                            crate::Code::DUPLICATE,
-                            format!("duplicate parameter label '{}'", label.text),
-                        )
-                        .note(prev.span, "first label here"));
-                }
-                params.push(Parameter {
-                    label,
-                    name: param,
-                    access,
-                    ty: self.ty()?,
-                });
-                if self.eat(Symbol(",")).is_none() {
-                    break;
-                }
-            }
-        }
-        self.expect(Symbol(")"))?;
+        self.parameters(&mut params, false)?;
         let result = if name.text.ends_with('?') {
             if let Some(span) = self.eat(Symbol("->")) {
                 return Err(span.error("a predicate already declares Bool with '?'"));
@@ -587,6 +628,9 @@ impl<'s> Parser<'s> {
 
     // A block expression consumes its own final newline and dedent.
     fn value(&mut self) -> Result<Expr> {
+        if let Some(span) = self.eat(Word("fn")) {
+            return self.closure(span);
+        }
         if matches!(self.peek(), Word("loop" | "while" | "for")) {
             return self.loop_expr();
         }

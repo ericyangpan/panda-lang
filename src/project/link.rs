@@ -271,6 +271,15 @@ impl<'a> Scope<'a> {
 
     fn expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.kind {
+            Kind::Closure { params, body } => {
+                for p in params {
+                    self.value_name(&mut p.name);
+                    // Local parameter types are never exposed by this declaration.
+                    self.ty(&mut p.ty, false)
+                        .expect("private types need no public access check");
+                }
+                self.block(body);
+            }
             Kind::Sequence(body) => self.block(body),
             Kind::Name(n) => self.value_name(n),
             Kind::Call {
@@ -455,6 +464,7 @@ impl Project {
             }
             Scope::new(scope, refs.as_deref_mut())?.module(source, &mut unit)?;
             public.append(&mut unit.public);
+            module.deep |= unit.module.deep;
             module.constants.append(&mut unit.module.constants);
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);
@@ -490,7 +500,9 @@ impl Project {
                         ..
                     } = e.kind
                     {
-                        let f = &linked.module.functions[index];
+                        let Some(f) = linked.module.functions.get(index) else {
+                            return;
+                        };
                         if f.owner.is_some()
                             && !linked.public.contains(&f.name.span.start)
                             && self.locate(e.span).0.base != self.locate(f.name.span).0.base

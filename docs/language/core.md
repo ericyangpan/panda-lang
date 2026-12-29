@@ -98,6 +98,19 @@ let result = raw |> normalize($) |> parse(text: $)
 - Each pipeline stage specifies its input with `$` exactly once, as an argument or receiver. Evaluate the input once. Keep labels, `try`, `do` and mutation markers visible. Neither a pipeline nor a closure implicitly inserts an argument. `_` has no pipeline or implicit closure parameter meaning.
 - Consume every non-`Unit` result by returning, binding, passing, matching or explicitly discarding it. `discard try do send(message: text)` discards a successful payload and propagates failure. `discard` neither catches a failure nor supplies permission. A bare `_` assignment is not a discard form. See [results as values](errors.md).
 
+The local closure subset accepts `let`, a named parameter list and an expression or indented block. Calls follow the same labels as named functions. Type checking uses the body and known signatures even if the closure is never called. Add a type when the constraints do not determine one. A closure may call a previously defined closure or be copied to another immutable local. Captures are immutable snapshots of the values actually referenced. Capturing a borrowed view, an exclusive buffer or an unhandled result is rejected. The local subset supports pure bodies and ordinary result values. Escaping closures and function-typed parameters remain outside this subset.
+
+```panda
+fn main()
+  uses Console
+
+  mut minimum = 3
+  let eligible = fn(_ n: Int) => n > minimum
+  minimum = 9
+  if eligible(5)
+    do print(5)
+```
+
 A pipeline may stay on one line or continue at the next indentation level. Each stage receives an immutable snapshot taken before evaluating any of that stage's explicit arguments. A stage can still pass another writable binding as `mut`.
 
 ```panda

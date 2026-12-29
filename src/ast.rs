@@ -4,6 +4,8 @@ use crate::Span;
 
 #[derive(Debug, Clone, Default)]
 pub struct Module {
+    /// Conservative parser estimate used to select a compiler worker stack.
+    pub(crate) deep: bool,
     pub constants: Vec<(Name, Expr)>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
@@ -38,6 +40,7 @@ pub struct Function {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
+    Infer(Span),
     Result(Span, Box<Type>, Vec<Name>),
     Named(Name),
     ArrayInt,
@@ -67,6 +70,10 @@ pub struct Expr {
 pub enum Kind {
     /// A pipeline evaluates the input before any stage arguments.
     Sequence(Block),
+    Closure {
+        params: Vec<Parameter>,
+        body: Block,
+    },
     Int(i64),
     Text(String),
     Bool(bool),
@@ -173,4 +180,73 @@ pub struct Argument {
     pub range_end: bool,
     pub marker: Option<Span>,
     pub value: Expr,
+}
+
+impl Expr {
+    /// Walk the complete syntax tree, including never-executed branches.
+    pub(crate) fn visit(&self, visit: &mut impl FnMut(&Expr)) {
+        fn block(body: &Block, visit: &mut impl FnMut(&Expr)) {
+            for expr in body {
+                expr.visit(visit);
+            }
+        }
+        use Kind::*;
+        visit(self);
+        match &self.kind {
+            Closure { body, .. } | Sequence(body) => block(body, visit),
+            Field(x, _) | Take(x) | Try(x) | Discard(x) | Fail(x) | Break(Some(x)) => {
+                x.visit(visit)
+            }
+            Call { receiver, args, .. } => {
+                if let Some(receiver) = receiver {
+                    receiver.visit(visit);
+                }
+                for arg in args {
+                    arg.value.visit(visit);
+                }
+            }
+            Binary { left, right, .. }
+            | Assign {
+                target: left,
+                value: right,
+                ..
+            } => {
+                left.visit(visit);
+                right.visit(visit);
+            }
+            Loop {
+                control,
+                body,
+                otherwise,
+            } => {
+                match control {
+                    self::Loop::For(_, x) | self::Loop::While(x) => x.visit(visit),
+                    self::Loop::Forever => {}
+                }
+                block(body, visit);
+                block(otherwise, visit);
+            }
+            If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                condition.visit(visit);
+                block(then, visit);
+                block(otherwise, visit);
+            }
+            Switch { value, arms } => {
+                value.visit(visit);
+                for (_, body) in arms {
+                    block(body, visit);
+                }
+            }
+            Match { value, ok, err, .. } => {
+                value.visit(visit);
+                block(ok, visit);
+                block(err, visit);
+            }
+            Int(_) | Text(_) | Bool(_) | Array(_) | Unit | Name(_) | Continue | Break(None) => {}
+        }
+    }
 }

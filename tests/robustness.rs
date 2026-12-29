@@ -195,3 +195,28 @@ fn a_long_pipeline_uses_a_flat_sequence_of_evaluations() {
     panda_lang::execute(&bytes, &mut out).unwrap();
     assert_eq!(out, b"17\n");
 }
+
+#[test]
+fn deep_checking_is_independent_of_the_callers_stack() {
+    let source = format!(
+        "fn id(_ n: Int) -> Int => n\nfn main()\n{}{}discard {}1{}\n",
+        (1..=64)
+            .map(|i| format!("{}while false\n", " ".repeat(i)))
+            .collect::<String>(),
+        " ".repeat(65),
+        "id(".repeat(63),
+        ")".repeat(63)
+    );
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || {
+            let checked = panda_lang::check(&source).unwrap();
+            assert_eq!(checked.functions.len(), 2);
+            let bytes = compile(&source).unwrap();
+            panda_lang::execute(&bytes, std::io::sink()).unwrap();
+            panda_lang::native::emit(&checked).unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -522,3 +522,28 @@ fn main()
         "1\n",
     );
 }
+
+#[test]
+fn closure_captures_keep_snapshots_alive_and_leave_unrelated_loans_untouched() {
+    let source = "fn main()
+  uses Console
+  mut samples = Array(4, 8)
+  let unrelated = Buffer(1, 5)
+  let original = fn() => samples
+  samples.fill!(1)
+  let old = original()
+  for n in old
+    do print(n)
+  do print(original().length())
+  do print(unrelated.length())";
+    let sparse = source.replace(
+        "samples.fill!(1)",
+        "match samples.set!(0, 1)\n    Ok(_) -> ()\n    Err(_) -> do print(-1)",
+    );
+    for last_use in [false, true] {
+        for (program, copied) in [(source, 0), (sparse.as_str(), 32)] {
+            let metrics = measure_with(program, "8\n8\n8\n8\n4\n1\n", last_use);
+            assert_eq!(metrics["copiedBytes"], copied);
+        }
+    }
+}

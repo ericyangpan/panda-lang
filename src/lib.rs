@@ -18,6 +18,7 @@ mod ownership;
 mod parser;
 pub mod project;
 mod records;
+mod stack;
 mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};

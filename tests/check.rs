@@ -610,3 +610,41 @@ fn pipeline_placeholders_are_unique_and_obey_call_contracts() {
     assert!(issue.related.is_some());
     check("fn id(_ x: Int) -> Int => x\nfn f(_ n: Int) -> Int => n\n  |> id($)").unwrap();
 }
+
+#[test]
+fn closures_check_even_unused_bodies_and_cannot_capture_loans() {
+    for (bad, reason) in [
+        ("let f = fn(_) => 1", "expected a name"),
+        ("let f = fn(n) => n", "cannot infer"),
+        (
+            "let f = fn(n: Int) => n\n  discard f(2)",
+            "expected argument label",
+        ),
+        (
+            "let f = fn(n: Int) => n\n  discard f(n: true)",
+            "expected Int",
+        ),
+        ("let f = fn() => unknown", "unknown binding"),
+        ("let f = fn() => do print(1)", "uses Console"),
+        ("mut x = 1\n  let f = fn(x: Int) => x", "shadows"),
+        ("mut x = 1\n  let f = fn()\n    x = 7", "immutable"),
+        (
+            "let b = Buffer(2, 0)\n  let f = fn() => b.length()",
+            "cannot capture",
+        ),
+        (
+            "let a = [1]\n  let v = a.view()\n  let f = fn() => v.length()",
+            "cannot capture",
+        ),
+        ("let a = [1]\n  let f = fn() => a.view()", "cannot escape"),
+        ("let f = fn() => 1 + 1\n  discard f()", "unhandled"),
+        (
+            "let a = [1]\n  let b = take a\n  let f = fn() => a.length()",
+            "use after move",
+        ),
+        ("let f = fn() => 1\n  discard f", "requires a call"),
+    ] {
+        rejected(&format!("fn main()\n  {bad}"), reason);
+    }
+    check("fn f()\n  let read = fn(text) => text == \"a\"\n  discard read(text: \"a\")").unwrap();
+}

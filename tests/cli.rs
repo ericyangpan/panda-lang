@@ -1174,3 +1174,51 @@ fn main()
         "1\n2\n1\n4\n9\n3\n7\n",
     );
 }
+
+#[test]
+fn closures_lift_only_referenced_snapshots_and_reuse_normal_value_semantics() {
+    all_targets(
+        r#"type Limit
+  n: Int
+extend Limit
+  fn allowed?(_ value: Int)
+    let above = fn(_ n) => n > @n
+    above(value)
+
+fn main()
+  uses Console
+
+  mut minimum = 3
+  mut text = "old"
+  mut items = [1, 2, 3]
+  let eligible = fn(n: Int) => n > minimum
+  let before = fn(_ count) => count == items.length()
+  let read = fn() => text
+  let alias = eligible
+  let indirect = fn(value x: Int)
+    if alias(n: x)
+      read()
+    else
+      "no"
+  minimum = 9
+  text = "new"
+  items = []
+  if eligible(n: 5)
+    do print(5)
+  if before(3)
+    do print(indirect(value: 5))
+  if Limit(n: 2).allowed?(4)
+    do print(indirect(value: 1))
+  let twice = fn(_ x: Int) => x + x
+  match twice(4)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)
+  match twice(Int.max)
+    Ok(_) -> do print(-2)
+    Err(_) -> do print(0)
+  for i in [1, 2]
+    let capture = fn() => i
+    do print(capture())"#,
+        "5\nold\nno\n8\n0\n1\n2\n",
+    );
+}

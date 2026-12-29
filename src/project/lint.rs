@@ -110,6 +110,7 @@ impl Bindings {
     fn line(&mut self, expr: &ast::Expr) {
         use ast::Kind::*;
         match &expr.kind {
+            Closure { params, body } => self.block(body, params.iter().map(|p| &p.name)),
             Sequence(body) => self.block(body, None),
             Discard(inner) => self.line(inner),
             Assign {

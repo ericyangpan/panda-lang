@@ -146,6 +146,9 @@ impl Types {
             ast::Type::Result(span, _, _) => {
                 return Err(span.issue(Code::TYPE, "Result fields are not supported in records"));
             }
+            ast::Type::Infer(span) => {
+                return Err(span.issue(Code::TYPE, "expected a type annotation"));
+            }
             ast::Type::Int => Type::Int,
             ast::Type::Text => Type::Text,
             ast::Type::Bool => Type::Bool,
