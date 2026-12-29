@@ -82,15 +82,21 @@ def check_roles(panda, app, links):
 
     if links:
         foreign = app.parent / "outside"
-        foreign.mkdir()
+        panda(app.parent, "init", "outside")
         (foreign / "keep").write_bytes(b"keep")
-        (foreign / "input.pnd").write_bytes(b"do print(1)\n")
+        (foreign / "input.pnd").write_bytes(b"do   print(1)")
+        (foreign / "Panda.lock").write_bytes(b"other lock")
         for prefix in ("src/target", "scripts/target"):
             slot = prefix + "/standalone/wasm"
             with linked_directory(app / slot, foreign):
                 for command in producers:
                     panda(app, *command, "-o", slot + "/keep", expect=1)
-                panda(app, "build", slot + "/input.pnd", expect=1)
+                for command in ("fmt", "fix", "check", "build", "run"):
+                    panda(app, command, slot + "/input.pnd", expect=1)
+                    panda(app, command, slot, expect=1)
+                panda(app, "pkg", "lock", slot, expect=1)
+                assert (foreign / "input.pnd").read_bytes() == b"do   print(1)"
+                assert (foreign / "Panda.lock").read_bytes() == b"other lock"
                 assert (foreign / "keep").read_bytes() == b"keep"
                 assert not (foreign / "target").exists()
 

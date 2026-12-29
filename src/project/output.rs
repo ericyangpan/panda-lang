@@ -64,7 +64,7 @@ pub struct Output {
 }
 
 impl Output {
-    fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
+    pub(super) fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
         let original = Destination::inspect(path)?;
         if let Some(dest) = &original.file {
             let local = names::PROJECT_FILES.map(|f| path.with_file_name(f));
@@ -90,10 +90,7 @@ impl Output {
     }
 
     pub fn standalone(source: &Path, path: &Path) -> Result<Self> {
-        let input = source
-            .canonicalize()
-            .map_err(|e| Problem::input(source, e))?;
-        Self::prepare(path, [input])
+        Self::prepare(path, [super::resolve_source_path(source)?])
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {

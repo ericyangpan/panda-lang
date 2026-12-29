@@ -60,54 +60,50 @@ fn role(path: &Path) -> Result<Role> {
     })
 }
 
-pub(super) fn real_directory(path: &Path) -> Result<bool> {
-    match entry(path)? {
-        None => Ok(false),
-        Some(ty) if ty.is_dir() => {
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-                let meta = path
-                    .symlink_metadata()
-                    .map_err(|e| Problem::input(path, e))?;
-                if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-                    return Err(Problem::input(
-                        path,
-                        "expected a real source or build directory",
-                    ));
-                }
-            }
-            Ok(true)
-        }
-        Some(_) => Err(Problem::input(
-            path,
-            "expected a real source or build directory",
-        )),
+fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
+    let error = || Problem::input(path, "expected a real source or build directory");
+    if !kind.is_dir() {
+        return Err(error());
     }
-}
-
-pub(super) fn check_ancestors(parent: &Path) -> Result<()> {
-    for dir in parent.ancestors() {
-        match role(dir)? {
-            Role::Directory(expected) => {
-                if dir.file_name().unwrap() != expected {
-                    return Err(Problem::input(
-                        dir,
-                        format!("expected the exact directory name '{expected}'"),
-                    ));
-                }
-                if !real_directory(dir)? {
-                    return Err(Problem::input(dir, "missing reserved directory"));
-                }
-            }
-            Role::ProjectFile | Role::SourceFile => {
-                return Err(Problem::input(dir, "reserved file slot"));
-            }
-            Role::Ordinary => (),
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let meta = path
+            .symlink_metadata()
+            .map_err(|e| Problem::input(path, e))?;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(error());
         }
     }
     Ok(())
+}
+
+pub(super) fn real_directory(path: &Path) -> Result<bool> {
+    let Some(kind) = entry(path)? else {
+        return Ok(false);
+    };
+    require_real_directory(path, kind)?;
+    Ok(true)
+}
+
+// Called for each named component, before following a link or traversing '..'.
+// This covers source paths and dependency resolution as well as destinations.
+pub(super) fn check_component(path: &Path, kind: fs::FileType) -> Result<()> {
+    match role(path)? {
+        Role::Directory(expected) => {
+            if path.file_name().unwrap() != expected {
+                return Err(Problem::input(
+                    path,
+                    format!("expected the exact directory name '{expected}'"),
+                ));
+            }
+            require_real_directory(path, kind)
+        }
+        Role::ProjectFile | Role::SourceFile => Err(Problem::input(path, "reserved file slot")),
+        Role::Ordinary if kind.is_dir() || kind.is_symlink() && path.is_dir() => Ok(()),
+        Role::Ordinary => Err(Problem::input(path, "expected a directory")),
+    }
 }
 
 // Outputs and package roots can only occupy ordinary slots.
@@ -117,9 +113,6 @@ pub(super) fn check_destination(path: &Path) -> Result<()> {
             path,
             "reserved project or build directory entry",
         ));
-    }
-    if let Some(parent) = path.parent() {
-        check_ancestors(parent)?;
     }
     Ok(())
 }

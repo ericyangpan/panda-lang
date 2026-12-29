@@ -87,7 +87,7 @@ mod output;
 pub use artifact::{Artifact, build_directory};
 pub use output::{Output, validate_output_path};
 
-fn require_source_path(path: &Path) -> Result<&Path> {
+fn resolve_source_path(path: &Path) -> Result<PathBuf> {
     let invalid = || Problem::input(path, "expected a source file with the .pnd extension");
     if !has_source_extension(path) {
         return Err(invalid());
@@ -95,12 +95,15 @@ fn require_source_path(path: &Path) -> Result<&Path> {
     // A case-insensitive filesystem can resolve a lowercase argument to a
     // file that project discovery would skip. Keep the original path for
     // diagnostics and for the editor's symlink checks.
+    paths::check_parents(path)?;
     let resolved = path.canonicalize().map_err(|e| Problem::input(path, e))?;
     if !has_source_extension(&resolved) {
         return Err(invalid());
     }
-    paths::check_parents(path)?;
-    paths::required(path)?;
+    let kind = paths::required(path)?;
+    if !(kind.is_file() || kind.is_symlink() && paths::required(&resolved)?.is_file()) {
+        return Err(Problem::input(path, "expected a regular file"));
+    }
     for file in [path, resolved.as_path()] {
         if !file
             .file_stem()
@@ -113,13 +116,14 @@ fn require_source_path(path: &Path) -> Result<&Path> {
             ));
         }
     }
-    Ok(path)
+    Ok(resolved)
 }
 
 /// Read a standalone source for analysis. Project sources and edits use the
 /// stricter regular-file checks in files::required.
 pub fn read_source(input: &Path) -> Result<String> {
-    read_utf8(require_source_path(input)?)
+    resolve_source_path(input)?;
+    read_utf8(input)
 }
 
 fn read_utf8(input: &Path) -> Result<String> {
@@ -141,13 +145,14 @@ fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> R
 }
 
 fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> Result<Project> {
+    resolve_source_path(path)?;
     Ok(Project {
         root: path.to_owned(),
         name: String::new(),
         packages: BTreeMap::new(),
         sources: vec![Source {
             path: path.to_owned(),
-            text: read_file(require_source_path(path)?)?,
+            text: read_file(path)?,
             package: String::new(),
             module: String::new(),
             base: 0,

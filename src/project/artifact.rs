@@ -95,19 +95,23 @@ impl Artifact<'_> {
         Ok((root, dir.join(name)))
     }
 
+    fn destination(&self, requested: Option<PathBuf>, native: bool) -> Result<PathBuf> {
+        if let Some(path) = requested {
+            return Ok(path);
+        }
+        let (root, path) = self.default_path(native)?;
+        super::output::check_filename(&path)?;
+        ensure_directories(root, path.parent().unwrap())?;
+        Ok(path)
+    }
+
     pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
-        let path = match requested {
-            Some(path) => path,
-            None => {
-                let (root, path) = self.default_path(native)?;
-                super::output::check_filename(&path)?;
-                ensure_directories(root, path.parent().unwrap())?;
-                path
-            }
-        };
         match self {
-            Self::Package(project) => project.output(&path),
-            Self::Standalone(source) => Output::standalone(source, &path),
+            Self::Package(project) => project.output(&self.destination(requested, native)?),
+            Self::Standalone(source) => {
+                let input = super::resolve_source_path(source)?;
+                Output::prepare(&self.destination(requested, native)?, [input])
+            }
         }
     }
 }
@@ -121,7 +125,6 @@ pub fn build_directory(root: &Path) -> Result<PathBuf> {
 fn ensure_directories(root: &Path, dir: &Path) -> Result<()> {
     // Validate the complete existing prefix before creating even the first directory.
     paths::check_directory(root)?;
-    layout::check_ancestors(root)?;
     ROOT.check_tree(root)?;
     let mut path = root.to_owned();
     for part in dir.strip_prefix(root).unwrap().iter() {

@@ -107,10 +107,7 @@ fn walk(root: &Path, relative: &Path, portable: bool) -> Result<PathBuf> {
                 ));
             }
             path.push(part);
-            let kind = required(&path)?;
-            if !(kind.is_dir() || kind.is_symlink() && path.is_dir()) {
-                return Err(Problem::input(&path, "expected a directory"));
-            }
+            super::layout::check_component(&path, required(&path)?)?;
         } else {
             path.push(component);
         }

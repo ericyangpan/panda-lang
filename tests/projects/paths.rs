@@ -602,3 +602,93 @@ fn bad_ancestors_cannot_redirect_writes_or_create_directories() {
         fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn reserved_links_are_rejected_on_input_and_dependency_paths() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new();
+    let foreign = temp.package("foreign", false);
+    let consumer = temp.package("consumer", false);
+    let app = output_project(&temp, "demo");
+    fs::write(foreign.join("loose.pnd"), "do  print(1)").unwrap();
+    fs::write(foreign.join("Panda.lock"), "keep").unwrap();
+    let before = snapshot(&foreign);
+    fs::create_dir(app.join("scripts")).unwrap();
+    fs::write(app.join("scripts/run.pnd"), "do print(1)\n").unwrap();
+    for slot in [
+        "target",
+        "src/target",
+        "scripts/target",
+        "scripts/target/standalone/wasm",
+        "src",
+    ] {
+        let link = app.join(slot);
+        if slot == "src" {
+            fs::rename(&link, app.join("modules")).unwrap();
+        }
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(&foreign, &link).unwrap();
+        let source = format!("{slot}/loose.pnd");
+        for cmd in ["check", "lint", "run", "build", "fmt", "fix"] {
+            panda(&app, &[cmd, &source], 1);
+            panda(&app, &[cmd, slot], 1);
+        }
+        panda(&app, &["pkg", "lock", slot], 1);
+        panda(&app, &["build", slot, "-o", "other.wasm"], 1);
+        assert!(!app.join("other.wasm").exists());
+        rejected(
+            &consumer,
+            &[
+                "pkg",
+                "add",
+                "foreign",
+                "--path",
+                &format!("../demo/{slot}"),
+            ],
+        );
+        assert_eq!(snapshot(&foreign), before);
+        fs::remove_file(link).unwrap();
+    }
+    symlink(&foreign, app.join("external")).unwrap();
+    panda(&app, &["fmt", "external/loose.pnd"], 0);
+    assert_eq!(
+        fs::read(foreign.join("loose.pnd")).unwrap(),
+        b"do print(1)\n"
+    );
+    panda(
+        &consumer,
+        &["pkg", "add", "foreign", "--path", "../demo/external"],
+        0,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_sources_must_resolve_to_regular_files() {
+    use std::os::unix::net::UnixListener;
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("input.pnd");
+    let _socket = UnixListener::bind(&source).unwrap();
+    for cmd in ["check", "lint", "fmt", "fix", "run", "build"] {
+        let result = panda(temp.path(), &[cmd, "input.pnd"], 1);
+        assert!(String::from_utf8_lossy(&result.stderr).contains("regular file"));
+    }
+    assert!(!temp.path().join("target").exists());
+}
+
+#[test]
+fn standalone_output_apis_validate_inputs_before_creating_directories() {
+    use panda_lang::project::{Artifact, Output};
+    let temp = Temp::new();
+    let root = &temp.0;
+    for name in ["missing.pnd", "wrong.pd", "气温.pnd", "double.pnd.pnd"] {
+        let path = root.join(name);
+        if name != "missing.pnd" {
+            fs::write(&path, "do print(1)\n").unwrap();
+        }
+        assert!(Artifact::Standalone(&path).output(None, false).is_err());
+        assert!(Output::standalone(&path, &root.join("result")).is_err());
+        assert!(!root.join("target").exists());
+    }
+}
