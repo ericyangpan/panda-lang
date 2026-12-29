@@ -119,7 +119,10 @@ fn schema_examples_and_runtime_profile_match_real_commands() {
         .split("```json")
         .skip(1)
         .map(|chunk| serde_json::from_str::<Value>(chunk.split("```").next().unwrap()).unwrap());
-    for (cmd, source) in [("check", "print(7)"), ("lint", "do print(unknown)\n")] {
+    for (cmd, source) in [
+        ("check", "fn main()\n  uses Console\n\n  print(7)"),
+        ("lint", "fn main()\n  uses Console\n\n  do print(unknown)\n"),
+    ] {
         fs::write(temp.0.join("sample.pnd"), source).unwrap();
         let report = json_output(&temp.0, &[cmd, "sample.pnd", "--json"], 1);
         assert_eq!(report, examples.next().unwrap());
@@ -149,7 +152,11 @@ fn schemas_cover_input_errors_partial_queries_and_document_files() {
         "doc",
         &serde_json::from_slice(&fs::read(app.join("api.json")).unwrap()).unwrap(),
     );
-    fs::write(app.join("src/main.pnd"), "do print(unknown)\n").unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        "fn main()\n  uses Console\n\n  do print(unknown)\n",
+    )
+    .unwrap();
     let partial = json_output(&app, &["inspect", "square", "--json"], 0);
     assert_eq!(partial["checked"], false);
     assert_eq!(partial["diagnostics"][0]["code"], "E0201");
@@ -205,7 +212,11 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
     assert!(item.get("bodyRequirements").is_none());
     item["view"] = json!("unknown");
     assert!(!schema.is_valid(&item));
-    fs::write(app.join("src/main.pnd"), "do print(unknown)\n").unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        "fn main()\n  uses Console\n\n  do print(unknown)\n",
+    )
+    .unwrap();
     let partial = json_output(&app, &["inspect", "Item", "--refs", "--json"], 0);
     assert_eq!(partial["view"], "refs");
     assert_eq!(partial["checked"], false);
@@ -232,7 +243,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
     assert!(
         affected
             .iter()
-            .any(|r| r["kind"] == "call" && r["from"] == "demo.main.<script>")
+            .any(|r| r["kind"] == "call" && r["from"] == "demo.main.main")
     );
     assert!(affected.iter().all(|r| r["kind"] != "import"));
     impact["affected"] = json!([import]);
@@ -293,10 +304,10 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let schema = &SCHEMAS["verify"];
     let main = app.join("src/main.pnd");
     let passed = json_output(&app, &["verify", "--json"], 0);
-    fs::write(&main, "do print(unknown)\n").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
     fs::remove_file(app.join("src/math.pnd")).unwrap();
-    fs::write(&main, "do print(1)\n").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
     let skipped = json_output(&app, &["verify", "--json"], 0);
     for (report, stage, field) in [
         (&passed, "lint", "prerequisite"),
@@ -328,7 +339,7 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
         fs::write(app.join("src/main.pnd"), source).unwrap();
         json_output(&app, &["verify", "--json"], 1)
     };
-    let mut blocked = verify("do   print(unknown)\n");
+    let mut blocked = verify("fn main()\n  uses Console\n\n  do   print(unknown)\n");
     let check_error = blocked["diagnostics"][0].clone();
     assert_eq!(check_error["code"], "E0201");
     let mut executed = verify("fn test_result() -> Bool\n  false\n");
@@ -416,7 +427,7 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
     fs::write(&main, "fn test_bad() -> Int\n  1\n").unwrap();
     let signature = json_output(&app, &["test", "--json"], 1);
     assert_eq!(signature["diagnostics"][0]["code"], "E1001");
-    fs::write(&main, "do   print(1)\n").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do   print(1)\n").unwrap();
     let lint = json_output(&app, &["lint", "--json"], 1);
     assert_eq!(lint["diagnostics"][0]["code"], "E0905");
     let mut input = json_output(&app, &["lint", "missing", "--json"], 1);
@@ -426,7 +437,7 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
         .push(lint["diagnostics"][0].clone());
     assert!(!SCHEMAS["lint"].is_valid(&input));
 
-    fs::write(&main, "do print(unknown)\n").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     for (command, argument, exit) in [
         ("check", "missing", 1),
         ("fmt", "missing", 1),
@@ -474,7 +485,11 @@ fn schemas_reject_invalid_versions_states_and_payloads() {
     assert!(!SCHEMAS["verify"].is_valid(&report));
     let blocked = json!({"version":1,"ok":false,"diagnostics":[],"status":"blocked"});
     assert!(!SCHEMAS["lint"].is_valid(&blocked));
-    fs::write(app.join("src/main.pnd"), "do   print(unknown)\n").unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        "fn main()\n  uses Console\n\n  do   print(unknown)\n",
+    )
+    .unwrap();
     let mut lint = json_output(&app, &["lint", "--json"], 1);
     assert!(!SCHEMAS["check"].is_valid(&lint));
     lint["diagnostics"][0]["kind"] = json!("unknown_name");

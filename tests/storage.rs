@@ -32,18 +32,21 @@ fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String
 #[test]
 fn sparse_write_detaches_shared_storage_only_once() {
     let metrics = measured(
-        "mut data = Array(4, 0)
-saved = data
-match data.set!(2, 10)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-match data.set!(3, 20)
-  Ok(_) -> ()
-  Err(_) -> do print(-2)
-for value in saved
-  do print(value)
-for value in data
-  do print(value)",
+        "fn main()
+  uses Console
+
+  mut data = Array(4, 0)
+  saved = data
+  match data.set!(2, 10)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  match data.set!(3, 20)
+    Ok(_) -> ()
+    Err(_) -> do print(-2)
+  for value in saved
+    do print(value)
+  for value in data
+    do print(value)",
         "0\n0\n0\n0\n0\n0\n10\n20\n",
     );
     assert_eq!(metrics["allocations"], 2);
@@ -55,13 +58,16 @@ for value in data
 #[test]
 fn full_overwrite_preserves_snapshots_without_copying_old_elements() {
     let metrics = measured(
-        "mut data = Array(2, 7)
-saved = data
-data.fill!(3)
-for item in saved
-  do print(item)
-for item in data
-  do print(item)",
+        "fn main()
+  uses Console
+
+  mut data = Array(2, 7)
+  saved = data
+  data.fill!(3)
+  for item in saved
+    do print(item)
+  for item in data
+    do print(item)",
         "7\n7\n3\n3\n",
     );
     assert_eq!(metrics["allocations"], 2);
@@ -72,33 +78,36 @@ for item in data
 fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
     for index in ["-1", "2", "4294967296", "Int.min", "Int.max"] {
         let program = format!(
-            "mut data = Array(2, 5)
-saved = data
-match data.set!({index}, 9)
-  Ok(_) -> do print(-1)
-  Err(reason) ->
-    match reason
-      Bounds -> do print(1)
-match data.get({index})
-  Ok(n) -> do print(n)
-  Err(_) -> do print(2)
-for x in data
-  do print(x)
-do print(saved.length())"
+            "fn main()
+  uses Console
+
+  mut data = Array(2, 5)
+  saved = data
+  match data.set!({index}, 9)
+    Ok(_) -> do print(-1)
+    Err(reason) ->
+      match reason
+        Bounds -> do print(1)
+  match data.get({index})
+    Ok(n) -> do print(n)
+    Err(_) -> do print(2)
+  for x in data
+    do print(x)
+  do print(saved.length())"
         );
         let metrics = measured(&program, "1\n2\n5\n5\n2\n");
         assert_eq!(metrics["allocations"], 1);
         assert_eq!(metrics["copiedBytes"], 0);
     }
     measured(
-        "empty = Array(0, 0)\ndo print(empty.length())\nmatch empty.get(0)\n  Ok(n) -> do print(n)\n  Err(_) -> do print(-1)",
+        "fn main()\n  uses Console\n\n  empty = Array(0, 0)\n  do print(empty.length())\n  match empty.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)",
         "0\n-1\n",
     );
     for source in [
-        "Array(-1, 0)",
-        "n = 5\nArray(n, 0)",
-        "Array(16777217, 0)",
-        "a = []\na.fill!(2)",
+        "fn main()\n  Array(-1, 0)",
+        "fn main()\n  n = 5\n  Array(n, 0)",
+        "fn main()\n  Array(16777217, 0)",
+        "fn main()\n  a = []\n  a.fill!(2)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -111,12 +120,15 @@ fn failed_mutations_discard_the_callees_copy() {
   fails Bounds
   try data.set!(0, 100)
   try data.set!(3, 200)
-mut data = Array(3, 4)
-match update(mut data)
-  Ok(_) -> do print(-1)
-  Err(_) -> do print(0)
-for item in data
-  do print(item)",
+fn main()
+  uses Console
+
+  mut data = Array(3, 4)
+  match update(mut data)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(0)
+  for item in data
+    do print(item)",
         "0\n4\n4\n4\n",
     );
 }
@@ -142,12 +154,15 @@ fn read() -> Int
       break
   0
 
-match read()
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
 
-do print(bundle().n)
-do print(bundle().right.length())";
+  match read()
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)
+
+  do print(bundle().n)
+  do print(bundle().right.length())";
     measured(source, "-1\n8\n2\n");
 }
 
@@ -160,19 +175,22 @@ fn alias_inside_record_and_stored_result_are_independent() {
 fn copy(data: Pair) -> Pair
   fails Overflow
   data
-original = Pair(Array(2, 5), Array(1, 8))
-saved = copy(original)
-mut next = original
-next.first.fill!(1)
-match saved
-  Ok(p) ->
-    for n in p.first
-      do print(n)
-  Err(_) -> do print(-1)
-for n in next.first
-  do print(n)
-for n in original.second
-  do print(n)",
+fn main()
+  uses Console
+
+  original = Pair(Array(2, 5), Array(1, 8))
+  saved = copy(original)
+  mut next = original
+  next.first.fill!(1)
+  match saved
+    Ok(p) ->
+      for n in p.first
+        do print(n)
+    Err(_) -> do print(-1)
+  for n in next.first
+    do print(n)
+  for n in original.second
+    do print(n)",
         "5\n5\n1\n1\n8\n",
     );
 }
@@ -180,15 +198,18 @@ for n in original.second
 #[test]
 fn iteration_retains_the_input_and_prior_iterations_reuse_storage() {
     let metrics = measured(
-        "mut a = Array(4, 8)
-for n in a
-  do print(n)
-  a.fill!(2)
-  scratch = Array(10000, n)
-  do print(scratch.length())
-for n in a
-  do print(n)
-  break",
+        "fn main()
+  uses Console
+
+  mut a = Array(4, 8)
+  for n in a
+    do print(n)
+    a.fill!(2)
+    scratch = Array(10000, n)
+    do print(scratch.length())
+  for n in a
+    do print(n)
+    break",
         "8\n10000\n8\n10000\n8\n10000\n8\n10000\n2\n",
     );
     assert!(metrics["poolHits"] >= 2, "{metrics:?}");
@@ -201,23 +222,29 @@ fn a_failed_index_expression_releases_the_temporary_collection() {
         "fn read() -> Int
   fails Overflow, Bounds
   try Array(8, 3).get(try (Int.max + 1))
-match read()
-  Ok(n) -> do print(n)
-  Err(_) -> do print(9)",
+fn main()
+  uses Console
+
+  match read()
+    Ok(n) -> do print(n)
+    Err(_) -> do print(9)",
         "9\n",
     );
 }
 
 #[test]
 fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
-    let source = "input = Array(16384, 0)
-mut next = input
-match next.set!(16383, 42)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-match next.get(16383)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-2)";
+    let source = "fn main()
+  uses Console
+
+  input = Array(16384, 0)
+  mut next = input
+  match next.set!(16383, 42)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  match next.get(16383)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-2)";
     let optimized = measured(source, "42\n");
     let baseline = measure_with(source, "42\n", false);
     assert_eq!(optimized["allocations"], 1);
@@ -226,7 +253,7 @@ match next.get(16383)
     assert_eq!(baseline["copiedBytes"], 131072);
     assert_eq!(baseline["peakLiveBytes"], 2 * optimized["peakLiveBytes"]);
     let shared = format!(
-        "{source}\nmatch input.get(16383)\n  Ok(n) -> do print(n)\n  Err(_) -> do print(-1)"
+        "{source}\n  match input.get(16383)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)"
     );
     for enabled in [true, false] {
         assert_eq!(
@@ -241,15 +268,18 @@ fn last_use_preserves_loop_inputs_and_mutable_destinations() {
     let source = "fn edit(mut data: Array[Int])
   fails Bounds
   try data.set!(0, try data.get(1))
-mut data = Array(3, 9)
-for i in [1,2]
-  copy = data
-  do print(copy.length())
-match edit(mut data)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-for n in data
-  do print(n)";
+fn main()
+  uses Console
+
+  mut data = Array(3, 9)
+  for i in [1,2]
+    copy = data
+    do print(copy.length())
+  match edit(mut data)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  for n in data
+    do print(n)";
     for enabled in [true, false] {
         measure_with(source, "3\n3\n9\n9\n9\n", enabled);
     }
@@ -262,11 +292,14 @@ fn last_use_preserves_a_reference_on_each_branch() {
     data
   else
     data
-original = Array(2, 9)
-for n in select(false, original)
-  do print(n)
-for n in select(true, original)
-  do print(n)";
+fn main()
+  uses Console
+
+  original = Array(2, 9)
+  for n in select(false, original)
+    do print(n)
+  for n in select(true, original)
+    do print(n)";
     let metrics = measured(source, "9\n9\n9\n9\n");
     assert_eq!(metrics["retains"], 1);
     assert_eq!(metrics["copiedBytes"], 0);
@@ -283,17 +316,20 @@ fn inspect(data: Buffer[Int]) -> Int
 fn change(mut data: Buffer[Int])
   fails Bounds
   try data.set!(1, 5)
-data = Buffer(2, 0)
-mut next = edit(take data)
-do print(inspect(next))
-match change(mut next)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-for n in next
-  do print(n)
-frozen = Array(take next)
-for n in frozen
-  do print(n)";
+fn main()
+  uses Console
+
+  data = Buffer(2, 0)
+  mut next = edit(take data)
+  do print(inspect(next))
+  match change(mut next)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  for n in next
+    do print(n)
+  frozen = Array(take next)
+  for n in frozen
+    do print(n)";
     let m = measured(source, "2\n3\n5\n3\n5\n");
     assert_eq!(m["copiedBytes"], 0);
     assert_eq!(m["allocations"], 1);
@@ -302,17 +338,20 @@ for n in frozen
 
 #[test]
 fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
-    let source = "saved = Array(2, 7)
-mut buf = Buffer(saved)
-buf.fill!(1)
-for n in buf
-  do print(n)
-for n in saved
-  do print(n)";
+    let source = "fn main()
+  uses Console
+
+  saved = Array(2, 7)
+  mut buf = Buffer(saved)
+  buf.fill!(1)
+  for n in buf
+    do print(n)
+  for n in saved
+    do print(n)";
     let m = measured(source, "1\n1\n7\n7\n");
     assert_eq!(m["copiedBytes"], 16);
     let unique = measured(
-        "a = Array(2, 7)\nb = Buffer(a)\ndo print(b.length())",
+        "fn main()\n  uses Console\n\n  a = Array(2, 7)\n  b = Buffer(a)\n  do print(b.length())",
         "2\n",
     );
     assert_eq!(unique["copiedBytes"], 0);
@@ -324,11 +363,14 @@ fn consumed_buffer_is_destroyed_on_a_failed_call_even_in_a_loop() {
         "fn consume(take data: Buffer[Int])
   fails Overflow
   fail Overflow
-for n in [1,2,3]
-  own = Buffer(1000, n)
-  match consume(take own)
-    Ok(_) -> do print(-1)
-    Err(_) -> do print(n)",
+fn main()
+  uses Console
+
+  for n in [1,2,3]
+    own = Buffer(1000, n)
+    match consume(take own)
+      Ok(_) -> do print(-1)
+      Err(_) -> do print(n)",
         "1\n2\n3\n",
     );
     assert_eq!(m["allocations"], 1);
@@ -340,16 +382,19 @@ fn views_allocate_and_copy_no_elements_and_keep_the_owner_live() {
     let src = "fn visit(part: View[Int])
   uses Console
   do print(part.length())
-mut source = Array(16384, 4)
-window = source.view()
-do print(source.length())
-do visit(window)
-match window.view(100..103)
-  Ok(three) ->
-    for n in three
-      do print(n)
-  Err(_) -> do print(-1)
-source.fill!(9)";
+fn main()
+  uses Console
+
+  mut source = Array(16384, 4)
+  window = source.view()
+  do print(source.length())
+  do visit(window)
+  match window.view(100..103)
+    Ok(three) ->
+      for n in three
+        do print(n)
+    Err(_) -> do print(-1)
+  source.fill!(9)";
     for input in ["Buffer", "Array"] {
         let m = measured(&src.replace("Array", input), "16384\n16384\n4\n4\n4\n");
         assert_eq!(m["allocations"], 1);
@@ -360,15 +405,18 @@ source.fill!(9)";
 
 #[test]
 fn an_expired_view_does_not_prevent_last_use_transfer() {
-    let source = "source = Array(4, 1)
-v = source.view()
-do print(v.length())
-mut moved = source
-match moved.set!(0, 3)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-for n in moved
-  do print(n)";
+    let source = "fn main()
+  uses Console
+
+  source = Array(4, 1)
+  v = source.view()
+  do print(v.length())
+  mut moved = source
+  match moved.set!(0, 3)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  for n in moved
+    do print(n)";
     let m = measured(source, "4\n3\n1\n1\n1\n");
     assert_eq!(m["retains"], 0);
     assert_eq!(m["copiedBytes"], 0);
@@ -382,13 +430,16 @@ fn a_view_keeps_its_source_alive_during_later_arguments_and_iterations() {
   tmp.fill!(7)
   for n in v
     do print(n)
-source = Array(3, 1)
-do check(source.view(), source)
-data = Array(3, 6)
-for n in data.view()
-  mut edited = data
-  edited.fill!(0)
-  do print(n)";
+fn main()
+  uses Console
+
+  source = Array(3, 1)
+  do check(source.view(), source)
+  data = Array(3, 6)
+  for n in data.view()
+    mut edited = data
+    edited.fill!(0)
+    do print(n)";
     for last in [true, false] {
         measure_with(source, "1\n1\n1\n6\n6\n6\n", last);
     }
@@ -424,15 +475,18 @@ fn storage_sites_charge_nested_evaluation_once_and_skip_unreached_operations() {
 fn read() -> Int
   data = Buffer(5, 7)
   data.length()
-mut a = Array(3, read())
-old = a
-a.fill!(read())
-match build(Int.max)
-  Ok(_) -> do print(0)
-  Err(_) -> do print(old.length())
-if false
-  skipped = Buffer(7, 2)
-  do print(skipped.length())";
+fn main()
+  uses Console
+
+  mut a = Array(3, read())
+  old = a
+  a.fill!(read())
+  match build(Int.max)
+    Ok(_) -> do print(0)
+    Err(_) -> do print(old.length())
+  if false
+    skipped = Buffer(7, 2)
+    do print(skipped.length())";
     let trace = panda_lang::trace(source, "memory.pnd", true)
         .unwrap()
         .execute(Vec::new())

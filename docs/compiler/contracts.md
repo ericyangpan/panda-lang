@@ -63,10 +63,13 @@ A fallible operation produces a completed `Result[T, E]`. A local can retain it,
 fn square(n: Int) -> Result[Int, Overflow]
   n * n
 
-saved = square(3037000500)
-match saved
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  saved = square(3037000500)
+  match saved
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)
 ```
 
 Here `square` returns an ordinary result value. Calling it completes successfully even when its stored result holds `Overflow`. A declaration with both `-> Result[T, E]` and `fails F` has two distinct layers. Only failure of the outer call prevents write-back.
@@ -78,7 +81,7 @@ Here `square` returns an ordinary result value. Calling it completes successfull
 
 ## Effects and diagnostics
 
-`effects Report = Console` defines an alias. `uses Report` grants the function that capability. Aliases can refer to other aliases regardless of declaration order. Expansion removes duplicates and rejects cycles and unknown names. The checker recognizes `Console`, `Clock`, `FileSystem.Read`, `FileSystem.Write` and `Network`. Only `Console` has a host operation. The script has only that permission and must handle its failures locally.
+`effects Report = Console` defines an alias. `uses Report` declares a requirement. Aliases can refer to other aliases regardless of declaration order. Expansion removes duplicates and rejects cycles and unknown names. The checker recognizes `Console`, `Clock`, `FileSystem.Read`, `FileSystem.Write` and `Network`. Only `Console` has a host operation. In 0.5, [`main`](first-programs.md) declares its own effects and may propagate failures.
 
 Prefix an effectful call with `do`. Use `try do operation()` to propagate a failure from an effectful call. When an effectful call supplies a receiver, parentheses delimit the call, as in `(do read()).field`.
 

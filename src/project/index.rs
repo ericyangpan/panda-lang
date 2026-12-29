@@ -41,7 +41,6 @@ pub(super) enum Contract {
     Enum {
         variants: Vec<String>,
     },
-    Script,
 }
 
 pub(super) struct Symbol {
@@ -112,7 +111,6 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
 }
 
 fn contracts(
-    project: &Project,
     linked: &Linked,
     refs: &mut Vec<Reference>,
 ) -> crate::diagnostic::Result<BTreeMap<String, Symbol>> {
@@ -204,13 +202,6 @@ fn contracts(
             },
         );
     }
-    if let Some(first) = ast.script.first() {
-        add(
-            format!("{}.main.<script>", project.name),
-            first.span,
-            Contract::Script,
-        );
-    }
     Ok(symbols)
 }
 
@@ -255,19 +246,13 @@ impl Project {
             }
             Err(e) => return Err(self.problem(e)),
         };
-        let symbols = contracts(self, &linked, &mut refs).map_err(|e| self.problem(e))?;
+        let symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
         let mut sites = vec![];
         let checked = check::index(&linked.module, &mut sites, markers)
             .and_then(|p| self.validate(&linked, p, true));
-        let ids: Vec<_> = linked
-            .module
-            .functions
-            .iter()
-            .map(check::key)
-            .chain([format!("{}.main.<script>", self.name)])
-            .collect();
+        let ids: Vec<_> = linked.module.functions.iter().map(check::key).collect();
         for site in sites {
             refs.push(Reference {
                 from: ids[site.caller].clone(),
@@ -286,10 +271,7 @@ impl Project {
                     }
                     _ => ty.managed(),
                 };
-                for (id, function) in ids
-                    .iter()
-                    .zip(program.functions.iter_mut().chain([&mut program.script]))
-                {
+                for (id, function) in ids.iter().zip(program.functions.iter_mut()) {
                     let mut sites = vec![];
                     let mut counts = BTreeMap::new();
                     let mut needs = Requirements::default();

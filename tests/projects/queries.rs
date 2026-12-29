@@ -39,7 +39,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     fs::write(app.join("src/report.pnd"),"use permissions.Log\neffects Write = Log\npub fn show(n: Int)\n  uses Write\n  do print(n)").unwrap();
     fs::write(
         app.join("src/main.pnd"),
-        "use report.show\nfn caller()\n  uses Console\n  do show(42)\ndo caller()",
+        "use report.show\nfn caller()\n  uses Console\n  do show(42)\nfn main()\n  uses Console\n\n  do caller()",
     )
     .unwrap();
     snapshot(&temp, &app);
@@ -62,7 +62,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
             "demo.report.Write",
             "demo.report.show",
             "demo.main.caller",
-            "demo.main.<script>"
+            "demo.main.main"
         ]
     );
     assert_eq!(impact["affected"][3]["depth"], 4);
@@ -72,7 +72,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     assert_eq!(diff["changes"][1]["addedEffects"], json!(["Network"]));
     assert_eq!(
         diff["changes"][1]["affected"],
-        json!(["demo.main.<script>", "demo.main.caller"])
+        json!(["demo.main.caller", "demo.main.main"])
     );
     assert_eq!(
         diff["changes"][0]["beforeSites"].as_array().unwrap().len(),
@@ -119,7 +119,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
         assert_eq!(
             diff["changes"][0]["affected"],
             json!([
-                "demo.main.<script>",
+                "demo.main.main",
                 "demo.math.test_overflow",
                 "demo.math.test_square"
             ])
@@ -131,7 +131,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
                 "mut"
             );
             let direct = json_output(&app, &["inspect", "--callers", "math.square", "--json"], 0);
-            assert_eq!(field(&direct["references"], "from"), ["demo.main.<script>"]);
+            assert_eq!(field(&direct["references"], "from"), ["demo.main.main"]);
         }
     }
     fs::write(&math, original.replace("n * n", "n + n")).unwrap();
@@ -150,7 +150,7 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
         ("right", "pub fn walk() -> Int\n  42"),
         (
             "main",
-            "use left.walk\ndo print(walk(0))\ndo print(walk(1))",
+            "use left.walk\nfn main()\n  uses Console\n\n  do print(walk(0))\n  do print(walk(1))",
         ),
     ]);
     let app = p.directory();
@@ -173,16 +173,12 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
     );
     assert_eq!(
         field(&calls["references"], "from"),
-        [
-            "demo.left.again",
-            "demo.main.<script>",
-            "demo.main.<script>"
-        ]
+        ["demo.left.again", "demo.main.main", "demo.main.main"]
     );
     let impact = json_output(app, &["inspect", "--impact", "left.walk", "--json"], 0);
     assert_eq!(
         field(&impact["affected"], "from"),
-        ["demo.left.again", "demo.main.<script>"]
+        ["demo.left.again", "demo.main.main"]
     );
     let other = json_output(app, &["inspect", "--callers", "right.walk", "--json"], 0);
     assert_eq!(other["references"], json!([]));
@@ -203,7 +199,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
         ),
         (
             "main",
-            "use data.Item\nuse data.emit\ndo emit(Item(1).number())",
+            "use data.Item\nuse data.emit\nfn main()\n  uses Console\n\n  do emit(Item(1).number())",
         ),
     ]);
     let app = p.directory();
@@ -220,7 +216,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
     let json = json_output(app, &["doc", "--json"], 0);
     assert_eq!(json["symbols"].as_array().unwrap().len(), 5);
     let method = json_output(app, &["inspect", "--callers", "Item.number", "--json"], 0);
-    assert_eq!(field(&method["references"], "from"), ["demo.main.<script>"]);
+    assert_eq!(field(&method["references"], "from"), ["demo.main.main"]);
     let calls = json_output(app, &["inspect", "--callers", "Item", "--json"], 0);
     assert_eq!(field(&calls["references"], "kind"), ["constructor"]);
     let refs = json_output(app, &["inspect", "--refs", "Item", "--json"], 0);
@@ -231,7 +227,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
 fn static_storage_sites_are_distinct_from_measured_costs() {
     let (_temp, p) = program(&[(
         "main",
-        "fn work() -> Int\n  mut a = Array(2, 7)\n  old = a\n  a.fill!(4)\n  mut b = Buffer(2, 1)\n  b.fill!(0)\n  v = b.view()\n  n = v.length()\n  snapshot = Array(take b)\n  old.length()\ndo print(work())",
+        "fn work() -> Int\n  mut a = Array(2, 7)\n  old = a\n  a.fill!(4)\n  mut b = Buffer(2, 1)\n  b.fill!(0)\n  v = b.view()\n  n = v.length()\n  snapshot = Array(take b)\n  old.length()\nfn main()\n  uses Console\n\n  do print(work())",
     )]);
     let app = p.directory();
     let inspect = json_output(app, &["inspect", "work", "--memory", "--json"], 0);
@@ -280,7 +276,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let data = app.join("src/data.pnd");
     let original = "pub type Item\n  n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
-    fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(2).value()\ndo print(Item(1).value())").unwrap();
+    fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(2).value()\nfn main()\n  uses Console\n\n  do print(Item(1).value())").unwrap();
     snapshot(&temp, &app);
     fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
     let calls = json_output(&app, &["inspect", "--callers", "Item.value", "--json"], 0);
@@ -288,7 +284,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     assert_eq!(calls["diagnostics"][0]["code"], "E0302");
     assert_eq!(
         field(&calls["references"], "from"),
-        ["demo.main.first", "demo.main.second", "demo.main.<script>"]
+        ["demo.main.first", "demo.main.second", "demo.main.main"]
     );
     let diff = change(&app, false);
     assert_eq!(
@@ -306,7 +302,7 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     fs::write(&log, "pub effects Log = Console").unwrap();
     fs::write(
         app.join("src/main.pnd"),
-        "use log.Log\npub fn show()\n  uses Log\n  do print(1)\ndo show()",
+        "use log.Log\npub fn show()\n  uses Log\n  do print(1)\nfn main()\n  uses Console\n\n  do show()",
     )
     .unwrap();
     snapshot(&temp, &app);
@@ -317,7 +313,7 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     assert_eq!(diff["changes"][0]["kind"], "removed");
     assert_eq!(
         diff["changes"][0]["affected"],
-        json!(["demo.main.<script>", "demo.main.show"])
+        json!(["demo.main.main", "demo.main.show"])
     );
     assert_eq!(diff["changes"][1]["name"], "demo.main.show");
     assert_eq!(diff["changes"][1]["after"]["effects"], Value::Null);
@@ -395,7 +391,7 @@ fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
     fs::write(
         app.join("src/main.pnd"),
-        "use lib.data.State\nmatch Ready\n  Ready -> do print(1)\n  Waiting -> ()\n",
+        "use lib.data.State\nfn main()\n  uses Console\n\n  match Ready\n    Ready -> do print(1)\n    Waiting -> ()\n",
     )
     .unwrap();
     panda(&dep, &["lint"], 1);
@@ -408,7 +404,7 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
     let set = "pub fn set(mut n: Int)\n  n = 4";
     for arg in ["n", "(n)", "((n))"] {
         let main = format!(
-            "use ops.set\nfn work() -> Int\n  mut n = 0\n  set({arg})\n  n\ndo print(work())"
+            "use ops.set\nfn work() -> Int\n  mut n = 0\n  set({arg})\n  n\nfn main()\n  uses Console\n\n  do print(work())"
         );
         let (_temp, p) = program(&[("ops", set), ("main", &main)]);
         let app = p.directory();
@@ -418,10 +414,7 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
         let verification = json_output(app, &["verify", "--json"], 1);
         assert_eq!(&verification["diagnostics"][0], issue);
         assert_eq!(issue["enclosingFunction"]["name"], "demo.main.work");
-        assert_eq!(
-            field(&issue["reviewImpact"], "from"),
-            ["demo.main.<script>"]
-        );
+        assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main.main"]);
         assert_eq!(
             issue["related"][0]["location"]["startByte"],
             set.find("n: Int").unwrap()
@@ -444,7 +437,10 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
         fs::write(file, updated).unwrap();
         assert_eq!(panda(app, &["run", "--locked"], 0).stdout, b"4\n");
     }
-    let (_temp, p) = program(&[("ops", set), ("main", "use ops.set\nn = 0\nset(n)")]);
+    let (_temp, p) = program(&[
+        ("ops", set),
+        ("main", "use ops.set\nfn main()\n  n = 0\n  set(n)"),
+    ]);
     let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
     assert!(issue.get("suggestions").is_none());
     assert_eq!(
@@ -468,13 +464,13 @@ fn diagnostics_keep_failure_types_and_propagation_decisions_explicit() {
         );
         assert!(issue.get("suggestions").is_none());
     }
-    let (_temp, p) = program(&[("main", "fn run() -> Int\n  try (1 + 2)\ndo print(run())")]);
+    let (_temp, p) = program(&[(
+        "main",
+        "fn run() -> Int\n  try (1 + 2)\nfn main()\n  uses Console\n\n  do print(run())",
+    )]);
     let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
     assert_eq!(issue["missingFailures"], json!(["Overflow"]));
-    assert_eq!(
-        field(&issue["reviewImpact"], "from"),
-        ["demo.main.<script>"]
-    );
+    assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main.main"]);
 }
 
 #[test]
@@ -494,10 +490,13 @@ fn readValue(rawValue: Int) -> Int
   mut myValue = rawValue
   myValue = rawValue
   myValue
-for eachItem in [1]
-  match eachItem + 1
-    Ok(newValue) -> do print(readValue(newValue))
-    Err(myError) -> ()
+fn main()
+  uses Console
+
+  for eachItem in [1]
+    match eachItem + 1
+      Ok(newValue) -> do print(readValue(newValue))
+      Err(myError) -> ()
 ";
     let temp = Temp::new();
     let file = temp.0.join("single_file.pnd");
@@ -564,16 +563,20 @@ extend 温度
     @当前值 < 0
   fn reset!()
     @当前值 = 0
-mut 读数 = 温度(2)
-读数.reset!()
-if 读数.below_zero?()
-  do print(-1)\n";
+fn main()
+  uses Console
+
+  mut 读数 = 温度(2)
+  读数.reset!()
+  if 读数.below_zero?()
+    do print(-1)
+";
     fs::write(&file, src).unwrap();
     panda(&temp.0, &["lint", "script.pnd"], 0);
     fs::write(&file, "fn noop()\n  uses Console\n  ()\n").unwrap();
     let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
     assert_eq!(field(&report["diagnostics"], "code"), ["E0904"]);
-    fs::write(&file, "badName = unknown").unwrap();
+    fs::write(&file, "fn main()\n  badName = unknown").unwrap();
     let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
     assert_eq!(report["status"], "blocked");
     assert_eq!(field(&report["diagnostics"], "code"), ["E0901", "E0905"]);
@@ -598,7 +601,7 @@ fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
     .unwrap();
     fs::write(
         app.join("src/main.pnd"),
-        "use myTools.getValue\ndo print(getValue())\n",
+        "use myTools.getValue\nfn main()\n  uses Console\n\n  do print(getValue())\n",
     )
     .unwrap();
     let report = json_output(&app, &["lint", "--json", "--locked"], 1);

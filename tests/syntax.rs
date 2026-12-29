@@ -4,7 +4,7 @@ use panda_lang::{
 };
 
 #[test]
-fn functions_contracts_and_script_are_distinct() {
+fn functions_contracts_and_entry_are_distinct() {
     let source = "fn offset(n: Int, ready: Bool) -> Int
   fails Overflow
   uses Console
@@ -15,10 +15,13 @@ fn functions_contracts_and_script_are_distinct() {
   else
     n
 
-match do offset(5, true)
-  Ok(v) -> do print(v)
-  Err(_) ->
-    do print(-1)";
+fn main()
+  uses Console
+
+  match do offset(5, true)
+    Ok(v) -> do print(v)
+    Err(_) ->
+      do print(-1)";
     let module = parse(source).unwrap();
     let f = &module.functions[0];
     assert_eq!(f.params[1].ty, Type::Bool);
@@ -26,17 +29,20 @@ match do offset(5, true)
     assert_eq!(f.effects[0].text, "Console");
     assert_eq!(f.fails[0].text, "Overflow");
     assert!(matches!(f.body[1].kind, Kind::If { .. }));
-    assert!(matches!(module.script[0].kind, Kind::Match { .. }));
+    assert!(matches!(
+        module.functions[module.entry.unwrap()].body[0].kind,
+        Kind::Match { .. }
+    ));
 }
 
 #[test]
 fn operators_and_grouping() {
-    let module = parse("1 - 2 - 3 * (4 + 5)").unwrap();
+    let module = parse("fn main()\n  1 - 2 - 3 * (4 + 5)").unwrap();
     let Kind::Binary {
         op: Op::Sub,
         left,
         right,
-    } = &module.script[0].kind
+    } = &module.functions[module.entry.unwrap()].body[0].kind
     else {
         panic!()
     };
@@ -53,12 +59,15 @@ fn operators_and_grouping() {
 #[test]
 fn signed_literal_limits() {
     for value in [i64::MIN, -1, 0, i64::MAX] {
-        let module = parse(&value.to_string()).unwrap();
-        assert!(matches!(module.script[0].kind, Kind::Int(v) if v == value));
+        let module = parse(&format!("fn main()\n  {value}")).unwrap();
+        assert!(
+            matches!(module.functions[module.entry.unwrap()].body[0].kind, Kind::Int(v) if v == value)
+        );
     }
     for value in ["9223372036854775808", "-9223372036854775809"] {
-        let err = parse(value).unwrap_err();
-        assert_eq!(&value[err.span.start..err.span.end], value);
+        let input = format!("fn main()\n  {value}");
+        let err = parse(&input).unwrap_err();
+        assert_eq!(&input[err.span.start..err.span.end], value);
         assert!(err.message.contains("literal"));
     }
 }
@@ -79,6 +88,12 @@ fn invalid_programs_have_positions_and_a_reason() {
         ("a = (", "expression"),
         ("值 = 1\ndo print(值 💻)", "unexpected character"),
     ] {
+        let input = if source.starts_with("fn ") {
+            source.to_owned()
+        } else {
+            format!("fn main()\n  {}", source.replace('\n', "\n  "))
+        };
+        let source = input.as_str();
         let err = parse(source).unwrap_err();
         assert!(err.message.contains(message), "{source:?}: {err:?}");
         assert!(err.render("bad.pnd", source).contains("bad.pnd:"));
@@ -92,7 +107,7 @@ fn nesting_limits_return_diagnostics() {
         .collect::<String>();
     assert!(parse(&blocks).unwrap_err().message.contains("nesting"));
     assert!(
-        parse(&"(".repeat(80))
+        parse(&format!("fn main()\n  {}", "(".repeat(80)))
             .unwrap_err()
             .message
             .contains("nesting")

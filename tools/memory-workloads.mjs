@@ -55,8 +55,8 @@ function program({buffer, history}) {
     const state = "state" + i;
     lines.push("  do print(" + (i < history ? "try checksum(" + state + ".view())" : state) + ")");
   }
-  lines.push("  do print(try checksum(current.view()))", "", "match do workload()",
-    "  Ok(_) -> ()", "  Err(_) -> do print(-1)", "");
+  lines.push("  do print(try checksum(current.view()))", "", "fn main()", "  uses Console", "", "  match do workload()",
+    "    Ok(_) -> ()", "    Err(_) -> do print(-1)", "");
   return lines.join("\n");
 }
 

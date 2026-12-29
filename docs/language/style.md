@@ -1,6 +1,6 @@
 # Panda style guide
 
-**Accepted style for Panda 0.4.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
+**Accepted style for Panda 0.5.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
 [Countdown](../../examples/0.1/countdown.pnd) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
@@ -14,16 +14,19 @@ fn countdown()
     do print(remaining)
     try remaining -= 1
 
-match do countdown()
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  match do countdown()
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
 ```
 
-## Target conventions beyond 0.4
+## Target conventions beyond 0.5
 
 **One language, one style.** The formatter has no project-specific style settings. The target uses two spaces, a 100-column layout target, trailing commas in multiline lists and one pipeline stage per continuation line. Preserve comments and evaluation order. Multiline grammar and wrapping are future work.
 
-`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Future declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Target scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.4.
+`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Future declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.5.
 
 ## Syntax rules
 
@@ -71,7 +74,7 @@ The suffixes affect the function contract. A predicate must return `Bool` on suc
 
 ## Organization conventions
 
-- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place executable script lines last. In a project only the root package's `src/main.pnd` can contain a script.
+- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place the program entry in `src/main.pnd` for packages. No executable statements are allowed at module scope.
 - Leave one blank line between top-level declarations, between methods and after the last contract clause. With no clauses, begin the body directly below the signature. Omit `-> Unit` when the success type is `Unit`.
 - Keep short arms on one line. Use an indented block for several steps or a nested `match`. For a long expression, name an intermediate value or extract a helper. Preserve evaluation order and each `try` boundary.
 - Start comment text with a space after `#`. Indent a standalone comment with the code it describes. Explain a constraint or unit that the names alone cannot express.

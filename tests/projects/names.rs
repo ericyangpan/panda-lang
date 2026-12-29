@@ -32,7 +32,7 @@ fn explicit_package_names_preserve_unicode_paths_and_program_identifiers() {
     panda(&app, &["pkg", "add", "sensors", "--path", "../温度计"], 0);
     fs::write(
         app.join("src/main.pnd"),
-        "use sensors.temperature.读数\n\ndo print(读数())\n",
+        "use sensors.temperature.读数\n\nfn main()\n  uses Console\n\n  do print(读数())\n",
     )
     .unwrap();
     for dir in [&lib, &app] {
@@ -104,7 +104,7 @@ fn non_ascii_module_and_source_filenames_fail_before_edits_or_lock_updates() {
     let lock = fs::read(app.join("Panda.lock")).unwrap();
     for name in ["温度.pnd", "café.pnd", "cafe\u{301}.pnd", "x\u{200d}y.pnd"] {
         let file = app.join("src").join(name);
-        fs::write(&file, "do  print(42)").unwrap();
+        fs::write(&file, "fn main()\n  uses Console\n\n  do  print(42)").unwrap();
         for cmd in ["check", "lint", "fmt", "fix", "build", "run"] {
             for args in [&[cmd][..], &[cmd, file.to_str().unwrap()]] {
                 let error = panda(&app, args, 1);
@@ -118,11 +118,18 @@ fn non_ascii_module_and_source_filenames_fail_before_edits_or_lock_updates() {
             json_output(&app, &["verify", "--json"], 1)["diagnostics"][0]["code"],
             "E0001"
         );
-        assert_eq!(fs::read_to_string(&file).unwrap(), "do  print(42)");
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "fn main()\n  uses Console\n\n  do  print(42)"
+        );
         assert_eq!(fs::read(app.join("Panda.lock")).unwrap(), lock);
         fs::remove_file(file).unwrap();
     }
-    fs::write(app.join("Bad-Name.pnd"), "do print(7)\n").unwrap();
+    fs::write(
+        app.join("Bad-Name.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)\n",
+    )
+    .unwrap();
     panda(&app, &["check", "Bad-Name.pnd"], 0);
     let lint = json_output(&app, &["lint", "Bad-Name.pnd", "--json"], 1);
     assert_eq!(lint["diagnostics"][0]["code"], "E0901");
@@ -167,7 +174,11 @@ fn manifests_and_dependency_edits_cannot_introduce_nonportable_identities() {
 #[test]
 fn source_aliases_cannot_hide_unicode_filenames() {
     let temp = Temp::new();
-    fs::write(temp.0.join("温度.pnd"), "do print(23)\n").unwrap();
+    fs::write(
+        temp.0.join("温度.pnd"),
+        "fn main()\n  uses Console\n\n  do print(23)\n",
+    )
+    .unwrap();
     std::os::unix::fs::symlink("温度.pnd", temp.0.join("sensor.pnd")).unwrap();
     panda(&temp.0, &["check", "sensor.pnd"], 1);
 }
@@ -180,7 +191,11 @@ fn canonical_symbol_identity_keeps_the_original_utf8_ranges() {
     let main = app.join("src/main.pnd");
     let declaration = "pub fn cafe\u{301}() -> Int\n  42\n";
     fs::write(&math, declaration).unwrap();
-    fs::write(&main, "use math.café\n\ndo print(cafe\u{301}())\n").unwrap();
+    fs::write(
+        &main,
+        "use math.café\n\nfn main()\n  uses Console\n\n  do print(cafe\u{301}())\n",
+    )
+    .unwrap();
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"42\n");
     let refs = json_output(
         &app,
@@ -244,7 +259,7 @@ fn invisible_identifier_characters_fail_at_the_exact_scalar() {
                 .contains(&format!("U+{:04X}", c as u32))
         );
     }
-    fs::write(file, "# 👩‍💻\ndo print(42)\n").unwrap();
+    fs::write(file, "# 👩‍💻\nfn main()\n  uses Console\n\n  do print(42)\n").unwrap();
     panda(&app, &["check"], 0);
 }
 
@@ -265,7 +280,11 @@ fn reserved_directories_must_have_the_exact_spelling_before_writes() {
         } else {
             fs::create_dir(app.join(name)).unwrap();
             fs::write(app.join("TARGET/demo.wasm"), "safe").unwrap();
-            fs::write(app.join("demo.pnd"), "do print(7)\n").unwrap();
+            fs::write(
+                app.join("demo.pnd"),
+                "fn main()\n  uses Console\n\n  do print(7)\n",
+            )
+            .unwrap();
             panda(&app, &["build", "demo.pnd"], 1);
         }
         let lock = fs::read(app.join("Panda.lock")).unwrap();
@@ -323,7 +342,7 @@ fn dependencies_validate_each_component_before_persisting_the_graph() {
 fn standalone_inputs_share_exact_spelling_and_artifact_limits() {
     let temp = Temp::new();
     let root = &temp.0;
-    let source = "do  print(1)";
+    let source = "fn main()\n  uses Console\n\n  do  print(1)";
     for (actual, argument) in [
         ("ReadData.pnd", "readdata.pnd"),
         ("demo.pnd.pnd", "demo.pnd.pnd"),
@@ -340,7 +359,11 @@ fn standalone_inputs_share_exact_spelling_and_artifact_limits() {
     assert!(!root.join("target").exists());
     for n in [251, 250] {
         let filename = format!("{}.pnd", "a".repeat(n));
-        fs::write(root.join(&filename), "do print(7)\n").unwrap();
+        fs::write(
+            root.join(&filename),
+            "fn main()\n  uses Console\n\n  do print(7)\n",
+        )
+        .unwrap();
         let code = i32::from(n > 250);
         for cmd in ["check", "lint", "build"] {
             panda(root, &[cmd, &filename], code);
@@ -373,7 +396,7 @@ fn hard_links_to_inputs_cannot_be_outputs() {
         fs::remove_file(alias).unwrap();
     }
     let standalone = app.join("standalone.pnd");
-    fs::write(&standalone, "do print(7)\n").unwrap();
+    fs::write(&standalone, "fn main()\n  uses Console\n\n  do print(7)\n").unwrap();
     let alias = app.join("alias");
     fs::hard_link(&standalone, &alias).unwrap();
     for target in ["wasm", "native"] {

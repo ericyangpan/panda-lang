@@ -97,7 +97,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     for id in [
         "report.batch.normalize",
         "report.display.show",
-        "report.main.<script>",
+        "report.main.main",
     ] {
         assert!(change["affected"].as_array().unwrap().contains(&json!(id)));
     }

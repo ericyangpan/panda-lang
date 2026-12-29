@@ -7,6 +7,18 @@ use std::{
 };
 use wasmi::{Caller, Engine, Error, Linker, Module, Store};
 
+/// The entry returned a declared failure. Traps and host protocol errors
+/// remain separate, even when they occur in a fallible entry.
+#[derive(Debug)]
+pub struct EntryFailure(pub String);
+
+impl std::fmt::Display for EntryFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "main failed: {}", self.0)
+    }
+}
+impl wasmi::core::HostError for EntryFailure {}
+
 /// Validate and run a trusted Panda module. Resource use is unbounded,
 /// including the number of output lines.
 pub fn execute<W: Write>(bytes: &[u8], output: W) -> Result<(), Error> {
@@ -37,6 +49,7 @@ impl MemoryTrace {
         last_use: bool,
         location: impl Fn(crate::Span) -> Value,
     ) -> Result<Self, crate::Diagnostic> {
+        module.require_entry()?;
         let mut sites = vec![];
         let bytes = crate::validate(crate::wasm::instrument(module, &mut sites))?;
         let sites = sites
@@ -162,9 +175,22 @@ fn run<R: Read, W: Write>(
     let instance = linker
         .instantiate(&mut store, &module)?
         .ensure_no_start(&mut store)?;
-    instance
-        .get_typed_func::<(), ()>(&store, "_start")?
-        .call(&mut store, ())?;
+    if let Ok(start) = instance.get_typed_func::<(), i32>(&store, "_start") {
+        let tag = start.call(&mut store, ())?;
+        if tag != 0 {
+            let name = module
+                .custom_sections()
+                .find(|s| s.name() == "panda.failures")
+                .and_then(|s| serde_json::from_slice::<BTreeMap<i32, String>>(s.data()).ok())
+                .and_then(|mut names| names.remove(&tag))
+                .ok_or_else(|| Error::new("unknown Panda failure tag"))?;
+            return Err(Error::host(EntryFailure(name)));
+        }
+    } else {
+        instance
+            .get_typed_func::<(), ()>(&store, "_start")?
+            .call(&mut store, ())?;
+    }
     let mut counters = BTreeMap::new();
     if profile {
         let read = |name: &str| -> Result<u64, Error> {

@@ -1,6 +1,6 @@
 # Programs, standard library and JSON
 
-The [0.4 project guide](../compiler/projects.md) describes the executable compiler. This page defines the target for implementation and distinguishes working defaults from confirmed rules. Examples use post-migration syntax.
+The [0.5 project guide](../compiler/projects.md) describes the executable compiler. This page defines the target for implementation and distinguishes working defaults from confirmed rules. Examples use post-migration syntax.
 
 ## Entry and scripts
 
@@ -16,7 +16,7 @@ fn main()
 - The entry returns `Unit` on success and can declare `fails` and `uses`. The 1.0 implementation profile uses a private, zero-argument, non-generic function. A program needs exactly one entry. Reject unsupported signatures, duplicate roots, executable statements outside functions and runtime global `let` or `mut` bindings. Permit imports, declarations and compile-time `const` values at module level.
 - A library can be checked, documented, tested and consumed without an entry. Trying to run a library must diagnose a missing entry. Checking, importing, deriving, generating documentation and running tests never start the application. A test entry is selected only by the test runner.
 - Apply the same `fails`, `uses`, `forbids`, `try` and `do` rules as for ordinary functions. [Entry requirements](effects.md#entry-points-and-reporting) are explicit. There is no `within` on `main` and no permission list in `Panda.toml`. A visible name grants no authority.
-- The proposed CLI mapping returns zero on success and nonzero on an escaping declared failure. Keep application stdout intact. Report a safe error identity on stderr without automatically printing payloads. A handled failure can end normally. Host reports distinguish an escaping error, a denied operation and a runtime trap. A backend must never silently convert them into a successful empty run.
+- The 0.5 CLI returns zero on success and nonzero on an escaping declared failure. Keep application stdout intact. Report a safe error identity on stderr without automatically printing payloads. A handled failure can end normally. Host reports distinguish an escaping error, a denied operation and a runtime trap. A backend must never silently convert them into a successful empty run.
 - The [0.5 reference program](../compiler/first-programs.md) handles its own input failures. Other entries can propagate declared failures. Migrate earlier scripts, templates and generated source with the removal of top-level execution.
 
 ## Standard library

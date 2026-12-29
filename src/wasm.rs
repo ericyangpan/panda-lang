@@ -131,17 +131,21 @@ fn module(
         exports.export("memory", ExportKind::Memory, 0);
     }
     let first_user = imports.len() + ARITHMETIC.len() as u32;
-    let entry = first_user + program.functions.len() as u32;
+    let after_functions = first_user + program.functions.len() as u32;
     let storage = Storage {
-        base: entry + 1,
+        base: after_functions,
         imports: imports.len(),
         profile,
     };
-    exports.export("_start", ExportKind::Func, entry);
+    if let Some(entry) = program.entry
+        && tests.is_empty()
+    {
+        exports.export("_start", ExportKind::Func, first_user + entry as u32);
+    }
     for &(index, name) in tests {
         exports.export(name, ExportKind::Func, first_user + index as u32);
     }
-    for f in program.functions.iter().chain([&program.script]) {
+    for f in &program.functions {
         let params: Vec<_> = f.locals[..f.params.len()]
             .iter()
             .copied()
@@ -192,6 +196,12 @@ fn module(
         let mut section = DataSection::new();
         section.active(0, &ConstExpr::i32_const(0), data);
         module.section(&section);
+    }
+    if !program.entry_errors.is_empty() && tests.is_empty() {
+        module.section(&wasm_encoder::CustomSection {
+            name: "panda.failures".into(),
+            data: serde_json::to_vec(&program.entry_errors).unwrap().into(),
+        });
     }
     module.finish()
 }

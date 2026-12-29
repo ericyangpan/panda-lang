@@ -35,7 +35,10 @@ fn run()
   if "aaab".contains?("aab")
     do print("overlap")
 
-do run()"#;
+fn main()
+  uses Console
+
+  do run()"#;
     let bytes = compile_with_profile(source, true).unwrap();
     let mut out = vec![];
     let counts = execute_profiled(&bytes, &mut out).unwrap();

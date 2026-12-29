@@ -26,7 +26,7 @@ fn compile_or_diagnose(source: &str) {
         }
     } else {
         let checked = panda_lang::check(source).unwrap();
-        let native = panda_lang::native::emit(&checked);
+        let native = panda_lang::native::emit(&checked).unwrap();
         assert!(native.contains("fn main()"));
     }
 }
@@ -54,7 +54,7 @@ fn nested_layout_and_operands_stay_within_the_compiler_stack() {
                 } else {
                     ""
                 };
-                format!("{}{lead}{header}\n", " ".repeat(i))
+                format!("{}{lead}{header}\n", " ".repeat(i + 1))
             })
             .collect::<String>();
         for tail in [
@@ -70,8 +70,8 @@ fn nested_layout_and_operands_stay_within_the_compiler_stack() {
                 ""
             };
             let source = format!(
-                "fn id(x: Int) -> Int\n  x\n{prefix}{}{lead}{tail}",
-                " ".repeat(64)
+                "fn id(x: Int) -> Int\n  x\nfn main()\n{prefix}{}{lead}{tail}",
+                " ".repeat(65)
             );
             compile_or_diagnose(&source);
         }
@@ -90,7 +90,7 @@ fn cached_layouts_and_effects_obey_the_same_depth_limit_in_both_orders() {
         for size in [64, 65] {
             let mut group = declarations[..size].to_vec();
             for _ in 0..2 {
-                let result = compile(&group.concat());
+                let result = compile(&format!("{}fn main()\n  ()", group.concat()));
                 if size == 64 {
                     result.unwrap();
                 } else {
@@ -121,7 +121,10 @@ fn large_signatures_reach_the_same_limit_in_check_and_build() {
         (125, "\n  fails Overflow\n  ()", Some("scalar results")),
         (125, " -> Int\n  42", Some("scalar results")),
     ] {
-        let source = format!("{}fn large({params}){suffix}", wide_record(width));
+        let source = format!(
+            "{}fn large({params}){suffix}\nfn main()\n  ()",
+            wide_record(width)
+        );
         if let Some(message) = expected {
             let err = panda_lang::check(&source).unwrap_err();
             assert_eq!(err.code, Code::LIMIT);
@@ -148,23 +151,24 @@ fn oversized_function_has_a_source_location_before_wasm_validation() {
 
 #[test]
 fn deeply_nested_valid_branches_compile_on_both_backends() {
-    let mut program = String::from("fn id(n: Int) -> Int\n  n\nmatch 1 + 1\n");
+    let mut program =
+        String::from("fn id(n: Int) -> Int\n  n\nfn main()\n uses Console\n match 1 + 1\n");
     for i in 1..64 {
-        program.push_str(&format!("{}Ok(_) -> match 1 + 1\n", " ".repeat(i)));
+        program.push_str(&format!("{}Ok(_) -> match 1 + 1\n", " ".repeat(i + 1)));
     }
     program.push_str(&format!(
         "{}Ok(_) -> do print({}42{})\n",
-        " ".repeat(64),
+        " ".repeat(65),
         "id(".repeat(60),
         ")".repeat(60)
     ));
     for i in (1..=64).rev() {
-        program.push_str(&format!("{}Err(_) -> ()\n", " ".repeat(i)));
+        program.push_str(&format!("{}Err(_) -> ()\n", " ".repeat(i + 1)));
     }
     let ir = panda_lang::check(&program).unwrap();
     let wasm = compile(&program).unwrap();
     let mut bytes = vec![];
     panda_lang::execute(&wasm, &mut bytes).unwrap();
     assert_eq!(bytes, b"42\n");
-    assert!(panda_lang::native::emit(&ir).contains("fn main()"));
+    assert!(panda_lang::native::emit(&ir).unwrap().contains("fn main()"));
 }

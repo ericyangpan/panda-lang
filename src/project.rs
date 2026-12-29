@@ -209,7 +209,20 @@ impl Project {
         json!({"file":file.path.to_string_lossy(), "startByte":span.start, "endByte":span.end})
     }
 
-    fn problem(&self, e: Diagnostic) -> Problem {
+    fn problem(&self, mut e: Diagnostic) -> Problem {
+        if e.code == crate::Code::ENTRY
+            && e.span.start == e.span.end
+            && let Some(file) = self
+                .sources
+                .iter()
+                .filter(|s| s.package == self.name)
+                .min_by_key(|s| s.module != "main")
+        {
+            e.span = Span {
+                start: file.base,
+                end: file.base,
+            };
+        }
         Problem {
             rendered: e.render_mapped(|span| {
                 let (file, span) = self.locate(span);
@@ -230,7 +243,13 @@ impl Project {
     }
 
     pub fn compile(&self, profile: bool, last_use: bool) -> Result<Vec<u8>> {
-        crate::emit_checked(&self.check(last_use)?, profile).map_err(|e| self.problem(e))
+        let module = self.check(last_use)?;
+        module.require_entry().map_err(|e| self.problem(e))?;
+        crate::emit_checked(&module, profile).map_err(|e| self.problem(e))
+    }
+
+    pub fn native(&self) -> Result<String> {
+        crate::native::emit(&self.check(true)?).map_err(|e| self.problem(e))
     }
 }
 

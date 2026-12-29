@@ -48,7 +48,7 @@ struct Flow<'a> {
 
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
     let mut cleanups = vec![];
-    for function in module.functions.iter().chain([&module.script]) {
+    for function in &module.functions {
         let mut flow = Flow {
             module,
             function,
@@ -73,12 +73,7 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
         }
         cleanups.push((drops, moves));
     }
-    for (function, (drops, moves)) in module
-        .functions
-        .iter_mut()
-        .chain([&mut module.script])
-        .zip(cleanups)
-    {
+    for (function, (drops, moves)) in module.functions.iter_mut().zip(cleanups) {
         function.drops = drops;
         if !moves.is_empty() {
             for expr in &mut function.body {

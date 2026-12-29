@@ -5,6 +5,9 @@ fn first_positive(values: Array[Int], fallback: Int) -> Int
   else
     fallback
 
-do print(first_positive([0, 4, 9], 7))
-do print(first_positive([-1, 0], 7))
-do print(first_positive([], 7))
+fn main()
+  uses Console
+
+  do print(first_positive([0, 4, 9], 7))
+  do print(first_positive([-1, 0], 7))
+  do print(first_positive([], 7))

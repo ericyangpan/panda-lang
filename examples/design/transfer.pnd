@@ -36,12 +36,15 @@ fn transfer(mut source: Account, mut target: Account, amount: Int)
   source.balance = debit
   target.balance = credit
 
-mut alice = Account(1000, false)
-mut bob = Account(500, true)
+fn main()
+  uses Console
 
-match transfer(mut alice, mut bob, 100)
-  Ok(_) -> do print(1)
-  Err(_) -> do print(0)
+  mut alice = Account(1000, false)
+  mut bob = Account(500, true)
 
-do print(alice.balance)
-do print(bob.balance)
+  match transfer(mut alice, mut bob, 100)
+    Ok(_) -> do print(1)
+    Err(_) -> do print(0)
+
+  do print(alice.balance)
+  do print(bob.balance)

@@ -8,7 +8,8 @@ pub struct Module {
     pub enums: Vec<Enum>,
     pub effects: Vec<(Name, Vec<Name>)>,
     pub functions: Vec<Function>,
-    pub script: Block,
+    /// Index of the root application entry, absent for libraries.
+    pub entry: Option<usize>,
 }
 
 #[derive(Debug, Clone)]

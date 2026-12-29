@@ -29,6 +29,9 @@ fn show_areas()
   do print(try original.area())
   do print(try scaled.area())
 
-match do show_areas()
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  match do show_areas()
+    Ok(_) -> ()
+    Err(_) -> do print(-1)

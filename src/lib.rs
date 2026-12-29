@@ -20,7 +20,7 @@ mod records;
 mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};
-pub use host::{MemoryTrace, execute, execute_profiled, execute_with_input};
+pub use host::{EntryFailure, MemoryTrace, execute, execute_profiled, execute_with_input};
 pub use input::INPUT_LIMIT;
 pub use parser::parse;
 
@@ -28,7 +28,7 @@ fn nfc(text: &str) -> std::borrow::Cow<'_, str> {
     icu_normalizer::ComposingNormalizer::new_nfc().normalize(text)
 }
 
-/// Resolve all signatures, then check every body and the script without executing it.
+/// Resolve all signatures, then check every body without executing it.
 pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
     lower(source, true)
 }
@@ -58,7 +58,9 @@ pub fn compile_configured(
     profile: bool,
     last_use: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_checked(&lower(source, last_use)?, profile)
+    let module = lower(source, last_use)?;
+    module.require_entry()?;
+    emit_checked(&module, profile)
 }
 
 fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {

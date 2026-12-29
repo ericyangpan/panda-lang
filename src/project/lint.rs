@@ -224,7 +224,6 @@ impl Project {
                 f.name.span,
             );
         }
-        bindings.block(&module.script, None);
         for span in bindings.spans {
             check(Snake, "binding", span);
         }

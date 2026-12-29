@@ -14,7 +14,9 @@ pub struct Module {
     pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
     pub functions: Vec<Function>,
-    pub script: Function,
+    pub entry: Option<usize>,
+    /// Only declared entry failures can cross the program boundary.
+    pub entry_errors: std::collections::BTreeMap<i32, String>,
 }
 
 #[derive(Debug)]
@@ -205,6 +207,15 @@ impl Type {
 }
 
 impl Module {
+    pub(crate) fn require_entry(&self) -> Result<usize, crate::Diagnostic> {
+        self.entry.ok_or_else(|| {
+            Span { start: 0, end: 0 }.issue(
+                crate::Code::ENTRY,
+                "an executable requires 'fn main()' in the root module",
+            )
+        })
+    }
+
     pub fn scalars<'t>(&'t self, ty: &'t Type) -> &'t [Type] {
         match *ty {
             Type::Record(id) => &self.records[id].scalars,

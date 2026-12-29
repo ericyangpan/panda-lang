@@ -29,9 +29,12 @@ fn test_overflow() -> Bool
 
 const MAIN: &str = "use math.square
 
-match square(12)
-  Ok(value) -> do print(value)
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  match square(12)
+    Ok(value) -> do print(value)
+    Err(_) -> do print(-1)
 ";
 
 fn directory_name(dir: &Path) -> Result<&str> {

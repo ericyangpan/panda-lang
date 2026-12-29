@@ -71,7 +71,7 @@ fn help_and_parser_share_the_documented_command_set() {
 fn standalone_commands_and_project_discovery_use_the_same_source_extension() {
     let temp = Temp::new();
     let app = temp.package("adopted.panda", false);
-    let original = "do   print(42)";
+    let original = "fn main()\n  uses Console\n\n  do   print(42)";
     for name in [
         "alternate.pd",
         "alternate.panda",
@@ -115,7 +115,7 @@ fn standalone_commands_and_project_discovery_use_the_same_source_extension() {
 fn lowercase_arguments_cannot_edit_or_run_uppercase_sources() {
     let temp = Temp::new();
     let path = temp.0.join("file.PND");
-    let original = "do   print(42)";
+    let original = "fn main()\n  uses Console\n\n  do   print(42)";
     fs::write(&path, original).unwrap();
     for cmd in ["check", "lint", "fmt", "fix", "build", "run"] {
         let out = panda(&temp.0, &[cmd, "file.pnd"], 1);
@@ -218,7 +218,8 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
-    let messy = "# 🐼\ndo   print(777)\nfn test_result() -> Bool\n  false\n";
+    let messy =
+        "# 🐼\nfn main()\n  uses Console\n\n  do   print(777)\nfn test_result() -> Bool\n  false\n";
     fs::write(&main, messy).unwrap();
     let lint = json_output(&app, &["lint", "--json"], 1);
     let report = json_output(&app, &["verify", "--json"], 1);
@@ -240,7 +241,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     panda(&app, &["fmt"], 0);
     panda(&app, &["verify"], 0);
 
-    fs::write(&main, "do print(unknown)").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)").unwrap();
     let report = json_output(&app, &["verify", "--json"], 1);
     assert_eq!(report["diagnostics"].as_array().unwrap().len(), 2);
     assert_eq!(report["diagnostics"][0]["code"], "E0201");
@@ -252,7 +253,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     let report = json_output(&app, &["verify", "--json"], 1);
     assert_eq!(report["stages"]["test"]["status"], "failed");
     assert_eq!(report["diagnostics"][0]["code"], "E1001");
-    fs::write(&main, "do print(777)\n").unwrap();
+    fs::write(&main, "fn main()\n  uses Console\n\n  do print(777)\n").unwrap();
     fs::remove_file(app.join("src/math.pnd")).unwrap();
     let report = json_output(&app, &["verify", "--json"], 0);
     assert_eq!(report["stages"]["test"]["status"], "skipped");
@@ -269,7 +270,7 @@ fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
     )
     .unwrap();
     let main = app.join("src/main.pnd");
-    let source = "use math.square  # keep 🐼\nuse data.State\nfn one() -> Int\n    1\nmatch Ready\n  Ready -> do print(do one())\n  Waiting -> ()";
+    let source = "use math.square  # keep 🐼\nuse data.State\nfn one() -> Int\n    1\nfn main()\n  uses Console\n\n  match Ready\n    Ready -> do print(do one())\n    Waiting -> ()";
     fs::write(&main, source).unwrap();
     let preview = json_output(&app, &["fix", "--dry-run", "--json"], 0);
     assert_eq!(fs::read_to_string(&main).unwrap(), source);
@@ -278,7 +279,7 @@ fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
         preview["edits"],
         json_output(&app, &["fix", "--json"], 0)["edits"]
     );
-    let expected = "# keep 🐼\nuse data.State\nfn one() -> Int\n  1\nmatch Ready\n  Ready -> do print(one())\n  Waiting -> ()\n";
+    let expected = "# keep 🐼\nuse data.State\nfn one() -> Int\n  1\nfn main()\n  uses Console\n\n  match Ready\n    Ready -> do print(one())\n    Waiting -> ()\n";
     assert_eq!(fs::read_to_string(&main).unwrap(), expected);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
     panda(&app, &["verify"], 0);
@@ -298,15 +299,23 @@ fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
     for (source, compiler_code, codes) in [
-        ("do print(unknown)\n", "E0201", vec![]),
-        ("do   print(unknown)\n", "E0201", vec!["E0905"]),
+        (
+            "fn main()\n  uses Console\n\n  do print(unknown)\n",
+            "E0201",
+            vec![],
+        ),
+        (
+            "fn main()\n  uses Console\n\n  do   print(unknown)\n",
+            "E0201",
+            vec!["E0905"],
+        ),
         (
             "fn update()\n  fails Overflow\n  try missingValue += 1\n",
             "E0201",
             vec![],
         ),
         (
-            "use math.square\nbadName = unknown\n",
+            "use math.square\nfn main()\n  badName = unknown\n",
             "E0201",
             vec!["E0901"],
         ),
@@ -361,7 +370,7 @@ fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() 
     fs::write(dep.join("src/math.pnd"), "fn badDep()\n    ()\n").unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
     fs::write(app.join("src/BrokenFile.pnd"), "fn unfinished(").unwrap();
-    let source = "# 🐼\nbadName = if true\n    1\nelse\n    2\n";
+    let source = "# 🐼\nfn main()\n  badName = if true\n      1\n  else\n      2\n";
     fs::write(app.join("src/main.pnd"), source).unwrap();
     let lint = json_output(&app, &["lint", "--locked", "--json"], 1);
     assert_eq!(lint["status"], "blocked");
@@ -391,9 +400,13 @@ fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() 
 fn single_file_readers_follow_links_but_edits_refuse_them() {
     let temp = Temp::new();
     let source = temp.0.join("source.pnd");
-    fs::write(&source, "do print(7)\n").unwrap();
+    fs::write(&source, "fn main()\n  uses Console\n\n  do print(7)\n").unwrap();
     std::os::unix::fs::symlink(&source, temp.0.join("alias.pnd")).unwrap();
-    fs::write(temp.0.join("other.txt"), "do print(7)\n").unwrap();
+    fs::write(
+        temp.0.join("other.txt"),
+        "fn main()\n  uses Console\n\n  do print(7)\n",
+    )
+    .unwrap();
     std::os::unix::fs::symlink("other.txt", temp.0.join("other.pnd")).unwrap();
     for cmd in ["check", "lint"] {
         panda(&temp.0, &[cmd, "alias.pnd"], 0);

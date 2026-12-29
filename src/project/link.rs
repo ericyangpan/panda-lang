@@ -233,10 +233,6 @@ impl<'a> Scope<'a> {
             self.block(&mut f.body);
             self.caller.clear();
         }
-        if self.refs.is_some() {
-            self.caller = format!("{}.{}.<script>", source.package, source.module);
-        }
-        self.block(&mut ast.script);
         Ok(())
     }
 
@@ -368,12 +364,12 @@ impl Project {
         let mut units = vec![];
         for source in &self.sources {
             let unit = parser::parse_at(&source.text, source.base, true)?;
-            if let Some(first) = unit.module.script.first()
-                && (source.package != self.name || source.module != "main")
+            if let Some(id) = unit.module.entry
+                && source.module != "main"
             {
-                return Err(first.span.issue(
-                    Code::IMPORT,
-                    "only the root src/main.pnd may contain a script",
+                return Err(unit.module.functions[id].name.span.issue(
+                    Code::ENTRY,
+                    "only the root src/main.pnd module of a package can declare an entry",
                 ));
             }
             table.insert(
@@ -433,8 +429,13 @@ impl Project {
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);
+            if source.package == self.name && source.module == "main" {
+                module.entry = unit
+                    .module
+                    .entry
+                    .map(|index| module.functions.len() + index);
+            }
             module.functions.append(&mut unit.module.functions);
-            module.script.append(&mut unit.module.script);
         }
         Ok(Linked { module, public })
     }
@@ -450,7 +451,7 @@ impl Project {
         last_use: bool,
     ) -> Result<ir::Module> {
         // Methods are selected by the receiver's resolved nominal type.
-        for caller in checked.functions.iter_mut().chain([&mut checked.script]) {
+        for caller in &mut checked.functions {
             let mut error = None;
             for expr in &mut caller.body {
                 expr.visit_mut(&mut |e| {

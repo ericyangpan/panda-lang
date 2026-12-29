@@ -54,7 +54,7 @@ def check_roles(panda, app):
     # independently of package loading.
     scripts = app / "scripts"
     scripts.mkdir()
-    (scripts / "loose.pnd").write_bytes(b"do print(42)\n")
+    (scripts / "loose.pnd").write_bytes(b"fn main()\n  uses Console\n\n  do print(42)\n")
     producers = [
         ("doc",),
         ("build",),
@@ -87,7 +87,7 @@ def check_roles(panda, app):
     foreign = app.parent / "outside"
     panda(app.parent, "init", "outside")
     (foreign / "keep").write_bytes(b"keep")
-    (foreign / "input.pnd").write_bytes(b"do   print(1)")
+    (foreign / "input.pnd").write_bytes(b"fn main()\n  uses Console\n\n  do   print(1)")
     (foreign / "Panda.lock").write_bytes(b"other lock")
     for prefix in ("src/target", "scripts/target"):
         slot = prefix + "/standalone/wasm"
@@ -98,7 +98,7 @@ def check_roles(panda, app):
                 panda(app, command, slot + "/input.pnd", expect=1)
                 panda(app, command, slot, expect=1)
             panda(app, "pkg", "lock", slot, expect=1)
-            assert (foreign / "input.pnd").read_bytes() == b"do   print(1)"
+            assert (foreign / "input.pnd").read_bytes() == b"fn main()\n  uses Console\n\n  do   print(1)"
             assert (foreign / "Panda.lock").read_bytes() == b"other lock"
             assert (foreign / "keep").read_bytes() == b"keep"
             assert not (foreign / "target").exists()
@@ -211,9 +211,9 @@ def exercise(compiler, root, mount, filesystem):
     panda(app, "pkg", "add", "sensors", "--path", "../sensors", expect=1)
     panda(app, "pkg", "add", "sensors", "--path", "../Sensors")
     main = app / "src/main.pnd"
-    main.write_text("do   print(42)", encoding="utf-8")
+    main.write_text("fn main()\n  uses Console\n\n  do   print(42)", encoding="utf-8")
     panda(app, "fmt")
-    assert main.read_bytes() == b"do print(42)\n"
+    assert main.read_bytes() == b"fn main()\n  uses Console\n\n  do print(42)\n"
     check_roles(panda, app)
     panda(app, "build")
     wasm = app / "target/wasm/气象站.wasm"
@@ -222,7 +222,7 @@ def exercise(compiler, root, mount, filesystem):
     check_parallel_builds(panda, app, wasm)
     panda(app, "doc", "-o", "TARGET/wasm/气象站.wasm", expect=1)
     assert wasm.read_bytes() == original
-    main.write_text("do print(43)\n", encoding="utf-8")
+    main.write_text("fn main()\n  uses Console\n\n  do print(43)\n", encoding="utf-8")
     panda(app, "build")
     assert wasm.read_bytes() != original
     panda(app, "doc", "-o", "api.md")

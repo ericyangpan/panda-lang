@@ -33,11 +33,14 @@ panda build examples/0.3/views.pnd --target native -o target/views
 fn finish(take data: Buffer[Int]) -> Array[Int]
   Array(take data)
 
-mut samples = Buffer(3, 0)
-samples.fill!(7)
-values = finish(take samples)
-for n in values
-  do print(n)
+fn main()
+  uses Console
+
+  mut samples = Buffer(3, 0)
+  samples.fill!(7)
+  values = finish(take samples)
+  for n in values
+    do print(n)
 ```
 
 `take` transfers a whole binding. A consuming parameter requires `take` at both the declaration and the call. The caller loses access even when the callee fails. A mutable local becomes usable again after assignment of a complete replacement. Replacing just a field cannot restore a moved record. A transfer at the end of one iteration can invalidate a read in the next.

@@ -170,7 +170,11 @@ fn perform(request: Request) -> Result<bool> {
             // complete staged output can be published.
             let (program, destination) = Input::plan_build(&input, output, native, policy)?;
             if native {
-                let unit = panda_lang::native::emit(&program.check()?);
+                let unit = match &program {
+                    Input::Project(p) => p.native()?,
+                    Input::File(path, text) => panda_lang::native::emit(&program.check()?)
+                        .map_err(|err| Input::problem(path, text, err))?,
+                };
                 destination.write_with(|binary| compile_native(binary, &unit))?;
             } else {
                 let bytes = program.compile()?;
@@ -179,7 +183,13 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Run { profile, last_use } => {
             let program = Input::read(&input, policy)?;
-            let fail = |e| Problem::input(&input, format!("Wasm execution failed: {e}"));
+            let fail = |e: wasmi::Error| {
+                if let Some(error) = e.downcast_ref::<panda_lang::EntryFailure>() {
+                    Problem::input(&input, error)
+                } else {
+                    Problem::input(&input, format!("Wasm execution failed: {e}"))
+                }
+            };
             if profile {
                 let report = program
                     .trace(last_use)?

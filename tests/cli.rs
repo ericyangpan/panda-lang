@@ -74,7 +74,7 @@ impl Drop for Project {
 
 #[test]
 fn check_and_build_never_execute_the_program() {
-    let p = Project::new("do print(9007199254740993)");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(9007199254740993)");
     p.success(&["check", "program.pnd"], "");
     assert!(!p.0.join("target/standalone/wasm/program.wasm").exists());
     p.success(&["build", "program.pnd"], "");
@@ -99,12 +99,12 @@ fn check_and_build_never_execute_the_program() {
 
 #[test]
 fn invalid_source_preserves_output_and_has_no_side_effects() {
-    let p = Project::new("do print(42)\nprint(7)");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(42)\n  print(7)");
     let module = p.0.join("target/standalone/wasm/program.wasm");
     fs::create_dir_all(module.parent().unwrap()).unwrap();
     fs::write(&module, b"previous").unwrap();
     for cmd in ["check", "run", "build"] {
-        p.reject(&[cmd, "program.pnd"], "program.pnd:2:1: error:");
+        p.reject(&[cmd, "program.pnd"], "program.pnd:5:3: error:");
     }
     assert_eq!(fs::read(module).unwrap(), b"previous");
     fs::write(p.0.join("program.pnd"), [0xff, 0x80]).unwrap();
@@ -113,7 +113,7 @@ fn invalid_source_preserves_output_and_has_no_side_effects() {
 
 #[test]
 fn command_line_errors_and_paths() {
-    let p = Project::new("do print(7)");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(7)");
     let help = p.panda(&["--help"]);
     assert!(help.status.success());
     assert!(help.stderr.is_empty());
@@ -171,12 +171,15 @@ fn string_literals_use_exact_utf8_on_all_hosts() {
   else
     "other"
 
-do print(describe("熊猫🐼\0#t\"\\\r\n\t{not_code}"))
-if "é" == "é"
-  do print(-1)
-do print("﻿👩‍💻")
-do print(describe("🐼"))
-do print("")"#,
+fn main()
+  uses Console
+
+  do print(describe("熊猫🐼\0#t\"\\\r\n\t{not_code}"))
+  if "é" == "é"
+    do print(-1)
+  do print("﻿👩‍💻")
+  do print(describe("🐼"))
+  do print("")"#,
         "熊猫🐼\0#t\"\\\r\n\t{not_code}\n\u{feff}👩‍💻\nother\n\n",
     );
 }
@@ -231,7 +234,10 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
             "missing Err",
         ),
     ] {
-        let p = Project::new(&format!("do print(999)\n{source}"));
+        let p = Project::new(&source.replace(
+            "fn main()\n  uses Console\n",
+            "fn main()\n  uses Console\n  do print(999)\n",
+        ));
         for cmd in ["check", "build", "run"] {
             let result = p.panda(&[cmd, "program.pnd"]);
             assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
@@ -249,7 +255,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
 #[test]
 fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     use serde_json::{Value, json};
-    let source = "值 = 7\nprint(值)";
+    let source = "fn main()\n  uses Console\n\n  值 = 7\n  print(值)";
     let p = Project::new(source);
     let check = |success: bool| {
         let result = p.panda(&["check", "--json", "program.pnd"]);
@@ -266,23 +272,26 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     assert_eq!(d["requiredEffects"], json!(["Console"]));
     assert_eq!(
         d["primary"],
-        json!({"file":"program.pnd","startByte":8,"endByte":13})
+        json!({"file":"program.pnd","startByte":source.find("print").unwrap(),"endByte":source.find("print").unwrap()+5})
     );
     assert_eq!(d["suggestions"][0]["applicability"], "review");
     assert_eq!(d["suggestions"][0]["edits"][0]["text"], "do ");
     let file = p.0.join("program.pnd");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
-    fs::write(&file, "x = 1\nx = 2").unwrap();
+    fs::write(&file, "fn main()\n  x = 1\n  x = 2").unwrap();
     let d = &check(false)[0];
     assert_eq!(d["code"], "E0401");
-    assert_eq!(d["related"][0]["location"]["startByte"], 0);
-    fs::write(&file, "do print(false)").unwrap();
+    assert_eq!(
+        d["related"][0]["location"]["startByte"],
+        "fn main()\n  ".len()
+    );
+    fs::write(&file, "fn main()\n  uses Console\n\n  do print(false)").unwrap();
     let d = &check(false)[0];
     assert_eq!(d["expected"], "Int or String");
     assert_eq!(d["actual"], "Bool");
     fs::write(&file, b"12\xff").unwrap();
     assert_eq!(check(false)[0]["primary"]["startByte"], 2);
-    fs::write(&file, "do print(7)").unwrap();
+    fs::write(&file, "fn main()\n  uses Console\n\n  do print(7)").unwrap();
     assert_eq!(check(true), json!([]));
 }
 
@@ -305,20 +314,23 @@ fn first_positive_and_loop_results() {
   else
     -9
 
-do print(first([-2, 0, 9]))
-do print(first([-2, 4]))
-do print(first([]))
-x = while false
-  break 0
-else
-  123
-do print(x)
-y = loop
-  for n in []
-    break
+fn main()
+  uses Console
+
+  do print(first([-2, 0, 9]))
+  do print(first([-2, 4]))
+  do print(first([]))
+  x = while false
+    break 0
   else
-    break 42
-do print(y)",
+    123
+  do print(x)
+  y = loop
+    for n in []
+      break
+    else
+      break 42
+  do print(y)",
         "7\n4\n-9\n123\n42\n",
     );
 }
@@ -326,21 +338,27 @@ do print(y)",
 #[test]
 fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
     all_targets(
-        "mut items = [1, 2]
-for x in items
-  items = []
-  for y in [-1, 0, 1]
-    if y == 0
-      continue
-    do print(x)
-    do print(y)
-for x in items
-  do print(99)
-else
-  do print(0)",
+        "fn main()
+  uses Console
+
+  mut items = [1, 2]
+  for x in items
+    items = []
+    for y in [-1, 0, 1]
+      if y == 0
+        continue
+      do print(x)
+      do print(y)
+  for x in items
+    do print(99)
+  else
+    do print(0)",
         "1\n-1\n1\n1\n2\n-1\n2\n1\n0\n",
     );
-    all_targets("fn visit(items: Array[Int])\n  for i in items\n    ()", "");
+    all_targets(
+        "fn visit(items: Array[Int])\n  for i in items\n    ()\nfn main()\n  visit([])",
+        "",
+    );
 }
 
 #[test]
@@ -357,23 +375,26 @@ fn change(mut a: Int, mut b: Bool, n: Int) -> Int
   b = false
   try (n + 1)
 
-mut x = 10
-mut y = 20
-mut ready = true
-swap(mut x, mut y)
-do print(x)
-do print(y)
-match change(mut x, mut ready, Int.max)
-  Ok(_) -> do print(-1)
-  Err(_) -> do print(x)
-if ready
-  do print(1)
-match change(mut x, mut ready, 3)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-2)
-do print(x)
-if ready == false
-  do print(0)",
+fn main()
+  uses Console
+
+  mut x = 10
+  mut y = 20
+  mut ready = true
+  swap(mut x, mut y)
+  do print(x)
+  do print(y)
+  match change(mut x, mut ready, Int.max)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(x)
+  if ready
+    do print(1)
+  match change(mut x, mut ready, 3)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-2)
+  do print(x)
+  if ready == false
+    do print(0)",
         "20\n10\n20\n1\n4\n5\n0\n",
     );
 }
@@ -421,22 +442,25 @@ fn swap(mut x: Int, mut y: Int)
 fn wrap(p: Pair) -> Outer
   Outer(p, true)
 
-original = wrap(Pair(11, 22))
-mut copy = original
-copy.pair.flip!()
-do copy.pair.report()
-do original.pair.report()
-copy.pair.y = 22
-do copy.pair.report()
-do print(wrap(Pair(4, 5)).pair.x)
-other = if original.ready
-  original
-else
-  copy
-do print(other.pair.y)
-selected = loop
-  break copy
-do print(selected.pair.x)",
+fn main()
+  uses Console
+
+  original = wrap(Pair(11, 22))
+  mut copy = original
+  copy.pair.flip!()
+  do copy.pair.report()
+  do original.pair.report()
+  copy.pair.y = 22
+  do copy.pair.report()
+  do print(wrap(Pair(4, 5)).pair.x)
+  other = if original.ready
+    original
+  else
+    copy
+  do print(other.pair.y)
+  selected = loop
+    break copy
+  do print(selected.pair.x)",
         "22\n11\n11\n22\n0\n4\n22\n22\n",
     );
 }
@@ -453,15 +477,18 @@ extend Pair
     try @a *= n
     try @b *= n
     @
-mut p = Pair(2, Int.max)
-match p.scale!(2)
-  Ok(_) -> do print(-1)
-  Err(_) -> do print(p.a)
-p.b = 3
-match p.scale!(4)
-  Ok(q) -> do print(q.b)
-  Err(_) -> do print(-2)
-do print(p.a)",
+fn main()
+  uses Console
+
+  mut p = Pair(2, Int.max)
+  match p.scale!(2)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(p.a)
+  p.b = 3
+  match p.scale!(4)
+    Ok(q) -> do print(q.b)
+    Err(_) -> do print(-2)
+  do print(p.a)",
         "2\n12\n8\n",
     );
 }
@@ -473,11 +500,11 @@ fn transfer_checks_both_accounts_and_preserves_error_identity() {
     let details = transfer.replace(
         "Err(_) -> do print(0)",
         "Err(reason) ->
-    match reason
-      InvalidAmount -> do print(-1)
-      InsufficientBalance -> do print(-2)
-      AccountFrozen -> do print(-3)
-      Overflow -> do print(-4)",
+      match reason
+        InvalidAmount -> do print(-1)
+        InsufficientBalance -> do print(-2)
+        AccountFrozen -> do print(-3)
+        Overflow -> do print(-4)",
     );
     for (amount, target, flag, left, right) in [
         ("100", "500, false", 1, 900, 600),
@@ -521,19 +548,22 @@ fn forward(s: Status) -> Int
     Ok(n) -> try (n + 1)
     Err(e) -> fail e
 
-job = Job(Cancelled)
-do print(code(job.status))
-match forward(Pending)
-  Err(e) ->
-    match e
-      Cancelled -> do print(0)
-      Pending -> do print(1)
-      Done -> do print(2)
-      Overflow -> do print(3)
-  Ok(_) -> do print(4)
-match forward(Done)
-  Err(_) -> do print(-1)
-  Ok(n) -> do print(n)",
+fn main()
+  uses Console
+
+  job = Job(Cancelled)
+  do print(code(job.status))
+  match forward(Pending)
+    Err(e) ->
+      match e
+        Cancelled -> do print(0)
+        Pending -> do print(1)
+        Done -> do print(2)
+        Overflow -> do print(3)
+    Ok(_) -> do print(4)
+  match forward(Done)
+    Err(_) -> do print(-1)
+    Ok(n) -> do print(n)",
         "30\n1\n2\n",
     );
 }
@@ -549,13 +579,16 @@ fn flag(n: Int) -> Flag
     Skip
   else
     Hit
-value = for x in [1, 2, 3]
-  match flag(x)
-    Skip -> continue
-    Hit -> break x
-else
-  -1
-do print(value)",
+fn main()
+  uses Console
+
+  value = for x in [1, 2, 3]
+    match flag(x)
+      Skip -> continue
+      Hit -> break x
+  else
+    -1
+  do print(value)",
         "2\n",
     );
 }
@@ -571,7 +604,10 @@ fn echo(n: Int)
 fn start()
   uses Output
   do echo(42)
-do start()",
+fn main()
+  uses Console
+
+  do start()",
         "42\n",
     );
 }
@@ -596,11 +632,14 @@ fn stored(n: Int) -> Result[Int, Overflow]
   else
     n - 1
 
-r = do compute(12)
-do print(unwrap(r))
-do print(unwrap(r))
-do print(unwrap(stored(Int.max)))
-do print(unwrap(stored(0)))",
+fn main()
+  uses Console
+
+  r = do compute(12)
+  do print(unwrap(r))
+  do print(unwrap(r))
+  do print(unwrap(stored(Int.max)))
+  do print(unwrap(stored(0)))",
         "7\n144\n144\n-1\n-1\n",
     );
 }
@@ -627,9 +666,12 @@ fn show(ok: Bool, n: Int)
       match stored
         Ok(value) -> do print(value)
         Err(_) -> do print(-2)
-do show(false, 1)
-do show(true, Int.max)
-do show(true, 41)",
+fn main()
+  uses Console
+
+  do show(false, 1)
+  do show(true, Int.max)
+  do show(true, 41)",
         "-1\n-2\n42\n",
     );
 }
@@ -654,10 +696,13 @@ fn consume(result: Result[Int, Overflow | Domain]) -> Int
       match e
         Invalid -> -1
         Overflow -> -2
-mut x = 0
-do print(consume(saved(mut x)))
-do print(x)
-do print(consume(attempt(Int.max)))",
+fn main()
+  uses Console
+
+  mut x = 0
+  do print(consume(saved(mut x)))
+  do print(x)
+  do print(consume(attempt(Int.max)))",
         "-1\n9\n-2\n",
     );
 }
@@ -677,15 +722,18 @@ fn readings_resume_after_domain_and_arithmetic_failures() {
 
 #[test]
 fn measured_runs_preserve_stdout_and_normal_wasm_has_no_profile_exports() {
-    let program = "mut data = Array(4, 1)
-back = data
-match data.set!(2, 7)
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
-for n in data
-  do print(n)
-for n in back
-  do print(n)";
+    let program = "fn main()
+  uses Console
+
+  mut data = Array(4, 1)
+  back = data
+  match data.set!(2, 7)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  for n in data
+    do print(n)
+  for n in back
+    do print(n)";
     let expected = "1\n1\n7\n1\n1\n1\n1\n1\n";
     all_targets(program, expected);
     let p = Project::new(program);
@@ -718,10 +766,14 @@ fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
 
 #[test]
 fn standalone_defaults_keep_sibling_files_intact() {
-    let p = Project::new("do print(1)\n");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(1)\n");
     let dir = p.0.join("scripts");
     fs::create_dir(&dir).unwrap();
-    fs::write(dir.join("README.md.pnd"), "do print(23)\n").unwrap();
+    fs::write(
+        dir.join("README.md.pnd"),
+        "fn main()\n  uses Console\n\n  do print(23)\n",
+    )
+    .unwrap();
     for file in ["README.md", "README.md.exe", "README.md.wasm"] {
         fs::write(dir.join(file), "keep").unwrap();
     }
@@ -747,7 +799,7 @@ fn standalone_defaults_keep_sibling_files_intact() {
 #[cfg(unix)]
 #[test]
 fn standalone_defaults_refuse_linked_target_directories() {
-    let p = Project::new("do print(7)\n");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(7)\n");
     std::os::unix::fs::symlink(".", p.0.join("target")).unwrap();
     for target in ["wasm", "native"] {
         p.reject(
@@ -761,7 +813,7 @@ fn standalone_defaults_refuse_linked_target_directories() {
 
 #[test]
 fn standalone_builds_preserve_panda_inputs() {
-    let p = Project::new("do print(7)\n");
+    let p = Project::new("fn main()\n  uses Console\n\n  do print(7)\n");
     for name in ["another.pnd", "Panda.toml", "Panda.lock"] {
         let path = p.0.join(name);
         fs::write(&path, "original").unwrap();
@@ -774,7 +826,11 @@ fn standalone_builds_preserve_panda_inputs() {
         }
         if std::env::consts::EXE_EXTENSION.is_empty() {
             let source = format!("{name}.pnd");
-            fs::write(p.0.join(&source), "do print(7)\n").unwrap();
+            fs::write(
+                p.0.join(&source),
+                "fn main()\n  uses Console\n\n  do print(7)\n",
+            )
+            .unwrap();
             p.reject(&["build", &source, "--target", "native"], "distinct");
             assert_eq!(fs::read(&path).unwrap(), b"original");
         }
@@ -789,14 +845,18 @@ fn standalone_builds_preserve_panda_inputs() {
 
 #[test]
 fn native_errors_do_not_execute_or_replace_existing_artifacts() {
-    let project = Project::new("do print(1)\nprint(2)");
+    let project = Project::new("fn main()\n  uses Console\n\n  do print(1)\n  print(2)");
     let path = project.0.join("out");
     fs::write(&path, b"previous").unwrap();
     let args = ["build", "--target", "native", "program.pnd", "-o", "out"];
     project.reject(&args, "requires do");
     assert_eq!(fs::read(&path).unwrap(), b"previous");
 
-    fs::write(project.0.join("program.pnd"), "do print(7)").unwrap();
+    fs::write(
+        project.0.join("program.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)",
+    )
+    .unwrap();
     project.reject(
         &[
             "build",
@@ -843,14 +903,17 @@ fn check(n: Int) -> Int
   fails Overflow
   uses Console
   pair(try (n * -1), do emit(5))
-match do check(Int.min)
-  Ok(v) -> do print(v)
-  Err(_) -> do print(0)
-match do check(Int.max)
-  Ok(v) -> do print(v)
-  Err(_) -> do print(0)
-do print(9007199254740993)
-do print(-9223372036854775808)",
+fn main()
+  uses Console
+
+  match do check(Int.min)
+    Ok(v) -> do print(v)
+    Err(_) -> do print(0)
+  match do check(Int.max)
+    Ok(v) -> do print(v)
+    Err(_) -> do print(0)
+  do print(9007199254740993)
+  do print(-9223372036854775808)",
         "0\n5\n-9223372036854775807\n9007199254740993\n-9223372036854775808\n",
     );
 }
@@ -887,16 +950,19 @@ fn overflow_rolls_back_each_operator_and_continues_on_all_targets() {
     try dest *= b
   if op == 3
     dest = try (-dest)
-values = {values:?}
-for a in values
-  for b in values
-    for op in [0, 1, 2, 3]
-      mut out = 42
-      match compute(mut out, a, b, op)
-        Ok(_) -> do print(1)
-        Err(_) -> do print(0)
-      do print(out)
-do print(99)"
+fn main()
+  uses Console
+
+  values = {values:?}
+  for a in values
+    for b in values
+      for op in [0, 1, 2, 3]
+        mut out = 42
+        match compute(mut out, a, b, op)
+          Ok(_) -> do print(1)
+          Err(_) -> do print(0)
+        do print(out)
+  do print(99)"
     );
     // Compute in a wider type and check both the status and the caller's
     // destination. A failed call must undo even the first assignment.
@@ -929,8 +995,11 @@ fn show(values: View[Int])
   uses Console
   for n in values
     do print(n)
-mut a = Array(13, 1)
-mut b = Array(13, 2)
+fn main()
+  uses Console
+
+  mut a = Array(13, 1)
+  mut b = Array(13, 2)
 ",
     );
     let mut expected = String::new();
@@ -948,25 +1017,25 @@ mut b = Array(13, 2)
         let value = i64::from(next()) - 5000000;
         match next() % 6 {
             0 => {
-                writeln!(source, "{name} = {other}").unwrap();
+                writeln!(source, "  {name} = {other}").unwrap();
                 model[side] = model[1 - side];
             }
             1 => {
-                writeln!(source, "{name}.fill!({value})").unwrap();
+                writeln!(source, "  {name}.fill!({value})").unwrap();
                 model[side].fill(value);
             }
             2 => {
-                writeln!(source, "saved{i} = {name}").unwrap();
+                writeln!(source, "  saved{i} = {name}").unwrap();
                 saved.push((i, model[side]));
             }
             3 => {
-                writeln!(source,"mut buf{i} = Buffer({name})\nbuf{i}.fill!({value})\n{name} = Array(take buf{i})").unwrap();
+                writeln!(source,"  mut buf{i} = Buffer({name})\n  buf{i}.fill!({value})\n  {name} = Array(take buf{i})").unwrap();
                 model[side].fill(value);
             }
             _ => {
                 let index = (next() % 17) as i64 - 2;
                 let abort = next() % 3 == 0;
-                writeln!(source,"match update(mut {name}, {index}, {value}, {abort})\n  Ok(_) -> do print(1)\n  Err(_) -> do print(0)").unwrap();
+                writeln!(source,"  match update(mut {name}, {index}, {value}, {abort})\n    Ok(_) -> do print(1)\n    Err(_) -> do print(0)").unwrap();
                 if let Some(item) = model[side].get_mut(index as usize)
                     && !abort
                 {
@@ -977,13 +1046,13 @@ mut b = Array(13, 2)
                 }
             }
         }
-        writeln!(source, "do show(a.view())\ndo show(b.view())").unwrap();
+        writeln!(source, "  do show(a.view())\n  do show(b.view())").unwrap();
         for n in model.iter().flatten() {
             writeln!(expected, "{n}").unwrap();
         }
     }
     for (i, snapshot) in saved {
-        writeln!(source, "do show(saved{i}.view())").unwrap();
+        writeln!(source, "  do show(saved{i}.view())").unwrap();
         for n in snapshot {
             writeln!(expected, "{n}").unwrap();
         }

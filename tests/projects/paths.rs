@@ -40,7 +40,7 @@ fn source_extension_aliases_fail_discovery_before_any_writes() {
         ".pnd",
     ] {
         let file = adopt.join("src").join(name);
-        fs::write(&file, "do print(1)\n").unwrap();
+        fs::write(&file, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
         rejected(&adopt, &["init"]);
         rejected(&adopt, &["init", "--lib"]);
         fs::remove_file(file).unwrap();
@@ -48,7 +48,7 @@ fn source_extension_aliases_fail_discovery_before_any_writes() {
         if other.exists() {
             continue;
         } // The lowercase file already occupies this slot.
-        fs::write(&other, "do print(2)\n").unwrap();
+        fs::write(&other, "fn main()\n  uses Console\n\n  do print(2)\n").unwrap();
         for cmd in [
             "check", "lint", "fmt", "fix", "build", "run", "verify", "doc",
         ] {
@@ -70,7 +70,11 @@ fn parent_spelling_is_checked_before_adoption_reading_or_editing() {
     rejected(&temp.0, &["init", "empty"]);
     rejected(&temp.0, &["init", "empty/sub"]);
     let app = temp.package("Demo", false);
-    fs::write(app.join("src/main.pnd"), "do   print(4)").unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        "fn main()\n  uses Console\n\n  do   print(4)",
+    )
+    .unwrap();
     for cmd in ["check", "fmt", "fix", "build", "lint", "run"] {
         rejected(&temp.0, &[cmd, "demo"]);
         rejected(&temp.0, &[cmd, "Demo/SRC/main.pnd"]);
@@ -162,7 +166,11 @@ fn host_only_directories_are_allowed_outside_persisted_paths() {
 pub(super) fn output_project(temp: &Temp, name: &str) -> PathBuf {
     let app = temp.package(name, false);
     // The generated math module uses pub and cannot be compiled standalone.
-    fs::write(app.join("standalone.pnd"), "do print(42)\n").unwrap();
+    fs::write(
+        app.join("standalone.pnd"),
+        "fn main()\n  uses Console\n\n  do print(42)\n",
+    )
+    .unwrap();
     panda(&app, &["check", "standalone.pnd"], 0);
     panda(&app, &["check"], 0);
     app
@@ -308,7 +316,11 @@ fn output_limits_measure_bytes_and_include_the_complete_suffix() {
 fn standalone_defaults_check_both_artifact_names_and_build_directory_slots() {
     let temp = Temp::new();
     let root = &temp.0;
-    fs::write(root.join("demo.pnd"), "do print(7)\n").unwrap();
+    fs::write(
+        root.join("demo.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)\n",
+    )
+    .unwrap();
     for name in ["target", "TARGET"] {
         rejected(root, &["build", "demo.pnd", "-o", name]);
     }
@@ -424,7 +436,11 @@ fn discovery_skips_only_structurally_valid_apple_double_metadata() {
         assert_eq!(fs::read(&sidecar).unwrap(), metadata);
     }
     rejected(&app, &["check", "src/._math.pnd"]);
-    for invalid in [&metadata[..69], &metadata[..8], b"do print(1)\n"] {
+    for invalid in [
+        &metadata[..69],
+        &metadata[..8],
+        b"fn main()\n  uses Console\n\n  do print(1)\n",
+    ] {
         fs::write(&sidecar, invalid).unwrap();
         rejected(&app, &["check"]);
     }
@@ -439,8 +455,16 @@ fn default_artifacts_are_disjoint_across_scopes_and_targets() {
     let app = temp.package("demo", false);
     fs::create_dir(app.join("target")).unwrap();
     fs::write(app.join("target/demo.wasm"), "old output").unwrap();
-    fs::write(app.join("demo.pnd"), "do print(2)\n").unwrap();
-    fs::write(app.join("demo.wasm.pnd"), "do print(3)\n").unwrap();
+    fs::write(
+        app.join("demo.pnd"),
+        "fn main()\n  uses Console\n\n  do print(2)\n",
+    )
+    .unwrap();
+    fs::write(
+        app.join("demo.wasm.pnd"),
+        "fn main()\n  uses Console\n\n  do print(3)\n",
+    )
+    .unwrap();
     panda(&app, &["build"], 0);
     let package = fs::read(app.join("target/wasm/demo.wasm")).unwrap();
     panda(&app, &["build", "demo.pnd"], 0);
@@ -504,7 +528,11 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
     ] {
         let temp = Temp::new();
         let root = &temp.0;
-        fs::write(root.join("demo.pnd"), "do print(7)\n").unwrap();
+        fs::write(
+            root.join("demo.pnd"),
+            "fn main()\n  uses Console\n\n  do print(7)\n",
+        )
+        .unwrap();
         let foreign = root.join("foreign");
         fs::create_dir(&foreign).unwrap();
         let dest = foreign.join("demo.wasm");
@@ -544,7 +572,11 @@ fn directory_roles_do_not_depend_on_the_writer() {
     let temp = Temp::new();
     let app = output_project(&temp, "demo");
     fs::create_dir(app.join("scripts")).unwrap();
-    fs::write(app.join("scripts/run.pnd"), "do print(1)\n").unwrap();
+    fs::write(
+        app.join("scripts/run.pnd"),
+        "fn main()\n  uses Console\n\n  do print(1)\n",
+    )
+    .unwrap();
     for base in ["src", "scripts"] {
         for suffix in [
             "target",
@@ -599,7 +631,11 @@ fn bad_ancestors_cannot_redirect_writes_or_create_directories() {
     let foreign = temp.0.join("foreign");
     fs::create_dir(&foreign).unwrap();
     fs::write(foreign.join("keep"), "keep").unwrap();
-    fs::write(foreign.join("loose.pnd"), "do print(7)\n").unwrap();
+    fs::write(
+        foreign.join("loose.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)\n",
+    )
+    .unwrap();
     for slot in ["target", "src/target", "src/target/standalone/wasm"] {
         let path = app.join(slot);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -623,11 +659,19 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
     let foreign = temp.package("foreign", false);
     let consumer = temp.package("consumer", false);
     let app = output_project(&temp, "demo");
-    fs::write(foreign.join("loose.pnd"), "do  print(1)").unwrap();
+    fs::write(
+        foreign.join("loose.pnd"),
+        "fn main()\n  uses Console\n\n  do  print(1)",
+    )
+    .unwrap();
     fs::write(foreign.join("Panda.lock"), "keep").unwrap();
     let before = snapshot(&foreign);
     fs::create_dir(app.join("scripts")).unwrap();
-    fs::write(app.join("scripts/run.pnd"), "do print(1)\n").unwrap();
+    fs::write(
+        app.join("scripts/run.pnd"),
+        "fn main()\n  uses Console\n\n  do print(1)\n",
+    )
+    .unwrap();
     for slot in [
         "target",
         "src/target",
@@ -666,7 +710,7 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
     panda(&app, &["fmt", "external/loose.pnd"], 0);
     assert_eq!(
         fs::read(foreign.join("loose.pnd")).unwrap(),
-        b"do print(1)\n"
+        b"fn main()\n  uses Console\n\n  do print(1)\n"
     );
     panda(
         &consumer,
@@ -697,7 +741,7 @@ fn standalone_output_apis_validate_inputs_before_creating_directories() {
     for name in ["missing.pnd", "wrong.pd", "气温.pnd", "double.pnd.pnd"] {
         let path = root.join(name);
         if name != "missing.pnd" {
-            fs::write(&path, "do print(1)\n").unwrap();
+            fs::write(&path, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
         }
         assert!(Artifact::Standalone(&path).output(None, false).is_err());
         assert!(Output::standalone(&path, &root.join("result")).is_err());
@@ -773,9 +817,12 @@ fn hard_links_in_an_edit_batch_are_preserved_before_the_first_write() {
     fs::write(&first, "fn x() -> Int\n  1\n").unwrap();
     let main = app.join("src/main.pnd");
     for cmd in ["fmt", "fix"] {
-        fs::write(&main, "do   print(1)").unwrap();
+        fs::write(&main, "fn main()\n  uses Console\n\n  do   print(1)").unwrap();
         panda(&app, &[cmd], 0);
-        assert_eq!(fs::read(&main).unwrap(), b"do print(1)\n");
+        assert_eq!(
+            fs::read(&main).unwrap(),
+            b"fn main()\n  uses Console\n\n  do print(1)\n"
+        );
         assert!(same_file::is_same_file(&first, &second).unwrap());
     }
 }

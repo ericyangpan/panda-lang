@@ -28,8 +28,12 @@ impl Program {
             .path()
             .join(format!("demo{}", std::env::consts::EXE_SUFFIX));
         for (target, path) in [("wasm", &wasm), ("native", &native)] {
-            let out = Command::new(env!("CARGO_BIN_EXE_panda"))
-                .arg("build")
+            let mut build = Command::new(env!("CARGO_BIN_EXE_panda"));
+            build.arg("build");
+            if source.is_dir() {
+                build.arg("--locked");
+            }
+            let out = build
                 .arg(&source)
                 .args(["--target", target, "-o"])
                 .arg(path)
@@ -50,6 +54,9 @@ impl Program {
         fs::write(&file, input).unwrap();
         let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
         embedded.arg("run").arg(&self.source);
+        if self.source.is_dir() {
+            embedded.arg("--locked");
+        }
         let mut node = Command::new("node");
         node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
             .arg(&self.wasm);
@@ -72,21 +79,97 @@ impl Program {
 }
 
 #[test]
+fn log_checker_acceptance_matrix() {
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.5/log_check");
+    let program = Program::build(tempfile::tempdir().unwrap(), package);
+    for (input, expected) in [
+        ("INFO 熊猫🐼".as_bytes(), "正常\n"),
+        ("前缀 ERROR 后缀".as_bytes(), "发现错误\n"),
+        (b"error", "正常\n"),
+        (b"", "正常\n"),
+        (b"\0ERROR", "发现错误\n"),
+        (b"\xff", "输入错误\n"),
+        (b"ERROR\xc3", "输入错误\n"),
+    ] {
+        program.verify(input, expected, None);
+    }
+}
+
+#[test]
+fn dynamic_text_survives_partial_mutation_and_early_failure() {
+    let source = r#"fn update(mut saved: String)
+  fails InputError
+  uses Console
+
+  saved = try do read_stdin()
+  fail InputError
+
+fn main()
+  uses Console
+
+  mut saved = "initial"
+  match do update(mut saved)
+    Ok(_) -> do print("wrong")
+    Err(_) -> do print(saved)"#;
+    let program = Program::new(source);
+    for input in ["replacement".as_bytes(), b"\xff"] {
+        program.verify(input, "initial\n", None);
+        for optimize in [false, true] {
+            let report = trace(source, "rollback.pnd", optimize)
+                .unwrap()
+                .execute_with_input(input, io::sink())
+                .unwrap();
+            assert_eq!(report["memory"]["liveBlocks"], 0);
+        }
+    }
+}
+
+#[test]
+fn explicit_entry_runs_once_and_reports_only_an_escaping_failure() {
+    let program = Program::new(
+        r#"fn main()
+  fails InputError
+  uses Console
+
+  text = try do read_stdin()
+  do print(text)"#,
+    );
+    program.verify("🐼".as_bytes(), "🐼\n", None);
+    program.verify(&[0xff], "", Some("main failed: InputError"));
+    let program = Program::new(
+        r#"type ExitError
+  Rejected
+  Expired
+
+fn main()
+  fails ExitError
+  uses Console
+
+  do print("started")
+  fail Expired"#,
+    );
+    program.verify(&[], "started\n", Some("main failed: Expired"));
+}
+
+#[test]
 fn stdin_preserves_utf8_nul_and_snapshots() {
     let program = Program::new(
         r#"fn replace(mut text: String)
   text = "new"
 
-match do read_stdin()
-  Ok(line) ->
-    mut copy = line
-    replace(mut copy)
-    do print(copy)
-    do print(line)
-    match do read_stdin()
-      Ok(rest) -> do print(rest)
-      Err(_) -> do print(-1)
-  Err(_) -> do print("invalid")"#,
+fn main()
+  uses Console
+
+  match do read_stdin()
+    Ok(line) ->
+      mut copy = line
+      replace(mut copy)
+      do print(copy)
+      do print(line)
+      match do read_stdin()
+        Ok(rest) -> do print(rest)
+        Err(_) -> do print(-1)
+    Err(_) -> do print("invalid")"#,
     );
     for text in ["", "\u{feff}🐼\0#\r\n", "e\u{301}"] {
         program.verify(text.as_bytes(), &format!("new\n{text}\n\n"), None);
@@ -96,9 +179,12 @@ match do read_stdin()
     program.verify(text.as_bytes(), &format!("new\n{text}\n\n"), None);
 }
 
-const READ: &str = "match do read_stdin()
-  Ok(_) -> do print(1)
-  Err(_) -> do print(0)";
+const READ: &str = "fn main()
+  uses Console
+
+  match do read_stdin()
+    Ok(_) -> do print(1)
+    Err(_) -> do print(0)";
 
 #[test]
 fn bounded_input_accepts_exactly_the_limit() {

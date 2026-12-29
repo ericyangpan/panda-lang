@@ -69,4 +69,11 @@ const instance = await WebAssembly.instantiate(module, {
   },
 });
 
-instance.exports._start();
+const result = instance.exports._start();
+if (result !== undefined && result !== 0) {
+  const [section] = WebAssembly.Module.customSections(module, "panda.failures");
+  const name = section && JSON.parse(new TextDecoder().decode(section))[result];
+  if (typeof name !== "string") throw new Error("Unknown Panda failure tag");
+  console.error("main failed: " + name);
+  process.exitCode = 1;
+}

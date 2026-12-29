@@ -1,0 +1,7 @@
+format = 1
+root = "log_check"
+
+[[package]]
+name = "log_check"
+version = "0.1.0"
+dependencies = []

@@ -318,7 +318,10 @@ fn publication_rechecks_manifests_sources_and_module_membership() {
                         fs::copy(&path, &other)?;
                         fs::rename(other, path)
                     }
-                    "root source" => fs::write(app.join("src/main.pnd"), "do print(2)"),
+                    "root source" => fs::write(
+                        app.join("src/main.pnd"),
+                        "fn main()\n  uses Console\n\n  do print(2)",
+                    ),
                     "dependency source" => fs::write(dep.join("src/math.pnd"), "# changed"),
                     "added" => fs::write(dep.join("src/extra.pnd"), "# added"),
                     "removed" => fs::remove_file(app.join("src/main.pnd")),
@@ -401,14 +404,18 @@ fn standalone_planning_returns_the_checked_text_and_preserves_utf8_diagnostics()
     let dest = temp.0.join("artifact");
     fs::write(&dest, "original").unwrap();
     for native in [false, true] {
-        fs::write(&source, "do print(7)\n").unwrap();
+        fs::write(&source, "fn main()\n  uses Console\n\n  do print(7)\n").unwrap();
         let (text, output) = Output::plan_standalone(&source, Some(dest.clone()), native).unwrap();
-        fs::write(&source, "do print(9)\n").unwrap();
-        assert_eq!(text, "do print(7)\n");
+        fs::write(&source, "fn main()\n  uses Console\n\n  do print(9)\n").unwrap();
+        assert_eq!(text, "fn main()\n  uses Console\n\n  do print(7)\n");
         output.write(b"stale").unwrap_err();
         assert_eq!(fs::read(&dest).unwrap(), b"original");
 
-        fs::write(&source, b"do print(7)\n\xff").unwrap();
+        fs::write(
+            &source,
+            b"fn main()\n  uses Console\n\n  do print(7)\n  \xff",
+        )
+        .unwrap();
         let expected = read_source(&source).unwrap_err();
         let actual = Output::plan_standalone(&source, None, native)
             .err()
@@ -425,7 +432,7 @@ fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
         let temp = Temp::new();
         let source = temp.0.join("sample.pnd");
         let external = temp.0.join("bundle");
-        fs::write(&source, "do print(7)").unwrap();
+        fs::write(&source, "fn main()\n  uses Console\n\n  do print(7)").unwrap();
         fs::write(&external, "original").unwrap();
         let planned = if explicit {
             panda_lang::project::Output::standalone(&source, &external).unwrap()

@@ -93,7 +93,6 @@ impl Contract {
                     .map(list)
                     .unwrap_or_else(|| "<unresolved>".into())
             ),
-            Self::Script => format!("{id} uses Console"),
         }
     }
 }
@@ -233,10 +232,7 @@ impl Project {
                 }
                 if query == Query::Memory {
                     let analysis = index.memory.get(id).ok_or_else(|| {
-                        Problem::input(
-                            &self.root,
-                            "memory inspection requires a function or script",
-                        )
+                        Problem::input(&self.root, "memory inspection requires a function")
                     })?;
                     data["memory"] = analysis.clone();
                     writeln!(out, "Static storage operations").unwrap();

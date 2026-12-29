@@ -13,6 +13,26 @@ fn snippets<'a>(doc: &'a str, language: &'a str) -> impl Iterator<Item = &'a str
 
 #[test]
 fn guide_examples_match_their_programs() {
+    let guide = include_str!("../docs/compiler/first-programs.md");
+    let mut programs = snippets(guide, "panda");
+    assert_eq!(
+        programs.next().unwrap(),
+        include_str!("../examples/0.5/log_check/src/main.pnd")
+    );
+    let echo = compile(programs.next().unwrap()).unwrap();
+    let mut line = Vec::new();
+    panda_lang::execute_with_input(&echo, "🐼".as_bytes(), &mut line).unwrap();
+    assert_eq!(line, "🐼\n".as_bytes());
+    let failure = panda_lang::execute_with_input(&echo, &[0xff][..], &mut line).unwrap_err();
+    assert_eq!(
+        failure
+            .downcast_ref::<panda_lang::EntryFailure>()
+            .unwrap()
+            .0,
+        "InputError"
+    );
+    assert_eq!(line, "🐼\n".as_bytes());
+
     let readme = include_str!("../README.md");
     let intro = snippets(readme, "panda").next().unwrap();
     assert_eq!(intro, include_str!("../examples/0.1/square.pnd"));
@@ -33,7 +53,9 @@ fn diagnostic_example_agrees_with_the_checker() {
     let guide = include_str!("../docs/tooling/agent-interface.md");
     let expected: serde_json::Value =
         serde_json::from_str(snippets(guide, "json").next().unwrap()).unwrap();
-    let issue = check("print(7)").unwrap_err().json("sample.pnd");
+    let issue = check("fn main()\n  uses Console\n\n  print(7)")
+        .unwrap_err()
+        .json("sample.pnd");
     assert_eq!(
         expected,
         serde_json::json!({"version":1, "ok":false, "diagnostics":[issue]})

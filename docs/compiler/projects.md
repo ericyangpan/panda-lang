@@ -1,4 +1,4 @@
-# Panda 0.4 · Projects
+# Panda 0.5 · Projects
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each `.pnd` file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
@@ -69,7 +69,7 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | --- | --- |
 | `Panda.toml` | Package name, version and direct dependencies |
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
-| `src/main.pnd` | Optional script and application declarations |
+| `src/main.pnd` | Application entry and declarations |
 | `src/math.pnd` | Public function and private test functions |
 | `target/wasm/`, `target/native/` | Package build outputs |
 | `target/standalone/` | Single-file outputs grouped by target |
@@ -83,9 +83,12 @@ The generated `src/main.pnd` imports a public function from a sibling module.
 ```panda
 use math.square
 
-match square(12)
-  Ok(value) -> do print(value)
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  match square(12)
+    Ok(value) -> do print(value)
+    Err(_) -> do print(-1)
 ```
 
 A file in the same package can import `use module.symbol`. A direct dependency adds one more segment, as in `use calibration.sensor.calibrate`. Names resolve across the entire package graph before any body executes.
@@ -95,7 +98,7 @@ A file in the same package can import `use module.symbol`. A direct dependency a
 - Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
 - An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
 - Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
-- Only `src/main.pnd` in the root package may contain executable top-level lines. A package without a script has an empty entry point. Importing a package never runs a script.
+- Only the root package's `src/main.pnd` supplies [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
 
 ## Local dependencies
 
@@ -149,11 +152,11 @@ A lock refresh cannot replace a hard link to a manifest or source file in the re
 
 ## Tests and documentation
 
-`panda test` checks the full program, then runs root-package free functions whose names start with `test_`. Each must take no parameters, return `Bool` and have no declared effects or escaping failures. A test may handle recoverable failures internally. Returning `true` passes. Returning `false` or trapping fails the test. Each test runs in a fresh Wasm instance. The application script and dependency test suites do not run. Run `panda test` separately on dependencies to exercise their suites.
+`panda test` checks the full program, then runs root-package free functions whose names start with `test_`. Each must take no parameters, return `Bool` and have no declared effects or escaping failures. A test may handle recoverable failures internally. Returning `true` passes. Returning `false` or trapping fails the test. Each test runs in a fresh Wasm instance. The application entry and dependency test suites do not run. Run `panda test` separately on dependencies to exercise their suites.
 
 `panda test --json` returns the test names, pass flags and optional runtime errors. A failed test produces exit code 1. Missing checks, permissions and other compile errors use the [diagnostic envelope](../tooling/agent-interface.md). Test-only exports appear only in the in-memory test module.
 
-This is the 0.4 implementation. The [test entry contract](../tooling/testing.md#test-entry-contract) specifies the pre-release change to `Unit` with explicit assertions.
+This is the 0.5 implementation. The [test entry contract](../tooling/testing.md#test-entry-contract) specifies the pre-release change to `Unit` with explicit assertions.
 
 `panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
 

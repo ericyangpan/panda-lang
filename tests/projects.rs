@@ -60,7 +60,11 @@ fn lock_is_relocatable_and_checks_dependency_contents() {
         let first = fs::read_to_string(&lock).unwrap();
         assert!(first.contains("sha256"));
         assert!(!first.contains(".."));
-        fs::write(app.join("src/main.pnd"), "do print(7)\n").unwrap();
+        fs::write(
+            app.join("src/main.pnd"),
+            "fn main()\n  uses Console\n\n  do print(7)\n",
+        )
+        .unwrap();
         Project::open(&app, Lock::Locked).unwrap();
         fs::write(lib.join("src/math.pnd"), "pub fn seven() -> Int\n  7").unwrap();
         let issue = Project::open(&app, Lock::Locked).unwrap_err();
@@ -219,7 +223,11 @@ fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected()
             assert!(String::from_utf8_lossy(&result.stderr).contains(original));
             assert_eq!(fs::read(app.join(alias)).unwrap(), before);
         }
-        fs::write(app.join("standalone.pnd"), "do print(7)\n").unwrap();
+        fs::write(
+            app.join("standalone.pnd"),
+            "fn main()\n  uses Console\n\n  do print(7)\n",
+        )
+        .unwrap();
         let out = panda(&app, &["build", "standalone.pnd", "-o", alias], 1);
         assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
         assert_eq!(fs::read(app.join(alias)).unwrap(), before);
@@ -326,7 +334,7 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
         ),
         (
             "main",
-            "use data.Item\nuse data.Problem\nuse data.Report\nuse data.read\nuse second.other\n\nfn show(n: Int)\n  uses Report\n  match read(n)\n    Ok(value) -> do print(value.number())\n    Err(problem) ->\n      match problem\n        Negative -> do print(-1)\n        TooLarge -> do print(-2)\n\ndo show(7)\ndo show(-1)\ndo print(other())\ndo print(Item(33).number())",
+            "use data.Item\nuse data.Problem\nuse data.Report\nuse data.read\nuse second.other\n\nfn show(n: Int)\n  uses Report\n  match read(n)\n    Ok(value) -> do print(value.number())\n    Err(problem) ->\n      match problem\n        Negative -> do print(-1)\n        TooLarge -> do print(-2)\n\nfn main()\n  uses Console\n\n  do show(7)\n  do show(-1)\n  do print(other())\n  do print(Item(33).number())",
         ),
     ]);
     let bytes = p.compile(false, true).unwrap();
@@ -339,9 +347,13 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
 fn visibility_checks_names_signatures_receivers_and_effects() {
     let data = "pub type Item\n  n: Int\n\nextend Item\n  fn secret() -> Int\n    @n\n\nfn local() -> Int\n  0\n\neffects Hidden = Network";
     for (file, main, reason) in [
-        (data, "use data.local\nlocal()", "private"),
-        (data, "local()", "unknown function"),
-        (data, "use data.Item\ndo print(Item(1).secret())", "private"),
+        (data, "use data.local\nfn main()\n  local()", "private"),
+        (data, "fn main()\n  local()", "unknown function"),
+        (
+            data,
+            "use data.Item\nfn main()\n  uses Console\n\n  do print(Item(1).secret())",
+            "private",
+        ),
         (
             data,
             "use data.Item\nextend Item\n  fn extra() -> Int\n    @n",
@@ -363,7 +375,11 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
             "",
             "exposes private",
         ),
-        ("do print(3)", "", "only the root"),
+        (
+            "fn main()\n  uses Console\n\n  do print(3)",
+            "",
+            "only the root",
+        ),
         (
             "pub effects Report = Console",
             "use data.Hidden",
@@ -371,7 +387,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
         ),
         (
             "pub type Mood\n  Happy",
-            "use data.Mood\nHappy = 1",
+            "use data.Mood\nfn main()\n  Happy = 1",
             "variant",
         ),
         (
@@ -402,7 +418,7 @@ fn project_diagnostics_map_each_primary_related_and_review_edit_to_its_own_file(
         e.diagnostic["related"][0]["location"]["startByte"],
         action.find('显').unwrap()
     );
-    let main = "# 🐼\nuse data.显示\n显示()";
+    let main = "# 🐼\nuse data.显示\nfn main()\n  uses Console\n\n  显示()";
     let (_temp, p) = program(&[("data", action), ("main", main)]);
     let e = p.check(true).unwrap_err();
     let edit = &e.diagnostic["suggestions"][0]["edits"][0];
@@ -438,7 +454,11 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     .unwrap();
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
     let main = app.join("src/main.pnd");
-    fs::write(&main, "use lib.api.call\ndo print(call())").unwrap();
+    fs::write(
+        &main,
+        "use lib.api.call\nfn main()\n  uses Console\n\n  do print(call())",
+    )
+    .unwrap();
     let p = || Project::open(&app, Lock::Locked).unwrap();
     let mut output = vec![];
     panda_lang::execute(&p().compile(false, true).unwrap(), &mut output).unwrap();
@@ -453,7 +473,7 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     edit_dependency(&app, "transit", Some(("../transit", "*"))).unwrap();
     fs::write(
         main,
-        "use transit.data.make\ntype Item\n  n: Int\nfn consume(x: Item)\n  ()\nconsume(make())",
+        "use transit.data.make\ntype Item\n  n: Int\nfn consume(x: Item)\n  ()\nfn main()\n  consume(make())",
     )
     .unwrap();
     let e = p().check(true).unwrap_err();
@@ -538,7 +558,11 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
             panda(&demo, &["build", "-o", target], 1);
             assert_eq!(fs::read(demo.join(target)).unwrap(), original);
         }
-        fs::write(demo.join("src/main.pnd"), "do print(5)\nprint(7)").unwrap();
+        fs::write(
+            demo.join("src/main.pnd"),
+            "fn main()\n  uses Console\n\n  do print(5)\n  print(7)",
+        )
+        .unwrap();
         assert!(panda(&demo, &["run"], 1).stdout.is_empty());
         panda(&demo, &["build"], 1);
         assert_eq!(
@@ -569,7 +593,7 @@ fn cli_checks_locked_content_without_rewriting_and_updates_on_request() {
     );
     fs::write(
         app.join("src/main.pnd"),
-        "use numbers.math.square\nmatch square(7)\n  Ok(n) -> do print(n)\n  Err(_) -> ()",
+        "use numbers.math.square\nfn main()\n  uses Console\n\n  match square(7)\n    Ok(n) -> do print(n)\n    Err(_) -> ()",
     )
     .unwrap();
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"49\n");
@@ -616,7 +640,11 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
             .all(|t| t["passed"] == true)
     );
     let main = app.join("src/main.pnd");
-    fs::write(&main, "do print(777)\nfn test_wrong() -> Bool\n  false").unwrap();
+    fs::write(
+        &main,
+        "fn main()\n  uses Console\n\n  do print(777)\nfn test_wrong() -> Bool\n  false",
+    )
+    .unwrap();
     let fail = json_output(&app, &["test", "--json"], 1);
     assert_eq!(fail["ok"], false);
     assert_eq!(
@@ -693,7 +721,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
     assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
     let main = app.join("src/main.pnd");
-    let src = "use dep . math . value\r\n# keep 🐼\r\ndo   print(   value(  ) ) # hi";
+    let src = "use dep . math . value\r\n# keep 🐼\r\nfn main()\n  uses Console\n\n  do   print(   value(  ) ) # hi";
     fs::write(&main, src).unwrap();
     let bad = app.join("src/z.pnd");
     fs::write(&bad, "fn unfinished()").unwrap();
@@ -707,7 +735,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     assert_eq!(preview["edits"], output["edits"]);
     assert_eq!(
         fs::read_to_string(&main).unwrap(),
-        "use dep.math.value\n# keep 🐼\ndo print(value())  # hi\n"
+        "use dep.math.value\n# keep 🐼\nfn main()\n  uses Console\n\n  do print(value())  # hi\n"
     );
     assert_eq!(fs::read_to_string(&other).unwrap(), messy);
     assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
@@ -721,7 +749,7 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
     let util = app.join("src/tools.pnd");
-    let one = "# 🐼\nuse tools.answer\ndo print(do answer())\ndo answer()\n";
+    let one = "# 🐼\nuse tools.answer\nfn main()\n  uses Console\n\n  do print(do answer())\n  result = do answer()\n";
     let two = "fn n() -> Int\n  42\npub fn answer() -> Int\n  do   n()\n";
     fs::write(&main, one).unwrap();
     fs::write(&util, two).unwrap();
@@ -751,7 +779,11 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     assert_eq!(panda(&app, &["run"], 0).stdout, b"42\n");
     assert!(panda(&app, &["fix", "--dry-run"], 0).stdout.is_empty());
     let file = temp.0.join("script.pnd");
-    fs::write(&file, "fn f() -> Int\n  7\ndo print(do f())").unwrap();
+    fs::write(
+        &file,
+        "fn f() -> Int\n  7\nfn main()\n  uses Console\n\n  do print(do f())",
+    )
+    .unwrap();
     panda(&temp.0, &["fix", "script.pnd"], 0);
     assert_eq!(panda(&temp.0, &["run", "script.pnd"], 0).stdout, b"7\n");
 }
@@ -765,14 +797,17 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
     let redundant = "fn n() -> Int\n  7\nfn m() -> Int\n  do n()";
     fs::write(&util, redundant).unwrap();
     for (text, code) in [
-        ("print(7)", "E0502"),
+        ("fn main()\n  uses Console\n\n  print(7)", "E0502"),
         ("fn emit()\n  do print(7)", "E0501"),
-        ("fn set(mut n: Int)\n  n = 1\nmut x = 0\nset(x)", "E0401"),
-        ("x = 0\nx = 1", "E0401"),
-        ("fn f() -> Int\n  try (1 + 1)", "E0602"),
-        ("1 + 1", "E0601"),
         (
-            "fn consume(take data: Buffer[Int])\n  ()\nb = Buffer(1,0)\nconsume(b)",
+            "fn set(mut n: Int)\n  n = 1\nfn main()\n  mut x = 0\n  set(x)",
+            "E0401",
+        ),
+        ("fn main()\n  x = 0\n  x = 1", "E0401"),
+        ("fn f() -> Int\n  try (1 + 1)", "E0602"),
+        ("fn main()\n  1 + 1", "E0601"),
+        (
+            "fn consume(take data: Buffer[Int])\n  ()\nfn main()\n  b = Buffer(1,0)\n  consume(b)",
             "E0805",
         ),
         (
@@ -786,7 +821,7 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
         assert_eq!(fs::read_to_string(&main).unwrap(), text);
         assert_eq!(fs::read_to_string(&util).unwrap(), redundant);
     }
-    fs::write(main, "do print(42)").unwrap();
+    fs::write(main, "fn main()\n  uses Console\n\n  do print(42)").unwrap();
     let dep = temp.package("dep", true);
     let file = dep.join("src/error.pnd");
     fs::write(&file, redundant).unwrap();
@@ -911,7 +946,11 @@ fn init_adopts_existing_modules_and_rejects_conflicts_without_writing() {
     let temp = Temp::new();
     let src = temp.0.join("src");
     fs::create_dir(&src).unwrap();
-    fs::write(src.join("main.pnd"), "do print(7)").unwrap();
+    fs::write(
+        src.join("main.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)",
+    )
+    .unwrap();
     let lock = temp.0.join("Panda.lock");
     fs::write(&lock, "keep").unwrap();
     panda(&temp.0, &["init"], 1);
@@ -923,7 +962,7 @@ fn init_adopts_existing_modules_and_rejects_conflicts_without_writing() {
     assert!(!src.join("math.pnd").exists());
     assert_eq!(
         fs::read_to_string(src.join("main.pnd")).unwrap(),
-        "do print(7)"
+        "fn main()\n  uses Console\n\n  do print(7)"
     );
     assert_eq!(panda(&temp.0, &["run", "--locked"], 0).stdout, b"7\n");
     panda(&temp.0, &["init", "missing"], 0);
@@ -1060,10 +1099,14 @@ fn reserved_device_names_cannot_be_modules_sources_or_outputs() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let file = app.join("src/CoN.pnd");
-    fs::write(&file, "do print(7)\n").unwrap();
+    fs::write(&file, "fn main()\n  uses Console\n\n  do print(7)\n").unwrap();
     panda(&app, &["verify"], 1);
     panda(&app, &["run", "src/CoN.pnd"], 1);
-    fs::write(app.join("standalone.pnd"), "do print(7)\n").unwrap();
+    fs::write(
+        app.join("standalone.pnd"),
+        "fn main()\n  uses Console\n\n  do print(7)\n",
+    )
+    .unwrap();
     let out = panda(&app, &["build", "standalone.pnd", "-o", "nul.txt"], 1);
     assert!(String::from_utf8_lossy(&out.stderr).contains("portable output"));
     assert!(!app.join("nul.txt").exists());
@@ -1122,7 +1165,7 @@ fn generated_package_names_are_importable_without_invisible_characters() {
         );
         fs::write(
             app.join("src/main.pnd"),
-            format!("use {package}.math.square\n\nmatch square(3)\n  Ok(n) -> do print(n)\n  Err(_) -> ()\n"),
+            format!("use {package}.math.square\n\nfn main()\n  uses Console\n\n  match square(3)\n    Ok(n) -> do print(n)\n    Err(_) -> ()\n"),
         )
         .unwrap();
         panda(&app, &["verify"], 0);
@@ -1162,7 +1205,7 @@ fn libraries_use_only_package_identity_and_acronyms_stay_together() {
         Project::open(&app, Lock::Locked).unwrap().app_name(),
         "DemoApp"
     );
-    const MAIN_FROM_LIB: &str = "use http_client.math.square\n\nmatch square(12)\n  Ok(value) -> do print(value)\n  Err(_) -> do print(-1)\n";
+    const MAIN_FROM_LIB: &str = "use http_client.math.square\n\nfn main()\n  uses Console\n\n  match square(12)\n    Ok(value) -> do print(value)\n    Err(_) -> do print(-1)\n";
 }
 
 #[path = "projects/names.rs"]

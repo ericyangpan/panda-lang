@@ -18,16 +18,25 @@ fn take_requires_explicit_permission_and_preserves_the_moved_value() {
   uses Console
   for n in data
     do print(n)
-a = [9, 7]
-";
-    assert_eq!(output(&format!("{prefix}do consume(take a)")), "9\n7\n");
-    rejected(&format!("{prefix}do consume(a)"), Code::TAKE);
-    rejected("a = 1\ndo print(take a)", Code::TAKE);
-    rejected("fn invalid(mut v: Int) -> Int\n  take v", Code::TAKE);
-    rejected("x = take 1", Code::TAKE);
-    rejected("type Box\n  n: Int\nb = Box(2)\nx = take b.n", Code::TAKE);
+fn main()
+  uses Console
 
-    let program = format!("{prefix}do consume(take a)\nfor n in a\n  do print(n)");
+  a = [9, 7]
+";
+    assert_eq!(output(&format!("{prefix}  do consume(take a)")), "9\n7\n");
+    rejected(&format!("{prefix}  do consume(a)"), Code::TAKE);
+    rejected(
+        "fn main()\n  uses Console\n\n  a = 1\n  do print(take a)",
+        Code::TAKE,
+    );
+    rejected("fn invalid(mut v: Int) -> Int\n  take v", Code::TAKE);
+    rejected("fn main()\n  x = take 1", Code::TAKE);
+    rejected(
+        "type Box\n  n: Int\nfn main()\n  b = Box(2)\n  x = take b.n",
+        Code::TAKE,
+    );
+
+    let program = format!("{prefix}  do consume(take a)\n  for n in a\n    do print(n)");
     let issue = check(&program).unwrap_err();
     assert_eq!(issue.code, Code::MOVE);
     assert_eq!(&program[issue.span.start..issue.span.end], "a");
@@ -37,17 +46,17 @@ a = [9, 7]
 
 #[test]
 fn move_checks_follow_argument_order_and_active_mutable_loans() {
-    let decl = "fn f(mut a: Int, take b: Int)\n  ()\nmut x = 3\n";
-    rejected(&format!("{decl}f(mut x, take x)"), Code::BORROW);
+    let decl = "fn f(mut a: Int, take b: Int)\n  ()\nfn main()\n  mut x = 3\n";
+    rejected(&format!("{decl}  f(mut x, take x)"), Code::BORROW);
     rejected(
-        "fn f(take a: Int, mut b: Int)\n  ()\nmut x = 3\nf(take x, mut x)",
+        "fn f(take a: Int, mut b: Int)\n  ()\nfn main()\n  mut x = 3\n  f(take x, mut x)",
         Code::MOVE,
     );
     rejected(
-        "fn f(take a: Int, take b: Int)\n  ()\nx = 3\nf(take x, take x)",
+        "fn f(take a: Int, take b: Int)\n  ()\nfn main()\n  x = 3\n  f(take x, take x)",
         Code::MOVE,
     );
-    check("fn f(a: Int, take b: Int)\n  ()\nx = 3\nf(x, take x)").unwrap();
+    check("fn f(a: Int, take b: Int)\n  ()\nfn main()\n  x = 3\n  f(x, take x)").unwrap();
 }
 
 #[test]
@@ -57,13 +66,19 @@ fn disjoint_paths_and_whole_value_reinitialization() {
     take x
   else
     take x
-do print(choose(7, true))";
+fn main()
+  uses Console
+
+  do print(choose(7, true))";
     assert_eq!(output(branch), "7\n");
-    let conditional = "mut x = 1\nif true\n  y = take x\n";
-    rejected(&format!("{conditional}do print(x)"), Code::MOVE);
-    assert_eq!(output(&format!("{conditional}x = 5\ndo print(x)")), "5\n");
+    let conditional = "fn main()\n  uses Console\n\n  mut x = 1\n  if true\n    y = take x\n";
+    rejected(&format!("{conditional}  do print(x)"), Code::MOVE);
+    assert_eq!(
+        output(&format!("{conditional}  x = 5\n  do print(x)")),
+        "5\n"
+    );
     rejected(
-        "type Point\n  x: Int\nmut p = Point(0)\nq = take p\np.x = 1",
+        "type Point\n  x: Int\nfn main()\n  mut p = Point(0)\n  q = take p\n  p.x = 1",
         Code::MOVE,
     );
     check("fn f(x: Int, bad: Bool) -> Int\n  fails Overflow\n  if bad\n    y = take x\n    fail Overflow\n  x").unwrap();
@@ -71,23 +86,29 @@ do print(choose(7, true))";
 
 #[test]
 fn loops_account_for_back_edges_break_continue_and_rebinding() {
-    rejected("x = 1\nwhile true\n  y = take x\n  continue", Code::MOVE);
     rejected(
-        "x = 1\nfor n in [1, 2]\n  y = take x\nelse\n  do print(x)",
+        "fn main()\n  x = 1\n  while true\n    y = take x\n    continue",
         Code::MOVE,
     );
     rejected(
-        "x = 1\nloop\n  y = take x\n  break\ndo print(x)",
+        "fn main()\n  uses Console\n\n  x = 1\n  for n in [1, 2]\n    y = take x\n  else\n    do print(x)",
         Code::MOVE,
     );
-    check("x = 1\nloop\n  break take x").unwrap();
-    check("x = [1, 2]\nfor n in take x\n  item = take n").unwrap();
-    let loop_reinit = "mut n = 1
-for value in [2,3]
-  old = take n
-  do print(old)
-  n = value
-do print(n)";
+    rejected(
+        "fn main()\n  uses Console\n\n  x = 1\n  loop\n    y = take x\n    break\n  do print(x)",
+        Code::MOVE,
+    );
+    check("fn main()\n  x = 1\n  result = loop\n    break take x").unwrap();
+    check("fn main()\n  x = [1, 2]\n  for n in take x\n    item = take n").unwrap();
+    let loop_reinit = "fn main()
+  uses Console
+
+  mut n = 1
+  for value in [2,3]
+    old = take n
+    do print(old)
+    n = value
+  do print(n)";
     assert_eq!(output(loop_reinit), "1\n2\n3\n");
 }
 
@@ -96,21 +117,24 @@ fn taking_an_argument_is_permanent_even_if_the_call_fails() {
     let source = "fn consume(take data: Array[Int])
   fails Overflow
   fail Overflow
-input = [1]
-match consume(take input)
-  Ok(_) -> ()
-  Err(_) ->
-    for n in input
-      do print(n)";
+fn main()
+  uses Console
+
+  input = [1]
+  match consume(take input)
+    Ok(_) -> ()
+    Err(_) ->
+      for n in input
+        do print(n)";
     rejected(source, Code::MOVE);
 }
 
 #[test]
 fn buffers_require_unique_ownership_or_a_bounded_loan() {
-    let prefix = "fn inspect(b: Buffer[Int]) -> Int\n  b.length()\nmut a = Buffer(4, 1)\n";
+    let prefix = "fn inspect(b: Buffer[Int]) -> Int\n  b.length()\nfn main()\n  uses Console\n\n  mut a = Buffer(4, 1)\n";
     assert_eq!(
         output(&format!(
-            "{prefix}do print(inspect(a))\nmut b = take a\nb.fill!(7)\ndo print(inspect(b))"
+            "{prefix}  do print(inspect(a))\n  mut b = take a\n  b.fill!(7)\n  do print(inspect(b))"
         )),
         "4\n4\n"
     );
@@ -146,7 +170,15 @@ fn buffers_require_unique_ownership_or_a_bounded_loan() {
             Code::MUTATION,
         ),
     ] {
-        rejected(&format!("{prefix}{invalid}"), code);
+        let (declarations, body) = if invalid.starts_with("fn f(") {
+            invalid.rsplit_once('\n').unwrap()
+        } else if invalid.starts_with("fn ") || invalid.starts_with("type ") {
+            (invalid, "")
+        } else {
+            ("", invalid)
+        };
+        let body = body.replace('\n', "\n  ");
+        rejected(&format!("{declarations}\n{prefix}  {body}"), code);
     }
 }
 
@@ -191,12 +223,15 @@ fn edit(mut data: Buffer[Int])
   match change(mut data, 10)
     Ok(_) -> ()
     Err(_) -> ()
-mut data = Buffer(2, 3)
-match edit(mut data)
-  Ok(_) -> do print(1)
-  Err(_) -> do print(0)
-for n in data
-  do print(n)";
+fn main()
+  uses Console
+
+  mut data = Buffer(2, 3)
+  match edit(mut data)
+    Ok(_) -> do print(1)
+    Err(_) -> do print(0)
+  for n in data
+    do print(n)";
     assert_eq!(output(source), "1\n9\n3\n");
     assert_eq!(
         output(&source.replace("Buffer(2, 3)", "Buffer(0, 3)")),
@@ -214,15 +249,18 @@ fn preparing_both_buffers_and_local_drafts_before_committing_is_legal() {
   first = try draft.get(0)
   a.fill!(first)
   b.fill!(value)
-mut left = Buffer(1, 1)
-mut right = Buffer(1, 2)
-match replace(mut left, mut right, Int.max)
-  Ok(_) -> do print(1)
-  Err(_) -> do print(0)
-for n in left
-  do print(n)
-for n in right
-  do print(n)";
+fn main()
+  uses Console
+
+  mut left = Buffer(1, 1)
+  mut right = Buffer(1, 2)
+  match replace(mut left, mut right, Int.max)
+    Ok(_) -> do print(1)
+    Err(_) -> do print(0)
+  for n in left
+    do print(n)
+  for n in right
+    do print(n)";
     assert_eq!(output(source), "0\n1\n2\n");
     assert_eq!(output(&source.replace("Int.max", "4")), "1\n7\n5\n");
 }
@@ -241,14 +279,19 @@ fn propagate(mut data: Buffer[Int]) -> Int
 #[test]
 fn view_lifetimes_end_at_last_read_including_aliases_and_checked_slices() {
     for ctor in ["Array", "Buffer"] {
-        let prefix = format!("mut a = {ctor}(4, 3)\nv = a.view()\n");
+        let example = |body: &str| {
+            format!(
+                "fn main()\n  uses Console\n\n  mut a = {ctor}(4, 3)\n  v = a.view()\n  {}",
+                body.replace('\n', "\n  ")
+            )
+        };
         for change in ["a.fill!(8)", "a = Buffer(4, 1)", "other = take a"] {
             let change = change.replace("Buffer", ctor);
-            let source = format!("{prefix}{change}\ndo print(v.length())");
+            let source = example(&format!("{change}\ndo print(v.length())"));
             let issue = check(&source).unwrap_err();
             assert_eq!(issue.code, Code::BORROW, "{source}");
             assert!(issue.related.is_some());
-            let after = format!("{prefix}do print(v.length())\n{change}");
+            let after = example(&format!("do print(v.length())\n{change}"));
             check(&after).unwrap();
         }
         for body in [
@@ -259,14 +302,14 @@ fn view_lifetimes_end_at_last_read_including_aliases_and_checked_slices() {
             "r = a.view(1..2)\na.fill!(3)\nmatch r\n  Ok(s) -> do print(s.length())\n  Err(_) -> ()",
             "match a.view(0..3)\n  Ok(s) ->\n    a.fill!(0)\n    do print(s.length())\n  Err(_) -> ()",
         ] {
-            rejected(&format!("{prefix}{body}"), Code::BORROW);
+            rejected(&example(body), Code::BORROW);
         }
-        check(&format!(
-            "{prefix}if true\n  do print(v.length())\nelse\n  a.fill!(8)"
+        check(&example(
+            "if true\n  do print(v.length())\nelse\n  a.fill!(8)",
         ))
         .unwrap();
-        check(&format!(
-            "{prefix}for i in [1, 2]\n  part = a.view()\n  do print(part.length())\n  a.fill!(i)"
+        check(&example(
+            "for i in [1, 2]\n  part = a.view()\n  do print(part.length())\n  a.fill!(i)",
         ))
         .unwrap();
     }
@@ -279,21 +322,21 @@ fn views_cannot_escape_or_grant_write_permission() {
         "fn local() -> View[Int]\n  data = Array(5, 7)\n  data.view()",
         "fn forward(v: View[Int]) -> View[Int]\n  v",
         "fn indirect() -> Result[View[Int], Bounds]\n  data = [1]\n  data.view(0..1)",
-        "view = Buffer(1, 1).view()",
-        "v = [1,2].view()",
-        "fn make() -> Array[Int]\n  [1]\nv = make().view()",
-        "v = if true\n  a = [1]\n  a.view()\nelse\n  b = [2]\n  b.view()",
+        "fn main()\n  view = Buffer(1, 1).view()",
+        "fn main()\n  v = [1,2].view()",
+        "fn make() -> Array[Int]\n  [1]\nfn main()\n  v = make().view()",
+        "fn main()\n  v = if true\n    a = [1]\n    a.view()\n  else\n    b = [2]\n    b.view()",
     ] {
         rejected(source, Code::ESCAPE);
     }
     for source in [
-        "a = [3]\nmut v = a.view()",
-        "a = [3]\nv = a.view()\nx = take v",
+        "fn main()\n  a = [3]\n  mut v = a.view()",
+        "fn main()\n  a = [3]\n  v = a.view()\n  x = take v",
         "fn f(mut data: View[Int])\n  ()",
         "fn f(take data: View[Int])\n  ()",
-        "mut a = Buffer(3, 5)\nfn f(mut x: Buffer[Int], v: View[Int])\n  ()\nf(mut a, a.view())",
-        "mut a = Array(3, 5)\nfn f(v: View[Int], mut x: Array[Int])\n  ()\nv = a.view()\nf(v, mut a)",
-        "type T\n  data: Array[Int]\nmut r = T([1])\nv = r.data.view()\nr.data = [9]\ndo print(v.length())",
+        "fn f(mut x: Buffer[Int], v: View[Int])\n  ()\nfn main()\n  mut a = Buffer(3, 5)\n  f(mut a, a.view())",
+        "fn f(v: View[Int], mut x: Array[Int])\n  ()\nfn main()\n  mut a = Array(3, 5)\n  v = a.view()\n  f(v, mut a)",
+        "type T\n  data: Array[Int]\nfn main()\n  uses Console\n\n  mut r = T([1])\n  v = r.data.view()\n  r.data = [9]\n  do print(v.length())",
     ] {
         rejected(source, Code::BORROW);
     }
@@ -309,14 +352,17 @@ fn views_share_the_original_data_through_nested_calls_and_slices() {
   do print(try sub.get(0))
   for x in sub
     do print(x)
-a = [9, 8, 7, 6, 5]
-r = a.view(1..4)
-match r
-  Ok(mid) ->
-    match do show(mid)
-      Ok(_) -> ()
-      Err(_) -> do print(-2)
-  Err(_) -> do print(-1)";
+fn main()
+  uses Console
+
+  a = [9, 8, 7, 6, 5]
+  r = a.view(1..4)
+  match r
+    Ok(mid) ->
+      match do show(mid)
+        Ok(_) -> ()
+        Err(_) -> do print(-2)
+    Err(_) -> do print(-1)";
     assert_eq!(output(source), "2\n7\n7\n6\n");
     assert_eq!(output(&source.replace("1..4", "1..2")), "-2\n");
     assert_eq!(output(&source.replace("1..4", "2..6")), "-1\n");
@@ -338,13 +384,13 @@ fn range_endpoints_and_view_reads_are_checked_in_full_width() {
         ("Int.max..Int.max", "-1\n"),
     ] {
         let src = format!(
-            "a = [7, 8, 9]\nmatch a.view({bounds})\n  Ok(s) -> do print(s.length())\n  Err(_) -> do print(-1)"
+            "fn main()\n  uses Console\n\n  a = [7, 8, 9]\n  match a.view({bounds})\n    Ok(s) -> do print(s.length())\n    Err(_) -> do print(-1)"
         );
         assert_eq!(output(&src), expected, "{bounds}");
     }
     assert_eq!(
         output(
-            "a = []\nv = a.view()\nfor n in v\n  do print(n)\nmatch v.get(0)\n  Ok(n) -> do print(n)\n  Err(_) -> do print(-1)"
+            "fn main()\n  uses Console\n\n  a = []\n  v = a.view()\n  for n in v\n    do print(n)\n  match v.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)"
         ),
         "-1\n"
     );

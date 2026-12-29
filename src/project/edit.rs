@@ -254,7 +254,7 @@ mod tests {
         // Even on filesystems requiring Unicode filenames we can inject the
         // native path at the boundary between planning and serialization.
         let path = std::env::temp_dir().join(format!("panda-edit-json-{}.pnd", std::process::id()));
-        let source = "do   print(1)";
+        let source = "fn main()\n  uses Console\n\n  do   print(1)";
         fs::write(&path, source).unwrap();
         for mode in [EditMode::Format, EditMode::Safe] {
             let error = edit_with(&path, mode, false, |mut edits| {
@@ -278,7 +278,7 @@ fn same_text_replacement_during_edit_planning_is_preserved() {
             let root = dir.path().join("demo");
             super::init(&root, false).unwrap();
             let source = root.join("src/main.pnd");
-            std::fs::write(&source, "do   print(1)").unwrap();
+            std::fs::write(&source, "fn main()\n  uses Console\n\n  do   print(1)").unwrap();
             let input = if package { &root } else { &source };
             let error = edit_with(input, mode, false, |_| {
                 let tmp = root.join("other");
@@ -288,7 +288,10 @@ fn same_text_replacement_during_edit_planning_is_preserved() {
             })
             .unwrap_err();
             assert!(error.rendered.contains("changed"), "{error:?}");
-            assert_eq!(std::fs::read_to_string(&source).unwrap(), "do   print(1)");
+            assert_eq!(
+                std::fs::read_to_string(&source).unwrap(),
+                "fn main()\n  uses Console\n\n  do   print(1)"
+            );
         }
     }
 }

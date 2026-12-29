@@ -1,0 +1,22 @@
+fn has_error?(text: String) -> Bool
+  text.contains?("ERROR")
+
+fn main()
+  uses Console
+
+  match do read_stdin()
+    Ok(text) ->
+      if has_error?(text)
+        do print("发现错误")
+      else
+        do print("正常")
+    Err(_) -> do print("输入错误")
+
+fn test_detects_error() -> Bool
+  has_error?("ERROR")
+
+fn test_accepts_info() -> Bool
+  if has_error?("INFO")
+    false
+  else
+    true

@@ -10,7 +10,8 @@ use crate::{
 use std::fmt::Write;
 
 /// Translate a checked single-file program for compilation by rustc.
-pub fn emit(module: &ir::Module) -> String {
+pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
+    let entry = module.require_entry()?;
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
     writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
@@ -22,10 +23,32 @@ pub fn emit(module: &ir::Module) -> String {
         writeln!(out, ");").unwrap();
     }
     for (id, function) in module.functions.iter().enumerate() {
-        Body::new(module, function).function(Some(id), &mut out);
+        Body::new(module, function).function(id, &mut out);
     }
-    Body::new(module, &module.script).function(None, &mut out);
-    out
+    if module.functions[entry].fails {
+        writeln!(
+            out,
+            "fn main()->std::process::ExitCode {{ match f{entry}() {{"
+        )
+        .unwrap();
+        writeln!(
+            out,
+            "Ok(())=>std::process::ExitCode::SUCCESS, Err(tag)=>{{ let name=match tag {{"
+        )
+        .unwrap();
+        for (tag, name) in &module.entry_errors {
+            writeln!(out, "{tag}=>{name:?},").unwrap();
+        }
+        out.push_str(
+            r#"_=>unreachable!() };
+            eprintln!("main failed: {name}");
+            std::process::ExitCode::FAILURE
+        } } }"#,
+        );
+    } else {
+        writeln!(out, "fn main() {{ f{entry}() }}").unwrap();
+    }
+    Ok(out)
 }
 
 fn rust_type(module: &ir::Module, ty: Type) -> String {
@@ -62,10 +85,10 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn function(&mut self, id: Option<usize>, out: &mut String) {
+    fn function(&mut self, id: usize, out: &mut String) {
         let f = self.f;
         let result = rust_type(self.module, f.result);
-        let value = if let Some(id) = id {
+        let value = {
             let args = (0..f.params.len())
                 .map(|i| format!("mut v{i}:{}", rust_type(self.module, f.locals[i])))
                 .collect::<Vec<_>>()
@@ -88,19 +111,12 @@ impl<'a> Body<'a> {
             }
             writeln!(out, "fn f{id}({args})->{ret} {{").unwrap();
             value
-        } else {
-            writeln!(out, "fn main() {{").unwrap();
-            String::new()
         };
         for (slot, &ty) in f.locals.iter().enumerate().skip(f.params.len()) {
             writeln!(out, "let mut v{slot}:{};", rust_type(self.module, ty)).unwrap();
         }
         let body = self.block(&f.body);
-        if id.is_some() {
-            writeln!(out, "let value:{result} = {body};\n{value}").unwrap();
-        } else {
-            writeln!(out, "{body};").unwrap();
-        }
+        writeln!(out, "let value:{result} = {body};\n{value}").unwrap();
         writeln!(out, "}}").unwrap();
     }
 

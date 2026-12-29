@@ -37,7 +37,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
     let mut enums = vec![];
     let mut records = vec![];
     let mut functions = vec![];
-    let mut script = vec![];
+    let mut entry = None;
     while parser.peek() != Eof {
         if project && parser.eat(Word("use")).is_some() {
             let mut path = vec![parser.path_name()?];
@@ -67,7 +67,18 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
             public.insert(parser.tokens[parser.pos + 1].span.start);
         }
         if parser.eat(Word("fn")).is_some() {
-            functions.push(parser.function(None)?);
+            let f = parser.function(None)?;
+            if f.name.text == "main" {
+                if public.contains(&f.name.span.start)
+                    || !f.params.is_empty()
+                    || f.result != Type::Unit
+                {
+                    return Err(f.name.span.issue(crate::Code::ENTRY,
+                        "expected private 'fn main()' with Unit success and optional fails and uses"));
+                }
+                entry = Some(functions.len());
+            }
+            functions.push(f);
         } else if parser.eat(Word("effects")).is_some() {
             let name = parser.name()?;
             parser.expect(Symbol("="))?;
@@ -109,7 +120,10 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
             }
             parser.expect(Dedent)?;
         } else {
-            script.push(parser.line()?);
+            return Err(parser.current().span.issue(
+                crate::Code::ENTRY,
+                "top-level execution is not allowed, move statements into 'fn main()'",
+            ));
         }
     }
     Ok(Unit {
@@ -120,7 +134,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
             enums,
             records,
             functions,
-            script,
+            entry,
         },
     })
 }

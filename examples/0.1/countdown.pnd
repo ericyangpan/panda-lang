@@ -7,6 +7,9 @@ fn countdown()
     do print(remaining)
     try remaining -= 1
 
-match do countdown()
-  Ok(_) -> ()
-  Err(_) -> do print(-1)
+fn main()
+  uses Console
+
+  match do countdown()
+    Ok(_) -> ()
+    Err(_) -> do print(-1)

@@ -1,14 +1,12 @@
 # Panda 0.5 · First useful programs
 
-**Implementation brief.** Deliver a UTF-8 command-line tool using Panda source, standard input and an explicit entry point. The [explicit entry rule](../language/programs.md#entry-and-scripts) is accepted. I/O names and host reporting details are working defaults. [0.4](projects.md) supports integer printing and top-level scripts. Its checker accepts an ordinary function named `main` without invoking it.
+[Log checker](../../examples/0.5/log_check/src/main.pnd) · [Console tests](../../tests/console.rs) · [Entry tests](../../tests/entry.rs) · [Acceptance matrix](#acceptance-matrix)
 
-## First milestone of the continuous task
-
-Follow the [continuous task through 1.0](../implementation-1.0.md). Complete the [0.5 gate](../roadmap.md#05--text-and-standard-input), including the acceptance matrix and shared checks. Then continue directly to the [0.6 migration](../roadmap.md#06--source-contracts-and-modules) in a separate set of commits.
+Applications and single-file scripts declare `fn main()`. The entry is private, takes no arguments and returns `Unit` on success. Its `fails` and `uses` clauses work like those of any other function. A library can omit the entry. An executable requires exactly one. The application entry lives in `src/main.pnd` in a project. Running a package starts only its own entry. Neither imports nor the test runner invoke an entry.
 
 ## Reference program
 
-Create a locked example package under `examples/0.5/log_check/`. Place this program in `src/main.pnd`. Keep a pure predicate separate so package verification actually exercises the program's logic. A 0.5 fixture can use the existing Boolean test runner until the [0.6 migration](../tooling/testing.md#test-entry-contract).
+The log checker reads standard input to EOF and distinguishes a case-sensitive substring match, an ordinary line and an input failure. Its tests exercise the predicate without console access.
 
 ```panda
 fn has_error?(text: String) -> Bool
@@ -35,22 +33,20 @@ fn test_accepts_info() -> Bool
     true
 ```
 
-The example deliberately uses 0.4 positional calls and explicit Boolean results. Migrate the fixture once with the rest of the repository in 0.6. The input decision belongs in Panda code. Hosts only implement generic I/O.
+## Text and console operations
 
-## Implementation order
-
-1. **Text values.** Lex valid UTF-8 string literals and escapes for quotes, backslashes, LF, CR, tab and NUL. Reject malformed escapes or unterminated literals with original source byte ranges. Support immutable `String` arguments, local values, results, content equality and `print`. Preserve `print(Int)`. Use exact content without implicit normalization. Exercise empty, embedded NUL, Chinese and non-BMP text. Reject `String.length()`. Defer [explicit text views](../language/types.md#collections-and-text) to the collection milestone.
-2. **Entry selection.** Invoke one zero-argument `main` returning `Unit` exactly once for a standalone file or root `src/main.pnd`. Apply normal `uses` checks. Accept declared `fails` and `uses`. Preserve a failure escaping `main` through the host boundary. Reject missing or duplicate executable entries, unsupported signatures and all top-level execution, including in standalone files. Libraries need no entry. Neither imported packages nor the test runner may execute an application entry.
-3. **Input and search.** Read standard input to EOF with `read_stdin() -> String`, `fails InputError` and `uses Console`. Empty input succeeds. Return a typed failure on invalid UTF-8 or a read error. Define pure case-sensitive substring search `contains?`. Check byte ranges, capacity, lifetime and overflow before moving data across each host boundary. Preserve embedded NUL. Specify any input limit and test its boundary.
-4. **Tooling and integration.** Cover the parser, checker, checked IR, direct Wasm emitter, Wasmi runner, independent Node host and native Rust emitter. Keep `check`, `lint`, formatting, source locations, JSON schemas and diagnostics consistent. Update the example index, CLI documentation and runnable tests. Keep `panda verify` read-only on project inputs.
+- `String` is immutable UTF-8. Equality compares exact content. `contains?` is a pure case-sensitive search. The empty needle matches any string. No implicit normalization or counting unit is applied. `String.length()` is unsupported.
+- Double-quoted literals accept `\"`, `\\`, `\n`, `\r`, `\t` and `\0`. A hash inside quotes belongs to the text. Source locations use the original byte offsets, including escape sequences.
+- `do print(value)` accepts `Int` and `String` and writes a final LF. `do read_stdin()` reads up to 16 MiB of input per call. Empty input succeeds. A read error, invalid UTF-8 or exceeding the limit returns `InputError`. The limit applies to bytes, including any BOM. The reader may consume one extra byte to detect overflow. Both operations require `uses Console`.
+- Wasm imports only operations used by the checked functions. `panda.print(i64)` handles integers. `panda.print_text(i32, i32)` receives a byte address and length in exported memory. `panda.stdin_size() -> i32` stages the validated bytes and returns their length or −1 on failure. The program allocates space and calls `panda.stdin_copy(i32, i32)` once with the matching length. The host checks the destination range. No pointers survive the call.
+- String literals use static storage. Dynamic strings share the reference-counted allocator with collections. The allocator counts full eight-byte words while the string records its exact byte length. The native backend uses static literals and shared immutable text.
+- Wasm exports `_start` with no parameters. Infallible entries have no result. A fallible entry returns an `i32` tag, with zero for success. The `panda.failures` custom section maps declared error tags to names. A declared failure yields nonzero exit status and `main failed: <name>` on stderr. Previously emitted stdout is preserved. The host reports traps separately.
 
 ## Entry migration
 
-- Update the 0.4 root `src/main.pnd` template, all runnable examples and embedded programs in tests, docs and tools in the same milestone. Keep their behavior, call labels and Boolean test signatures until the subsequent syntax migration. Do not add a permanent implicit entry or a compatibility flag.
-- Compile a standalone file and a package that each print one line from `main`. With the same sources, test discovery and execution must produce no application output. Verify that an imported package with an entry never starts. Keep library checking and tests usable without `main`.
-- Compare a handled input failure with a failure propagated under `fails InputError`. Exercise both across hosts. For the latter expect nonzero CLI status, no success output and an identifiable declared failure distinct from a trap. Removing `fails` must give a propagation diagnostic before execution.
+Move all top-level execution into `fn main()`. Declare required effects and any failures that may escape. Missing and invalid entries use `E0205`. Testing, checking and documenting a library remain available without an entry. The [0.6 migration](../roadmap.md#06--source-contracts-and-modules) changes the module boundary and test syntax.
 
-Use this separate 0.5 entry fixture for the escaping case. A valid UTF-8 input without a trailing newline must echo with one final LF. For the byte `ff` the read must fail before `print` runs.
+The following entry propagates read failures. A valid UTF-8 input without a trailing newline echoes with one final LF. For the byte `ff` the read fails before `print` runs.
 
 ```panda
 fn main()
@@ -80,7 +76,7 @@ Negative fixtures must cover missing `do`, missing `uses Console`, an undeclared
 
 ## Reproduction
 
-Run the [shared release checks](../roadmap.md#shared-release-checks) first. Then run the following from the repository root with the newly built CLI on PATH. These are **target commands** for the new example. Use the platform's executable suffix as needed.
+Run the [shared release checks](../roadmap.md#shared-release-checks) first. Then run the following from the repository root with the newly built CLI on PATH. Use the platform's executable suffix as needed.
 
 ```sh
 panda verify examples/0.5/log_check --json
@@ -91,4 +87,4 @@ printf '前缀 ERROR 后缀\n' | node tools/run-wasm.mjs target/log_check.wasm
 printf '前缀 ERROR 后缀\n' | ./target/log_check
 ```
 
-Automate the full matrix, including raw invalid bytes. Run a fresh `panda init` project through `verify`, `run --locked` and both builds. The completion report identifies the tested revision, working examples, commands, results by host, remaining failures and limitations. Proceed to [0.6](../roadmap.md#06--source-contracts-and-modules) after the 0.5 gate passes.
+Run `cargo test --locked --test console --test entry --test text` for the cross-host matrix, including invalid bytes, the size boundary, injected read failure and failure atomicity.

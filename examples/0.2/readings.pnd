@@ -20,6 +20,9 @@ fn report(reading: Result[Int, ReadingError | Overflow])
         NegativeReading -> do print(-1)
         Overflow -> do print(-2)
 
-for raw in [41, -5, Int.max, 0]
-  reading = calibrate(raw)
-  do report(reading)
+fn main()
+  uses Console
+
+  for raw in [41, -5, Int.max, 0]
+    reading = calibrate(raw)
+    do report(reading)

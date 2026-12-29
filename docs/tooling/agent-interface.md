@@ -1,6 +1,6 @@
 # Tooling and agent interface
 
-Panda 0.4 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs retain the [0.1 Wasm interface](../compiler/wasm-mvp.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` to list commands and `panda help <command>` for options.
+Panda 0.5 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs use the [0.5 host interface](../compiler/first-programs.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` to list commands and `panda help <command>` for options.
 
 See the [CLI reference](cli.md) for [package management](cli.md#initialization-and-packages), [symbol queries and comparisons](cli.md#symbol-and-project-analysis) and [shared options](cli.md#shared-options). Run [`panda verify --json`](verification.md#aggregate-verification) for a single locked check, lint and test report.
 
@@ -39,41 +39,58 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 
 Each diagnostic has one registered pair of `code` and `kind`. For example, `E0301` always means `type_mismatch` and `E0903` always means `unused_import`. The [diagnostic schema](../../schemas/v1/diagnostic.schema.json) rejects unknown codes, unknown kinds and mismatched pairs. The compiler exposes the same catalog through `Code::ALL`. Tools can branch on either identifier independently of the wording of `message`.
 
-For `print(7)` on the first line of `sample.pnd`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
+Save this example as `sample.pnd`. The entry declares Console access. The call needs a `do` marker.
+
+```panda
+fn main()
+  uses Console
+
+  print(7)
+```
+
+Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
 
 ```json
 {
-  "version": 1,
-  "ok": false,
   "diagnostics": [
     {
       "code": "E0502",
-      "severity": "error",
+      "enclosingFunction": {
+        "location": {
+          "endByte": 7,
+          "file": "sample.pnd",
+          "startByte": 3
+        },
+        "name": "main"
+      },
       "kind": "missing_effect_marker",
       "message": "call to 'print' requires do",
       "primary": {
+        "endByte": 33,
         "file": "sample.pnd",
-        "startByte": 0,
-        "endByte": 5
+        "startByte": 28
       },
       "requiredEffects": [
         "Console"
       ],
+      "severity": "error",
       "suggestions": [
         {
           "applicability": "review",
           "edits": [
             {
+              "endByte": 28,
               "file": "sample.pnd",
-              "startByte": 0,
-              "endByte": 0,
+              "startByte": 28,
               "text": "do "
             }
           ]
         }
       ]
     }
-  ]
+  ],
+  "ok": false,
+  "version": 1
 }
 ```
 
@@ -84,6 +101,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | Diagnostic | Context |
 | --- | --- |
 | `E0203`, `E0204` | A private declaration or invalid import |
+| `E0205` · `invalid_entry` | Missing or invalid `main` or executable statements outside functions |
 | `E0301`, `E0302` | Expected and actual types or arity, with parameter origins when available |
 | `E0304` | Missing cases for an incomplete variant match |
 | `E0401` | Write site, binding and parameter, plus a review-only `mut` insertion for an already writable local |
@@ -110,7 +128,7 @@ Input validation rejects non-ASCII package names, module names and source filena
 | Input or lockfile error | 1 | Input diagnostic on standard error |
 | Invalid command usage | 2 | Usage error on standard error |
 
-With `--json`, read `ok` from the report on standard output. It is true only for a complete, clean run. A blocked report adds `status` and `prerequisite` to the usual diagnostic envelope. For a file containing `do print(unknown)` with a final newline, the report is
+With `--json`, read `ok` from the report on standard output. It is true only for a complete, clean run. A blocked report adds `status` and `prerequisite` to the usual diagnostic envelope. For an entry whose body declares `uses Console` and calls `do print(unknown)` with canonical formatting, lint returns the following report.
 
 ```json
 {
@@ -151,26 +169,26 @@ panda inspect normalize --memory
 panda run --locked --profile memory
 ```
 
-A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Package and module components require exact ASCII spelling in both complete names and suffixes. Compare type, function and member names in NFC. Ambiguous queries list the alternatives. The script has the name `report.main.<script>`. Quote it in a shell.
+A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Package and module components require exact ASCII spelling in both complete names and suffixes. Compare type, function and member names in NFC. Ambiguous queries list the alternatives. The application entry is `report.main.main`.
 
 Every `inspect --json` report identifies the selected `view`, including errors. A successful query includes `symbol` and the fields below. Empty result lists are arrays. A failed query has diagnostics and omits the symbol and analysis fields.
 
 | Option | `view` | Fields on success |
 | --- | --- | --- |
-| Default | `declaration` | `bodyRequirements` for a checked function, method or script |
+| Default | `declaration` | `bodyRequirements` for a checked function or method |
 | `--refs` | `refs` | `references` |
 | `--callers` | `callers` | `references` containing only calls and constructors |
 | `--impact` | `impact` | `affected` with a depth for each witness |
-| `--memory` | `memory` | `memory` and `bodyRequirements` for a checked function, method or script |
+| `--memory` | `memory` | `memory` and `bodyRequirements` for a checked function or method |
 
 In a checked result, `symbol.contract.effects` for a function, method or effect alias is an array. An empty array means no effects. Only a partial result (`checked: false`) can use `null` for unresolved effects. Partial results omit `bodyRequirements`. Memory inspection requires a successful check.
 
 - `inspect` returns a declaration, source location, access modes, success type, failure set and expanded effects as applicable. A checked function's `bodyRequirements` lists its required capabilities and the calls that impose them.
 - `--refs` includes imports, type mentions, variant uses, effect references, constructors and calls to the queried symbol.
 - `--callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.
-- `--impact` follows references backwards. Imports appear in `--refs` and are excluded from both `affected` and diagnostic `reviewImpact`. Actual uses of imported symbols still count. Each affected declaration or script has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
+- `--impact` follows references backwards. Imports appear in `--refs` and are excluded from both `affected` and diagnostic `reviewImpact`. Actual uses of imported symbols still count. Each affected declaration has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
 
-In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main.<script>`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
+In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main.main`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
 
 ## Contract differences
 
@@ -184,7 +202,7 @@ panda diff examples/0.4/report --project "$work/current/report" --effects
 panda diff examples/0.4/report --project "$work/current/report" --json
 ```
 
-Both commands report the added `Network` permission on the public alias and on `show`, even though its declaration and call sites are unchanged. The script still permits only `Console`. A check therefore reports `E0501`.
+Both commands report the added `Network` permission on the public alias and on `show`, even though its declaration and call sites are unchanged. The entry still permits only `Console`. A check therefore reports `E0501`.
 
 `panda diff <baseline>` compares public function and method parameters, access modes, return types, failure sets, expanded effects, public records and enum variants across the graph. `--effects` filters for changes in expanded capabilities. Equivalent effect sets compare equal regardless of declaration order. Private definitions can affect public contracts through expansion. The JSON `changes` array includes before and after contracts, capability deltas, affected names and witness sites from both revisions.
 
@@ -206,4 +224,4 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 The [report sample](../../examples/0.4/report/src/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
-Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.4 command set.
+Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.5 command set.

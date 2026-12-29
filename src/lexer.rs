@@ -98,7 +98,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
             end: base + indent,
         };
         if indent > *levels.last().unwrap() {
-            if levels.len() > 64 {
+            if levels.len() > 65 {
                 return Err(margin.error("block nesting limit exceeded"));
             }
             levels.push(indent);

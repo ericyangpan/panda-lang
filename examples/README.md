@@ -72,3 +72,7 @@ panda inspect Output --impact --project examples/0.4/report
 ```
 
 The two packages have independent [manifests and locks](../docs/compiler/projects.md). See the [agent guide](../docs/tooling/agent-interface.md) for an example comparing a permission change against a separate copy.
+
+## 0.5 programs
+
+The [log checker](0.5/log_check/src/main.pnd) reads UTF-8 input and prints one line. Run `printf '前缀 ERROR 后缀\n' | panda run examples/0.5/log_check --locked` to see `发现错误`. Ordinary input produces `正常`. Invalid input produces `输入错误`. The [acceptance matrix](../docs/compiler/first-programs.md#acceptance-matrix) covers the embedded runner, independent Node host and native binary.

@@ -56,7 +56,14 @@ fn project_edits_preserve_source_mapping_and_never_execute() {
                 }
                 match p.index(true, false) {
                     Ok(index) => {
-                        assert_eq!(index.problem.is_none(), result.is_ok());
+                        if matches!(&result, Err(e) if e.diagnostic["code"] == Code::ENTRY.0)
+                            && index.problem.is_none()
+                        {
+                            // A library can be indexed but cannot be executed.
+                            assert!(p.check(true).unwrap().entry.is_none());
+                        } else {
+                            assert_eq!(index.problem.is_none(), result.is_ok());
+                        }
                         if let Some(error) = &index.problem {
                             valid_problem(&p, error);
                         }
@@ -90,9 +97,12 @@ fn project_nesting_stays_within_the_same_parser_limits_as_a_file() {
         format!("{}1{}", "f(".repeat(63), ")".repeat(63)),
     ] {
         let nested = (0..64)
-            .map(|i| format!("{}if true\n", " ".repeat(i)))
+            .map(|i| format!("{}if true\n", " ".repeat(i + 1)))
             .collect::<String>();
-        p.sources[i].text = format!("fn f(n: Int) -> Int\n  n\n{nested}{}{tail}", " ".repeat(64));
+        p.sources[i].text = format!(
+            "fn f(n: Int) -> Int\n  n\nfn main()\n{nested}{}{tail}",
+            " ".repeat(65)
+        );
         p.rebase();
         let _ = p.index(true, true);
         if let Err(e) = p.compile(false, true) {

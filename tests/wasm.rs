@@ -14,9 +14,12 @@ fn square_and_overflow() {
   fails Overflow
   try (x * x)
 
-match square(12)
-  Ok(value) -> do print(value)
-  Err(_) -> do print(-1)";
+fn main()
+  uses Console
+
+  match square(12)
+    Ok(value) -> do print(value)
+    Err(_) -> do print(-1)";
     assert_eq!(run(source), "144\n");
     assert_eq!(
         run(&source.replace("12", "3037000499")),
@@ -28,7 +31,7 @@ match square(12)
 #[test]
 fn checked_results_match_rust_on_signed_edges() {
     use std::fmt::Write;
-    let mut program = String::new();
+    let mut program = String::from("fn main()\n  uses Console\n\n");
     let mut expected = String::new();
     let values = [
         i64::MIN,
@@ -56,11 +59,11 @@ fn checked_results_match_rust_on_signed_edges() {
             ] {
                 writeln!(
                     program,
-                    "match {a} {op} {b}
-  Ok(n) ->
-    do print(0)
-    do print(n)
-  Err(_) -> do print(1)"
+                    "  match {a} {op} {b}
+    Ok(n) ->
+      do print(0)
+      do print(n)
+    Err(_) -> do print(1)"
                 )
                 .unwrap();
                 match result {
@@ -75,17 +78,20 @@ fn checked_results_match_rust_on_signed_edges() {
 
 #[test]
 fn signed_literals_negation_and_comparisons() {
-    let source = "do print(Int.min)
-do print(9223372036854775807)
-do print(9007199254740993)
-if (Int.min < 0) == (Int.max > 0)
-  do print(42)
-match -Int.min
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-1)
-match -Int.max
-  Ok(n) -> do print(n)
-  Err(_) -> do print(-1)";
+    let source = "fn main()
+  uses Console
+
+  do print(Int.min)
+  do print(9223372036854775807)
+  do print(9007199254740993)
+  if (Int.min < 0) == (Int.max > 0)
+    do print(42)
+  match -Int.min
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)
+  match -Int.max
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)";
     assert_eq!(
         run(source),
         "-9223372036854775808\n9223372036854775807\n9007199254740993\n42\n-1\n-9223372036854775807\n"
@@ -106,15 +112,18 @@ fn positive(x: Int) -> Bool
   uses Console
   n = try total(do trace(1), try (x + 1), do trace(3))
   n > 0
-match do positive(Int.max)
-  Ok(_) -> do print(77)
-  Err(_) -> do print(-1)
-match do positive(2)
-  Ok(yes) ->
-    if yes
-      do print(4)
-  Err(_) -> do print(-2)
-do print(5)";
+fn main()
+  uses Console
+
+  match do positive(Int.max)
+    Ok(_) -> do print(77)
+    Err(_) -> do print(-1)
+  match do positive(2)
+    Ok(yes) ->
+      if yes
+        do print(4)
+    Err(_) -> do print(-2)
+  do print(5)";
     assert_eq!(run(source), "1\n-1\n1\n3\n4\n5\n");
 }
 
@@ -123,29 +132,35 @@ fn intermediate_overflow_is_observable_even_if_final_integer_fits() {
     let source = "fn identity(x: Int) -> Int
   fails Overflow
   try (try (x + 1) - 1)
-match identity(Int.max)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(8)";
+fn main()
+  uses Console
+
+  match identity(Int.max)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(8)";
     assert_eq!(run(source), "8\n");
 }
 
 #[test]
 fn values_from_match_if_and_loop_locals() {
-    let source = "mut n = 2
-while n > 0
-  x = match n * 10
-    Err(_) -> -1
-    Ok(value) -> value
-  y = if n == 1
-    10
-  else
-    x
-  do print(y)
-  n = match n - 1
-    Ok(value) -> value
-    Err(_) -> 0
-  99
-do print(n)";
+    let source = "fn main()
+  uses Console
+
+  mut n = 2
+  while n > 0
+    x = match n * 10
+      Err(_) -> -1
+      Ok(value) -> value
+    y = if n == 1
+      10
+    else
+      x
+    do print(y)
+    n = match n - 1
+      Ok(value) -> value
+      Err(_) -> 0
+    99
+  do print(n)";
     assert_eq!(run(source), "20\n10\n0\n");
 }
 
@@ -170,15 +185,18 @@ fn process(x: Int) -> Int
   state = try do update(x)
   choose(state, true, do print(4), 8)
 
-match do process(Int.min)
-  Ok(_) -> do print(66)
-  Err(_) -> do print(7)
-match do process(4)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(77)
-match do update(Int.min)
-  Err(_) -> do print(9)
-  Ok(_) -> ()";
+fn main()
+  uses Console
+
+  match do process(Int.min)
+    Ok(_) -> do print(66)
+    Err(_) -> do print(7)
+  match do process(4)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(77)
+  match do update(Int.min)
+    Err(_) -> do print(9)
+    Ok(_) -> ()";
     assert_eq!(run(source), "7\n3\n4\n8\n9\n");
 }
 
@@ -198,15 +216,18 @@ fn g(b: Bool) -> Int
   else
     fail Overflow
 
-match f(true)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(1)
-match g(false)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(2)
-match g(true)
-  Ok(n) -> do print(n)
-  Err(_) -> do print(4)";
+fn main()
+  uses Console
+
+  match f(true)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(1)
+  match g(false)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(2)
+  match g(true)
+    Ok(n) -> do print(n)
+    Err(_) -> do print(4)";
     assert_eq!(run(source), "1\n2\n3\n");
 }
 
@@ -215,16 +236,23 @@ fn host_handles_invalid_modules_and_output_errors() {
     let mut output = vec![];
     assert!(execute(b"not wasm", &mut output).is_err());
     assert!(output.is_empty());
-    let bytes = compile("do print(1)").unwrap();
+    let bytes = compile("fn main()\n  uses Console\n\n  do print(1)").unwrap();
     let err = execute(&bytes, &mut [0u8; 0][..]).unwrap_err();
     assert!(err.to_string().contains("console output"));
 }
 
 #[test]
-fn compilation_is_deterministic_and_empty_scripts_run() {
-    assert_eq!(run(""), "");
-    let source = "fn 双倍(x: Int) -> Int\n  fails Overflow\n  try (x + x)
-match 双倍(1)\n  Ok(n) -> do print(n)\n  Err(_) -> ()";
+fn compilation_is_deterministic_and_unit_entries_run() {
+    assert_eq!(run("fn main()\n  ()"), "");
+    let source = "fn 双倍(x: Int) -> Int
+  fails Overflow
+  try (x + x)
+fn main()
+  uses Console
+
+  match 双倍(1)
+    Ok(n) -> do print(n)
+    Err(_) -> ()";
     assert_eq!(compile(source).unwrap(), compile(source).unwrap());
     assert_eq!(run(source), "2\n");
 }

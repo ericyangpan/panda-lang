@@ -318,22 +318,21 @@ fn lower_inner(
             Err(e) => return Err(e),
         }
     }
-    // Script permissions never flow into a named function.
-    let entry = Checker::new(
-        &types,
-        &signatures,
-        &[],
-        effects::console(),
-        redundant,
-        sites.map(|s| (module.functions.len(), s)),
-    );
-    let script = entry.script(&module.script);
     if let Some(e) = first_error {
         return Err(e);
     }
-    let mut script = script?;
+    let mut entry_errors = BTreeMap::new();
+    if let Some(entry) = module.entry
+        && let Some(set) = signatures[&key(&module.functions[entry])].failures
+    {
+        for &id in &types.error_sets[set] {
+            for (name, tag) in &types.enums[id].variants {
+                entry_errors.insert(*tag, name.clone());
+            }
+        }
+    }
     let mut hosts = std::collections::BTreeSet::new();
-    for f in functions.iter_mut().chain([&mut script]) {
+    for f in &mut functions {
         for e in &mut f.body {
             e.visit_mut(&mut |expr| {
                 if let Kind::Call {
@@ -353,7 +352,8 @@ fn lower_inner(
         outcomes: types.outcomes,
         error_sets: types.error_sets,
         functions,
-        script,
+        entry: module.entry,
+        entry_errors,
     })
 }
 
@@ -493,24 +493,6 @@ impl<'a> Checker<'a> {
             drops: vec![],
             result,
             fails: !self.fails.is_empty(),
-            body,
-        })
-    }
-
-    fn script(mut self, source: &ast::Block) -> Result<ir::Function> {
-        let body = self.block(source)?;
-        if let Some(last) = source.last() {
-            self.require_handled(tail(&body), last.span)?;
-        }
-        self.finish()?;
-        Ok(ir::Function {
-            locals: self.locals,
-            view_sources: self.view_sources,
-            params: vec![],
-            mutable_params: vec![],
-            drops: vec![],
-            result: Unit,
-            fails: false,
             body,
         })
     }

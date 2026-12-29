@@ -25,6 +25,7 @@ diagnostic_codes! {
     DUPLICATE => ("E0202", "duplicate_name"),
     PRIVATE => ("E0203", "private_declaration"),
     IMPORT => ("E0204", "invalid_import"),
+    ENTRY => ("E0205", "invalid_entry"),
     TYPE => ("E0301", "type_mismatch"),
     ARITY => ("E0302", "argument_count"),
     CONTROL => ("E0303", "invalid_control_flow"),
