@@ -108,3 +108,60 @@ fn allocations_and_host_calls_cannot_be_introduced_by_a_pass() {
     std::mem::swap(&mut p[0].body, &mut m[0].body);
     reject(&module, "effect");
 }
+
+#[test]
+fn snapshots_are_readable_versioned_and_checked_against_a_trusted_module() {
+    use panda_lang::pil;
+    let program = "fn main()\n  uses Console\n\n  let msg = \"🐼\"\n  do print(msg)\n  do print(-1.25d)\n  do print(7)\n";
+    let module = check(program).unwrap();
+    let text = pil::dump(&module).unwrap();
+    assert_eq!(pil::dump(&check(program).unwrap()).unwrap(), text);
+    let snapshot = pil::parse(&text).unwrap();
+    assert_eq!(snapshot.version(), 1);
+    assert_eq!(snapshot.entry(), Some(0));
+    let body = snapshot.function(0).unwrap();
+    assert!(
+        body.contains("🐼")
+            && body.contains("PrintDecimal")
+            && body.contains("Move")
+            && body.contains("Console")
+    );
+    assert!(snapshot.function(1).is_none());
+    snapshot.verify_against(&module).unwrap();
+
+    assert!(pil::parse(&text.replacen("\"version\": 1", "\"version\": 2", 1)).is_err());
+    assert!(pil::parse(&text[..text.len() - 3]).is_err());
+    assert!(pil::parse(r#"{"version":1,"module":{}}"#).is_err());
+    let altered = text.replace("PrintInt", "PrintFloat");
+    assert!(
+        pil::parse(&altered)
+            .unwrap()
+            .verify_against(&module)
+            .is_err()
+    );
+    assert!(
+        snapshot
+            .verify_against(&check(&program.replace("7", "8")).unwrap())
+            .is_err()
+    );
+}
+
+#[test]
+fn proof_snapshots_preserve_deep_control_flow_on_small_stacks() {
+    let source = format!(
+        "fn id(_ n: Int) -> Int => n\nfn main()\n  discard {}1{}\n",
+        "id(".repeat(63),
+        ")".repeat(63)
+    );
+    std::thread::Builder::new()
+        .stack_size(1024 * 1024)
+        .spawn(move || {
+            let module = check(&source).unwrap();
+            let text = panda_lang::pil::dump(&module).unwrap();
+            let snapshot = panda_lang::pil::parse(&text).unwrap();
+            snapshot.verify_against(&module).unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

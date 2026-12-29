@@ -20,7 +20,7 @@ pub mod native;
 mod numbers;
 mod ownership;
 mod parser;
-mod pil;
+pub mod pil;
 pub mod project;
 mod records;
 mod sets;

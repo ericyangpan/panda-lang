@@ -115,6 +115,11 @@ impl Expr {
     }
 }
 
+// Keep 128-bit coefficient and exponent bits exact in JSON readers.
+fn decimal_bits<S: serde::Serializer>(bits: &u128, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&format!("0x{bits:032x}"))
+}
+
 /// Primitive runtime imports in deterministic ABI order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Host {
@@ -214,7 +219,7 @@ pub enum Kind {
     Sequence(Block),
     Int(i64),
     Float(u64),
-    Decimal(u128),
+    Decimal(#[serde(serialize_with = "decimal_bits")] u128),
     Text(String),
     Bool(bool),
     Array(Vec<i64>),

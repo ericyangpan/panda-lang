@@ -2,6 +2,7 @@
 //! independently of source name lookup and backend instruction selection.
 mod body;
 mod calls;
+mod snapshot;
 use crate::{
     Code, Diagnostic, Span,
     ast::{Access, Op},
@@ -12,6 +13,7 @@ use crate::{
     },
 };
 use serde_json::json;
+pub use snapshot::{Snapshot, dump, parse, validate};
 use std::collections::{BTreeMap, BTreeSet};
 
 // The shared JSON runtime is also compiled into standalone native

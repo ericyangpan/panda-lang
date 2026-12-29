@@ -1,6 +1,6 @@
 # Panda Intermediate Language
 
-**Accepted direction.** PIL is a typed compiler intermediate language with independent semantics, a readable deterministic form and a verifier. Compiler tests and migration tools can construct, parse and check versioned PIL. Applications use `.pnd` source and [module interfaces](module-interfaces.md). A PIL dump has no public source or ABI compatibility promise. Instruction spelling, file extension and CLI options remain open.
+PIL is a typed compiler intermediate language with independent semantics, a readable deterministic form and a verifier. Compiler tests and migration tools can construct, parse and check versioned PIL. Applications use `.pnd` source and [module interfaces](module-interfaces.md). A PIL dump has no public source or ABI compatibility promise. Instruction spelling, file extension and CLI options remain open.
 
 ## Compiler boundary
 
@@ -18,6 +18,12 @@
 The [verifier](../../src/pil.rs) runs after lowering, after ownership and before each backend. It validates field paths and access, calls and write-backs, branch coverage, numeric interval witnesses, effect and error bounds, public allocation guarantees and host imports. After ownership it also reconstructs the control-flow graph, checks [dominance of initializers](../../src/ownership/definitions.rs), repeats move, view and failure checks, and matches cleanup against owned storage. `E0703` reports the failed pass. Source-level errors keep their own codes.
 
 [Corruption tests](../../tests/pil.rs) exercise deliberately invalid transformations. A verifier can accept a well-typed subtraction accidentally substituted for addition. Compare expected results, errors, mutations and effects across backends and optimization settings. During [self-hosting](bootstrap.md), compare normalized dumps only at equivalent stages with the same representation version. Retain the independent corpus and deterministic rebuild checks.
+
+## Compiler snapshots
+
+The experimental Rust API in [`panda_lang::pil`](../../src/pil/snapshot.rs) exposes version 1 JSON snapshots. `dump` verifies a checked module and emits UTF-8 with deterministic field and index order. A function index resolves to its contract, locals, owned storage, borrowed views and typed body. Decimal bits use 32 hexadecimal digits. Stack selection, pointer addresses and host file paths are absent.
+
+`parse` reads the version and builds a borrowed index over the snapshot. `function(i)` returns the original JSON for one function. `verify_against` repeats validation of a trusted reference module and requires its complete canonical bytes, including the final newline. This catches a change from addition to subtraction even if both programs type-check. No executable code, native binding or grant can be loaded from a snapshot. Use the separate [portable library format](module-interfaces.md#portable-libraries) to link checked package implementations.
 
 ## Execution contexts
 
