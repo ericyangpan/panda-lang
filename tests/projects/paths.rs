@@ -335,6 +335,26 @@ fn installation_revalidates_changed_or_new_destinations() {
             .unwrap()
             .file_name()
             .to_string_lossy()
-            .starts_with(".panda-output-")
+            .starts_with(".panda-stage-")
     }));
+}
+
+#[test]
+fn in_place_edits_are_detected_even_at_the_same_length_and_timestamp() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    let project = Project::open(&app, Lock::Locked).unwrap();
+    let dest = app.join("report");
+    fs::write(&dest, b"one").unwrap();
+    let stamp = dest.metadata().unwrap().modified().unwrap();
+    let result = project.output(&dest).unwrap().write_with(|stage| {
+        fs::write(stage, b"generated")?;
+        fs::write(&dest, b"two")?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&dest)?
+            .set_modified(stamp)
+    });
+    assert!(result.unwrap_err().rendered.contains("changed"));
+    assert_eq!(fs::read(&dest).unwrap(), b"two");
 }

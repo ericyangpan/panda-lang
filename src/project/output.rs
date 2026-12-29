@@ -1,13 +1,12 @@
 //! One installation path for all artifacts. Validate before staging, then
 //! recheck the spelling and file identity after the producer finishes.
+use super::install::{Mode, Snapshot, Staging, identity};
 use super::{Problem, Project, Result, names, paths};
 use same_file::Handle;
 use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    process,
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 pub fn build_directory(root: &Path) -> Result<PathBuf> {
@@ -22,14 +21,10 @@ pub fn build_directory(root: &Path) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn identity(path: &Path) -> Result<Handle> {
-    Handle::from_path(path).map_err(|e| Problem::input(path, e))
-}
-
 #[derive(PartialEq, Eq)]
 struct Destination {
     directory: Handle,
-    file: Option<Handle>,
+    file: Option<Snapshot>,
 }
 
 impl Destination {
@@ -63,7 +58,7 @@ impl Destination {
             ));
         }
         let file = match paths::entry(output)? {
-            Some(ty) if ty.is_file() => Some(identity(output)?),
+            Some(ty) if ty.is_file() => Some(Snapshot::read(output)?),
             Some(_) => return Err(Problem::input(output, "output must be a regular file")),
             None => None,
         };
@@ -92,7 +87,7 @@ impl Output {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                     Err(e) => return Err(Problem::input(&input, e)),
                 }
-                if &identity(&input)? == dest {
+                if identity(&input)? == dest.file {
                     return Err(Problem::input(
                         path,
                         format!("output must be distinct from '{}'", input.display()),
@@ -131,47 +126,30 @@ impl Output {
     }
 
     pub fn write_with(self, produce: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let fail = |e| Problem::input(&self.path, e);
-        let parent = paths::directory(self.path.parent().unwrap())
-            .canonicalize()
-            .map_err(fail)?;
-        if identity(&parent)? != self.original.directory {
+        let parent = paths::directory(self.path.parent().unwrap());
+        if identity(parent)? != self.original.directory {
             return Err(Problem::input(
                 &self.path,
                 "output directory changed during generation",
             ));
         }
-        let dir = parent.join(format!(
-            ".panda-output-{}-{}",
-            process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&dir).map_err(fail)?;
-        let staged_dir = identity(&dir)?;
-        let result = (|| {
-            let stage = dir.join(format!("program{}", std::env::consts::EXE_SUFFIX));
-            produce(&stage).map_err(fail)?;
-            if identity(&dir)? != staged_dir
-                || !stage.symlink_metadata().map_err(fail)?.is_file()
-                || Destination::inspect(&self.path)? != self.original
-            {
-                return Err(Problem::input(
-                    &self.path,
-                    "output changed during generation",
-                ));
-            }
-            if self.original.file.is_some() {
-                fs::rename(stage, &self.path).map_err(fail)
-            } else {
-                // An entry created since validation must never be replaced.
-                fs::hard_link(stage, &self.path).map_err(fail)
-            }
-        })();
-        if identity(&dir).is_ok_and(|current| current == staged_dir) {
-            let _ = fs::remove_dir_all(dir);
+        let staging = Staging::new(parent)?;
+        let stage = staging
+            .path()
+            .join(format!("program{}", std::env::consts::EXE_SUFFIX));
+        produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
+        if Destination::inspect(&self.path)? != self.original {
+            return Err(Problem::input(
+                &self.path,
+                "output changed during generation",
+            ));
         }
-        result
+        let mode = if self.original.file.is_some() {
+            Mode::Replace
+        } else {
+            Mode::Create
+        };
+        staging.publish(&stage, &self.path, mode)
     }
 }
 

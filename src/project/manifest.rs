@@ -454,7 +454,12 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     super::paths::check_parents(root)?;
     super::paths::entry(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
-    scaffold(root, &package, app, library)
+    let result = scaffold(root, &package, app, library);
+    if result.is_err() {
+        // Only remove the directory created here, and only if still empty.
+        let _ = fs::remove_dir(root);
+    }
+    result
 }
 
 /// Create a directory or adopt an existing source tree.

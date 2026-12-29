@@ -127,3 +127,34 @@ fn revisions_are_checked_before_a_batch_is_installed() {
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn batch_name_checks_scan_each_parent_twice_regardless_of_file_count() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut files = vec![];
+    for dir in ["a", "b"] {
+        let root = temp.path().join(dir);
+        std::fs::create_dir(&root).unwrap();
+        for n in 0..64 {
+            let path = root.join(format!("source_{n}.pnd"));
+            std::fs::write(&path, "old").unwrap();
+            files.push(path);
+        }
+    }
+    let changes = files
+        .iter()
+        .map(|path| files::Change {
+            path,
+            original: Some("old"),
+            text: "new",
+        })
+        .collect::<Vec<_>>();
+    paths::SCANS.set(0);
+    files::apply(&changes).unwrap();
+    assert_eq!(paths::SCANS.get(), 4);
+    assert!(
+        files
+            .iter()
+            .all(|path| std::fs::read(path).unwrap() == b"new")
+    );
+}

@@ -34,7 +34,9 @@ The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` requ
 
 Every named directory component and existing filename must match its spelling on disk. For example, `doc -o TARGET/demo.wasm` fails when the directory is `target`. A sibling differing only in case or Unicode normalization blocks creation on every host. After changing an application name from `Demo` to `demo`, move the old `target/Demo.wasm` aside or select a different file with `-o`. An exact match permits replacement.
 
-Panda generates output in a temporary directory beside the destination and rechecks the destination before installation. Replacing an existing file uses a rename. Installing a new file uses a hard link and requires filesystem support for hard links. A rejected destination leaves the lockfile unchanged.
+Panda stages output beside the destination. Before replacement it rechecks the directory and file identities, length, modification time when available, and content digest. A detected change cancels replacement. These checks do not lock out concurrent writers. Generated outputs and project edits use the same installation rules.
+
+New files use a no-replace move or a hard link when supported. On filesystems such as exFAT, Panda can instead create the file exclusively and copy the staged data. Readers can see a partial file during that copy. A failed copy triggers best-effort cleanup. Existing files are replaced by rename after validation. The initial output checks run before refreshing the lockfile.
 
 Without `-o`, `build` puts artifacts in a real `target/` directory beside a standalone source or under the project root. For example, `panda build scripts/demo.pnd` writes `scripts/target/demo.wasm`. A native build writes `scripts/target/demo` with the host executable suffix. An explicit `-o` is relative to the working directory unless absolute.
 
