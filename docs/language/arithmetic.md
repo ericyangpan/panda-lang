@@ -49,19 +49,26 @@ For nonzero `b`, `a // b` rounds the mathematical quotient toward negative infin
 
 These operators are outside the 0.4 implementation. See the [testing proposal](../tooling/testing.md) for boundary cases and a property that distinguishes floor division from truncation.
 
-## Division failures and exact division · Draft
+## Exact division · Accepted design
 
-The following candidates assume signed 64-bit integers and binary64 floats. Check zero divisors, quotient overflow where a quotient is requested, and exactness in that order. Compute `Int.min % -1` directly as zero.
+**Exact by default. Approximate by choice.** For two `Int` operands, `/` has success type `Int`. A nonzero remainder gives a recoverable failure. The operation never silently discards a remainder or promotes the operands to `Float` or `Decimal`. Select `//` for the floor quotient. A later use of the result cannot change the operation selected.
+
+When either operand is `Decimal` and the other is `Decimal` or `Int`, use decimal arithmetic. Division succeeds only when the exact quotient fits the [decimal value domain](types.md#decimals). Explicit rounded division takes the requested scale and rounding mode as part of that operation. Rounding an already failed exact division cannot recover the quotient.
+
+Check zero divisors, quotient overflow where a quotient is requested, and exactness in that order. Compute `Int.min % -1` directly as zero. Preserve recoverable failures before executing any backend operation that could trap.
+
+| Expression | Outcome |
+| --- | --- |
+| `6 / 2`, `5 / 2` | Integer 3, then a failure because the quotient is fractional |
+| `Int.min / -1` and `Int.min // -1` | `Overflow` |
+| `1 / 0`, `1 // 0`, `1 % 0` | `DivisionByZero` |
+| `5d / 2`, `1d / 3` | Exact `2.5d`, then a failure because the decimal expansion never terminates |
+
+**Open.** The error type for an inexact result and the exact spelling of a rounded division call remain undecided. The following floating-point cases are proposals.
 
 | Expression | Proposed behavior |
 | --- | --- |
-| `6 / 2`, `5 / 2` | Integer 3, then `InexactDivision` |
-| `Int.min / -1` and `Int.min // -1` | `Overflow` |
-| `1 / 0`, `1 // 0`, `1 % 0` | `DivisionByZero` |
-| `5d / 2`, `1d / 3` | `2.5d`, then `InexactDivision` unless precision and rounding are explicit |
 | `5.0 / 2` | 2 can be typed directly as `Float`. A bound `Int` requires conversion. |
 | `1.0 / 0.0`, `0.0 / 0.0` | IEEE 754 positive infinity and NaN. Finiteness is a separate check. |
-
-An alternative for `/` forbids integer operands together and requires the author to select an integer quotient, a decimal operation or a floating-point operation. Neither design silently discards a remainder. A backend must check trapping operands before executing signed division.
 
 See [numeric conversions](numeric-conversions.md) for operand typing and [integer refinements](refinements.md) for possible static proofs of safety.

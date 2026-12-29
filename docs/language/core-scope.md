@@ -33,6 +33,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Collections report absence. Callers decide whether absence is failure. | A lookup with `get` returns an `Option`. Use `require` on that value to supply the error for a missing element. |
 | Expressions by default. | A value-producing construct covers every normal exit. |
 | Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
+| Exact by default. Approximate by choice. | Integer and decimal arithmetic preserve exact results or report failure. Choose floor division, explicit rounding or floating-point arithmetic when appropriate. |
 | Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
 | Nothing important happens silently. | A discarded non-Unit result requires an explicit decision. |
 | Safe defaults. Explicit expansion. | Bindings and fields start immutable. Visibility starts at the module. External effects start empty. |

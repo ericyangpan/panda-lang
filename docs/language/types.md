@@ -16,19 +16,21 @@
 | `5 / 2`, `0 - 1` | Distinguish exact division, signed results and explicit narrowing. |
 | `Int.max + 1` | Recoverable `Overflow`. See [arithmetic](arithmetic.md). |
 
-## Decimals · Accepted literals, draft arithmetic
+## Decimals
 
-`19.99d` and `3d` denote `Decimal` directly. Preserve the source decimal value without first rounding through `Float`. The candidate standard library implementation must cover all `Int` values exactly. [Numeric conversions](numeric-conversions.md) describes all six directions. Representability of the result is checked separately.
+**Accepted target.** `Decimal` occupies 128 bits and supports 34 significant decimal digits. It covers every `Int` exactly. `19.99d` and `3d` denote decimal values directly. Preserve the source decimal value without first rounding through `Float`. Arithmetic returns an exact representable result or a recoverable failure. Any rounding requires an explicit request. See [exact division](arithmetic.md#exact-division--accepted-design) and [numeric conversions](numeric-conversions.md).
 
 | Example | Candidate behavior |
 | --- | --- |
 | `0.1 + 0.2` and `0.1d + 0.2d` | Binary floating-point arithmetic and an exact decimal result of `0.3d` respectively |
 | `9007199254740993.0d` | Construct from the digits and decimal exponent |
 | A `Decimal` price plus a `Float` rate | Reject implicit mixing. Select the target and rounding policy explicitly. |
-| `5d / 2` and `1d / 3` | Exact `2.5d` and `InexactDivision` unless precision and rounding are specified |
+| `5d / 2` and `1d / 3` | Exact `2.5d` and a recoverable failure for the repeating quotient |
 | `1.0d` and `1.00d` | Evaluate numeric equality and consistent hashing separately from display and serialization |
 
-Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Pure code must specify rounding in the operation or a fixed contract. Mutable global settings cannot influence it. Storage capacity, failure behavior and parity between constant evaluation and runtime remain open. Units and settlement policies belong to domain types.
+Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Mutable global settings cannot influence rounding. Units and settlement policies belong to domain types.
+
+**Draft representation.** A signed coefficient with up to 34 decimal digits and a scale from 0 through 34 is a candidate. Precision alone does not fix the scale range, bit layout or public ABI. The scale bounds, rounding modes and error identities need a separate decision.
 
 ## Collections and text
 

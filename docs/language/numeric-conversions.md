@@ -10,7 +10,7 @@
 6. Potentially failing exact conversions declare `fails` and can propagate with `try`.
 7. A permitted loss of precision requires explicit rounding intent.
 
-These rules describe the design beyond 0.1. Examples assume signed 64-bit `Int` and binary64 `Float`. `Decimal` must exactly cover −9223372036854775808 through 9223372036854775807 at scale zero. Its storage layout remains open.
+These rules describe the design beyond 0.1. Examples assume signed 64-bit `Int` and binary64 `Float`. The [128-bit Decimal](types.md#decimals) must exactly cover −9223372036854775808 through 9223372036854775807 at scale zero. Its bit layout remains open.
 
 ## Typed values
 
