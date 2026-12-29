@@ -36,7 +36,7 @@ Every named directory component and existing filename must match its spelling on
 
 Panda stages output beside the destination. Before replacement it rechecks the directory and file identities, length, permissions, available modification time and content digest. A detected change cancels replacement. These checks do not lock out concurrent writers. Generated outputs and project edits use the same installation rules.
 
-New files use a no-replace move or a hard link when supported. On filesystems such as exFAT, Panda can instead create the file exclusively and copy the staged data. Readers can see a partial file during that copy. A failed copy triggers best-effort cleanup. Existing files are replaced by rename after validation.
+New files use a no-replace move or a hard link when supported. On filesystems such as exFAT, Panda can instead create the file exclusively and copy the staged data. Readers can see a partial file during that copy. After a failed copy, Panda attempts to remove the partial file only if its identity and contents still match the bytes written by this invocation. Existing files are replaced by rename after validation.
 
 Builds capture the output and lockfile revisions before compilation. A compiler error leaves the lockfile untouched. Replacing an output or a current lockfile stops publication, even if the new file has identical bytes. When a lockfile was missing or stale, parallel builds can reuse a refresh in the same project directory if its spelling and contents match the planned lockfile exactly.
 

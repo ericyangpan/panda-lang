@@ -222,7 +222,7 @@ if __name__ == "__main__":
                 # Use the same deterministic mid-write interleavings as host CI.
                 subprocess.run(
                     ["cargo", "test", "--locked", "--lib", "--test", "projects", "--",
-                     "project::files::tests", "publication::"],
+                     "project::files::tests", "project::install::tests", "publication::"],
                     env=dict(os.environ, TMPDIR=str(mounted)), check=True,
                 )
         print(f"{kind} passed")

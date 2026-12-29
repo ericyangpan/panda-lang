@@ -158,14 +158,21 @@ fn failure_cleanup_leaves_other_writers_directories_and_files_untouched() {
         .plan(None, false, Lock::Update)
         .unwrap();
     let other = app.join("target/wasm/other");
+    let mut expected = None;
     output
         .write_with(|_| {
+            let dir = other.parent().unwrap();
+            let staged = snapshot(dir);
             fs::write(&other, "unrelated")?;
+            // Include metadata created for the other writer on FAT volumes.
+            let mut tree = snapshot(dir);
+            tree.retain(|path, _| !staged.contains_key(path));
+            expected = Some(tree);
             Err(std::io::Error::other("failed build"))
         })
         .unwrap_err();
     assert_eq!(fs::read(&other).unwrap(), b"unrelated");
-    assert_eq!(fs::read_dir(other.parent().unwrap()).unwrap().count(), 1);
+    assert_eq!(snapshot(other.parent().unwrap()), expected.unwrap());
 }
 
 #[test]

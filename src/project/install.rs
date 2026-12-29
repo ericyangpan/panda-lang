@@ -4,7 +4,8 @@ use super::{Problem, Result, paths};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read, Seek},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -169,7 +170,7 @@ impl Staging {
         {
             return Err(Problem::input(dest, "staging file or directory changed"));
         }
-        let file = identity(stage)?;
+        let file = Handle::from_file(fs::File::open(stage).map_err(fail)?).map_err(fail)?;
         if let Some(original) = expected {
             original.verify(dest)?;
             fs::rename(stage, dest).map_err(fail)?;
@@ -188,7 +189,7 @@ impl Drop for Staging {
     }
 }
 
-fn create(stage: &Path, dest: &Path, file: Handle) -> io::Result<Handle> {
+fn create(stage: &Path, dest: &Path, mut file: Handle) -> io::Result<Handle> {
     // tempfile uses a no-replace move where supported, with a hard-link
     // implementation on some Unix filesystems. Neither is required.
     match TempPath::try_from_path(stage)?.persist_noclobber(dest) {
@@ -199,38 +200,59 @@ fn create(stage: &Path, dest: &Path, file: Handle) -> io::Result<Handle> {
                 io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
             ) =>
         {
-            let mut source = fs::File::open(&e.path)?;
-            let permissions = source.metadata()?.permissions();
-            copy_new(&mut source, dest, permissions)
+            copy_new(file.as_file_mut(), dest, io::copy)
         }
         Err(e) => Err(e.error),
     }
 }
 
-// Exclusive creation preserves no-clobber semantics but permits readers to
-// see the file during the copy. Only clean up a file we still own.
+// Exclusive creation permits readers to see the file during the copy.
+// Use the already-open staged file even if its name has since been reused.
 fn copy_new(
-    source: &mut impl io::Read,
+    source: &mut fs::File,
     dest: &Path,
-    permissions: fs::Permissions,
+    transfer: impl FnOnce(&mut fs::File, &mut fs::File) -> io::Result<u64>,
 ) -> io::Result<Handle> {
-    let mut file = Handle::from_file(fs::File::create_new(dest)?)?;
-    let result = io::copy(source, file.as_file_mut()).and_then(|_| {
-        if file.as_file().metadata()?.permissions() != permissions {
-            file.as_file().set_permissions(permissions)?;
+    let permissions = source.metadata()?.permissions();
+    let mut output = fs::File::create_new(dest)?;
+    let result = transfer(source, &mut output).and_then(|_| {
+        if output.metadata()?.permissions() != permissions {
+            output.set_permissions(permissions)?;
         }
         Ok(())
     });
-    if result.is_err() && Handle::from_path(dest).is_ok_and(|current| current == file) {
-        let _ = fs::remove_file(dest);
+    // FAT and exFAT can change a file's identifier on its first write.
+    // Capture the identity from the open file only after the last write.
+    let file = Handle::from_file(output)?;
+    if let Err(error) = result {
+        if owns_prefix(source, file, dest).unwrap_or(false) {
+            let _ = fs::remove_file(dest);
+        }
+        return Err(error);
     }
-    result.map(|()| file)
+    if !dest.symlink_metadata()?.is_file() || Handle::from_path(dest)? != file {
+        return Err(io::Error::other("destination changed during copy"));
+    }
+    Ok(file)
+}
+
+// Reconstruct the exact prefix written through this handle on the error
+// path only. A replacement or an in-place edit belongs to the other writer.
+fn owns_prefix(source: &mut fs::File, mut file: Handle, dest: &Path) -> io::Result<bool> {
+    let count = file.as_file_mut().stream_position()?;
+    source.rewind()?;
+    let mut digest = Sha256::new();
+    if io::copy(&mut source.take(count), &mut digest)? != count {
+        return Ok(false);
+    }
+    let revision = Snapshot::capture(file, digest.finalize().into())?;
+    Ok(revision.verify(dest).is_ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
+    use std::io::Write;
 
     #[test]
     fn exclusive_copy_preserves_permissions_and_never_clobbers() {
@@ -244,26 +266,68 @@ mod tests {
             fs::set_permissions(&source, fs::Permissions::from_mode(0o751)).unwrap();
         }
         let permissions = source.metadata().unwrap().permissions();
-        copy_new(&mut &b"new"[..], &dest, permissions.clone()).unwrap();
+        let mut input = fs::File::open(&source).unwrap();
+        let installed = copy_new(&mut input, &dest, io::copy).unwrap();
+        assert_eq!(installed, Handle::from_path(&dest).unwrap());
         assert_eq!(fs::metadata(&dest).unwrap().permissions(), permissions);
-        let err = copy_new(&mut &b"other"[..], &dest, permissions).unwrap_err();
+        let err = copy_new(&mut input, &dest, io::copy).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(dest).unwrap(), b"new");
     }
 
     #[test]
     fn failed_copy_removes_only_its_own_partial_file() {
-        struct Fail;
-        impl Read for Fail {
-            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::write(&source, "first second").unwrap();
+        for action in ["none", "replace", "edit", "append"] {
+            let path = dir.path().join(action);
+            let mut input = fs::File::open(&source).unwrap();
+            let result = copy_new(&mut input, &path, |from, to| {
+                io::copy(&mut from.take(5), to)?;
+                match action {
+                    "replace" => {
+                        let other = dir.path().join("other");
+                        fs::write(&other, "first")?;
+                        fs::rename(other, &path)?;
+                    }
+                    "edit" => fs::OpenOptions::new()
+                        .write(true)
+                        .open(&path)?
+                        .write_all(b"other")?,
+                    "append" => fs::OpenOptions::new()
+                        .append(true)
+                        .open(&path)?
+                        .write_all(b"!")?,
+                    _ => (),
+                }
                 Err(io::Error::other("interrupted producer"))
+            });
+            assert_eq!(result.unwrap_err().to_string(), "interrupted producer");
+            match action {
+                "replace" => assert_eq!(fs::read(&path).unwrap(), b"first"),
+                "edit" => assert_eq!(fs::read(&path).unwrap(), b"other"),
+                "append" => assert_eq!(fs::read(&path).unwrap(), b"first!"),
+                _ => assert!(!path.exists()),
             }
         }
+    }
+
+    #[test]
+    fn completed_copy_detects_a_replaced_destination() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("partial");
-        let mut input = (&b"first"[..]).chain(Fail);
-        let permissions = dir.path().metadata().unwrap().permissions();
-        assert!(copy_new(&mut input, &path, permissions).is_err());
-        assert!(!path.exists());
+        let path = dir.path().join("out");
+        let source = dir.path().join("source");
+        fs::write(&source, "data").unwrap();
+        let mut input = fs::File::open(source).unwrap();
+        let result = copy_new(&mut input, &path, |from, to| {
+            let copied = io::copy(from, to)?;
+            let other = dir.path().join("other");
+            fs::write(&other, "new")?;
+            fs::rename(other, &path)?;
+            Ok(copied)
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"new");
     }
 }
