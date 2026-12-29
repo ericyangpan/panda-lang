@@ -147,6 +147,7 @@ struct Scope<'a> {
     modules: BTreeMap<String, Namespace<'a>>,
     refs: Option<&'a mut Vec<Reference>>,
     caller: String,
+    projections: std::collections::BTreeSet<String>,
     symbols: Symbols,
     variants: BTreeMap<String, Name>,
 }
@@ -186,6 +187,7 @@ impl<'a> Scope<'a> {
             variants,
             refs,
             caller: String::new(),
+            projections: Default::default(),
         })
     }
 
@@ -262,6 +264,13 @@ impl<'a> Scope<'a> {
     }
 
     fn type_name(&self, name: &mut Name, public: Visibility) -> Result<()> {
+        if name
+            .text
+            .split_once('.')
+            .is_some_and(|(prefix, _)| self.projections.contains(prefix))
+        {
+            return Ok(());
+        }
         if let Some(arg) = name.invalid_target() {
             let mut target = Name {
                 text: arg.into(),
@@ -345,10 +354,36 @@ impl<'a> Scope<'a> {
         let ast = &mut unit.module;
         for interface in &mut ast.interfaces {
             self.qualify(&mut interface.name);
+            for member in &interface.associated {
+                self.generic(&member.name)?;
+            }
         }
         for implementation in &mut ast.implementations {
+            let visibility = |n: &Name| -> Result<Visibility> {
+                Ok(if let Some((prefix, item)) = n.text.split_once('.') {
+                    self.member(prefix, item, n.span)?.visibility
+                } else {
+                    self.symbols
+                        .get(&n.text)
+                        .map_or(Visibility::Private, |s| s.visibility)
+                })
+            };
+            let boundary =
+                visibility(&implementation.owner)?.min(visibility(&implementation.interface)?);
             self.type_name(&mut implementation.owner, Visibility::Private)?;
             self.type_name(&mut implementation.interface, Visibility::Private)?;
+            for member in &mut implementation.associated {
+                self.generic(&member.name)?;
+                match &mut member.kind {
+                    ast::AssociatedKind::Alias(Some(ty)) => self.ty(ty, boundary)?,
+                    ast::AssociatedKind::Errors(errors) => {
+                        for name in errors {
+                            self.type_name(name, boundary)?;
+                        }
+                    }
+                    ast::AssociatedKind::Alias(None) => {}
+                }
+            }
         }
         for (name, expr) in &mut ast.constants {
             self.qualify(name);
@@ -452,6 +487,7 @@ impl<'a> Scope<'a> {
             for bound in f.bounds.values_mut() {
                 self.type_name(bound, public)?;
             }
+            self.projections = f.bounds.keys().cloned().collect();
             for p in &mut f.params {
                 self.binding(&p.name)?;
                 self.value_name(&mut p.name);
@@ -469,6 +505,7 @@ impl<'a> Scope<'a> {
                 self.caller = check::key(f);
             }
             self.block(&mut f.body)?;
+            self.projections.clear();
             self.caller.clear();
         }
         Ok(())

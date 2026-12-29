@@ -36,6 +36,7 @@ pub(crate) struct Types<'a> {
     pub source: &'a ast::Module,
     pub parameters: Vec<String>,
     pub bounds: std::collections::BTreeMap<usize, String>,
+    pub associated: HashMap<(Type, String), HashMap<String, Type>>,
     pub defaults: HashMap<usize, crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
@@ -146,6 +147,7 @@ impl<'a> Types<'a> {
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
             bounds: Default::default(),
+            associated: Default::default(),
             defaults: HashMap::new(),
             constants,
             ids,
@@ -374,7 +376,13 @@ impl<'a> Types<'a> {
                 self.instantiate(i, args, name.span)?
             }
             ast::Type::Named(name) if substitutions.contains_key(&name.text) => {
-                substitutions[&name.text]
+                let resolved = substitutions[&name.text];
+                if matches!(resolved, Type::Errors(_)) {
+                    return Err(name
+                        .span
+                        .issue(Code::TYPE, "an associated error set is not a value type"));
+                }
+                resolved
             }
             ast::Type::Named(name) if self.generic_ids.contains_key(&name.text) => {
                 self.instantiate(self.generic_ids[&name.text], vec![], name.span)?
@@ -402,6 +410,22 @@ impl<'a> Types<'a> {
                 return Err(span.issue(Code::TYPE, "Byte identifies the unit of a Buffer or View"));
             }
             ast::Type::Named(name) => *self.ids.get(&name.text).ok_or_else(|| {
+                if let Some(view) = self
+                    .source
+                    .interfaces
+                    .iter()
+                    .find(|v| v.name.text == name.text)
+                {
+                    let reason = if view.type_level {
+                        "a type-level interface"
+                    } else {
+                        "an interface with unbound associated members"
+                    };
+                    return name.span.issue(
+                        Code::TYPE,
+                        format!("'{}' is {reason}, use it as a generic bound", name.text),
+                    );
+                }
                 name.span
                     .issue(Code::UNKNOWN, format!("unknown type '{}'", name.text))
             })?,
@@ -412,7 +436,7 @@ impl<'a> Types<'a> {
         if let ast::Type::Result(_, success, errors) = ty {
             let inner = self.signature_type(success, sub)?;
             let set = self
-                .errors(errors)?
+                .projected_errors(errors, sub)?
                 .expect("parser requires a failure type");
             return Ok(self.outcome(inner, set));
         }
@@ -485,11 +509,23 @@ impl<'a> Types<'a> {
     }
 
     pub fn errors(&mut self, names: &[ast::Name]) -> Result<Option<usize>> {
+        self.projected_errors(names, &HashMap::new())
+    }
+
+    pub fn projected_errors(
+        &mut self,
+        names: &[ast::Name],
+        sub: &HashMap<String, Type>,
+    ) -> Result<Option<usize>> {
         if names.is_empty() {
             return Ok(None);
         }
         let mut set = vec![];
         for name in self.groups.expand(names) {
+            if let Some(Type::Errors(id)) = sub.get(&name.text) {
+                set.extend_from_slice(&self.error_sets[*id]);
+                continue;
+            }
             let Some(Type::Enum(id)) = self.ids.get(&name.text) else {
                 return Err(name.span.issue(
                     Code::TYPE,

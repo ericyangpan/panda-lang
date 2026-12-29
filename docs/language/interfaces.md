@@ -120,3 +120,7 @@ fn first[C: Collection](_ items: C) -> Option[C.Item]
 | `effects Access within Network` | `effects Access = Network` | An effect set bounded by the interface |
 
 Bind associated members explicitly. Resolve projections by interface identity. A repeated name such as `T.Error` must identify a single bound or require an explicit interface view. Substitution retains type identity, effects and errors. Reject unresolved associated members in value positions. Associated `restrictions` are deferred. Syntax for binding associated members on erased interface values, general `Self` use on such values and multiple concurrent generic bounds remains open.
+
+An interface with associated declarations is currently available as a generic bound. Write its associated names before the method list. An implementation supplies every binding exactly once and preserves its kind. For `C: Collection`, `C.Item` denotes the chosen value type. For `T: Parsable`, `T.Error` is a failure set in `fails T.Error` or `Result[T, T.Error]`. A failure set cannot be used as a field type. Two independent parameters constrained by the same interface can have different associated types and error sets.
+
+`panda inspect` shows each associated declaration under `associated`. An implementation includes the resolved type or expanded failure set. A public binding cannot expose a less visible type. The [three-host examples](../../tests/cli.rs) combine collection lookup, type-level parsing and propagation to the caller.

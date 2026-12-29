@@ -1203,3 +1203,67 @@ fn only_an_explicit_implementation_satisfies_a_generic_bound() {
         assert!(check(&invalid).is_err(), "accepted {invalid}");
     }
 }
+
+#[test]
+fn associated_identities_are_required_and_cannot_escape_their_kind_or_bound() {
+    let base = r#"interface Fetch
+  alias Item
+  errors Error
+
+  fn get() -> Item
+    fails Error
+
+type Sample
+  value: Int
+
+extend Sample as Fetch
+  alias Item = Int
+  errors Error = Bounds, Overflow
+
+  fn get() -> Item
+    fails Error
+
+    @value
+
+fn first[C: Fetch](_ data: C) -> C.Item
+  fails C.Error
+
+  try data.get()
+"#;
+    check(base).unwrap();
+    for bad in [
+        base.replace("  alias Item = Int\n", ""),
+        base.replace("  errors Error = Bounds, Overflow\n", ""),
+        base.replace("alias Item = Int", "alias Other = Int"),
+        base.replace("alias Item = Int", "errors Item = Bounds"),
+        base.replace(
+            "alias Item = Int",
+            "alias Item = Int\n  errors Item = Bounds",
+        ),
+        base.replace(
+            "  fn get() -> Item\n    fails Error\n\n    @value",
+            "  fn get() -> String\n    fails Error\n\n    \"bad\"",
+        ),
+        base.replace("-> C.Item", "-> C.Error"),
+        base.replace("fails C.Error", "fails C.Item"),
+        base.replace("fails C.Error", "fails Bounds, Overflow"),
+        base.replace("-> C.Item", "-> Int"),
+        base.replace(
+            "fails Error\n\n    @value",
+            "fails InputError\n\n    @value",
+        ),
+        format!("{base}fn bad(_ x: Sample) -> Fetch => x as Fetch"),
+        format!(
+            "{base}fn wrong[T: Fetch, U: Fetch](_ left: T, _ right: U) -> U.Item\n  fails T.Error\n  try left.get()"
+        ),
+        format!(
+            "{base}fn wrong[T: Fetch, U: Fetch](_ left: T, _ right: U) -> T.Item\n  fails U.Error\n  try left.get()"
+        ),
+    ] {
+        assert!(check(&bad).is_err(), "accepted {bad}");
+    }
+    check(&format!(
+        "{base}fn saved[T: Fetch](_ x: T) -> Result[T.Item, T.Error] => x.get()"
+    ))
+    .unwrap();
+}

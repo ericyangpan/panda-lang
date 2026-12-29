@@ -28,13 +28,23 @@ pub(super) fn signature(
             .span
             .issue(Code::TYPE, "a predicate must return Bool"));
     }
-    let failures = types.errors(&f.fails)?;
+    let failures = types.projected_errors(&f.fails, sub)?;
     let signature = Signature {
         target: Target::Function(index),
         params: f
             .params
             .iter()
-            .map(|p| Ok((types.signature_type(&p.ty, sub)?, p.access)))
+            .map(|p| {
+                let ty = if p.name.text == "@"
+                    && f.requirement()
+                    && let Some(receiver) = sub.get("Self")
+                {
+                    *receiver
+                } else {
+                    types.signature_type(&p.ty, sub)?
+                };
+                Ok((ty, p.access))
+            })
             .collect::<Result<_>>()?,
         failures,
         success: result,
@@ -88,6 +98,7 @@ impl Application<'_> {
                 return Err(arg.span.issue(Code::TYPE, "argument requires a value"));
             };
             checker.infer_arguments(&self.decl.generics, ty, t, &mut self.sub, arg.span)?;
+            associated::project(checker.types, self.decl, &mut self.sub, arg.span)?;
             let expected = checker.types.signature_type(ty, &self.sub)?;
             if t != expected {
                 return Err(checker.mismatch(arg.span, expected, actual.ty));
@@ -133,7 +144,7 @@ impl Application<'_> {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        bounds::require(checker.types, self.decl, &self.sub, site)?;
+        associated::project(checker.types, self.decl, &mut self.sub, site)?;
         let key = (self.index, args);
         if let Some(existing) = checker.lifted.instantiated.get(&key) {
             return Ok(existing.clone());
@@ -193,6 +204,7 @@ impl<'m> Checker<'_, 'm> {
                 self.types.signature_type(arg, &self.substitutions)?,
             );
         }
+        associated::project(self.types, decl, &mut sub, site)?;
         Ok(Some(Application { index, decl, sub }))
     }
 }

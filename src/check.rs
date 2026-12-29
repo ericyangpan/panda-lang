@@ -1,3 +1,4 @@
+mod associated;
 mod bounds;
 mod closure;
 mod construct;
@@ -349,6 +350,7 @@ fn lower_inner(
     mut sites: Option<&mut Vec<MethodSite>>,
 ) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
+    associated::collect(&mut types)?;
     let mut aliases = Aliases::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
@@ -475,16 +477,29 @@ fn lower_inner(
                     ));
                 }
                 types.bounds.insert(id, bound.text.clone());
+                associated::opaque(&mut types, Parameter(id), bound)?;
             }
             sub.insert(p.text.clone(), Parameter(id));
         }
+        associated::project(&types, f, &mut sub, f.name.span)?;
         if let Some(owner) = &f.owner {
-            if f.requirement() && f.type_method() {
+            if f.requirement()
+                && module
+                    .interfaces
+                    .iter()
+                    .any(|v| v.name.text == owner.text && !v.is_value())
+            {
                 let id = types.parameters.len();
                 types.parameters.push("Self".into());
-                sub.insert("Self".into(), Parameter(id));
+                let receiver = Parameter(id);
+                associated::opaque(&mut types, receiver, owner)?;
+                sub = associated::members(&types, receiver, &owner.text);
             } else if !f.requirement() {
-                sub.insert("Self".into(), types.named(&owner.text).unwrap());
+                let receiver = types.named(&owner.text).unwrap();
+                if let Some(view) = &f.implementation {
+                    sub.extend(associated::members(&types, receiver, &view.text));
+                }
+                sub.insert("Self".into(), receiver);
             }
         }
         let signature =

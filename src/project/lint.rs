@@ -233,6 +233,14 @@ impl Project {
         for view in &module.interfaces {
             check(UpperCamel, "interface", view.name.span);
         }
+        for member in module
+            .interfaces
+            .iter()
+            .flat_map(|i| &i.associated)
+            .chain(module.implementations.iter().flat_map(|i| &i.associated))
+        {
+            check(UpperCamel, "associated declaration", member.name.span);
+        }
         for (alias, _) in &module.restrictions {
             check(UpperCamel, "restriction group", alias.span);
         }

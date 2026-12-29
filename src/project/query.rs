@@ -2,7 +2,7 @@
 //! Reverse breadth-first traversal picks a shortest witness for each caller.
 use super::{
     Problem, Project, Result,
-    index::{Contract, Index, Parameter},
+    index::{Associated, Contract, Index, Parameter},
     link::Reference,
 };
 use crate::{ast::Visibility, effects::Effects};
@@ -91,9 +91,25 @@ impl Contract {
                 format!("{id}[{}]", vars.join(", "))
             }
         };
+        let bindings = |values: &std::collections::BTreeMap<String, Associated>| {
+            if values.is_empty() {
+                return String::new();
+            }
+            let members = values
+                .iter()
+                .map(|(n, b)| match b {
+                    Associated::Alias { ty: None } => format!("alias {n}"),
+                    Associated::Alias { ty: Some(t) } => format!("alias {n} = {t}"),
+                    Associated::Errors { fails } if fails.is_empty() => format!("errors {n}"),
+                    Associated::Errors { fails } => format!("errors {n} = {}", list(fails)),
+                })
+                .collect::<Vec<_>>();
+            format!(" [{}]", members.join(", "))
+        };
         match self {
             Self::Interface {
                 methods,
+                associated,
                 type_level,
             } => {
                 let prefix = if *type_level {
@@ -101,11 +117,15 @@ impl Contract {
                 } else {
                     "interface"
                 };
-                format!("{prefix} {id} ({})", list(methods))
+                format!("{prefix} {id}{} ({})", bindings(associated), list(methods))
             }
-            Self::Implementation { type_level, .. } => {
+            Self::Implementation {
+                type_level,
+                associated,
+                ..
+            } => {
                 let prefix = if *type_level { "extend type" } else { "extend" };
-                format!("{prefix} {id}")
+                format!("{prefix} {id}{}", bindings(associated))
             }
             Self::Function {
                 generics,

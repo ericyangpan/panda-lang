@@ -3,34 +3,6 @@
 //! cannot switch to an ordinary method with the same name.
 use super::*;
 
-pub(super) fn require(
-    types: &Types,
-    decl: &ast::Function,
-    sub: &generics::Substitution,
-    at: Span,
-) -> Result<()> {
-    for (name, view) in &decl.bounds {
-        let ty = sub[name];
-        let implemented = match ty {
-            Parameter(id) => types.bounds.get(&id) == Some(&view.text),
-            _ => types
-                .source
-                .implementations
-                .iter()
-                .any(|i| i.owner.text == types.label(ty) && i.interface.text == view.text),
-        };
-        if !implemented {
-            return Err(at
-                .issue(
-                    Code::TYPE,
-                    format!("{} does not implement '{}'", types.label(ty), view.text),
-                )
-                .note(view.span, "required by this bound"));
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn resolved_key(ty: Type, types: &Types, view: &str, method: &str) -> String {
     match ty {
         Parameter(id) => format!("$parameter:{id}:{view}.{method}"),

@@ -223,29 +223,44 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             let visibility = access.get(&name.span.start).copied().unwrap_or_default();
             parser.expect(Newline)?;
             parser.expect(Indent)?;
+            let associated = parser.associated(false)?;
+            if parser.peek() == Dedent {
+                return Err(name.span.error("an interface requires a method"));
+            }
             while parser.peek() != Dedent {
                 parser.expect(Word("fn"))?;
                 access.insert(parser.current().span.start, visibility);
                 functions.push(parser.function(Some(name.clone()), type_level, true)?);
             }
             parser.expect(Dedent)?;
-            interfaces.push(Interface { name, type_level });
+            interfaces.push(Interface {
+                name,
+                type_level,
+                associated,
+            });
         } else if parser.eat(Word("extend")).is_some() {
             let type_level = parser.eat(Word("type")).is_some();
             let owner = parser.name()?;
             let implementation = if parser.eat(Word("as")).is_some() {
                 let interface = parser.type_name()?;
-                implementations.push(Implementation {
-                    type_level,
-                    owner: owner.clone(),
-                    interface: interface.clone(),
-                });
                 Some(interface)
             } else {
                 None
             };
             parser.expect(Newline)?;
             parser.expect(Indent)?;
+            if let Some(interface) = &implementation {
+                let associated = parser.associated(true)?;
+                if parser.peek() == Dedent {
+                    return Err(interface.span.error("an implementation requires a method"));
+                }
+                implementations.push(Implementation {
+                    type_level,
+                    owner: owner.clone(),
+                    interface: interface.clone(),
+                    associated,
+                });
+            }
             while parser.peek() != Dedent {
                 let exported = (project && implementation.is_none())
                     .then(|| parser.visibility())
@@ -769,6 +784,36 @@ impl<'s> Parser<'s> {
             span,
             kind: Kind::Closure { params, body },
         })
+    }
+
+    fn associated(&mut self, binding: bool) -> Result<Vec<Associated>> {
+        let mut members = vec![];
+        let mut names = std::collections::BTreeMap::new();
+        while let Word(keyword @ ("alias" | "errors")) = self.peek() {
+            self.pos += 1;
+            let name = self.binding_name()?;
+            if let Some(prev) = names.insert(name.text.clone(), name.span) {
+                return Err(name
+                    .span
+                    .issue(crate::Code::DUPLICATE, "duplicate associated declaration")
+                    .note(prev, "previous declaration"));
+            }
+            if binding {
+                self.expect(Symbol("="))?;
+            }
+            let kind = if keyword == "alias" {
+                let ty = if binding { Some(self.ty()?) } else { None };
+                self.expect(Newline)?;
+                AssociatedKind::Alias(ty)
+            } else if binding {
+                AssociatedKind::Errors(self.error_list()?)
+            } else {
+                self.expect(Newline)?;
+                AssociatedKind::Errors(vec![])
+            };
+            members.push(Associated { name, kind });
+        }
+        Ok(members)
     }
 
     fn function(

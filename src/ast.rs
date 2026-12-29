@@ -68,14 +68,34 @@ pub struct Module {
 #[derive(Debug, Clone)]
 pub struct Interface {
     pub name: Name,
+    pub associated: Vec<Associated>,
     pub type_level: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct Implementation {
+    pub associated: Vec<Associated>,
     pub type_level: bool,
     pub owner: Name,
     pub interface: Name,
+}
+
+impl Interface {
+    pub(crate) fn is_value(&self) -> bool {
+        !self.type_level && self.associated.is_empty()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Associated {
+    pub name: Name,
+    pub kind: AssociatedKind,
+}
+
+#[derive(Debug, Clone)]
+pub enum AssociatedKind {
+    Alias(Option<Type>),
+    Errors(Vec<Name>),
 }
 
 #[derive(Debug, Clone)]

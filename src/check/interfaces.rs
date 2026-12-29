@@ -80,7 +80,7 @@ pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
     Ok(source
         .interfaces
         .iter()
-        .filter(|view| !view.type_level)
+        .filter(|view| view.is_value())
         .map(|view| {
             let (variants, payloads) = implementations(source, &view.name.text)
                 .map(|i| {
@@ -364,7 +364,7 @@ fn requirement(
     receiver: Type,
     effects: Effects,
 ) -> Result<Signature> {
-    let sub = HashMap::from([("Self".to_owned(), receiver)]);
+    let sub = associated::members(types, receiver, &f.owner.as_ref().unwrap().text);
     let mut sig = generics::signature(types, f, index, &sub, effects)?;
     if !f.type_method() {
         sig.params[0].0 = receiver;
@@ -415,7 +415,11 @@ pub(super) fn dispatch(
 ) -> Result<Function> {
     let view = &f.owner.as_ref().unwrap().text;
     let mut arms = vec![];
-    for imp in implementations(source, view).filter(|_| !f.type_method()) {
+    let erased = source
+        .interfaces
+        .iter()
+        .any(|i| i.name.text == *view && i.is_value());
+    for imp in implementations(source, view).filter(|_| erased) {
         let key = member(&imp.owner.text, view, &f.name.text);
         let sig = &signatures[&key];
         let site = sig.span.unwrap();

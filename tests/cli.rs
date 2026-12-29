@@ -2146,3 +2146,66 @@ fn main()
         "5\n5\n7\noverflow\n",
     );
 }
+
+#[test]
+fn collection_items_and_factory_errors_follow_the_selected_implementation() {
+    all_targets(
+        r#"interface Collection
+  alias Item
+
+  fn first() -> Option[Item]
+
+type Names
+  name: String
+
+extend Names as Collection
+  alias Item = String
+
+  fn first() -> Option[Item] => Some(@name)
+
+fn pick[C: Collection](_ values: C) -> Option[C.Item] => values.first()
+
+interface type Parser
+  errors Error
+
+  fn parse(_ text: String) -> Self
+    fails Error
+
+type ParseError
+  Empty
+  Unknown
+
+type Color
+  name: String
+
+extend type Color as Parser
+  errors Error = ParseError
+
+  fn parse(_ text: String) -> Self
+    fails Error
+
+    if text == ""
+      fail Empty
+    Color(name: text)
+
+fn parse_value[T: Parser](_ text: String) -> T
+  fails T.Error
+
+  try T.parse(text)
+
+fn main()
+  fails ParseError
+  uses Console
+
+  let color = try parse_value[Color]("blue")
+  match pick(Names(name: color.name))
+    Some(v) -> do print(v)
+    None -> do print("missing")
+  match parse_value[Color]("")
+    Ok(value) -> do print(value.name)
+    Err(Empty) -> do print("empty")
+    Err(Unknown) -> do print("unknown")
+"#,
+        "blue\nempty\n",
+    );
+}

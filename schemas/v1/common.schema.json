@@ -65,6 +65,17 @@
         "type": {"type": "string", "minLength": 1}
       }
     },
+    "associated": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["kind"],
+        "oneOf": [
+          {"properties": {"kind": {"const": "alias"}, "type": {"type": "string", "minLength": 1}}, "additionalProperties": false},
+          {"properties": {"kind": {"const": "errors"}, "fails": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}, "additionalProperties": false}
+        ]
+      }
+    },
     "contract": {
       "oneOf": [
         {
@@ -73,6 +84,7 @@
           "properties": {
             "kind": {"const": "interface"},
             "typeLevel": {"type": "boolean"},
+            "associated": {"$ref": "#/$defs/associated"},
             "methods": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
           }
         },
@@ -82,6 +94,7 @@
           "properties": {
             "kind": {"const": "implementation"},
             "typeLevel": {"type": "boolean"},
+            "associated": {"$ref": "#/$defs/associated"},
             "owner": {"type": "string", "minLength": 1},
             "interface": {"type": "string", "minLength": 1}
           }

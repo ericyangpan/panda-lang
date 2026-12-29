@@ -547,3 +547,73 @@ fn main()
             .contains("from_text[T: demo.build.Factory]")
     );
 }
+
+#[test]
+fn associated_values_keep_module_identity_and_publication_rules() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let data = module_path(&app, "data");
+    fs::write(
+        &data,
+        r#"pub interface Source
+  alias Item
+  errors Error
+
+  fn read() -> Item
+    fails Error
+
+pub fn first[C: Source](_ source: C) -> C.Item
+  fails C.Error
+
+  try source.read()
+"#,
+    )
+    .unwrap();
+    let main = app.join("src/main.pnd");
+    let source = r#"use data
+  Source
+  first
+
+pub type Count
+  pub number: Int
+
+pub type Missing
+  Empty
+
+pub type Box
+  item: Count
+
+extend Box as Source
+  alias Item = Count
+  errors Error = Missing
+
+  fn read() -> Item
+    fails Error
+
+    @item
+
+fn main()
+  fails Missing
+  uses Console
+
+  let box = Box(item: Count(number: 7))
+  do print((try first(box)).number)
+"#;
+    fs::write(&main, source).unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"7\n");
+    let get =
+        |name| json_output(&app, &["inspect", name, "--json"], 0)["symbol"]["contract"].clone();
+    assert_eq!(get("first")["returns"], "C.Item");
+    assert_eq!(get("first")["fails"], json!(["C.Error"]));
+    let bindings = &get("demo.Box as demo.data.Source")["associated"];
+    assert_eq!(bindings["Item"]["type"], "demo.Count");
+    assert_eq!(bindings["Error"]["fails"], json!(["demo.Missing"]));
+    for private in ["Count", "Missing"] {
+        fs::write(
+            &main,
+            source.replace(&format!("pub type {private}"), &format!("type {private}")),
+        )
+        .unwrap();
+        check_error(&app, "E0203");
+    }
+}

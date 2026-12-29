@@ -33,13 +33,30 @@ pub(super) struct Field {
 
 #[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+pub(super) enum Associated {
+    Alias {
+        #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+        ty: Option<String>,
+    },
+    Errors {
+        #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+        fails: BTreeSet<String>,
+    },
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
     Interface {
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        associated: BTreeMap<String, Associated>,
         #[serde(rename = "typeLevel")]
         type_level: bool,
         methods: BTreeSet<String>,
     },
     Implementation {
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        associated: BTreeMap<String, Associated>,
         #[serde(rename = "typeLevel")]
         type_level: bool,
         owner: String,
@@ -201,6 +218,28 @@ fn contracts(
         );
     };
     let constants = crate::constant::collect(ast)?;
+    let associated = |members: &[crate::ast::Associated], id: &str, refs: &mut Vec<Reference>| {
+        members
+            .iter()
+            .map(|member| {
+                use crate::ast::AssociatedKind::*;
+                let data = match &member.kind {
+                    Alias(t) => Associated::Alias {
+                        ty: t.as_ref().map(|t| ty(t, id, refs, &sets)),
+                    },
+                    Errors(members) => {
+                        for n in members {
+                            reference(refs, id, n, "type");
+                        }
+                        Associated::Errors {
+                            fails: names(&sets.expand(members)),
+                        }
+                    }
+                };
+                (member.name.text.clone(), data)
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
     for view in &ast.interfaces {
         let methods = ast
             .functions
@@ -214,6 +253,7 @@ fn contracts(
             view.name.text.clone(),
             view.name.span,
             Contract::Interface {
+                associated: associated(&view.associated, &view.name.text, refs),
                 methods,
                 type_level: view.type_level,
             },
@@ -223,10 +263,12 @@ fn contracts(
         let id = format!("{} as {}", imp.owner.text, imp.interface.text);
         reference(refs, &id, &imp.owner, "type");
         reference(refs, &id, &imp.interface, "type");
+        let bindings = associated(&imp.associated, &id, refs);
         add(
             id,
             imp.interface.span,
             Contract::Implementation {
+                associated: bindings,
                 type_level: imp.type_level,
                 owner: imp.owner.text.clone(),
                 interface: imp.interface.text.clone(),
