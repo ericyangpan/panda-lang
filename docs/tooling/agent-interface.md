@@ -140,6 +140,18 @@ panda run --locked --profile memory
 
 A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Ambiguous queries list the alternatives. The script has the name `report.main.<script>`. Quote it in a shell.
 
+Every `inspect --json` report identifies the selected `view`, including errors. A successful query includes `symbol` and the fields below. Empty result lists are arrays. A failed query has diagnostics and omits the symbol and analysis fields.
+
+| Option | `view` | Fields on success |
+| --- | --- | --- |
+| Default | `declaration` | `bodyRequirements` for a checked function, method or script |
+| `--refs` | `refs` | `references` |
+| `--callers` | `callers` | `references` containing only calls and constructors |
+| `--impact` | `impact` | `affected` with a depth for each witness |
+| `--memory` | `memory` | `memory` and `bodyRequirements` for a checked function, method or script |
+
+Partial results (`checked: false`) omit `bodyRequirements`. Memory inspection requires a successful check.
+
 - `inspect` returns a declaration, source location, access modes, success type, failure set and expanded effects as applicable. A checked function's `bodyRequirements` lists its required capabilities and the calls that impose them.
 - `--refs` includes imports, type mentions, variant uses, effect references, constructors and calls to the queried symbol.
 - `--callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.

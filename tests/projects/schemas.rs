@@ -99,6 +99,65 @@ fn schemas_cover_input_errors_partial_queries_and_document_files() {
 }
 
 #[test]
+fn inspect_schema_requires_the_selected_view_and_its_payload() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let schema = &SCHEMAS["inspect"];
+    for (view, payload) in [
+        ("declaration", "bodyRequirements"),
+        ("refs", "references"),
+        ("callers", "references"),
+        ("impact", "affected"),
+        ("memory", "memory"),
+    ] {
+        let flag = format!("--{view}");
+        let mut args = vec!["inspect", "square", "--json"];
+        if view != "declaration" {
+            args.push(&flag);
+        }
+        let report = json_output(&app, &args, 0);
+        assert_eq!(report["view"], view);
+        for key in ["view", payload] {
+            let mut incomplete = report.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            assert!(!schema.is_valid(&incomplete), "{view} without {key}");
+        }
+        if view == "memory" {
+            let mut incomplete = report.clone();
+            incomplete
+                .as_object_mut()
+                .unwrap()
+                .remove("bodyRequirements");
+            assert!(!schema.is_valid(&incomplete));
+            incomplete.as_object_mut().unwrap().remove("memory");
+            assert!(!schema.is_valid(&incomplete));
+        }
+        if view == "refs" {
+            let mut mislabeled = report.clone();
+            mislabeled["view"] = json!("callers");
+            assert!(!schema.is_valid(&mislabeled)); // Includes the import in main.
+        }
+        args[1] = "missing";
+        let mut error = json_output(&app, &args, 1);
+        assert_eq!(error["view"], view);
+        error[payload] = report[payload].clone();
+        assert!(!schema.is_valid(&error));
+    }
+    fs::write(app.join("src/data.panda"), "pub type Item\n  id: Int\n").unwrap();
+    let mut item = json_output(&app, &["inspect", "Item", "--json"], 0);
+    assert!(item.get("bodyRequirements").is_none());
+    item["view"] = json!("unknown");
+    assert!(!schema.is_valid(&item));
+    fs::write(app.join("src/main.panda"), "do print(unknown)\n").unwrap();
+    let partial = json_output(&app, &["inspect", "Item", "--refs", "--json"], 0);
+    assert_eq!(partial["view"], "refs");
+    assert_eq!(partial["checked"], false);
+    assert_eq!(partial["references"], json!([]));
+    let failed = json_output(&app, &["inspect", "square", "--memory", "--json"], 1);
+    assert_eq!(failed["view"], "memory");
+}
+
+#[test]
 fn schemas_reject_invalid_versions_states_and_payloads() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

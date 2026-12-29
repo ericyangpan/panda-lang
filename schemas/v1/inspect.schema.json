@@ -2,6 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Panda v1 symbol inspection",
   "$ref": "common.schema.json#/$defs/envelope",
+  "required": ["view"],
+  "properties": {"view": {"enum": ["declaration", "refs", "callers", "impact", "memory"]}},
   "oneOf": [
     {
       "allOf": [
@@ -38,20 +40,35 @@
             "memory": {"$ref": "#/$defs/memory"}
           },
           "oneOf": [
-            {"required": ["references"]},
-            {"required": ["affected"]},
-            {"not": {"anyOf": [{"required": ["references"]}, {"required": ["affected"]}]}}
-          ],
-          "allOf": [
             {
-              "if": {"anyOf": [{"required": ["references"]}, {"required": ["affected"]}]},
-              "then": {"not": {"anyOf": [{"required": ["bodyRequirements"]}, {"required": ["memory"]}]}}
+              "properties": {"view": {"const": "declaration"}, "references": false, "affected": false, "memory": false}
             },
             {
-              "if": {"properties": {"checked": {"const": false}}},
-              "then": {"not": {"anyOf": [{"required": ["bodyRequirements"]}, {"required": ["memory"]}]}}
+              "required": ["references"],
+              "properties": {"view": {"enum": ["refs", "callers"]}, "affected": false, "memory": false},
+              "if": {"properties": {"view": {"const": "callers"}}},
+              "then": {
+                "properties": {"references": {"items": {"properties": {"kind": {"enum": ["call", "constructor"]}}}}}
+              }
+            },
+            {
+              "required": ["affected"],
+              "properties": {"view": {"const": "impact"}, "references": false, "memory": false}
+            },
+            {
+              "required": ["memory", "bodyRequirements"],
+              "properties": {"view": {"const": "memory"}, "checked": {"const": true}, "references": false, "affected": false}
             }
-          ]
+          ],
+          "if": {
+            "properties": {
+              "view": {"enum": ["declaration", "memory"]},
+              "checked": {"const": true},
+              "symbol": {"properties": {"contract": {"properties": {"kind": {"enum": ["function", "script"]}}}}}
+            }
+          },
+          "then": {"required": ["bodyRequirements"]},
+          "else": {"properties": {"bodyRequirements": false}}
         }
       ]
     },

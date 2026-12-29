@@ -12,8 +12,10 @@ use std::{
     fmt::Write,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Query {
+    #[serde(rename = "declaration")]
     Inspect,
     Memory,
     Refs,
@@ -194,7 +196,7 @@ impl Project {
         let id = index.id(name)?;
         let symbol = &index.symbols[id];
         let mut out = String::new();
-        let mut data = json!({"symbol":index.symbol(id)});
+        let mut data = json!({"view":query, "symbol":index.symbol(id)});
         writeln!(
             out,
             "{}{}  {}",

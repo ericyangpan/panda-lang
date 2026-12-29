@@ -340,12 +340,20 @@ fn main() -> ExitCode {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(request)) => {
             let json = request.json;
+            let view = match request.action {
+                Action::Query { kind, .. } => Some(kind),
+                _ => None,
+            };
             match perform(request) {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => {
                     if json {
-                        let _ = print_line(project::report(Some(&e)));
+                        let mut report = project::report(Some(&e));
+                        if let Some(view) = view {
+                            report["view"] = json!(view);
+                        }
+                        let _ = print_line(report);
                     } else {
                         eprintln!("{}", e.rendered.trim_end());
                     }
