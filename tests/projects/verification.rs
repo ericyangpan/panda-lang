@@ -356,6 +356,32 @@ fn single_file_readers_follow_links_but_edits_refuse_them() {
 }
 
 #[test]
+fn blocked_lint_checks_each_declaration_but_skips_updates() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for source in [
+        "fn f(badName: Int)\n  mut badName = 1\n  badName = 2\n",
+        "fn f(badName: Int, badName: Int)\n  ()\n",
+        "fn f(badName: Int)\n  for badName in [1]\n    ()\n",
+    ] {
+        fs::write(app.join("src/main.panda"), source).unwrap();
+        let lint = json_output(&app, &["lint", "--json"], 1);
+        assert_eq!(lint["status"], "blocked");
+        let errors = lint["diagnostics"].as_array().unwrap();
+        assert_eq!(errors.len(), 2, "{source}");
+        for (error, (start, name)) in errors.iter().zip(source.match_indices("badName")) {
+            assert_eq!(error["code"], "E0901");
+            assert_eq!(error["primary"]["startByte"], start);
+            assert_eq!(error["primary"]["endByte"], start + name.len());
+        }
+        let verify = json_output(&app, &["verify", "--json"], 1);
+        let diagnostics = verify["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics[0]["code"], "E0202");
+        assert_eq!(&diagnostics[1..], errors);
+    }
+}
+
+#[test]
 fn naming_requires_a_stem_even_with_an_allowed_suffix() {
     let temp = Temp::new();
     fs::write(temp.0.join("example.panda"), "fn _?() -> Bool\n  true\n").unwrap();

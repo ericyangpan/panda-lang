@@ -80,9 +80,14 @@ struct Bindings {
 
 impl Bindings {
     fn declare(&mut self, name: &ast::Name) {
-        if name.text != "@" && self.scopes.lookup(name).is_none() {
+        if name.text == "@" {
+            return;
+        }
+        // A duplicate declaration has its own spelling and source location.
+        // Keep the original binding visible for subsequent assignments.
+        self.spans.push(name.span);
+        if self.scopes.lookup(name).is_none() {
             self.scopes.insert(name, ());
-            self.spans.push(name.span);
         }
     }
 

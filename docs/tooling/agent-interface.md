@@ -119,7 +119,9 @@ An empty diagnostic list can accompany a blocked run. Input errors such as a mis
 | `E0904` | A declared capability is unnecessary for the calls in the body. |
 | `E0905` | Source differs from `panda fmt` output. The range marks the first difference in the file. |
 
-[Name checks](../language/style.md#naming-conventions) report each declaration once. The JSON fields `name`, `declaration` and `expected` identify its spelling, category and convention. Package and module errors refer to the manifest and the module file respectively with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
+[Name checks](../language/style.md#naming-conventions) report each declaration once. Repeated parameters and explicit declarations such as `mut badName = 1` each have their own location, even when `check` reports a duplicate binding. Assignments to a visible binding do not repeat its naming error.
+
+The JSON fields `name`, `declaration` and `expected` identify the spelling, category and convention. Package and module errors refer to the manifest and the module file respectively with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
 
 Required capabilities include all statically checked branches and the full declared bounds of called functions. A callee may itself use fewer capabilities than it declares. Changing its contract requires a separate review.
 
