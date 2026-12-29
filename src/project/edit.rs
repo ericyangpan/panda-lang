@@ -225,8 +225,12 @@ fn edit_with<T>(
             text: &file.text,
         })
         .collect::<Vec<_>>();
+    let batch = files::Batch {
+        changes: &changes,
+        inputs: project.inputs.as_ref().map(|inputs| &inputs.files),
+    };
     if preview {
-        files::check_aliases(&changes)?;
+        batch.check_aliases()?;
     } else {
         // An unchanged module may define the contract that justified a fix.
         // Check membership, resolution and all original input bytes again.
@@ -235,7 +239,7 @@ fn edit_with<T>(
         } else {
             super::resolve_source_path(path)?;
         }
-        files::apply(&changes)?;
+        batch.apply()?;
     }
     Ok(output)
 }

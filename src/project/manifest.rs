@@ -2,7 +2,7 @@
 //! Only relative paths from the declaring manifest are accepted.
 use super::{
     Problem, Project, Result, Source,
-    files::{self, Change, Revision},
+    files::{self, Batch, Change, Revision},
     install::{CreatedDirectories, Snapshot, identity},
     names::{self, artifact_stem, identifier, initial_package},
 };
@@ -489,7 +489,11 @@ impl LockPlan {
             original: self.original.as_ref().map(Revision::original),
             text: &self.text,
         }];
-        let installed = match files::install(&changes) {
+        let batch = Batch {
+            changes: &changes,
+            inputs: Some(&inputs.files),
+        };
+        let installed = match batch.install() {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.
@@ -540,8 +544,9 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
     let text = doc.to_string();
     let project = Project::resolve(root, Some(&text))?;
     let resolution = project.lock_text()?;
-    project.project_inputs()?.verify(Some(&text))?;
-    files::apply(&[
+    let inputs = project.project_inputs()?;
+    inputs.verify(Some(&text))?;
+    let changes = [
         Change {
             path: &path,
             original: Some(original.original()),
@@ -552,7 +557,12 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
             original: previous.as_ref().map(Revision::original),
             text: &resolution,
         },
-    ])
+    ];
+    Batch {
+        changes: &changes,
+        inputs: Some(&inputs.files),
+    }
+    .apply()
 }
 
 const MATH: &str = "pub fn square(n: Int) -> Int

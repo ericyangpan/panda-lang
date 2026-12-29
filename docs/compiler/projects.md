@@ -139,6 +139,8 @@ The lock excludes machine paths and timestamps. Moving a package without changin
 | `verify` | Require an exact lock and leave it unchanged |
 | `fmt` and `fix` | Operate on root sources and leave the lock unchanged |
 
+A lock refresh cannot replace a hard link to a manifest or source file in the resolved project, including a dependency. This rule also applies to dependency edits and automatic refreshes by `build`, `run` and `test`.
+
 `build` stages the artifact before refreshing the lock. If publication fails, the [output installation rules](../tooling/cli.md#output-paths) cover rollback of the lockfile. Use `panda pkg lock` to regenerate the lock explicitly. Review the changes before committing. With the same compiler and inputs, a normal Wasm build produces identical bytes across directories. Native binary bytes can depend on the host and Rust toolchain. Failed compilation leaves an existing build artifact intact.
 
 ## Tests and documentation

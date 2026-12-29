@@ -793,3 +793,33 @@ fn hard_links_between_manifest_and_lock_are_rejected_before_pkg_edits() {
     assert!(error.contains("same file"));
     assert!(same_file::is_same_file(&manifest, &lock).unwrap());
 }
+
+#[test]
+fn hard_links_to_project_inputs_block_lock_refreshes_across_commands() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dep = temp.package("other", true);
+    temp.package("extra", true);
+    edit_dependency(&app, "other", Some(("../other", "*"))).unwrap();
+    let lock = app.join("Panda.lock");
+    for input in [
+        app.join("Panda.toml"),
+        app.join("src/main.pnd"),
+        dep.join("Panda.toml"),
+        dep.join("src/math.pnd"),
+    ] {
+        fs::remove_file(&lock).unwrap();
+        fs::hard_link(&input, &lock).unwrap();
+        for args in [
+            &["pkg", "lock"][..],
+            &["pkg", "add", "extra", "--path", "../extra"],
+            &["build"],
+            &["run"],
+            &["test"],
+        ] {
+            assert!(rejected(&app, args).contains("same file"), "{args:?}");
+            assert!(same_file::is_same_file(&lock, &input).unwrap());
+        }
+        panda(&app, &["check"], 0);
+    }
+}

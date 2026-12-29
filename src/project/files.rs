@@ -104,33 +104,67 @@ impl Change<'_> {
     }
 }
 
-// Replacing one link changes the revision of the others. Even a successful
-// byte-for-byte rollback cannot recreate the original link relationship.
-pub(super) fn check_aliases(changes: &[Change<'_>]) -> Result<()> {
-    let mut inputs = HashMap::new();
-    for change in changes {
-        let Some((before, revision)) = change.original else {
-            continue;
-        };
-        let writes = before != change.text;
-        if let Some((other, other_writes)) =
-            inputs.insert(revision.file_id(), (change.path, writes))
-            && (writes || other_writes)
-        {
-            return Err(Problem::input(
-                change.path,
-                format!(
-                    "cannot edit two paths to the same file, also read as '{}'",
-                    other.display()
-                ),
-            ));
+pub(super) struct Batch<'a> {
+    pub changes: &'a [Change<'a>],
+    pub inputs: Option<&'a BTreeMap<PathBuf, Snapshot>>,
+}
+
+impl<'a> Batch<'a> {
+    // Replacing one link changes the revision of the others. Even a successful
+    // byte-for-byte rollback cannot recreate the original link relationship.
+    pub fn check_aliases(&self) -> Result<()> {
+        let writes: HashMap<_, _> = self
+            .changes
+            .iter()
+            .filter_map(|change| {
+                let (before, revision) = change.original?;
+                (before != change.text).then(|| (revision.file_id(), change.path))
+            })
+            .collect();
+        if writes.is_empty() {
+            return Ok(());
         }
+        let originals = self
+            .changes
+            .iter()
+            .filter_map(|change| Some((change.path, change.expected()?)));
+        let inputs = self
+            .inputs
+            .into_iter()
+            .flatten()
+            .map(|(path, file)| (path.as_path(), file));
+        for (path, revision) in originals.chain(inputs) {
+            if let Some(&target) = writes.get(&revision.file_id())
+                && target != path
+            {
+                return Err(Problem::input(
+                    target,
+                    format!(
+                        "cannot edit the same file also read as '{}'",
+                        path.display()
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
-    Ok(())
+
+    pub fn install(self) -> Result<Installed<'a>> {
+        self.check_aliases()?;
+        install_with(self.changes, |_| {})
+    }
+
+    pub fn apply(self) -> Result<()> {
+        self.install().map(Installed::keep)
+    }
 }
 
 pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
-    install(changes).map(Installed::keep)
+    Batch {
+        changes,
+        inputs: None,
+    }
+    .apply()
 }
 
 // A caller can publish one last artifact before accepting the text changes.
@@ -158,15 +192,10 @@ impl Drop for Installed<'_> {
     }
 }
 
-pub(super) fn install<'a>(changes: &'a [Change<'a>]) -> Result<Installed<'a>> {
-    install_with(changes, |_| {})
-}
-
 fn install_with<'a>(
     changes: &'a [Change<'a>],
     mut published: impl FnMut(usize),
 ) -> Result<Installed<'a>> {
-    check_aliases(changes)?;
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
     let mut batch = Installed {
@@ -236,7 +265,15 @@ mod tests {
                     text: b,
                 },
             ];
-            assert_eq!(check_aliases(&changes).is_ok(), a == b);
+            assert_eq!(
+                Batch {
+                    changes: &changes,
+                    inputs: None
+                }
+                .check_aliases()
+                .is_ok(),
+                a == b
+            );
         }
     }
 
