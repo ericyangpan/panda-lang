@@ -97,7 +97,7 @@ fn log_checker_acceptance_matrix() {
 
 #[test]
 fn dynamic_text_survives_partial_mutation_and_early_failure() {
-    let source = r#"fn update(mut saved: String)
+    let source = r#"fn update(mut _ saved: String)
   fails InputError
   uses Console
 
@@ -154,7 +154,7 @@ fn main()
 #[test]
 fn stdin_preserves_utf8_nul_and_snapshots() {
     let program = Program::new(
-        r#"fn replace(mut text: String)
+        r#"fn replace(mut _ text: String)
   text = "new"
 
 fn main()

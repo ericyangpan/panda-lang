@@ -100,7 +100,7 @@ fn project_nesting_stays_within_the_same_parser_limits_as_a_file() {
             .map(|i| format!("{}if true\n", " ".repeat(i + 1)))
             .collect::<String>();
         p.sources[i].text = format!(
-            "fn f(n: Int) -> Int\n  n\nfn main()\n{nested}{}{tail}",
+            "fn f(_ n: Int) -> Int\n  n\nfn main()\n{nested}{}{tail}",
             " ".repeat(65)
         );
         p.rebase();

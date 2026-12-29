@@ -191,7 +191,13 @@ fn contracts(
             .params
             .iter()
             .map(|p| Parameter {
-                name: p.name.text.clone(),
+                name: if p.name.text == "@" {
+                    "@".into()
+                } else {
+                    p.label
+                        .as_ref()
+                        .map_or_else(|| "_".into(), |n| n.text.clone())
+                },
                 access: match p.access {
                     Access::Value => "value",
                     Access::Mut => "mut",

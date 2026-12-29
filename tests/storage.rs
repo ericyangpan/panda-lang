@@ -116,7 +116,7 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
 #[test]
 fn failed_mutations_discard_the_callees_copy() {
     measured(
-        "fn update(mut data: Array[Int])
+        "fn update(mut _ data: Array[Int])
   fails Bounds
   try data.set!(0, 100)
   try data.set!(3, 200)
@@ -141,9 +141,9 @@ fn pending_call_operands_loop_cursors_and_temporary_fields_release_on_failure() 
   right: Array[Int]
 
 fn bundle() -> Bundle
-  Bundle(Array(4, 6), 8, Array(2, 3))
+  Bundle(left: Array(4, 6), n: 8, right: Array(2, 3))
 
-fn choose(b: Bundle, index: Int) -> Int
+fn choose(_ b: Bundle, _ index: Int) -> Int
   b.n
 
 fn read() -> Int
@@ -172,13 +172,13 @@ fn alias_inside_record_and_stored_result_are_independent() {
         "type Pair
   first: Array[Int]
   second: Array[Int]
-fn copy(data: Pair) -> Pair
+fn copy(_ data: Pair) -> Pair
   fails Overflow
   data
 fn main()
   uses Console
 
-  let original = Pair(Array(2, 5), Array(1, 8))
+  let original = Pair(first: Array(2, 5), second: Array(1, 8))
   let saved = copy(original)
   mut next = original
   next.first.fill!(1)
@@ -265,7 +265,7 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
 
 #[test]
 fn last_use_preserves_loop_inputs_and_mutable_destinations() {
-    let source = "fn edit(mut data: Array[Int])
+    let source = "fn edit(mut _ data: Array[Int])
   fails Bounds
   try data.set!(0, try data.get(1))
 fn main()
@@ -287,7 +287,7 @@ fn main()
 
 #[test]
 fn last_use_preserves_a_reference_on_each_branch() {
-    let source = "fn select(flag: Bool, data: Array[Int]) -> Array[Int]
+    let source = "fn select(_ flag: Bool, _ data: Array[Int]) -> Array[Int]
   if flag
     data
   else
@@ -307,13 +307,13 @@ fn main()
 
 #[test]
 fn owned_buffers_transfer_return_freeze_and_borrow_without_copying() {
-    let source = "fn edit(take input: Buffer[Int]) -> Buffer[Int]
+    let source = "fn edit(take _ input: Buffer[Int]) -> Buffer[Int]
   mut data = take input
   data.fill!(3)
   take data
-fn inspect(data: Buffer[Int]) -> Int
+fn inspect(_ data: Buffer[Int]) -> Int
   data.length()
-fn change(mut data: Buffer[Int])
+fn change(mut _ data: Buffer[Int])
   fails Bounds
   try data.set!(1, 5)
 fn main()
@@ -360,7 +360,7 @@ fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
 #[test]
 fn consumed_buffer_is_destroyed_on_a_failed_call_even_in_a_loop() {
     let m = measured(
-        "fn consume(take data: Buffer[Int])
+        "fn consume(take _ data: Buffer[Int])
   fails Overflow
   fail Overflow
 fn main()
@@ -379,7 +379,7 @@ fn main()
 
 #[test]
 fn views_allocate_and_copy_no_elements_and_keep_the_owner_live() {
-    let src = "fn visit(part: View[Int])
+    let src = "fn visit(_ part: View[Int])
   uses Console
   do print(part.length())
 fn main()
@@ -424,7 +424,7 @@ fn an_expired_view_does_not_prevent_last_use_transfer() {
 
 #[test]
 fn a_view_keeps_its_source_alive_during_later_arguments_and_iterations() {
-    let source = "fn check(v: View[Int], other: Array[Int])
+    let source = "fn check(_ v: View[Int], _ other: Array[Int])
   uses Console
   mut tmp = other
   tmp.fill!(7)
@@ -469,7 +469,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
 
 #[test]
 fn storage_sites_charge_nested_evaluation_once_and_skip_unreached_operations() {
-    let source = "fn build(n: Int) -> Array[Int]
+    let source = "fn build(_ n: Int) -> Array[Int]
   fails Overflow
   Array(3, try (n + 1))
 fn read() -> Int

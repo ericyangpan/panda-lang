@@ -74,6 +74,7 @@ In a propagating context the results are 12 and 48. Either multiplication can fa
 | `fn resize(width: Int, height: Int)` | `resize(width: 2, height: 3)` | Parameter names supply the default labels. |
 | `fn copy(from source: Path, to target: Path)` | `copy(from: a, to: b)` | External labels are public API. Internal names are local. |
 | `fn min(_ a: Int, _ b: Int) -> Int` | `min(x, y)` | A separate `_` suppresses a label. `_a` is one identifier. |
+| `fn write(mut to target: Int)` | `write(to: mut total)` | Access precedes the external label in the declaration. |
 | `fn swap(mut a: Int, mut b: Int)` | `swap(a: mut x, b: mut y)` | Both mutable loans are explicit. |
 | `fn scale!(factor: Int)` | `rect.scale!(factor: 2)` | `!` is the receiver's `mut`. |
 | `fn square?()` | `rect.square?()` | A successful predicate returns `Bool`. |

@@ -106,6 +106,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0304` | Missing cases for an incomplete variant match |
 | `E0305` | Actual type of an unused expression and options for explicit consumption |
 | `E0306` | Invalid compile-time expression, arithmetic overflow or cyclic constant dependency |
+| `E0307` | Argument index, expected and actual labels (`_` for positional), with no inferred edit |
 | `E0401` | Write site, binding and parameter, plus a review-only `mut` insertion for an already writable local |
 | `E0501` | Callee, caller's allowed effects, expanded requirements and missing effects |
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |

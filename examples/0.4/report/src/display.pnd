@@ -8,7 +8,7 @@ pub fn show(values: Array[Int])
   uses Report
 
   mut data = values
-  match normalize(mut data)
+  match normalize(readings: mut data)
     Ok(_) -> ()
     Err(error) ->
       match error

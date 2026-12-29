@@ -14,7 +14,7 @@ fn output(program: &str) -> String {
 
 #[test]
 fn take_requires_explicit_permission_and_preserves_the_moved_value() {
-    let prefix = "fn consume(take data: Array[Int])
+    let prefix = "fn consume(take _ data: Array[Int])
   uses Console
   for n in data
     do print(n)
@@ -29,10 +29,10 @@ fn main()
         "fn main()\n  uses Console\n\n  let a = 1\n  do print(take a)",
         Code::TAKE,
     );
-    rejected("fn invalid(mut v: Int) -> Int\n  take v", Code::TAKE);
+    rejected("fn invalid(mut _ v: Int) -> Int\n  take v", Code::TAKE);
     rejected("fn main()\n  let x = take 1", Code::TAKE);
     rejected(
-        "type Box\n  n: Int\nfn main()\n  let b = Box(2)\n  let x = take b.n",
+        "type Box\n  n: Int\nfn main()\n  let b = Box(n: 2)\n  let x = take b.n",
         Code::TAKE,
     );
 
@@ -46,22 +46,22 @@ fn main()
 
 #[test]
 fn move_checks_follow_argument_order_and_active_mutable_loans() {
-    let decl = "fn f(mut a: Int, take b: Int)\n  ()\nfn main()\n  mut x = 3\n";
+    let decl = "fn f(mut _ a: Int, take _ b: Int)\n  ()\nfn main()\n  mut x = 3\n";
     rejected(&format!("{decl}  f(mut x, take x)"), Code::BORROW);
     rejected(
-        "fn f(take a: Int, mut b: Int)\n  ()\nfn main()\n  mut x = 3\n  f(take x, mut x)",
+        "fn f(take _ a: Int, mut _ b: Int)\n  ()\nfn main()\n  mut x = 3\n  f(take x, mut x)",
         Code::MOVE,
     );
     rejected(
-        "fn f(take a: Int, take b: Int)\n  ()\nfn main()\n  let x = 3\n  f(take x, take x)",
+        "fn f(take _ a: Int, take _ b: Int)\n  ()\nfn main()\n  let x = 3\n  f(take x, take x)",
         Code::MOVE,
     );
-    check("fn f(a: Int, take b: Int)\n  ()\nfn main()\n  let x = 3\n  f(x, take x)").unwrap();
+    check("fn f(_ a: Int, take _ b: Int)\n  ()\nfn main()\n  let x = 3\n  f(x, take x)").unwrap();
 }
 
 #[test]
 fn disjoint_paths_and_whole_value_reinitialization() {
-    let branch = "fn choose(x: Int, yes: Bool) -> Int
+    let branch = "fn choose(_ x: Int, _ yes: Bool) -> Int
   if yes
     take x
   else
@@ -78,10 +78,10 @@ fn main()
         "5\n"
     );
     rejected(
-        "type Point\n  x: Int\nfn main()\n  mut p = Point(0)\n  let q = take p\n  p.x = 1",
+        "type Point\n  x: Int\nfn main()\n  mut p = Point(x: 0)\n  let q = take p\n  p.x = 1",
         Code::MOVE,
     );
-    check("fn f(x: Int, bad: Bool) -> Int\n  fails Overflow\n  if bad\n    let y = take x\n    fail Overflow\n  x").unwrap();
+    check("fn f(_ x: Int, _ bad: Bool) -> Int\n  fails Overflow\n  if bad\n    let y = take x\n    fail Overflow\n  x").unwrap();
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn loops_account_for_back_edges_break_continue_and_rebinding() {
 
 #[test]
 fn taking_an_argument_is_permanent_even_if_the_call_fails() {
-    let source = "fn consume(take data: Array[Int])
+    let source = "fn consume(take _ data: Array[Int])
   fails Overflow
   fail Overflow
 fn main()
@@ -131,7 +131,7 @@ fn main()
 
 #[test]
 fn buffers_require_unique_ownership_or_a_bounded_loan() {
-    let prefix = "fn inspect(b: Buffer[Int]) -> Int\n  b.length()\nfn main()\n  uses Console\n\n  mut a = Buffer(4, 1)\n";
+    let prefix = "fn inspect(_ b: Buffer[Int]) -> Int\n  b.length()\nfn main()\n  uses Console\n\n  mut a = Buffer(4, 1)\n";
     assert_eq!(
         output(&format!(
             "{prefix}  do print(inspect(a))\n  mut b = take a\n  b.fill!(7)\n  do print(inspect(b))"
@@ -142,11 +142,11 @@ fn buffers_require_unique_ownership_or_a_bounded_loan() {
         ("let other = a", Code::TAKE),
         ("let b = take a\ndo print(a.length())", Code::MOVE),
         (
-            "fn steal(data: Buffer[Int]) -> Buffer[Int]\n  take data",
+            "fn steal(_ data: Buffer[Int]) -> Buffer[Int]\n  take data",
             Code::BORROW,
         ),
         (
-            "fn replace(mut data: Buffer[Int])\n  data = Buffer(1, 2)",
+            "fn replace(mut _ data: Buffer[Int])\n  data = Buffer(1, 2)",
             Code::BORROW,
         ),
         ("type Bad\n  field: Buffer[Int]", Code::ESCAPE),
@@ -154,19 +154,19 @@ fn buffers_require_unique_ownership_or_a_bounded_loan() {
         ("for n in a\n  let b = take a", Code::BORROW),
         ("for n in a\n  a = Buffer(3, 1)", Code::BORROW),
         (
-            "fn f(x: Buffer[Int], mut y: Buffer[Int])\n  ()\nf(a, mut a)",
+            "fn f(_ x: Buffer[Int], mut _ y: Buffer[Int])\n  ()\nf(a, mut a)",
             Code::BORROW,
         ),
         (
-            "fn f(mut y: Buffer[Int], x: Buffer[Int])\n  ()\nf(mut a, a)",
+            "fn f(mut _ y: Buffer[Int], _ x: Buffer[Int])\n  ()\nf(mut a, a)",
             Code::BORROW,
         ),
         (
-            "fn f(x: Buffer[Int], take y: Buffer[Int])\n  ()\nf(a, take a)",
+            "fn f(_ x: Buffer[Int], take _ y: Buffer[Int])\n  ()\nf(a, take a)",
             Code::BORROW,
         ),
         (
-            "fn f(mut a: Buffer[Int], mut b: Buffer[Int])\n  ()\nf(mut a, mut a)",
+            "fn f(mut _ a: Buffer[Int], mut _ b: Buffer[Int])\n  ()\nf(mut a, mut a)",
             Code::MUTATION,
         ),
     ] {
@@ -197,10 +197,10 @@ fn no_failure_can_escape_after_an_in_place_write() {
         "  if flag\n    try change(mut a)\n  fail Overflow",
     ] {
         let source = format!(
-            "fn change(mut value: Buffer[Int])
+            "fn change(mut _ value: Buffer[Int])
   fails Bounds
   try value.set!(0, 1)
-fn unsafe_order(mut a: Buffer[Int], mut b: Buffer[Int], flag: Bool)
+fn unsafe_order(mut _ a: Buffer[Int], mut _ b: Buffer[Int], _ flag: Bool)
   fails Bounds, Overflow
 {body}"
         );
@@ -212,10 +212,10 @@ fn unsafe_order(mut a: Buffer[Int], mut b: Buffer[Int], flag: Bool)
 
 #[test]
 fn nested_recovery_preserves_changes_completed_before_a_failed_call() {
-    let source = "fn change(mut target: Buffer[Int], index: Int)
+    let source = "fn change(mut _ target: Buffer[Int], _ index: Int)
   fails Bounds
   try target.set!(index, 9)
-fn edit(mut data: Buffer[Int])
+fn edit(mut _ data: Buffer[Int])
   fails Bounds
   match change(mut data, 0)
     Ok(_) -> ()
@@ -241,7 +241,7 @@ fn main()
 
 #[test]
 fn preparing_both_buffers_and_local_drafts_before_committing_is_legal() {
-    let source = "fn replace(mut a: Buffer[Int], mut b: Buffer[Int], n: Int)
+    let source = "fn replace(mut _ a: Buffer[Int], mut _ b: Buffer[Int], _ n: Int)
   fails Bounds, Overflow
   mut draft = Buffer(1, 0)
   draft.fill!(7)
@@ -267,10 +267,10 @@ fn main()
 
 #[test]
 fn stored_error_is_not_the_failure_of_the_mutating_call() {
-    let source = "fn store(mut data: Buffer[Int]) -> Result[Int, Bounds]
+    let source = "fn store(mut _ data: Buffer[Int]) -> Result[Int, Bounds]
   data.fill!(2)
   data.get(9)
-fn propagate(mut data: Buffer[Int]) -> Int
+fn propagate(mut _ data: Buffer[Int]) -> Int
   fails Bounds
   try store(mut data)";
     rejected(source, Code::ATOMICITY);
@@ -320,7 +320,7 @@ fn views_cannot_escape_or_grant_write_permission() {
     for source in [
         "type Row\n  cells: View[Int]",
         "fn local() -> View[Int]\n  let data = Array(5, 7)\n  data.view()",
-        "fn forward(v: View[Int]) -> View[Int]\n  v",
+        "fn forward(_ v: View[Int]) -> View[Int]\n  v",
         "fn indirect() -> Result[View[Int], Bounds]\n  let data = [1]\n  data.view(0..1)",
         "fn main()\n  let view = Buffer(1, 1).view()",
         "fn main()\n  let v = [1,2].view()",
@@ -332,11 +332,11 @@ fn views_cannot_escape_or_grant_write_permission() {
     for source in [
         "fn main()\n  let a = [3]\n  mut v = a.view()",
         "fn main()\n  let a = [3]\n  let v = a.view()\n  let x = take v",
-        "fn f(mut data: View[Int])\n  ()",
-        "fn f(take data: View[Int])\n  ()",
-        "fn f(mut x: Buffer[Int], v: View[Int])\n  ()\nfn main()\n  mut a = Buffer(3, 5)\n  f(mut a, a.view())",
-        "fn f(v: View[Int], mut x: Array[Int])\n  ()\nfn main()\n  mut a = Array(3, 5)\n  let v = a.view()\n  f(v, mut a)",
-        "type T\n  data: Array[Int]\nfn main()\n  uses Console\n\n  mut r = T([1])\n  let v = r.data.view()\n  r.data = [9]\n  do print(v.length())",
+        "fn f(mut _ data: View[Int])\n  ()",
+        "fn f(take _ data: View[Int])\n  ()",
+        "fn f(mut _ x: Buffer[Int], _ v: View[Int])\n  ()\nfn main()\n  mut a = Buffer(3, 5)\n  f(mut a, a.view())",
+        "fn f(_ v: View[Int], mut _ x: Array[Int])\n  ()\nfn main()\n  mut a = Array(3, 5)\n  let v = a.view()\n  f(v, mut a)",
+        "type T\n  data: Array[Int]\nfn main()\n  uses Console\n\n  mut r = T(data: [1])\n  let v = r.data.view()\n  r.data = [9]\n  do print(v.length())",
     ] {
         rejected(source, Code::BORROW);
     }
@@ -344,7 +344,7 @@ fn views_cannot_escape_or_grant_write_permission() {
 
 #[test]
 fn views_share_the_original_data_through_nested_calls_and_slices() {
-    let source = "fn show(v: View[Int])
+    let source = "fn show(_ v: View[Int])
   fails Bounds
   uses Console
   let sub = try v.view(1..3)

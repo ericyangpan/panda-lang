@@ -3,6 +3,6 @@ use display.show
 fn main()
   uses Console
 
-  do show([41, 0])
-  do show([7, Int.max])
-  do show([-5])
+  do show(values: [41, 0])
+  do show(values: [7, Int.max])
+  do show(values: [-5])

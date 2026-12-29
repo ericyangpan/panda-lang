@@ -321,6 +321,7 @@ impl<'s> Parser<'s> {
         let mut params = vec![];
         if let Some(target) = &owner {
             params.push(Parameter {
+                label: None,
                 name: Name {
                     text: "@".into(),
                     span: name.span,
@@ -346,9 +347,33 @@ impl<'s> Parser<'s> {
                 } else {
                     Access::Value
                 };
-                let param = self.binding_name()?;
+                let (label, param) = if self.eat(Word("_")).is_some() {
+                    (None, self.binding_name()?)
+                } else {
+                    let first = self.binding_name()?;
+                    if matches!(self.peek(), Word(_)) {
+                        (Some(first), self.binding_name()?)
+                    } else {
+                        (Some(first.clone()), first)
+                    }
+                };
                 self.expect(Symbol(":"))?;
+                if let Some(label) = &label
+                    && let Some(prev) = params
+                        .iter()
+                        .filter_map(|p| p.label.as_ref())
+                        .find(|n| n.text == label.text)
+                {
+                    return Err(label
+                        .span
+                        .issue(
+                            crate::Code::DUPLICATE,
+                            format!("duplicate parameter label '{}'", label.text),
+                        )
+                        .note(prev.span, "first label here"));
+                }
                 params.push(Parameter {
+                    label,
                     name: param,
                     access,
                     ty: self.ty()?,
@@ -783,7 +808,17 @@ impl<'s> Parser<'s> {
         let mut args = vec![];
         if self.peek() != Symbol(")") {
             loop {
+                let label = if matches!(self.peek(), Word(_))
+                    && self.tokens[self.pos + 1].kind == Symbol(":")
+                {
+                    let label = self.binding_name()?;
+                    self.expect(Symbol(":"))?;
+                    Some(label)
+                } else {
+                    None
+                };
                 args.push(Argument {
+                    label,
                     start: self.current().span.start,
                     range_end: false,
                     marker: self.eat(Word("mut")),
@@ -791,6 +826,7 @@ impl<'s> Parser<'s> {
                 });
                 if args.len() == 1 && name.text == "view" && self.eat(Symbol("..")).is_some() {
                     args.push(Argument {
+                        label: None,
                         start: self.current().span.start,
                         range_end: true,
                         marker: None,

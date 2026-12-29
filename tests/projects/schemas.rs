@@ -251,7 +251,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
 
     fs::write(
         app.join("src/math.pnd"),
-        "pub fn square(n: Int) -> Int\n  true\n",
+        "pub fn square(_ n: Int) -> Int\n  true\n",
     )
     .unwrap();
     let mut check = json_output(&app, &["check", "--json"], 1);

@@ -21,10 +21,42 @@ struct Signature {
     success: Type,
     effects: Effects,
     span: Option<Span>,
+    labels: Vec<Option<String>>,
     param_spans: Vec<Span>,
 }
 
 impl Signature {
+    fn check_labels(&self, receiver_count: usize, args: &[ast::Argument]) -> Result<()> {
+        for (i, arg) in args.iter().enumerate() {
+            let expected = self
+                .labels
+                .get(i + receiver_count)
+                .and_then(Option::as_deref);
+            let actual = arg.label.as_ref().map(|n| n.text.as_str());
+            if actual != expected {
+                let span = arg.label.as_ref().map_or(arg.value.span, |n| n.span);
+                let message = match (expected, actual) {
+                    (Some(label), None) => format!("expected argument label '{label}:'"),
+                    (Some(label), Some(got)) => {
+                        format!("expected argument label '{label}:', found '{got}:'")
+                    }
+                    (None, Some(got)) => {
+                        format!("unexpected argument label '{got}:' on a positional argument")
+                    }
+                    _ => unreachable!(),
+                };
+                let mut issue = span.issue(Code::LABEL, message).with(json!({
+                    "argument":i, "expected":expected.unwrap_or("_"), "actual":actual.unwrap_or("_")
+                }));
+                if let Some(&at) = self.param_spans.get(i + receiver_count) {
+                    issue = issue.note(at, "parameter declared here");
+                }
+                return Err(issue);
+            }
+        }
+        Ok(())
+    }
+
     fn check_layout(&self, types: &Types, at: Span) -> Result<()> {
         // Wasm counts scalar values after flattening records. The return list
         // includes successful write-backs and the optional failure tag.
@@ -81,6 +113,7 @@ fn collections(types: &mut Types, signatures: &mut Signatures) {
                 failures,
                 effects: Effects::new(),
                 span: None,
+                labels: vec![],
                 param_spans: vec![],
             },
         );
@@ -193,6 +226,7 @@ fn lower_inner(
             failures: None,
             effects: effects::console(),
             span: None,
+            labels: vec![],
             param_spans: vec![],
         },
     );
@@ -206,6 +240,7 @@ fn lower_inner(
             failures: Some(crate::records::INPUT_SET),
             effects: effects::console(),
             span: None,
+            labels: vec![],
             param_spans: vec![],
         },
     );
@@ -219,6 +254,7 @@ fn lower_inner(
             failures: None,
             effects: Effects::new(),
             span: None,
+            labels: vec![],
             param_spans: vec![],
         },
     );
@@ -242,6 +278,11 @@ fn lower_inner(
                 failures: None,
                 effects: Effects::new(),
                 span: Some(span),
+                labels: record
+                    .fields
+                    .iter()
+                    .map(|field| Some(field.name.clone()))
+                    .collect(),
                 param_spans: module.records[index]
                     .fields
                     .iter()
@@ -277,7 +318,16 @@ fn lower_inner(
             result: failures.map_or(result, |set| types.outcome(result, set)),
             effects: aliases.expand(&f.effects)?,
             span: Some(f.name.span),
-            param_spans: f.params.iter().map(|p| p.name.span).collect(),
+            labels: f
+                .params
+                .iter()
+                .map(|p| p.label.as_ref().map(|n| n.text.clone()))
+                .collect(),
+            param_spans: f
+                .params
+                .iter()
+                .map(|p| p.label.as_ref().unwrap_or(&p.name).span)
+                .collect(),
         };
         signature.check_layout(&types, f.name.span)?;
         if let Some(previous) = signatures.insert(key(f), signature) {
@@ -1122,6 +1172,7 @@ impl<'a> Checker<'a> {
                 )
                 .with(json!({"expected":params.len(),"actual":args.len()})));
         }
+        sig.check_labels(values.len(), args)?;
         self.call_effects(sig, &key, name, site, marker, chain_end)?;
         let mut target = sig.target;
         let receiver_count = values.len();

@@ -5,20 +5,20 @@ fn strings_preserve_content_and_ownership_through_values() {
     let source = r#"type Message
   text: String
 
-fn choose(first: String, second: String) -> String
+fn choose(_ first: String, _ second: String) -> String
   if first.contains?("🐼")
     first
   else
     second
 
-fn replace(mut text: String)
+fn replace(mut _ text: String)
   text = "new"
 
 fn run()
   uses Console
 
   mut line = "🐼 #你好\n\t\r\0\"\\"
-  let saved = Message(choose(line, "wrong"))
+  let saved = Message(text: choose(line, "wrong"))
   replace(mut line)
   do print(saved.text)
   do print(line)

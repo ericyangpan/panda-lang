@@ -23,9 +23,9 @@ fn show_areas()
   fails Overflow
   uses Console
 
-  let original = Rectangle(3, 4)
+  let original = Rectangle(width: 3, height: 4)
   mut scaled = original
-  try scaled.scale!(2)
+  try scaled.scale!(factor: 2)
   do print(try original.area())
   do print(try scaled.area())
 

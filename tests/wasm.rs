@@ -10,7 +10,7 @@ fn run(source: &str) -> String {
 
 #[test]
 fn square_and_overflow() {
-    let source = "fn square(x: Int) -> Int
+    let source = "fn square(_ x: Int) -> Int
   fails Overflow
   try (x * x)
 
@@ -100,14 +100,14 @@ fn signed_literals_negation_and_comparisons() {
 
 #[test]
 fn try_short_circuits_arguments_and_discards_partial_operands() {
-    let source = "fn trace(n: Int) -> Int
+    let source = "fn trace(_ n: Int) -> Int
   uses Console
   do print(n)
   n
-fn total(a: Int, b: Int, c: Int) -> Int
+fn total(_ a: Int, _ b: Int, _ c: Int) -> Int
   fails Overflow
   try (try (a + b) + c)
-fn positive(x: Int) -> Bool
+fn positive(_ x: Int) -> Bool
   fails Overflow
   uses Console
   let n = try total(do trace(1), try (x + 1), do trace(3))
@@ -129,7 +129,7 @@ fn main()
 
 #[test]
 fn intermediate_overflow_is_observable_even_if_final_integer_fits() {
-    let source = "fn identity(x: Int) -> Int
+    let source = "fn identity(_ x: Int) -> Int
   fails Overflow
   try (try (x + 1) - 1)
 fn main()
@@ -166,20 +166,20 @@ fn values_from_match_if_and_loop_locals() {
 
 #[test]
 fn fallible_unit_and_erased_unit_parameters() {
-    let source = "fn choose(a: Unit, b: Bool, c: Unit, n: Int) -> Int
+    let source = "fn choose(_ a: Unit, _ b: Bool, _ c: Unit, _ n: Int) -> Int
   if b
     n
   else
     0
 
-fn update(x: Int)
+fn update(_ x: Int)
   fails Overflow
   uses Console
   mut y = x
   try y -= 1
   do print(y)
 
-fn process(x: Int) -> Int
+fn process(_ x: Int) -> Int
   fails Overflow
   uses Console
   let state = try do update(x)
@@ -202,14 +202,14 @@ fn main()
 
 #[test]
 fn explicit_failure_and_unreachable_joins() {
-    let source = "fn f(b: Bool) -> Int
+    let source = "fn f(_ b: Bool) -> Int
   fails Overflow
   if b
     fail Overflow
   else
     fail Overflow
 
-fn g(b: Bool) -> Int
+fn g(_ b: Bool) -> Int
   fails Overflow
   if b
     3
@@ -244,7 +244,7 @@ fn host_handles_invalid_modules_and_output_errors() {
 #[test]
 fn compilation_is_deterministic_and_unit_entries_run() {
     assert_eq!(run("fn main()\n  ()"), "");
-    let source = "fn 双倍(x: Int) -> Int
+    let source = "fn 双倍(_ x: Int) -> Int
   fails Overflow
   try (x + x)
 fn main()

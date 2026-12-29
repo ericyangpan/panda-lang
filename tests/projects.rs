@@ -326,7 +326,7 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
     let (_temp, p) = program(&[
         (
             "data",
-            "pub type Item\n  n: Int\n\nextend Item\n  pub fn number() -> Int\n    @n\n\npub type Problem\n  Negative\n  TooLarge\n\npub effects Report = Console\n\nfn local() -> Int\n  11\n\npub fn read(n: Int) -> Item\n  fails Problem\n  if n < 0\n    fail Negative\n  Item(local())",
+            "pub type Item\n  n: Int\n\nextend Item\n  pub fn number() -> Int\n    @n\n\npub type Problem\n  Negative\n  TooLarge\n\npub effects Report = Console\n\nfn local() -> Int\n  11\n\npub fn read(_ n: Int) -> Item\n  fails Problem\n  if n < 0\n    fail Negative\n  Item(n: local())",
         ),
         (
             "second",
@@ -334,7 +334,7 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
         ),
         (
             "main",
-            "use data.Item\nuse data.Problem\nuse data.Report\nuse data.read\nuse second.other\n\nfn show(n: Int)\n  uses Report\n  match read(n)\n    Ok(value) -> do print(value.number())\n    Err(problem) ->\n      match problem\n        Negative -> do print(-1)\n        TooLarge -> do print(-2)\n\nfn main()\n  uses Console\n\n  do show(7)\n  do show(-1)\n  do print(other())\n  do print(Item(33).number())",
+            "use data.Item\nuse data.Problem\nuse data.Report\nuse data.read\nuse second.other\n\nfn show(_ n: Int)\n  uses Report\n  match read(n)\n    Ok(value) -> do print(value.number())\n    Err(problem) ->\n      match problem\n        Negative -> do print(-1)\n        TooLarge -> do print(-2)\n\nfn main()\n  uses Console\n\n  do show(7)\n  do show(-1)\n  do print(other())\n  do print(Item(n: 33).number())",
         ),
     ]);
     let bytes = p.compile(false, true).unwrap();
@@ -351,7 +351,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
         (data, "fn main()\n  local()", "unknown function"),
         (
             data,
-            "use data.Item\nfn main()\n  uses Console\n\n  do print(Item(1).secret())",
+            "use data.Item\nfn main()\n  uses Console\n\n  do print(Item(n: 1).secret())",
             "private",
         ),
         (
@@ -366,7 +366,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
         ),
         (data, "use data.Item\nuse data.Item", "duplicate"),
         (
-            "type Item\n  n: Int\npub fn expose() -> Item\n  Item(1)",
+            "type Item\n  n: Int\npub fn expose() -> Item\n  Item(n: 1)",
             "",
             "exposes private",
         ),
@@ -392,7 +392,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
         ),
         (
             "pub type Mood\n  Happy",
-            "use data.Mood\nfn f(Happy: Int)\n  ()",
+            "use data.Mood\nfn f(_ Happy: Int)\n  ()",
             "variant",
         ),
     ] {
@@ -444,7 +444,7 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     edit_dependency(&lib, "transit", Some(("../transit", "*"))).unwrap();
     fs::write(
         transit.join("src/data.pnd"),
-        "pub type Item\n  n: Int\npub fn make() -> Item\n  Item(3)",
+        "pub type Item\n  n: Int\npub fn make() -> Item\n  Item(n: 3)",
     )
     .unwrap();
     fs::write(
@@ -473,7 +473,7 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     edit_dependency(&app, "transit", Some(("../transit", "*"))).unwrap();
     fs::write(
         main,
-        "use transit.data.make\ntype Item\n  n: Int\nfn consume(x: Item)\n  ()\nfn main()\n  consume(make())",
+        "use transit.data.make\ntype Item\n  n: Int\nfn consume(_ x: Item)\n  ()\nfn main()\n  consume(make())",
     )
     .unwrap();
     let e = p().check(true).unwrap_err();
@@ -657,7 +657,7 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
         "FAILED app.main.test_wrong\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n"
     );
     for invalid in [
-        "fn test_f(x: Int) -> Bool\n  true",
+        "fn test_f(_ x: Int) -> Bool\n  true",
         "fn test_f() -> Bool\n  uses Console\n  do print(7)\n  true",
         "fn test_f() -> Bool\n  fails Overflow\n  true",
         "fn test_f() -> Int\n  7",
@@ -800,14 +800,22 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
         ("fn main()\n  uses Console\n\n  print(7)", "E0502"),
         ("fn emit()\n  do print(7)", "E0501"),
         (
-            "fn set(mut n: Int)\n  n = 1\nfn main()\n  mut x = 0\n  set(x)",
+            "fn set(mut _ n: Int)\n  n = 1\nfn main()\n  mut x = 0\n  set(x)",
             "E0401",
         ),
         ("fn main()\n  let x = 0\n  x = 1", "E0401"),
+        (
+            "type Point\n  x: Int\n  y: Int\nfn main()\n  let x = 1\n  let y = 2\n  discard Point(x, y)",
+            "E0307",
+        ),
+        (
+            "type Point\n  x: Int\n  y: Int\nfn main()\n  discard Point(y: 2, x: 1)",
+            "E0307",
+        ),
         ("fn f() -> Int\n  try (1 + 1)", "E0602"),
         ("fn main()\n  1 + 1", "E0601"),
         (
-            "fn consume(take data: Buffer[Int])\n  ()\nfn main()\n  let b = Buffer(1,0)\n  consume(b)",
+            "fn consume(take _ data: Buffer[Int])\n  ()\nfn main()\n  let b = Buffer(1,0)\n  consume(b)",
             "E0805",
         ),
         (

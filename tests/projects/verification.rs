@@ -320,7 +320,7 @@ fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
             vec!["E0901"],
         ),
         (
-            "use missing.name\nfn badName(rawInput: Int)\n  uses Console\n  ()\n",
+            "use missing.name\nfn badName(_ rawInput: Int)\n  uses Console\n  ()\n",
             "E0204",
             vec!["E0901", "E0901"],
         ),
@@ -429,9 +429,9 @@ fn blocked_lint_checks_each_declaration_but_skips_updates() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     for source in [
-        "fn f(badName: Int)\n  mut badName = 1\n  badName = 2\n",
-        "fn f(badName: Int, badName: Int)\n  ()\n",
-        "fn f(badName: Int)\n  for badName in [1]\n    ()\n",
+        "fn f(_ badName: Int)\n  mut badName = 1\n  badName = 2\n",
+        "fn f(_ badName: Int, _ badName: Int)\n  ()\n",
+        "fn f(_ badName: Int)\n  for badName in [1]\n    ()\n",
     ] {
         fs::write(app.join("src/main.pnd"), source).unwrap();
         let lint = json_output(&app, &["lint", "--json"], 1);

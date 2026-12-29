@@ -217,6 +217,13 @@ impl Project {
             if self.locate(f.name.span).0.package != self.name {
                 continue;
             }
+            for param in &f.params {
+                if let Some(label) = &param.label
+                    && label.span != param.name.span
+                {
+                    check(Snake, "parameter label", label.span);
+                }
+            }
             bindings.block(&f.body, f.params.iter().map(|p| &p.name));
             check(
                 Snake,

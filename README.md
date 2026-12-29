@@ -5,7 +5,7 @@ Panda is a statically typed language for people to read, agents to write and com
 **Panda 0.5** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
-fn square(x: Int) -> Int
+fn square(_ x: Int) -> Int
   fails Overflow
 
   try (x * x)

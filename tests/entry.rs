@@ -7,7 +7,7 @@ fn entry_contract_is_checked_before_execution() {
         ("do print(1)", "E0205"),
         ("fn main()\n  ()\ndo print(2)", "E0205"),
         ("x = 1\nfn main()\n  ()", "E0205"),
-        ("fn main(n: Int)\n  ()", "E0205"),
+        ("fn main(_ n: Int)\n  ()", "E0205"),
         ("fn main() -> Int\n  1", "E0205"),
         ("fn main()\n  ()\nfn main()\n  ()", Code::DUPLICATE.0),
         ("fn main()\n  do print(1)", Code::EFFECT.0),

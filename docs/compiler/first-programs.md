@@ -9,7 +9,7 @@ Applications and single-file scripts declare `fn main()`. The entry is private, 
 The log checker reads standard input to EOF and distinguishes a case-sensitive substring match, an ordinary line and an input failure. Its tests exercise the predicate without console access.
 
 ```panda
-fn has_error?(text: String)
+fn has_error?(_ text: String)
   text.contains?("ERROR")
 
 fn main()

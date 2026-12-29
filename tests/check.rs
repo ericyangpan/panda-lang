@@ -15,9 +15,9 @@ fn signatures_cover_mutual_recursion_and_forward_calls() {
   uses Console
 
   do print(first(12))
-fn first(x: Int) -> Int
+fn first(_ x: Int) -> Int
   second(x)
-fn second(x: Int) -> Int
+fn second(_ x: Int) -> Int
   if x == 0
     first(1)
   else
@@ -31,7 +31,7 @@ fn second(x: Int) -> Int
 fn names_and_types() {
     for (source, reason) in [
         ("fn f()\n  ()\nfn f()\n  ()", "duplicate function"),
-        ("fn f(a: Bool, a: Int)\n  ()", "duplicate binding"),
+        ("fn f(_ a: Bool, _ a: Int)\n  ()", "duplicate binding"),
         ("fn print()\n  ()", "built-in"),
         (
             "fn main()\n  uses Console\n\n  do print(x)",
@@ -40,7 +40,7 @@ fn names_and_types() {
         ("fn f()\n  1", "must return Unit"),
         ("fn f() -> Int\n  true", "must return Int"),
         (
-            "fn f(x: Int) -> Int\n  x\nfn main()\n  f()",
+            "fn f(_ x: Int) -> Int\n  x\nfn main()\n  f()",
             "expects 1 argument",
         ),
         ("fn main()\n  print", "requires parentheses"),
@@ -49,7 +49,7 @@ fn names_and_types() {
             "fn f() -> Int\n  x\nfn main()\n  let x = 1",
             "unknown binding",
         ),
-        ("fn f(x: Int)\n  x = 5", "immutable binding"),
+        ("fn f(_ x: Int)\n  x = 5", "immutable binding"),
         (
             "fn main()\n  mut x = 1\n  x = false",
             "expected Int, found Bool",
@@ -93,7 +93,7 @@ fn immutable_write_links_to_declaration() {
 #[test]
 fn external_effects_are_checked_at_every_call_boundary() {
     check(
-        "fn show(x: Int)\n  uses Console\n  do print(x)\nfn main()\n  uses Console\n\n  do show(1)",
+        "fn show(_ x: Int)\n  uses Console\n  do print(x)\nfn main()\n  uses Console\n\n  do show(1)",
     )
     .unwrap();
     rejected("fn main()\n  uses Console\n\n  print(2)", "requires do");
@@ -106,7 +106,7 @@ fn external_effects_are_checked_at_every_call_boundary() {
         "uses Console",
     );
     rejected(
-        "fn f(x: Int) -> Int\n  x\nfn main()\n  uses Console\n\n  do print(do f(12))",
+        "fn f(_ x: Int) -> Int\n  x\nfn main()\n  uses Console\n\n  do print(do f(12))",
         "pure call",
     );
     rejected(
@@ -117,7 +117,7 @@ fn external_effects_are_checked_at_every_call_boundary() {
 
 #[test]
 fn failure_is_distinct_from_console_access() {
-    let source = "fn echo(n: Int) -> Int
+    let source = "fn echo(_ n: Int) -> Int
   fails Overflow
   uses Console
   do print(n)
@@ -186,7 +186,7 @@ fn overflow_cannot_be_ignored_or_implicitly_propagated() {
 
 #[test]
 fn a_failing_path_does_not_constrain_the_success_type() {
-    let source = "fn checked(x: Int) -> Bool
+    let source = "fn checked(_ x: Int) -> Bool
   fails Overflow
   if x < 0
     fail Overflow
@@ -232,7 +232,7 @@ fn loop_exits_are_typed_and_scoped() {
 
 #[test]
 fn arguments_grant_non_overlapping_write_permission() {
-    let swap = "fn swap(mut a: Int, mut b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  let z = 3\n";
+    let swap = "fn swap(mut _ a: Int, mut _ b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  let z = 3\n";
     for (call, reason) in [
         ("swap(x, mut y)", "requires mut"),
         ("swap(mut z, mut y)", "immutable binding"),
@@ -243,7 +243,7 @@ fn arguments_grant_non_overlapping_write_permission() {
         rejected(&format!("{swap}  {call}"), reason);
     }
     rejected(
-        "fn f(mut a: Int, n: Int) -> Int\n  n\nfn main()\n  mut x = 0\n  f(mut x, f(mut x, 1))",
+        "fn f(mut _ a: Int, _ n: Int) -> Int\n  n\nfn main()\n  mut x = 0\n  f(mut x, f(mut x, 1))",
         "overlapping mutable",
     );
 }
@@ -252,24 +252,30 @@ fn arguments_grant_non_overlapping_write_permission() {
 fn record_and_receiver_constraints() {
     let record = "type Pair\n  x: Int\n  y: Int\nextend Pair\n  fn set!()\n    @x = 0\n";
     for (rest, reason) in [
-        ("fn main()\n  let p = Pair(1,2)\n  p.set!()", "immutable"),
-        ("fn main()\n  let p = Pair(1,2)\n  p.x = 0", "immutable"),
-        ("fn main()\n  Pair(1,2).set!()", "writable binding"),
+        (
+            "fn main()\n  let p = Pair(x: 1,y: 2)\n  p.set!()",
+            "immutable",
+        ),
+        (
+            "fn main()\n  let p = Pair(x: 1,y: 2)\n  p.x = 0",
+            "immutable",
+        ),
+        ("fn main()\n  Pair(x: 1,y: 2).set!()", "writable binding"),
         ("extend Pair\n  fn f()\n    @x = 3", "immutable"),
         ("extend Pair\n  fn f()\n    @set!()", "immutable"),
         ("extend Pair\n  fn f() -> Int\n    x", "unknown binding"),
         ("extend Pair\n  fn f?() -> Int\n    1", "predicate"),
-        ("fn main()\n  Pair(1,2).missing", "unknown field"),
-        ("fn main()\n  Pair(1,2).missing()", "unknown method"),
-        ("fn main()\n  set!(Pair(1,2))", "unknown function"),
-        ("fn main()\n  Pair(1)", "expects 2"),
-        ("fn main()\n  Pair(true,2)", "expected Int"),
+        ("fn main()\n  Pair(x: 1,y: 2).missing", "unknown field"),
+        ("fn main()\n  Pair(x: 1,y: 2).missing()", "unknown method"),
+        ("fn main()\n  set!(Pair(x: 1,y: 2))", "unknown function"),
+        ("fn main()\n  Pair(x: 1)", "expects 2"),
+        ("fn main()\n  Pair(x: true,y: 2)", "expected Int"),
         (
-            "fn f(mut p: Pair, mut a: Int)\n  ()\nfn main()\n  mut p = Pair(1,2)\n  f(mut p, mut p.x)",
+            "fn f(mut _ p: Pair, mut _ a: Int)\n  ()\nfn main()\n  mut p = Pair(x: 1,y: 2)\n  f(mut p, mut p.x)",
             "overlapping mutable",
         ),
         (
-            "type Other\n  x: Int\n  y: Int\nfn f(p: Pair)\n  ()\nfn main()\n  f(Other(1,2))",
+            "type Other\n  x: Int\n  y: Int\nfn f(_ p: Pair)\n  ()\nfn main()\n  f(Other(x: 1, y: 2))",
             "expected Pair, found Other",
         ),
     ] {
@@ -278,7 +284,7 @@ fn record_and_receiver_constraints() {
     rejected("type Bad\n  x: Bad", "recursive record");
     rejected("type A\n  b: B\ntype B\n  a: A", "recursive record");
     rejected("type Bad\n  x: Int\n  x: Bool", "duplicate field");
-    rejected("fn f(v: Absent)\n  ()", "unknown type");
+    rejected("fn f(_ v: Absent)\n  ()", "unknown type");
 }
 
 #[test]
@@ -376,7 +382,7 @@ fn stored_results_require_explicit_handling() {
             "unhandled",
         ),
         ("fn main()\n  mut r = 1 + 2", "immutable"),
-        ("fn ignore(x: Result[Int, Overflow])\n  ()", "never used"),
+        ("fn ignore(_ x: Result[Int, Overflow])\n  ()", "never used"),
         (
             "fn bad() -> Result[Bool, Overflow]\n  1 + 3",
             "must return Result[Bool, Overflow]",
@@ -404,16 +410,16 @@ extend Item
     @
 fn read() -> Item
   uses Console
-  Item(5)
+  Item(n: 5)
 ";
     for call in [
-        "fn main()\n  uses Console\n\n  Item(3).show()",
+        "fn main()\n  uses Console\n\n  Item(n: 3).show()",
         "fn main()\n  uses Console\n\n  do print(read().n)",
         "fn main()\n  uses Console\n\n  do read().show()",
-        "fn main()\n  uses Console\n\n  do Item(1).update().show()",
+        "fn main()\n  uses Console\n\n  do Item(n: 1).update().show()",
         "fn main()\n  uses Console\n\n  do print((read()).n)",
-        "fn main()\n  uses Console\n\n  (Item(4)).show()",
-        "fn main()\n  uses Console\n\n  let 值 = Item(2)\n  值.show()",
+        "fn main()\n  uses Console\n\n  (Item(n: 4)).show()",
+        "fn main()\n  uses Console\n\n  let 值 = Item(n: 2)\n  值.show()",
         "extend Item\n  fn emit()\n    uses Console\n    @show()",
     ] {
         let mut source = format!("{prefix}{call}");
@@ -441,14 +447,14 @@ fn caret_uses_terminal_width_while_columns_count_scalars() {
 
 #[test]
 fn only_declarations_bind_and_lexically_disjoint_names_are_independent() {
-    check("fn f(ready: Bool)\n  if ready\n    let x = 1\n  else\n    mut x = 2\n  let x = 3")
+    check("fn f(_ ready: Bool)\n  if ready\n    let x = 1\n  else\n    mut x = 2\n  let x = 3")
         .unwrap();
     for (source, reason) in [
         ("fn f()\n  totla = 4", "unknown binding 'totla'"),
         ("fn f()\n  let x = 4\n  x = 5", "immutable"),
         ("fn f()\n  mut x = 4\n  let x = 5", "duplicate binding"),
         (
-            "fn f(x: Int)\n  if true\n    let x = 5",
+            "fn f(_ x: Int)\n  if true\n    let x = 5",
             "duplicate binding",
         ),
         ("fn f()\n  let mut x = 4", "reserved"),
@@ -510,7 +516,7 @@ fn constants_require_known_values_and_never_run_initializers() {
         ("const x = true * 3", "invalid constant operands"),
         ("const x = do read_stdin()", "constant"),
         ("fn value() -> Int => 1\nconst x = value()", "constant"),
-        ("fn f(x: Int)\n  const a = x", "constant"),
+        ("fn f(_ x: Int)\n  const a = x", "constant"),
         ("fn f()\n  let x = 2\n  const a = x", "constant"),
         ("const x = 1\nfn f()\n  let x = 2", "shadows"),
         ("const x = 4\nconst x = 3", "duplicate constant"),
@@ -529,4 +535,53 @@ fn constants_require_known_values_and_never_run_initializers() {
         checked.functions[0].body[0].kind,
         panda_lang::ir::Kind::Int(4097)
     ));
+}
+
+#[test]
+fn labels_are_checked_by_position_and_never_inferred() {
+    let api = "type Point\n  x: Int\n  y: Int\nfn copy(from source: Int, to target: Int) => ()\nfn choose(_ first: Int, _b: Int) => ()\nfn main()\n  let x = 1\n  let y = 2\n";
+    for (call, expected, actual) in [
+        ("copy(to: y, from: x)", "from", "to"),
+        ("copy(source: x, target: y)", "from", "source"),
+        ("copy(from: x, from: y)", "to", "from"),
+        ("choose(first: x, _b: y)", "_", "first"),
+        ("choose(x, y)", "_b", "_"),
+        ("discard Point(x, y)", "x", "_"),
+        ("discard Point(x: x, y)", "y", "_"),
+        ("discard Point(y: y, x: x)", "x", "y"),
+    ] {
+        let source = format!("{api}  {call}");
+        let issue = check(&source).unwrap_err();
+        assert_eq!(issue.code, panda_lang::Code::LABEL, "{source}");
+        let report = issue.json("test.pnd");
+        assert_eq!(report["expected"], expected);
+        assert_eq!(report["actual"], actual);
+        assert!(report.get("suggestions").is_none());
+        assert!(issue.related.is_some());
+    }
+    check(&format!(
+        "{api}  copy(from: x, to: y)\n  choose(x, _b: y)\n  discard Point(x: x, y: y)"
+    ))
+    .unwrap();
+    rejected(&format!("{api}  discard Point(x:, y:)"), "expression");
+    rejected(
+        "fn f(a x: Int, a y: Int) => ()",
+        "duplicate parameter label",
+    );
+    rejected("fn f(_ x: Int, other x: Int) => ()", "duplicate binding");
+    rejected("fn f() => [1].length(value: 1)", "expects 0 argument");
+}
+
+#[test]
+fn mutation_hints_follow_the_label_and_precede_the_argument() {
+    let src = "fn set(mut to target: Int)\n  target = 4\nfn main()\n  mut n = 0\n  set(to: (n))";
+    let issue = check(src).unwrap_err();
+    assert_eq!(issue.code, panda_lang::Code::MUTATION);
+    let suggestion = &issue.json("demo.pnd")["suggestions"][0]["edits"][0];
+    assert_eq!(suggestion["text"], "mut ");
+    let mut fixed = src.to_string();
+    let at = src.rfind("(n)").unwrap();
+    assert_eq!(suggestion["startByte"], at);
+    fixed.insert_str(at, "mut ");
+    check(&fixed).unwrap();
 }

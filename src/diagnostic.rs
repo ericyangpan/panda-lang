@@ -32,6 +32,7 @@ diagnostic_codes! {
     EXHAUSTIVE => ("E0304", "non_exhaustive_match"),
     UNUSED_VALUE => ("E0305", "unconsumed_value"),
     CONSTANT => ("E0306", "invalid_constant"),
+    LABEL => ("E0307", "argument_label"),
     MUTATION => ("E0401", "missing_write_permission"),
     EFFECT => ("E0501", "undeclared_effect"),
     MARKER => ("E0502", "missing_effect_marker"),

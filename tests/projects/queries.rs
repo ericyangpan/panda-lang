@@ -36,7 +36,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     let app = temp.package("demo", false);
     let aliases = app.join("src/permissions.pnd");
     fs::write(&aliases, "pub effects Log = Console").unwrap();
-    fs::write(app.join("src/report.pnd"),"use permissions.Log\neffects Write = Log\npub fn show(n: Int)\n  uses Write\n  do print(n)").unwrap();
+    fs::write(app.join("src/report.pnd"),"use permissions.Log\neffects Write = Log\npub fn show(_ n: Int)\n  uses Write\n  do print(n)").unwrap();
     fs::write(
         app.join("src/main.pnd"),
         "use report.show\nfn caller()\n  uses Console\n  do show(42)\nfn main()\n  uses Console\n\n  do caller()",
@@ -103,12 +103,12 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
     let original = fs::read_to_string(&math).unwrap();
     for (decl, kind) in [
         (
-            "pub fn square(mut n: Int) -> Int\n  fails Overflow\n  try (n * n)",
+            "pub fn square(mut _ n: Int) -> Int\n  fails Overflow\n  try (n * n)",
             "changed",
         ),
-        ("pub fn square(n: Int) -> Bool\n  n == 0", "changed"),
-        ("pub fn square(n: Int) -> Int\n  n", "changed"),
-        ("fn square(n: Int) -> Int\n  n", "removed"),
+        ("pub fn square(_ n: Int) -> Bool\n  n == 0", "changed"),
+        ("pub fn square(_ n: Int) -> Int\n  n", "changed"),
+        ("fn square(_ n: Int) -> Int\n  n", "removed"),
         ("fn helper() -> Int\n  0", "removed"),
     ] {
         fs::write(&math, decl).unwrap();
@@ -145,7 +145,7 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
     let (_temp, p) = program(&[
         (
             "left",
-            "pub fn walk(x: Int) -> Int\n  if x == 0\n    4\n  else\n    again()\nfn again() -> Int\n  walk(0)",
+            "pub fn walk(_ x: Int) -> Int\n  if x == 0\n    4\n  else\n    again()\nfn again() -> Int\n  walk(0)",
         ),
         ("right", "pub fn walk() -> Int\n  42"),
         (
@@ -199,7 +199,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
         ),
         (
             "main",
-            "use data.Item\nuse data.emit\nfn main()\n  uses Console\n\n  do emit(Item(1).number())",
+            "use data.Item\nuse data.emit\nfn main()\n  uses Console\n\n  do emit(n: Item(n: 1).number())",
         ),
     ]);
     let app = p.directory();
@@ -276,7 +276,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let data = app.join("src/data.pnd");
     let original = "pub type Item\n  n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
-    fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(2).value()\nfn main()\n  uses Console\n\n  do print(Item(1).value())").unwrap();
+    fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
     snapshot(&temp, &app);
     fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
     let calls = json_output(&app, &["inspect", "--callers", "Item.value", "--json"], 0);
@@ -401,7 +401,7 @@ fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
 
 #[test]
 fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
-    let set = "pub fn set(mut n: Int)\n  n = 4";
+    let set = "pub fn set(mut _ n: Int)\n  n = 4";
     for arg in ["n", "(n)", "((n))"] {
         let main = format!(
             "use ops.set\nfn work() -> Int\n  mut n = 0\n  set({arg})\n  n\nfn main()\n  uses Console\n\n  do print(work())"
@@ -486,7 +486,7 @@ extend bank_account
     @currentBalance == 0
   fn reset!()
     @currentBalance = 0
-fn readValue(rawValue: Int) -> Int
+fn readValue(_ rawValue: Int) -> Int
   mut myValue = rawValue
   myValue = rawValue
   myValue
@@ -566,7 +566,7 @@ extend 温度
 fn main()
   uses Console
 
-  mut 读数 = 温度(2)
+  mut 读数 = 温度(当前值: 2)
   读数.reset!()
   if 读数.below_zero?()
     do print(-1)
@@ -671,4 +671,19 @@ fn constant_contracts_compare_values_and_track_references() {
         field(&change(app, false)["changes"], "name"),
         ["demo.limits.limit"]
     );
+}
+
+#[test]
+fn public_labels_survive_local_parameter_renaming() {
+    let (temp, p) = program(&[("main", "pub fn read(from source: Int) -> Int => source\n")]);
+    let app = p.directory();
+    snapshot(&temp, app);
+    let main = app.join("src/main.pnd");
+    fs::write(&main, "pub fn read(from input: Int) -> Int => input\n").unwrap();
+    assert_eq!(change(app, false)["changes"], json!([]));
+    fs::write(&main, "pub fn read(at input: Int) -> Int => input\n").unwrap();
+    let diff = change(app, false);
+    let change = &diff["changes"][0];
+    assert_eq!(change["before"]["parameters"][0]["name"], "from");
+    assert_eq!(change["after"]["parameters"][0]["name"], "at");
 }

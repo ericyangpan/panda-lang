@@ -26,7 +26,7 @@ fn explicit_package_names_preserve_unicode_paths_and_program_identifiers() {
     );
     fs::write(
         lib.join("src/temperature.pnd"),
-        "type 温度\n  数值: Int\n\npub fn 读数() -> Int\n  let 结果 = 温度(23)\n  结果.数值\n",
+        "type 温度\n  数值: Int\n\npub fn 读数() -> Int\n  let 结果 = 温度(数值: 23)\n  结果.数值\n",
     )
     .unwrap();
     panda(&app, &["pkg", "add", "sensors", "--path", "../温度计"], 0);

@@ -11,7 +11,7 @@ use crate::project::{
 use std::path::Path;
 use toml_edit::value;
 
-const MATH: &str = "pub fn square(n: Int) -> Int
+const MATH: &str = "pub fn square(_ n: Int) -> Int
   fails Overflow
 
   try (n * n)

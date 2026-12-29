@@ -14,24 +14,24 @@ node tools/run-wasm.mjs target/readings.wasm
 The [transfer program](../../examples/design/transfer.pnd) takes two writable accounts. It computes both new balances before it changes either one.
 
 ```panda
-fn transfer(mut source: Account, mut target: Account, amount: Int)
+fn transfer(mut from source: Account, mut to target: Account, amount: Int)
   fails TransferError, Overflow
 
-  let debit = try source.after_debit(amount)
-  let credit = try target.after_credit(amount)
+  let debit = try source.after_debit(amount: amount)
+  let credit = try target.after_credit(amount: amount)
 
   source.balance = debit
   target.balance = credit
 ```
 
 - Success returns `Unit`, the default when there is no `-> T`.
-- The caller writes `transfer(mut alice, mut bob, 100)`. Both accounts must allow updates. The amount is an ordinary value.
+- The caller writes `transfer(from: mut alice, to: mut bob, amount: 100)`. Both accounts must allow updates. The amount is an ordinary value.
 - `fails` lists enum types. `try` propagates the original error. Each propagated type must occur in the enclosing function's failure set.
 - A function with no `uses` declaration cannot call the console. Mutable arguments and recoverable failures alone require no external permission.
 
 ## Values and calls
 
-Declare a record with `type` followed by one or more `name: Type` fields. Construct it with positional arguments in declaration order. Two separately declared records have distinct types even if their fields agree. Fields may contain integers, booleans, `Unit`, integer arrays, enums and other acyclic records.
+Declare a record with `type` followed by one or more `name: Type` fields. Construct it with explicit labels in declaration order, for example `Point(x: 1, y: 2)`. Two separately declared records have distinct types even if their fields agree. Fields may contain integers, booleans, `Unit`, integer arrays, enums and other acyclic records.
 
 An enum body instead contains one or more payload-free variant names on separate lines. Variants are values and their names must be unique across the file. The built-in `Overflow` is both an enum type and its only variant.
 
@@ -60,7 +60,7 @@ Integer comparisons also support `<=` and `>=`. The checked updates `try x += y`
 A fallible operation produces a completed `Result[T, E]`. A local can retain it, a function can accept or return it, and `try` or `match` handles one layer at a time. Multiple failure types use commas in `fails` and a vertical bar inside `Result[T, E1 | E2]`. Duplicate types and order have no effect on set identity.
 
 ```panda
-fn square(n: Int) -> Result[Int, Overflow]
+fn square(_ n: Int) -> Result[Int, Overflow]
   n * n
 
 fn main()

@@ -27,11 +27,11 @@ extend Account
 
     try (@balance + amount)
 
-fn transfer(mut source: Account, mut target: Account, amount: Int)
+fn transfer(mut from source: Account, mut to target: Account, amount: Int)
   fails TransferError, Overflow
 
-  let debit = try source.after_debit(amount)
-  let credit = try target.after_credit(amount)
+  let debit = try source.after_debit(amount: amount)
+  let credit = try target.after_credit(amount: amount)
 
   source.balance = debit
   target.balance = credit
@@ -39,10 +39,10 @@ fn transfer(mut source: Account, mut target: Account, amount: Int)
 fn main()
   uses Console
 
-  mut alice = Account(1000, false)
-  mut bob = Account(500, true)
+  mut alice = Account(balance: 1000, frozen: false)
+  mut bob = Account(balance: 500, frozen: true)
 
-  match transfer(mut alice, mut bob, 100)
+  match transfer(from: mut alice, to: mut bob, amount: 100)
     Ok(_) -> do print(1)
     Err(_) -> do print(0)
 

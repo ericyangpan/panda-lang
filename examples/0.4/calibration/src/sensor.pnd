@@ -9,7 +9,7 @@ pub fn calibrate(raw: Int) -> Int
   try (raw + 1)
 
 fn test_boundary() -> Bool
-  match calibrate(Int.max)
+  match calibrate(raw: Int.max)
     Ok(_) -> false
     Err(error) ->
       match error
@@ -17,7 +17,7 @@ fn test_boundary() -> Bool
         Negative -> false
 
 fn test_negative() -> Bool
-  match calibrate(-1)
+  match calibrate(raw: -1)
     Ok(_) -> false
     Err(error) ->
       match error

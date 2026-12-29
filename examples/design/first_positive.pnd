@@ -1,4 +1,4 @@
-fn first_positive(values: Array[Int], fallback: Int) -> Int
+fn first_positive(_ values: Array[Int], fallback: Int) -> Int
   for value in values
     if value > 0
       break value
@@ -8,6 +8,6 @@ fn first_positive(values: Array[Int], fallback: Int) -> Int
 fn main()
   uses Console
 
-  do print(first_positive([0, 4, 9], 7))
-  do print(first_positive([-1, 0], 7))
-  do print(first_positive([], 7))
+  do print(first_positive([0, 4, 9], fallback: 7))
+  do print(first_positive([-1, 0], fallback: 7))
+  do print(first_positive([], fallback: 7))

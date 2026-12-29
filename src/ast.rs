@@ -157,6 +157,7 @@ pub enum Access {
 
 #[derive(Debug, Clone)]
 pub struct Parameter {
+    pub label: Option<Name>,
     pub access: Access,
     pub name: Name,
     pub ty: Type,
@@ -164,6 +165,7 @@ pub struct Parameter {
 
 #[derive(Debug, Clone)]
 pub struct Argument {
+    pub label: Option<Name>,
     /// Before any parentheses around the argument expression.
     pub start: usize,
     pub range_end: bool,

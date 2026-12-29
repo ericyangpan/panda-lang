@@ -165,7 +165,7 @@ fn all_targets(source: &str, expected: &str) {
 #[test]
 fn string_literals_use_exact_utf8_on_all_hosts() {
     all_targets(
-        r#"fn describe(text: String) -> String
+        r#"fn describe(_ text: String) -> String
   if text.contains?("🐼\0")
     text
   else
@@ -302,7 +302,7 @@ fn first_positive_and_loop_results() {
         "4\n7\n7\n",
     );
     all_targets(
-        "fn first(values: Array[Int]) -> Int
+        "fn first(_ values: Array[Int]) -> Int
   for x in values
     if x < 0
       continue
@@ -356,7 +356,7 @@ fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
         "1\n-1\n1\n1\n2\n-1\n2\n1\n0\n",
     );
     all_targets(
-        "fn visit(items: Array[Int])\n  for i in items\n    ()\nfn main()\n  visit([])",
+        "fn visit(_ items: Array[Int])\n  for i in items\n    ()\nfn main()\n  visit([])",
         "",
     );
 }
@@ -364,12 +364,12 @@ fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
 #[test]
 fn mutable_parameters_commit_together_only_on_success() {
     all_targets(
-        "fn swap(mut a: Int, mut b: Int)
+        "fn swap(mut _ a: Int, mut _ b: Int)
   let previous = a
   a = b
   b = previous
 
-fn change(mut a: Int, mut b: Bool, n: Int) -> Int
+fn change(mut _ a: Int, mut _ b: Bool, _ n: Int) -> Int
   fails Overflow
   a = 5
   b = false
@@ -405,8 +405,11 @@ fn rectangle_retains_original_value() {
     all_targets(rectangle, "12\n48\n");
     all_targets(
         &rectangle
-            .replace("Rectangle(3, 4)", "Rectangle(5, 5)")
-            .replace("scale!(2)", "scale!(3)"),
+            .replace(
+                "Rectangle(width: 3, height: 4)",
+                "Rectangle(width: 5, height: 5)",
+            )
+            .replace("scale!(factor: 2)", "scale!(factor: 3)"),
         "25\n225\n",
     );
 }
@@ -434,25 +437,25 @@ extend Pair
       do print(@x)
       do print(@y)
 
-fn swap(mut x: Int, mut y: Int)
+fn swap(mut _ x: Int, mut _ y: Int)
   let previous = x
   x = y
   y = previous
 
-fn wrap(p: Pair) -> Outer
-  Outer(p, true)
+fn wrap(_ p: Pair) -> Outer
+  Outer(pair: p, ready: true)
 
 fn main()
   uses Console
 
-  let original = wrap(Pair(11, 22))
+  let original = wrap(Pair(x: 11, y: 22))
   mut copy = original
   copy.pair.flip!()
   do copy.pair.report()
   do original.pair.report()
   copy.pair.y = 22
   do copy.pair.report()
-  do print(wrap(Pair(4, 5)).pair.x)
+  do print(wrap(Pair(x: 4, y: 5)).pair.x)
   let other = if original.ready
     original
   else
@@ -472,7 +475,7 @@ fn fallible_record_updates_and_returns() {
   a: Int
   b: Int
 extend Pair
-  fn scale!(n: Int) -> Pair
+  fn scale!(_ n: Int) -> Pair
     fails Overflow
     try @a *= n
     try @b *= n
@@ -480,7 +483,7 @@ extend Pair
 fn main()
   uses Console
 
-  mut p = Pair(2, Int.max)
+  mut p = Pair(a: 2, b: Int.max)
   match p.scale!(2)
     Ok(_) -> do print(-1)
     Err(_) -> do print(p.a)
@@ -507,17 +510,18 @@ fn transfer_checks_both_accounts_and_preserves_error_identity() {
         Overflow -> do print(-4)",
     );
     for (amount, target, flag, left, right) in [
-        ("100", "500, false", 1, 900, 600),
-        ("100", "500, true", -3, 1000, 500),
-        ("0", "500, false", -1, 1000, 500),
-        ("-1", "500, false", -1, 1000, 500),
-        ("1001", "500, false", -2, 1000, 500),
-        ("1000", "500, false", 1, 0, 1500),
-        ("100", "Int.max, false", -4, 1000, i64::MAX),
+        ("100", "500, frozen: false", 1, 900, 600),
+        ("100", "500, frozen: true", -3, 1000, 500),
+        ("0", "500, frozen: false", -1, 1000, 500),
+        ("-1", "500, frozen: false", -1, 1000, 500),
+        ("1001", "500, frozen: false", -2, 1000, 500),
+        ("1000", "500, frozen: false", 1, 0, 1500),
+        ("100", "Int.max, frozen: false", -4, 1000, i64::MAX),
     ] {
-        let source = details
-            .replace("500, true", target)
-            .replace("mut bob, 100)", &format!("mut bob, {amount})"));
+        let source = details.replace("500, frozen: true", target).replace(
+            "mut bob, amount: 100)",
+            &format!("mut bob, amount: {amount})"),
+        );
         all_targets(&source, &format!("{flag}\n{left}\n{right}\n"));
     }
 }
@@ -531,18 +535,18 @@ fn exhaustive_enums_and_caught_failures() {
   Cancelled
 type Job
   status: Status
-fn code(status: Status) -> Int
+fn code(_ status: Status) -> Int
   match status
     Pending -> 10
     Done -> 20
     Cancelled -> 30
-fn result(s: Status) -> Int
+fn result(_ s: Status) -> Int
   fails Status
   match s
     Pending -> fail Pending
     Cancelled -> fail Cancelled
     Done -> 1
-fn forward(s: Status) -> Int
+fn forward(_ s: Status) -> Int
   fails Status, Overflow
   match result(s)
     Ok(n) -> try (n + 1)
@@ -551,7 +555,7 @@ fn forward(s: Status) -> Int
 fn main()
   uses Console
 
-  let job = Job(Cancelled)
+  let job = Job(status: Cancelled)
   do print(code(job.status))
   match forward(Pending)
     Err(e) ->
@@ -574,7 +578,7 @@ fn nested_match_and_loop_exit_targets() {
         "type Flag
   Skip
   Hit
-fn flag(n: Int) -> Flag
+fn flag(_ n: Int) -> Flag
   if n < 2
     Skip
   else
@@ -598,7 +602,7 @@ fn redundant_effect_aliases_and_indirect_calls() {
     all_targets(
         "effects Show = Output, Console
 effects Output = Console
-fn echo(n: Int)
+fn echo(_ n: Int)
   uses Show, Output
   do print(n)
 fn start()
@@ -615,18 +619,18 @@ fn main()
 #[test]
 fn stored_results_preserve_a_single_evaluation() {
     all_targets(
-        "fn compute(n: Int) -> Int
+        "fn compute(_ n: Int) -> Int
   fails Overflow
   uses Console
   do print(7)
   try (n * n)
 
-fn unwrap(result: Result[Int, Overflow]) -> Int
+fn unwrap(_ result: Result[Int, Overflow]) -> Int
   match result
     Ok(x) -> x
     Err(_) -> -1
 
-fn stored(n: Int) -> Result[Int, Overflow]
+fn stored(_ n: Int) -> Result[Int, Overflow]
   if n > 0
     n + 1
   else
@@ -649,16 +653,16 @@ fn nested_results_are_distinct_from_call_failures() {
     all_targets(
         "type ReadError
   Unavailable
-fn read(ok: Bool, n: Int) -> Result[Int, Overflow]
+fn read(_ ok: Bool, _ n: Int) -> Result[Int, Overflow]
   fails ReadError
   if ok
     n + 1
   else
     fail Unavailable
-fn forward(ok: Bool, n: Int) -> Result[Int, Overflow]
+fn forward(_ ok: Bool, _ n: Int) -> Result[Int, Overflow]
   fails ReadError
   try read(ok, n)
-fn show(ok: Bool, n: Int)
+fn show(_ ok: Bool, _ n: Int)
   uses Console
   match forward(ok, n)
     Err(_) -> do print(-1)
@@ -681,15 +685,15 @@ fn result_error_sets_are_canonical_and_status_is_per_call() {
     all_targets(
         "type Domain
   Invalid
-fn attempt(n: Int) -> Int
+fn attempt(_ n: Int) -> Int
   fails Overflow, Domain
   if n < 0
     fail Invalid
   try (n + 1)
-fn saved(mut x: Int) -> Result[Int, Domain | Overflow]
+fn saved(mut _ x: Int) -> Result[Int, Domain | Overflow]
   x = 9
   attempt(-1)
-fn consume(result: Result[Int, Overflow | Domain]) -> Int
+fn consume(_ result: Result[Int, Overflow | Domain]) -> Int
   match result
     Ok(n) -> n
     Err(e) ->
@@ -893,13 +897,13 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
 #[test]
 fn native_and_wasm_agree_on_extreme_values_and_short_circuiting() {
     all_targets(
-        "fn emit(n: Int) -> Int
+        "fn emit(_ n: Int) -> Int
   uses Console
   do print(n)
   n
-fn pair(x: Int, y: Int) -> Int
+fn pair(_ x: Int, _ y: Int) -> Int
   x
-fn check(n: Int) -> Int
+fn check(_ n: Int) -> Int
   fails Overflow
   uses Console
   pair(try (n * -1), do emit(5))
@@ -939,7 +943,7 @@ fn overflow_rolls_back_each_operator_and_continues_on_all_targets() {
         i64::MAX,
     ];
     let program = format!(
-        "fn compute(mut dest: Int, a: Int, b: Int, op: Int)
+        "fn compute(mut _ dest: Int, _ a: Int, _ b: Int, _ op: Int)
   fails Overflow
   dest = a
   if op == 0
@@ -986,12 +990,12 @@ fn generated_updates_preserve_every_element_and_snapshot_on_every_target() {
     use std::fmt::Write;
     const LEN: usize = 13;
     let mut source = String::from(
-        "fn update(mut data: Array[Int], at: Int, value: Int, abort: Bool)
+        "fn update(mut _ data: Array[Int], _ at: Int, _ value: Int, _ abort: Bool)
   fails Bounds
   try data.set!(at, value)
   if abort
     fail Bounds
-fn show(values: View[Int])
+fn show(_ values: View[Int])
   uses Console
   for n in values
     do print(n)
@@ -1112,5 +1116,31 @@ fn main()
   for n in values
     do print(n)",
         "🐼\n42\n21\n42\n",
+    );
+}
+
+#[test]
+fn labelled_arguments_are_evaluated_once_in_declaration_order() {
+    all_targets(
+        "type Point
+  x: Int
+  y: Int
+extend Point
+  fn show(prefix n: Int)
+    uses Console
+    do print(n)
+    do print(@x)
+    do print(@y)
+fn mark(_ n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+fn consume(from start: Point, to end: Int)
+  uses Console
+  do start.show(prefix: end)
+fn main()
+  uses Console
+  do consume(from: Point(x: do mark(1), y: do mark(2)), to: do mark(3))",
+        "1\n2\n3\n3\n1\n2\n",
     );
 }

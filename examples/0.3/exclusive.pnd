@@ -3,7 +3,7 @@ fn write(mut samples: Buffer[Int], index: Int, value: Int)
 
   try samples.set!(index, value)
 
-fn finish(take samples: Buffer[Int]) -> Array[Int]
+fn finish(take _ samples: Buffer[Int]) -> Array[Int]
   Array(take samples)
 
 fn main()
@@ -11,7 +11,7 @@ fn main()
 
   mut data = Buffer(3, 0)
   for index in [1, 3]
-    match write(mut data, index, 42)
+    match write(samples: mut data, index: index, value: 42)
       Ok(_) -> do print(1)
       Err(_) -> do print(-1)
 

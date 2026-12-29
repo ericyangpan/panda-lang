@@ -6,13 +6,13 @@ pub fn normalize(mut readings: Array[Int])
 
   mut index = 0
   for raw in readings
-    let value = try calibrate(raw)
+    let value = try calibrate(raw: raw)
     try readings.set!(index, value)
     try index += 1
 
 fn test_commit() -> Bool
   mut data = [0, 41]
-  match normalize(mut data)
+  match normalize(readings: mut data)
     Ok(_) ->
       match data.get(1)
         Ok(n) -> n == 42
@@ -21,7 +21,7 @@ fn test_commit() -> Bool
 
 fn test_rollback() -> Bool
   mut data = [7, Int.max]
-  match normalize(mut data)
+  match normalize(readings: mut data)
     Ok(_) -> false
     Err(_) ->
       match data.get(0)
