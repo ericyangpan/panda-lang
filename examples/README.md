@@ -76,3 +76,15 @@ The two packages have independent [manifests and locks](../docs/compiler/project
 ## 0.5 programs
 
 The [log checker](0.5/log_check/src/main.pnd) reads UTF-8 input and prints one line. Run `printf '前缀 ERROR 后缀\n' | panda run examples/0.5/log_check --locked` to see `发现错误`. Ordinary input produces `正常`. Invalid input produces `输入错误`. The [acceptance matrix](../docs/compiler/first-programs.md#acceptance-matrix) covers the embedded runner, independent Node host and native binary.
+
+## 0.6 projects
+
+The [bank library](0.6/bank/src/accounts/account.pnd) declares `Account` and its factory. A [sibling file](0.6/bank/src/accounts/credit.pnd) changes the private balance. The [summary module](0.6/bank/src/summary/statement.pnd) reads the balance through a `pkg` method. A separate [statement application](0.6/statement/src/application.pnd) has access to the public factory and statement data.
+
+```sh
+panda verify examples/0.6/bank
+panda verify examples/0.6/statement
+panda run examples/0.6/statement --locked
+```
+
+The application prints `小熊猫`, `0`, `120` and `CNY` on separate lines. The opening snapshot retains its initial balance. The currency comes from a constant field default.

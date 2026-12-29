@@ -418,11 +418,11 @@ fn rectangle_retains_original_value() {
 fn nested_records_fields_temporaries_and_methods() {
     all_targets(
         "type Outer
-  pair: Pair
+  mut pair: Pair
   ready: Bool
 type Pair
-  x: Int
-  y: Int
+  mut x: Int
+  mut y: Int
 
 extend Pair
   fn same?()
@@ -472,8 +472,8 @@ fn main()
 fn fallible_record_updates_and_returns() {
     all_targets(
         "type Pair
-  a: Int
-  b: Int
+  mut a: Int
+  mut b: Int
 extend Pair
   fn scale!(_ n: Int) -> Pair
     fails Overflow
@@ -1220,5 +1220,36 @@ fn main()
     let capture = fn() => i
     do print(capture())"#,
         "5\nold\nno\n8\n0\n1\n2\n",
+    );
+}
+
+#[test]
+fn defaulted_record_fields_and_type_methods_preserve_order_and_value_independence() {
+    all_targets(
+        r#"const opening = 6 * 7
+type Line
+  n: Int = opening
+  mut points: Array[Int] = [1, 2]
+  label: String = "行"
+  id: Int
+extend type Line
+  fn make(id: Int) -> Line => Line(id: id)
+fn mark(_ n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+fn main()
+  uses Console
+
+  mut first = Line.make(id: 1)
+  let second = Line.make(id: 2)
+  first.points.fill!(9)
+  do print(first.label)
+  do print(second.n)
+  for p in second.points
+    do print(p)
+  let last = Line(n: do mark(7), id: do mark(8))
+  do print(last.id)"#,
+        "行\n42\n1\n2\n7\n8\n8\n",
     );
 }

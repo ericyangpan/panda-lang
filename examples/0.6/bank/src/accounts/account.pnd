@@ -1,0 +1,8 @@
+## An account starts at zero. Credits change only the selected value.
+pub type Account
+  pub owner: String
+  mut balance: Int = 0
+
+extend type Account
+  ## Open an account for the named owner.
+  pub fn open(owner: String) -> Account => Account(owner: owner)

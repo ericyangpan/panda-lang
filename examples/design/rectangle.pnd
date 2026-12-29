@@ -1,6 +1,6 @@
 type Rectangle
-  width: Int
-  height: Int
+  mut width: Int
+  mut height: Int
 
 extend Rectangle
   fn area() -> Int

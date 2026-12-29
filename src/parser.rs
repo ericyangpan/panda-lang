@@ -91,7 +91,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
         if parser.eat(Word("fn")).is_some() {
-            let f = parser.function(None)?;
+            let f = parser.function(None, false)?;
             if f.name.text == "main" {
                 if access.contains_key(&f.name.span.start)
                     || !f.params.is_empty()
@@ -127,15 +127,45 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 continue;
             }
             let mut fields = vec![];
+            let mut init = Visibility::Private;
             while parser.peek() != Dedent {
-                let field = parser.name()?;
+                let visibility = parser.visibility().map(|(_, v)| v).unwrap_or_default();
+                if visibility != Visibility::Private
+                    && parser.peek() == Word("init")
+                    && parser.tokens[parser.pos + 1].kind == Newline
+                {
+                    if init != Visibility::Private || !fields.is_empty() {
+                        return Err(parser
+                            .current()
+                            .span
+                            .error("declare init once before the fields"));
+                    }
+                    init = visibility;
+                    parser.pos += 2;
+                    continue;
+                }
+                let mutable = parser.eat(Word("mut")).is_some();
+                let field = parser.binding_name()?;
                 parser.expect(Symbol(":"))?;
-                fields.push((field, parser.ty()?));
+                let ty = parser.ty()?;
+                let default = if parser.eat(Symbol("=")).is_some() {
+                    Some(parser.expr(0, 0)?)
+                } else {
+                    None
+                };
+                fields.push(Field {
+                    name: field,
+                    ty,
+                    mutable,
+                    visibility,
+                    default,
+                });
                 parser.expect(Newline)?;
             }
             parser.expect(Dedent)?;
-            records.push(Record { name, fields });
+            records.push(Record { name, init, fields });
         } else if parser.eat(Word("extend")).is_some() {
+            let type_level = parser.eat(Word("type")).is_some();
             let owner = parser.name()?;
             parser.expect(Newline)?;
             parser.expect(Indent)?;
@@ -145,7 +175,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 if let Some((_, visibility)) = exported {
                     access.insert(parser.current().span.start, visibility);
                 }
-                functions.push(parser.function(Some(owner.clone()))?);
+                functions.push(parser.function(Some(owner.clone()), type_level)?);
             }
             parser.expect(Dedent)?;
         } else {
@@ -431,11 +461,13 @@ impl<'s> Parser<'s> {
         })
     }
 
-    fn function(&mut self, owner: Option<Name>) -> Result<Function> {
+    fn function(&mut self, owner: Option<Name>, type_level: bool) -> Result<Function> {
         let name = self.name()?;
         self.expect(Symbol("("))?;
         let mut params = vec![];
-        if let Some(target) = &owner {
+        if let Some(target) = &owner
+            && !type_level
+        {
             params.push(Parameter {
                 label: None,
                 name: Name {

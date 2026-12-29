@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     Span,
-    ast::{Access, Name, Type},
+    ast::{Access, Name, Type, Visibility},
     check,
     effects::{Aliases, Effects},
     ir,
@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
 pub(super) struct Parameter {
     pub name: String,
     pub access: &'static str,
@@ -23,7 +23,15 @@ pub(super) struct Parameter {
     pub ty: String,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
+pub(super) struct Field {
+    #[serde(flatten)]
+    pub parameter: Parameter,
+    pub visibility: Visibility,
+    pub default: Option<String>,
+}
+
+#[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
     Constant {
@@ -41,7 +49,8 @@ pub(super) enum Contract {
         effects: Option<Effects>,
     },
     Record {
-        fields: Vec<Parameter>,
+        init: Visibility,
+        fields: Vec<Field>,
     },
     Enum {
         variants: Vec<String>,
@@ -136,11 +145,12 @@ fn contracts(
             },
         );
     };
-    for (name, (span, constant)) in crate::constant::collect(ast)? {
+    let constants = crate::constant::collect(ast)?;
+    for (name, (span, constant)) in &constants {
         let (ty, value) = constant.contract();
         add(
-            name,
-            span,
+            name.clone(),
+            *span,
             Contract::Constant {
                 ty: ty.into(),
                 value,
@@ -163,16 +173,35 @@ fn contracts(
         let fields = r
             .fields
             .iter()
-            .map(|(n, t)| Parameter {
-                name: n.text.clone(),
-                ty: ty(t, &r.name.text, refs),
-                access: "value",
+            .map(|field| {
+                let default = field
+                    .default
+                    .as_ref()
+                    .map(|expr| {
+                        crate::constant::evaluate(expr, &|n| {
+                            constants.get(&n.text).map(|(_, v)| v.clone())
+                        })
+                    })
+                    .transpose()?
+                    .map(|value| value.contract().1);
+                Ok(Field {
+                    parameter: Parameter {
+                        name: field.name.text.clone(),
+                        ty: ty(&field.ty, &r.name.text, refs),
+                        access: if field.mutable { "mut" } else { "value" },
+                    },
+                    visibility: field.visibility,
+                    default,
+                })
             })
-            .collect();
+            .collect::<crate::diagnostic::Result<_>>()?;
         add(
             r.name.text.clone(),
             r.name.span,
-            Contract::Record { fields },
+            Contract::Record {
+                init: r.init,
+                fields,
+            },
         );
     }
     for e in &ast.enums {

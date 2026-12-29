@@ -1,5 +1,5 @@
 type Account
-  balance: Int
+  mut balance: Int
   frozen: Bool
 
 type TransferError

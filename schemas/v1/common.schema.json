@@ -94,8 +94,19 @@
         },
         {
           "type": "object",
-          "required": ["kind", "fields"],
-          "properties": {"kind": {"const": "record"}, "fields": {"type": "array", "items": {"$ref": "#/$defs/parameter"}}}
+          "required": ["kind", "init", "fields"],
+          "properties": {
+            "kind": {"const": "record"},
+            "init": {"enum": ["private", "pkg", "pub"]},
+            "fields": {"type": "array", "items": {
+              "$ref": "#/$defs/parameter",
+              "required": ["visibility", "default"],
+              "properties": {
+                "visibility": {"enum": ["private", "pkg", "pub"]},
+                "default": {"type": ["string", "null"]}
+              }
+            }}
+          }
         },
         {
           "type": "object",

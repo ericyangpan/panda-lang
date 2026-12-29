@@ -192,7 +192,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
     let (_temp, p) = program(&[
         (
             "data",
-            "pub type Item\n  n: Int\nextend Item\n  pub fn number() -> Int\n    @n\n  fn secret() -> Int\n    5\npub type Problem\n  Wrong\n  Empty\neffects Report = Console\npub fn emit(n: Int)\n  uses Report\n  do print(n)",
+            "pub type Item\n  pub init\n  pub n: Int\nextend Item\n  pub fn number() -> Int\n    @n\n  fn secret() -> Int\n    5\npub type Problem\n  Wrong\n  Empty\neffects Report = Console\npub fn emit(n: Int)\n  uses Report\n  do print(n)",
         ),
         (
             "main",
@@ -271,7 +271,8 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let data = module_path(&app, "data");
-    let original = "pub type Item\n  n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
+    let original =
+        "pub type Item\n  pub init\n  pub n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
     fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
     snapshot(&temp, &app);
@@ -554,7 +555,7 @@ fn lint_accepts_uncased_names_and_method_suffixes_and_checks_standalone_effects(
     let temp = Temp::new();
     let file = temp.0.join("script.pnd");
     let src = "type 温度
-  当前值: Int
+  mut 当前值: Int
 extend 温度
   fn below_zero?()
     @当前值 < 0

@@ -1,0 +1,9 @@
+[package]
+name = "statement"
+version = "0.1.0"
+
+[app]
+name = "statement"
+
+[dependencies]
+bank = { path = "../bank", version = "^0.1" }

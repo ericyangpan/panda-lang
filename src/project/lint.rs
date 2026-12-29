@@ -213,8 +213,8 @@ impl Project {
         }
         for record in &module.records {
             check(UpperCamel, "type", record.name.span);
-            for (field, _) in &record.fields {
-                check(Snake, "field", field.span);
+            for field in &record.fields {
+                check(Snake, "field", field.name.span);
             }
         }
         for enumeration in &module.enums {

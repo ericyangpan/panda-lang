@@ -148,3 +148,111 @@ fn fix_removes_empty_groups_without_adding_names_or_losing_comments() {
         );
     }
 }
+
+#[test]
+fn account_factories_and_package_access_work_on_every_host() {
+    let temp = Temp::new();
+    for pkg in ["bank", "statement"] {
+        let source = Path::new("examples/0.6").join(pkg);
+        let dest = temp.0.join(pkg);
+        copy_sources(&source, &dest);
+        panda(&dest, &["verify"], 0);
+        for _ in 0..2 {
+            let fmt = json_output(&dest, &["fmt", "--dry-run", "--json"], 0);
+            assert_eq!(fmt["edits"], json!([]));
+        }
+    }
+    let app = temp.0.join("statement");
+    let expected = "小熊猫\n0\n120\nCNY\n".as_bytes();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, expected);
+    panda(&app, &["build", "--locked"], 0);
+    let node = Command::new("node")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+        .arg(app.join("target/wasm/statement.wasm"))
+        .output()
+        .unwrap();
+    assert!(node.status.success(), "{node:?}");
+    assert_eq!(node.stdout, expected);
+    panda(&app, &["build", "--locked", "--target", "native"], 0);
+    let native = Command::new(
+        app.join("target/native/statement")
+            .with_extension(std::env::consts::EXE_EXTENSION),
+    )
+    .output()
+    .unwrap();
+    assert!(native.status.success(), "{native:?}");
+    assert_eq!(native.stdout, expected);
+    let docs = json_output(&temp.0.join("bank"), &["doc", "--json"], 0);
+    let account = docs["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "bank.accounts.Account")
+        .unwrap();
+    assert_eq!(account["contract"]["init"], "private");
+    assert_eq!(account["contract"]["fields"].as_array().unwrap().len(), 1);
+    assert_eq!(account["contract"]["fields"][0]["name"], "owner");
+    let file = app.join("src/application.pnd");
+    for (expr, code) in [
+        ("discard Account(owner: \"Ada\")", "E0203"),
+        ("discard a.balance", "E0203"),
+        ("discard a.current()", "E0203"),
+        ("a.owner = \"Ada\"", "E0401"),
+        ("discard a.open(owner: \"Ada\")", "E0301"),
+        ("discard Account.current()", "E0301"),
+    ] {
+        let source = format!(
+            "use bank.accounts.Account\nfn main()\n  mut a = Account.open(owner: \"Panda\")\n  {expr}\n"
+        );
+        fs::write(&file, &source).unwrap();
+        let diag = check_error(&app, code);
+        assert!(diag.get("suggestions").is_none());
+        panda(&app, &["fix"], 1);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
+}
+
+#[test]
+fn construction_checks_hidden_defaults_and_preserves_public_contracts() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let data = module_path(&app, "data");
+    let record = "const base = 3\npub type Item\n  pub init\n  pub mut a: Int = base * 2\n  secret: Int = 4\n  pub id: Int\n  pkg mut b: Int = 10\n";
+    fs::write(&data, record).unwrap();
+    let main = app.join("src/main.pnd");
+    fs::write(&main, "use data.Item\nfn main()\n  uses Console\n\n  mut i = Item(id: 30)\n  do print(i.a)\n  i.b = 2\n  do print(i.b)\n").unwrap();
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"6\n2\n");
+    let contract =
+        json_output(&app, &["inspect", "Item", "--json"], 0)["symbol"]["contract"].clone();
+    assert_eq!(contract["init"], "pub");
+    assert_eq!(contract["fields"][0]["default"], "6");
+    assert_eq!(contract["fields"][0]["access"], "mut");
+    assert_eq!(contract["fields"][1]["visibility"], "private");
+    let old = temp.0.join("old");
+    copy_sources(&app, &old);
+    fs::write(&data, record.replace("secret: Int = 4", "hidden: Int = 5")).unwrap();
+    assert_eq!(
+        json_output(&app, &["diff", "../old", "--json"], 0)["changes"],
+        json!([])
+    );
+    fs::write(&data, record.replace("base = 3", "base = 4")).unwrap();
+    let diff = json_output(&app, &["diff", "../old", "--json"], 0);
+    assert_eq!(diff["changes"][0]["after"]["fields"][0]["default"], "8");
+    assert!(!diff.to_string().contains("secret"));
+    fs::write(&data, record.replace("secret: Int = 4", "secret: Int")).unwrap();
+    check_error(&app, "E0203");
+    fs::write(&data, record).unwrap();
+    for (expr, code) in [
+        ("Item(secret: 9, id: 4)", "E0203"),
+        ("Item(id: 2).secret", "E0203"),
+        ("Item(id: 2, a: 8)", "E0307"),
+        ("Item(a: 0, a: 1, id: 7)", "E0307"),
+        ("Item(1)", "E0307"),
+    ] {
+        let source = format!("use data.Item\nfn main()\n  discard {expr}\n");
+        fs::write(&main, &source).unwrap();
+        check_error(&app, code);
+        panda(&app, &["fix"], 1);
+        assert_eq!(fs::read_to_string(&main).unwrap(), source);
+    }
+}

@@ -363,7 +363,7 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
     let (_temp, p) = program(&[
         (
             "data",
-            "pub type Item\n  n: Int\n\nextend Item\n  pub fn number() -> Int\n    @n\n\npub type Problem\n  Negative\n  TooLarge\n\npub effects Report = Console\n\nfn local() -> Int\n  11\n\npub fn read(_ n: Int) -> Item\n  fails Problem\n  if n < 0\n    fail Negative\n  Item(n: local())",
+            "pub type Item\n  pub init\n  pub n: Int\n\nextend Item\n  pub fn number() -> Int\n    @n\n\npub type Problem\n  Negative\n  TooLarge\n\npub effects Report = Console\n\nfn local() -> Int\n  11\n\npub fn read(_ n: Int) -> Item\n  fails Problem\n  if n < 0\n    fail Negative\n  Item(n: local())",
         ),
         (
             "second",
@@ -382,7 +382,7 @@ fn imported_types_methods_variants_and_aliases_share_the_checked_program() {
 
 #[test]
 fn visibility_checks_names_signatures_receivers_and_effects() {
-    let data = "pub type Item\n  n: Int\n\nextend Item\n  fn secret() -> Int\n    @n\n\nfn local() -> Int\n  0\n\neffects Hidden = Network";
+    let data = "pub type Item\n  pub init\n  pub n: Int\n\nextend Item\n  fn secret() -> Int\n    @n\n\nfn local() -> Int\n  0\n\neffects Hidden = Network";
     for (file, main, reason) in [
         (data, "use data.local\nfn main()\n  local()", "private"),
         (data, "fn main()\n  local()", "unknown function"),
@@ -408,7 +408,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
             "exposes private",
         ),
         (
-            "type Item\n  n: Int\npub type Pair\n  child: Item",
+            "type Item\n  n: Int\npub type Pair\n  pub child: Item",
             "",
             "exposes private",
         ),
@@ -481,7 +481,7 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     edit_dependency(&lib, "transit", Some(("../transit", "*"))).unwrap();
     fs::write(
         module_path(&transit, "data"),
-        "pub type Item\n  n: Int\npub fn make() -> Item\n  Item(n: 3)",
+        "pub type Item\n  pub init\n  pub n: Int\npub fn make() -> Item\n  Item(n: 3)",
     )
     .unwrap();
     fs::write(

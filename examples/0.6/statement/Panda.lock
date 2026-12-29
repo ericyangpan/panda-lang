@@ -1,0 +1,13 @@
+format = 1
+root = "statement"
+
+[[package]]
+name = "bank"
+version = "0.1.0"
+dependencies = []
+sha256 = "f13eea302a4c5554c14158ad10a6fd243e2c544a658460318dab5930533a3622"
+
+[[package]]
+name = "statement"
+version = "0.1.0"
+dependencies = ["bank ^0.1"]

@@ -103,10 +103,16 @@ Moving a declaration between sibling files preserves its identity. Moving it to 
 
 - Package names and module stems use 1 to 250 ASCII characters. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Sibling directories and sibling source files must have distinct names under ASCII case folding. The compiler accepts up to 64 nested module directories. The `target/` build directory and `.panda-stage-` staging directories are reserved. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
 - A module has one namespace for its types, free functions, effect aliases and imports. Declarations are module-private by default. `pkg` extends access to the package. `pub` extends it to consumers. Private names can repeat in different modules.
-- Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
-- An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
+- Importing a record makes the type available. Its constructor, fields and methods have independent access checks. A field and every parent in a write path require `mut`. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
+- An `extend` block must belong to the module that defines its type. An `extend type` block defines methods such as `Account.open(owner: "Ada")` with no receiver value. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
 - Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
 - Only a direct `.pnd` file in the root package's `src/` can supply [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
+
+## Data construction
+
+A record's constructor is module-private by default. A `pkg init` or `pub init` marker before its fields expands construction access. Required fields must be accessible at this boundary. Callers cannot supply hidden fields, even when the values would equal their defaults. The [bank library](../../examples/0.6/bank/src/accounts/account.pnd) keeps construction private and exports a type method.
+
+Write explicit field labels in declaration order. Fields with constant defaults can be skipped. The compiler checks defaults even on unused types. Defaults can reference constants and use checked constant arithmetic. They cannot read sibling fields or invoke functions. See [fields and construction](../language/namespaces.md#construction).
 
 ## Local dependencies
 

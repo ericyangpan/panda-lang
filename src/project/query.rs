@@ -51,6 +51,24 @@ fn list(set: &BTreeSet<String>) -> String {
 }
 
 impl Contract {
+    fn exported(&self) -> Self {
+        match self {
+            Self::Record { init, fields } => Self::Record {
+                init: if *init == Visibility::Public {
+                    *init
+                } else {
+                    Visibility::Private
+                },
+                fields: fields
+                    .iter()
+                    .filter(|f| f.visibility == Visibility::Public)
+                    .cloned()
+                    .collect(),
+            },
+            _ => self.clone(),
+        }
+    }
+
     fn effects(&self) -> Option<&Effects> {
         match self {
             Self::Effects { effects } | Self::Function { effects, .. } => effects.as_ref(),
@@ -85,7 +103,22 @@ impl Contract {
                 s
             }
             Self::Constant { ty, value } => format!("const {id}: {ty} = {value}"),
-            Self::Record { fields } => format!("type {id}({})", parameters(fields)),
+            Self::Record { init, fields } => {
+                let mut parts = vec![];
+                if *init != Visibility::Private {
+                    parts.push(format!("{}init", init.prefix()));
+                }
+                for field in fields {
+                    let text = parameters(std::slice::from_ref(&field.parameter));
+                    let default = field
+                        .default
+                        .as_ref()
+                        .map(|d| format!(" = {d}"))
+                        .unwrap_or_default();
+                    parts.push(format!("{}{text}{default}", field.visibility.prefix()));
+                }
+                format!("type {id}({})", parts.join(", "))
+            }
             Self::Enum { variants } => format!("type {id} = {}", variants.join(" | ")),
             Self::Effects { effects } => format!(
                 "effects {id} = {}",
@@ -314,8 +347,11 @@ impl Project {
                 };
                 writeln!(out, "\n## `{module}`").unwrap();
             }
-            writeln!(out, "\n- `{}`", symbol.contract.signature(id)).unwrap();
-            symbols.push(index.symbol(id));
+            let contract = symbol.contract.exported();
+            writeln!(out, "\n- `{}`", contract.signature(id)).unwrap();
+            let mut data = index.symbol(id);
+            data["contract"] = json!(contract);
+            symbols.push(data);
         }
         if symbols.is_empty() {
             out.push_str("\nNo public declarations.\n");
@@ -340,12 +376,13 @@ impl Project {
                 .symbols
                 .get(id)
                 .filter(|s| s.visibility == Visibility::Public)
-                .map(|s| &s.contract);
+                .map(|s| s.contract.exported());
             let after = new
                 .symbols
                 .get(id)
                 .filter(|s| s.visibility == Visibility::Public)
-                .map(|s| &s.contract);
+                .map(|s| s.contract.exported());
+            let (before, after) = (before.as_ref(), after.as_ref());
             if before == after {
                 continue;
             }

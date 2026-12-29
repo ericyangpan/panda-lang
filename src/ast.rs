@@ -69,7 +69,17 @@ pub struct Enum {
 #[derive(Debug, Clone)]
 pub struct Record {
     pub name: Name,
-    pub fields: Vec<(Name, Type)>,
+    pub init: Visibility,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Field {
+    pub name: Name,
+    pub ty: Type,
+    pub visibility: Visibility,
+    pub mutable: bool,
+    pub default: Option<Expr>,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +91,12 @@ pub struct Function {
     pub fails: Vec<Name>,
     pub effects: Vec<Name>,
     pub body: Block,
+}
+
+impl Function {
+    pub(crate) fn type_method(&self) -> bool {
+        self.owner.is_some() && !self.params.first().is_some_and(|p| p.name.text == "@")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

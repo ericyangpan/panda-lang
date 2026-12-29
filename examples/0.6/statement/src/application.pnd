@@ -1,0 +1,18 @@
+use bank.accounts
+  Account
+  CreditError
+use bank.summary
+
+fn main()
+  fails CreditError, Overflow
+  uses Console
+
+  mut account = Account.open(owner: "小熊猫")
+  let opening = account
+  try account.credit!(amount: 120)
+  let current = summary.statement(from: account)
+
+  do print(current.owner)
+  do print(summary.statement(from: opening).amount)
+  do print(current.amount)
+  do print(current.currency)

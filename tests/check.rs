@@ -250,7 +250,7 @@ fn arguments_grant_non_overlapping_write_permission() {
 
 #[test]
 fn record_and_receiver_constraints() {
-    let record = "type Pair\n  x: Int\n  y: Int\nextend Pair\n  fn set!()\n    @x = 0\n";
+    let record = "type Pair\n  mut x: Int\n  y: Int\nextend Pair\n  fn set!()\n    @x = 0\n";
     for (rest, reason) in [
         (
             "fn main()\n  let p = Pair(x: 1,y: 2)\n  p.set!()",
@@ -647,4 +647,56 @@ fn closures_check_even_unused_bodies_and_cannot_capture_loans() {
         rejected(&format!("fn main()\n  {bad}"), reason);
     }
     check("fn f()\n  let read = fn(text) => text == \"a\"\n  discard read(text: \"a\")").unwrap();
+}
+
+#[test]
+fn every_field_and_binding_in_a_write_path_requires_permission() {
+    let prefix = "type Leaf\n  mut n: Int\nextend Leaf\n  fn clear!() => ()\ntype Tree\n  leaf: Leaf\nfn reset(mut _ x: Int) => ()\nfn main()\n  mut tree = Tree(leaf: Leaf(n: 1))\n";
+    for operation in [
+        "tree.leaf.n = 2",
+        "tree.leaf.clear!()",
+        "reset(mut tree.leaf.n)",
+    ] {
+        let source = format!("{prefix}  {operation}");
+        rejected(&source, "immutable field");
+        let allowed = source.replace("  leaf: Leaf", "  mut leaf: Leaf");
+        check(&allowed).unwrap();
+        rejected(
+            &allowed.replace("mut tree =", "let tree ="),
+            "immutable binding",
+        );
+    }
+    rejected(
+        "type Item\n  x: Int\nextend Item\n  fn clear!()\n    @x = 1",
+        "immutable field",
+    );
+}
+
+#[test]
+fn record_defaults_are_type_checked_constants_and_factories_have_no_receiver() {
+    for (source, reason) in [
+        ("type R\n  a: Int\n  b: Int = a", "compile-time constant"),
+        (
+            "type R\n  a: Int = read()\nfn read() -> Int => 4",
+            "constant",
+        ),
+        ("type R\n  a: Int = Int.max + 1", "overflow"),
+        ("type R\n  a: T = 1\ntype T\n  n: Int", "must be T"),
+        ("type R\n  a: Int = false", "must be Int"),
+        (
+            "type R\n  pub init\n  pub init\n  a: Int",
+            "declare init once",
+        ),
+        (
+            "type R\n  a: Int\nextend type R\n  fn f() -> Int => @a",
+            "unknown binding",
+        ),
+        (
+            "type R\n  a: Int\nextend type R\n  fn mutate!() => ()",
+            "mutable receiver",
+        ),
+        ("extend type Missing\n  fn make() => ()", "unknown type"),
+    ] {
+        rejected(source, reason);
+    }
 }

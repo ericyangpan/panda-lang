@@ -78,7 +78,7 @@ fn main()
         "5\n"
     );
     rejected(
-        "type Point\n  x: Int\nfn main()\n  mut p = Point(x: 0)\n  let q = take p\n  p.x = 1",
+        "type Point\n  mut x: Int\nfn main()\n  mut p = Point(x: 0)\n  let q = take p\n  p.x = 1",
         Code::MOVE,
     );
     check("fn f(_ x: Int, _ bad: Bool) -> Int\n  fails Overflow\n  if bad\n    let y = take x\n    fail Overflow\n  x").unwrap();
@@ -336,7 +336,7 @@ fn views_cannot_escape_or_grant_write_permission() {
         "fn f(take _ data: View[Int])\n  ()",
         "fn f(mut _ x: Buffer[Int], _ v: View[Int])\n  ()\nfn main()\n  mut a = Buffer(3, 5)\n  f(mut a, a.view())",
         "fn f(_ v: View[Int], mut _ x: Array[Int])\n  ()\nfn main()\n  mut a = Array(3, 5)\n  let v = a.view()\n  f(v, mut a)",
-        "type T\n  data: Array[Int]\nfn main()\n  uses Console\n\n  mut r = T(data: [1])\n  let v = r.data.view()\n  r.data = [9]\n  do print(v.length())",
+        "type T\n  mut data: Array[Int]\nfn main()\n  uses Console\n\n  mut r = T(data: [1])\n  let v = r.data.view()\n  r.data = [9]\n  do print(v.length())",
     ] {
         rejected(source, Code::BORROW);
     }

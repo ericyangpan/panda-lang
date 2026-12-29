@@ -16,12 +16,20 @@ pub(super) struct Linked {
     pub unused_modules: Vec<Name>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Declaration {
+    Constant,
+    Type,
+    Effects,
+    Function,
+}
+
 #[derive(Clone)]
 struct Symbol {
     id: String,
     span: Span,
     visibility: Visibility,
-    constant: bool,
+    kind: Declaration,
     variants: Vec<Name>,
 }
 
@@ -29,7 +37,7 @@ type Symbols = BTreeMap<String, Symbol>;
 
 fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     let mut symbols = Symbols::new();
-    let mut declare = |name: &Name, variants: &[Name], constant| -> Result<()> {
+    let mut declare = |name: &Name, variants: &[Name], kind| -> Result<()> {
         if matches!(
             name.text.as_str(),
             "print" | "read_stdin" | "Clock" | "Network" | "pub" | "use"
@@ -44,7 +52,7 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
             id: format!("{}.{}", source.module_id(), name.text),
             span: name.span,
             visibility: unit.module.visibility(name.span),
-            constant,
+            kind,
             variants: variants.to_vec(),
         };
         if let Some(prev) = symbols.insert(name.text.clone(), symbol) {
@@ -53,20 +61,20 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
         Ok(())
     };
     for (name, _) in &unit.module.constants {
-        declare(name, &[], true)?;
+        declare(name, &[], Declaration::Constant)?;
     }
     for record in &unit.module.records {
-        declare(&record.name, &[], false)?;
+        declare(&record.name, &[], Declaration::Type)?;
     }
     for decl in &unit.module.enums {
-        declare(&decl.name, &decl.variants, false)?;
+        declare(&decl.name, &decl.variants, Declaration::Type)?;
     }
     for (name, _) in &unit.module.effects {
-        declare(name, &[], false)?;
+        declare(name, &[], Declaration::Effects)?;
     }
     for f in &unit.module.functions {
         if f.owner.is_none() {
-            declare(&f.name, &[], false)?;
+            declare(&f.name, &[], Declaration::Function)?;
         }
     }
     Ok(symbols)
@@ -128,6 +136,12 @@ impl<'a> Scope<'a> {
         let mut variants = BTreeMap::new();
         for sym in symbols.values() {
             for variant in &sym.variants {
+                if let Some(binding) = symbols.get(&variant.text) {
+                    return Err(duplicate(variant, binding.span));
+                }
+                if let Some(module) = modules.get(&variant.text) {
+                    return Err(duplicate(variant, module.name.span));
+                }
                 if crate::records::builtin_error(&variant.text) {
                     return Err(variant
                         .span
@@ -177,7 +191,11 @@ impl<'a> Scope<'a> {
     }
 
     fn value_name(&mut self, name: &mut Name) {
-        if let Some(symbol) = self.symbols.get(&name.text).filter(|s| s.constant) {
+        if let Some(symbol) = self
+            .symbols
+            .get(&name.text)
+            .filter(|s| s.kind == Declaration::Constant)
+        {
             name.text.clone_from(&symbol.id);
             if let Some(refs) = &mut self.refs {
                 refs.push(Reference {
@@ -283,15 +301,19 @@ impl<'a> Scope<'a> {
         }
         for record in &mut ast.records {
             self.qualify(&mut record.name);
-            for (_, ty) in &mut record.fields {
-                self.ty(
-                    ty,
-                    ast.access
-                        .get(&record.name.span.start)
-                        .copied()
-                        .unwrap_or_default(),
-                )?;
+            self.caller.clone_from(&record.name.text);
+            let scope = ast
+                .access
+                .get(&record.name.span.start)
+                .copied()
+                .unwrap_or_default();
+            for field in &mut record.fields {
+                self.ty(&mut field.ty, scope.min(field.visibility))?;
+                if let Some(value) = &mut field.default {
+                    self.expr(value)?;
+                }
             }
+            self.caller.clear();
         }
         for decl in &mut ast.enums {
             self.qualify(&mut decl.name);
@@ -358,17 +380,22 @@ impl<'a> Scope<'a> {
                     unreachable!()
                 };
                 let symbol = self.member(&n.text, &name.text, name.span)?;
+                let kind = if symbol.kind == Declaration::Type {
+                    "type"
+                } else {
+                    "constant"
+                };
                 let qualified = Name {
                     text: symbol.id.clone(),
                     span: name.span,
                 };
-                if symbol.constant
+                if matches!(symbol.kind, Declaration::Constant | Declaration::Type)
                     && let Some(refs) = &mut self.refs
                 {
                     refs.push(Reference {
                         from: self.caller.clone(),
                         to: qualified.text.clone(),
-                        kind: "constant",
+                        kind,
                         span: name.span,
                     });
                 }
@@ -400,6 +427,22 @@ impl<'a> Scope<'a> {
                 }
                 if let Some(r) = receiver {
                     self.expr(r)?;
+                    if let Kind::Name(n) = &mut r.kind
+                        && self
+                            .symbols
+                            .get(&n.text)
+                            .is_some_and(|s| s.kind == Declaration::Type)
+                    {
+                        self.qualify(n);
+                        if let Some(refs) = &mut self.refs {
+                            refs.push(Reference {
+                                from: self.caller.clone(),
+                                to: n.text.clone(),
+                                kind: "type",
+                                span: n.span,
+                            });
+                        }
+                    }
                 } else {
                     self.qualify(name);
                     if let Some(refs) = &mut self.refs

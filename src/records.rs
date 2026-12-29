@@ -22,7 +22,9 @@ pub(crate) fn builtin_error(name: &str) -> bool {
     BUILTIN_ERRORS.iter().any(|(error, _)| *error == name)
 }
 
-pub(crate) struct Types {
+pub(crate) struct Types<'a> {
+    pub source: &'a ast::Module,
+    pub defaults: HashMap<usize, crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
@@ -32,8 +34,8 @@ pub(crate) struct Types {
     pub error_sets: Vec<Vec<usize>>,
 }
 
-impl Types {
-    pub fn collect(module: &ast::Module) -> Result<Self> {
+impl<'a> Types<'a> {
+    pub fn collect(module: &'a ast::Module) -> Result<Self> {
         let mut ids = HashMap::new();
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
@@ -91,6 +93,8 @@ impl Types {
             }
         }
         let mut types = Self {
+            source: module,
+            defaults: HashMap::new(),
             constants,
             ids,
             records: vec![],
@@ -102,7 +106,8 @@ impl Types {
         for decl in &module.records {
             let mut names = HashMap::new();
             let mut fields = vec![];
-            for (name, ty) in &decl.fields {
+            for field in &decl.fields {
+                let (name, ty) = (&field.name, &field.ty);
                 if let Some(prev) = names.insert(&name.text, name.span) {
                     return Err(name
                         .span
@@ -120,9 +125,43 @@ impl Types {
                         "an exclusive Buffer cannot be stored in a record",
                     ));
                 }
+                let ty = types.resolve(ty)?;
+                if let Some(expr) = &field.default {
+                    let value = crate::constant::evaluate(expr, &|n| {
+                        types.constants.get(&n.text).map(|(_, v)| v.clone())
+                    })?;
+                    let actual = value.literal(expr.span).ty;
+                    if actual != crate::ir::Ty::Value(ty) {
+                        return Err(expr
+                            .span
+                            .issue(
+                                Code::TYPE,
+                                format!(
+                                    "default for '{}' must be {}, found {}",
+                                    name.text,
+                                    types.label(ty),
+                                    types.describe(actual)
+                                ),
+                            )
+                            .note(name.span, "field declared here"));
+                    }
+                    types.defaults.insert(name.span.start, value);
+                } else if decl.init > field.visibility {
+                    return Err(name
+                        .span
+                        .issue(
+                            Code::PRIVATE,
+                            format!(
+                                "hidden field '{}' needs a default for {}init",
+                                name.text,
+                                decl.init.prefix()
+                            ),
+                        )
+                        .note(decl.name.span, "record declared here"));
+                }
                 fields.push(Field {
                     name: name.text.clone(),
-                    ty: types.resolve(ty)?,
+                    ty,
                     offset: 0,
                 });
             }
@@ -139,6 +178,10 @@ impl Types {
         // The first result type is shared by all checked arithmetic operators.
         types.outcome(Type::Int, 0);
         Ok(types)
+    }
+
+    pub fn named(&self, name: &str) -> Option<Type> {
+        self.ids.get(name).copied()
     }
 
     pub fn resolve(&self, ty: &ast::Type) -> Result<Type> {
@@ -221,7 +264,7 @@ impl Types {
             Type::ArrayInt => "Array[Int]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
-            Type::Record(id) => &self.records[id].name,
+            Type::Record(id) => &self.source.records[id].name.text,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",
             Type::Outcome(id) => &self.outcomes[id].name,

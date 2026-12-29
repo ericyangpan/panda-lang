@@ -1,4 +1,5 @@
 mod closure;
+mod construct;
 
 use crate::{
     Code,
@@ -30,31 +31,33 @@ struct Signature {
 impl Signature {
     fn check_labels(&self, receiver_count: usize, args: &[ast::Argument]) -> Result<()> {
         for (i, arg) in args.iter().enumerate() {
-            let expected = self
-                .labels
-                .get(i + receiver_count)
-                .and_then(Option::as_deref);
-            let actual = arg.label.as_ref().map(|n| n.text.as_str());
-            if actual != expected {
-                let span = arg.label.as_ref().map_or(arg.value.span, |n| n.span);
-                let message = match (expected, actual) {
-                    (Some(label), None) => format!("expected argument label '{label}:'"),
-                    (Some(label), Some(got)) => {
-                        format!("expected argument label '{label}:', found '{got}:'")
-                    }
-                    (None, Some(got)) => {
-                        format!("unexpected argument label '{got}:' on a positional argument")
-                    }
-                    _ => unreachable!(),
-                };
-                let mut issue = span.issue(Code::LABEL, message).with(json!({
-                    "argument":i, "expected":expected.unwrap_or("_"), "actual":actual.unwrap_or("_")
-                }));
-                if let Some(&at) = self.param_spans.get(i + receiver_count) {
-                    issue = issue.note(at, "parameter declared here");
+            self.check_label(i + receiver_count, i, arg)?;
+        }
+        Ok(())
+    }
+
+    fn check_label(&self, param: usize, i: usize, arg: &ast::Argument) -> Result<()> {
+        let expected = self.labels.get(param).and_then(Option::as_deref);
+        let actual = arg.label.as_ref().map(|n| n.text.as_str());
+        if actual != expected {
+            let span = arg.label.as_ref().map_or(arg.value.span, |n| n.span);
+            let message = match (expected, actual) {
+                (Some(label), None) => format!("expected argument label '{label}:'"),
+                (Some(label), Some(got)) => {
+                    format!("expected argument label '{label}:', found '{got}:'")
                 }
-                return Err(issue);
+                (None, Some(got)) => {
+                    format!("unexpected argument label '{got}:' on a positional argument")
+                }
+                _ => unreachable!(),
+            };
+            let mut issue = span.issue(Code::LABEL, message).with(json!({
+                "argument":i, "expected":expected.unwrap_or("_"), "actual":actual.unwrap_or("_")
+            }));
+            if let Some(&at) = self.param_spans.get(param) {
+                issue = issue.note(at, "parameter declared here");
             }
+            return Err(issue);
         }
         Ok(())
     }
@@ -288,12 +291,19 @@ fn lower_inner(
                 param_spans: module.records[index]
                     .fields
                     .iter()
-                    .map(|(n, _)| n.span)
+                    .map(|field| field.name.span)
                     .collect(),
             },
         );
     }
     for (index, f) in module.functions.iter().enumerate() {
+        if let Some(owner) = &f.owner
+            && types.named(&owner.text).is_none()
+        {
+            return Err(owner
+                .span
+                .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
+        }
         let result = types.signature_type(&f.result)?;
         if types.has_view(result) {
             return Err(f
@@ -470,7 +480,7 @@ struct Checker<'a> {
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
     sites: Option<(usize, &'a mut Vec<MethodSite>)>,
-    types: &'a Types,
+    types: &'a Types<'a>,
     signatures: &'a Signatures,
     fails: &'a [usize],
     effects: Effects,
@@ -483,11 +493,12 @@ struct Checker<'a> {
     active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
     view_sources: BTreeMap<usize, Place>,
+    read_only: BTreeMap<usize, Span>,
 }
 
 impl<'a> Checker<'a> {
     fn new(
-        types: &'a Types,
+        types: &'a Types<'a>,
         signatures: &'a Signatures,
         fails: &'a [usize],
         effects: Effects,
@@ -513,6 +524,7 @@ impl<'a> Checker<'a> {
             active_reads: vec![],
             pending: BTreeMap::new(),
             view_sources: BTreeMap::new(),
+            read_only: BTreeMap::new(),
         }
     }
 
@@ -944,6 +956,11 @@ impl<'a> Checker<'a> {
                 )
                 .note(local.declared, "immutable binding declared here"));
         }
+        if let Some(&declaration) = self.read_only.get(&value.span.start) {
+            return Err(at
+                .issue(Code::MUTATION, "cannot write through an immutable field")
+                .note(declaration, "immutable field declared here"));
+        }
         Ok(place)
     }
 
@@ -1117,8 +1134,19 @@ impl<'a> Checker<'a> {
         values: &mut Vec<Expr>,
     ) -> Result<String> {
         Ok(if let Some(source) = receiver {
-            let mut value = self.value(source)?;
-            let Value(ty) = value.ty else {
+            let static_owner = match &source.kind {
+                ast::Kind::Name(n) if self.scopes.lookup(n).is_none() => self.types.named(&n.text),
+                _ => None,
+            };
+            let mut receiver = if static_owner.is_none() {
+                Some(self.value(source)?)
+            } else {
+                None
+            };
+            let Some(ty) = static_owner.or_else(|| match receiver.as_ref()?.ty {
+                Value(t) => Some(t),
+                Never => None,
+            }) else {
                 return Err(source.span.issue(Code::TYPE, "missing receiver value"));
             };
             let mut key = format!("{}.{}", self.types.label(ty), name.text);
@@ -1135,6 +1163,19 @@ impl<'a> Checker<'a> {
                     span: site,
                 });
             }
+            let type_method = self.signatures.get(&key).is_some_and(|s| {
+                matches!(s.target, Target::Function(i) if self.types.source.functions[i].type_method())
+            });
+            if static_owner.is_some() != type_method && self.signatures.contains_key(&key) {
+                let expected = if type_method { "a type" } else { "an instance" };
+                return Err(name.span.issue(
+                    Code::TYPE,
+                    format!("'{key}' requires {expected} as receiver"),
+                ));
+            }
+            let Some(mut value) = receiver.take() else {
+                return Ok(key);
+            };
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
             } else if ty == ViewInt {
@@ -1195,6 +1236,10 @@ impl<'a> Checker<'a> {
                 .span
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
+        if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
+            self.call_effects(sig, &key, name, site, marker, chain_end)?;
+            return self.construct(id, sig, site, name, args);
+        }
         let params = &sig.params[values.len()..];
         if args.len() != params.len() {
             return Err(name
@@ -1341,12 +1386,33 @@ impl<'a> Checker<'a> {
                 .issue(Code::TYPE, "field access requires a record"));
         };
         let record = &self.types.records[id];
-        let Some(field) = record.fields.iter().find(|f| f.name == name.text) else {
+        let Some((index, field)) = record
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == name.text)
+        else {
             return Err(name.span.issue(
                 Code::UNKNOWN,
                 format!("unknown field '{}.{}'", record.name, name.text),
             ));
         };
+        let module = self.types.source;
+        let decl = &module.records[id].fields[index];
+        if decl.visibility < module.boundary(name.span, decl.name.span) {
+            return Err(name
+                .span
+                .issue(Code::PRIVATE, format!("field '{}' is private", name.text))
+                .note(decl.name.span, "field declared here"));
+        }
+        if let Some(at) = self
+            .read_only
+            .get(&receiver.span.start)
+            .copied()
+            .or_else(|| (!decl.mutable).then_some(decl.name.span))
+        {
+            self.read_only.insert(name.span.start, at);
+        }
         let kind = match receiver.kind {
             Kind::Get(base) => Kind::Get(Place {
                 slot: base.slot,

@@ -1,0 +1,11 @@
+use accounts.Account
+
+## Public statement data, independent of the account.
+pub type Statement
+  pub init
+  pub owner: String
+  pub amount: Int
+  pub currency: String = "CNY"
+
+pub fn statement(from account: Account) -> Statement
+  Statement(owner: account.owner, amount: account.current())

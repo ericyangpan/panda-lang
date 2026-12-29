@@ -170,7 +170,7 @@ fn main()
 fn alias_inside_record_and_stored_result_are_independent() {
     measured(
         "type Pair
-  first: Array[Int]
+  mut first: Array[Int]
   second: Array[Int]
 fn copy(_ data: Pair) -> Pair
   fails Overflow
