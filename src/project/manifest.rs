@@ -69,7 +69,7 @@ struct Dependency {
 pub(super) struct Package {
     pub dir: PathBuf,
     app_name: Option<String>,
-    version: Version,
+    pub(super) version: Version,
     dependencies: BTreeMap<String, Dependency>,
     checksum: Option<String>,
     // Longest path from here to a leaf, including this package.
@@ -77,6 +77,17 @@ pub(super) struct Package {
 }
 
 impl Package {
+    pub(super) fn compiled(dir: &Path, version: Version, checksum: String) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            version,
+            app_name: None,
+            dependencies: BTreeMap::new(),
+            checksum: Some(checksum),
+            height: 1,
+        }
+    }
+
     pub(super) fn depends_on(&self, name: &str) -> bool {
         self.dependencies.contains_key(name)
     }
@@ -168,6 +179,7 @@ fn load_sources(
             }
             if source {
                 sources.push(Source {
+                    bundle: None,
                     package: name.to_owned(),
                     module: module.clone(),
                     text: read(&path)?,
@@ -239,6 +251,55 @@ impl Project {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
         super::layout::check_layout(path)?;
         let manifest_path = path.join(names::MANIFEST);
+        if let Some((dependency, requirement)) = expected {
+            let interface = path.join(super::pack::INTERFACE);
+            let object = path.join(super::pack::OBJECT);
+            if super::paths::entry(&interface)?.is_some() || super::paths::entry(&object)?.is_some()
+            {
+                if super::paths::entry(&manifest_path)?.is_some()
+                    || super::paths::entry(&path.join("src"))?.is_some()
+                {
+                    return Err(Problem::input(
+                        path,
+                        "a dependency cannot mix source and precompiled libraries",
+                    ));
+                }
+                if super::paths::entry(&object)?.is_none() {
+                    return Err(Problem::input(&object, "missing library implementation"));
+                }
+                if super::paths::entry(&interface)?.is_none() {
+                    return Err(Problem::input(&interface, "missing library interface"));
+                }
+                let requirement: VersionReq = requirement
+                    .parse()
+                    .map_err(|e| Problem::input(&interface, e))?;
+                let loaded = super::pack::read(&dir, &read(&interface)?, &read(&object)?)?;
+                if dependency != loaded.name || !requirement.matches(&loaded.package.version) {
+                    return Err(Problem::input(
+                        &interface,
+                        format!(
+                            "expected {dependency} {requirement}, found {} {}",
+                            loaded.name, loaded.package.version
+                        ),
+                    ));
+                }
+                if stack.contains(&loaded.name) || stack.len() >= MAX_PACKAGES_PER_PATH {
+                    return Err(Problem::input(
+                        &interface,
+                        "invalid library dependency depth or cycle",
+                    ));
+                }
+                if let Some(first) = self.packages.get(dependency) {
+                    if first != &loaded.package {
+                        return Err(Problem::input(&interface, "conflicting library packages"));
+                    }
+                } else {
+                    self.packages.insert(loaded.name, loaded.package);
+                    self.sources.extend(loaded.sources);
+                }
+                return Ok(1);
+            }
+        }
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;
         let manifest: Manifest = toml_edit::de::from_str(match proposed {

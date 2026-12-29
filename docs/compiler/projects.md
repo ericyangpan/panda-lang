@@ -4,6 +4,8 @@ A project contains one package. Its manifest, `Panda.toml`, identifies the packa
 
 See the [CLI reference](../tooling/cli.md) for the complete command set. See [directory modules](../language/namespaces.md#packages-and-modules) and the [migration table](../language/core-scope.md#migration-from-04) when upgrading a package.
 
+A [precompiled dependency](module-interfaces.md#portable-libraries) supplies a generated `Panda.pndi` and `Panda.pndo` in its own directory. Use the same dependency key, path syntax, version constraint and import as for source. The lock covers both artifacts.
+
 ## Start a project
 
 Run these commands in a directory that has no `demo` child. The [quick start](../../README.md#quick-start) puts the compiler on PATH.

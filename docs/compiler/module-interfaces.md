@@ -1,6 +1,6 @@
 # Module interfaces, external libraries and execution contexts
 
-**Accepted direction.** Generate what can be derived. Declare what cannot. The [0.4 project compiler](projects.md) checks source packages. The architecture below specifies future boundaries. The artifact encoding, binding format and build APIs remain open.
+**Accepted direction.** Generate what can be derived. Declare what cannot. The [project compiler](projects.md) checks source packages and a portable subset of precompiled libraries. Platform bindings and execution contexts have separate trust boundaries.
 
 ## One interface model
 
@@ -19,6 +19,43 @@ A checked module exposes a typed contract independent of the language implementi
 A downstream checker can validate calls without implementation source. Check visibility separately for the public and package views. Code generation can additionally require layout, destruction rules, validation entry points or generic bodies. Keep those separate from public member lookup. A private field can affect layout without becoming readable. A declaration alone cannot satisfy a missing implementation at link time.
 
 Compare semantic contracts separately from documentation, code and ABI. A doc-only edit updates documentation. A new public label invalidates affected calls. An implementation-only change can still invalidate inlining, specialization or the resolved host requirements.
+
+## Portable libraries
+
+`panda pkg pack` checks a self-contained library against its exact lock and writes a new directory. Start in a fresh working directory with the release CLI on `PATH`.
+
+```sh
+panda init numbers --lib
+panda pkg pack numbers -o numbers-bin
+panda init consumer
+cd consumer
+panda pkg add numbers --path ../numbers-bin --version '^0.1'
+cat > src/main.pnd <<'PND'
+use numbers.math.square
+
+fn main()
+  fails Overflow
+  uses Console
+
+  do print(try square(12))
+PND
+panda verify
+panda run --locked
+panda inspect numbers.math.square --json --locked
+```
+
+The application prints `144`. Only the two files in `numbers-bin` need to accompany the consumer. A package directory cannot mix a precompiled pair with source. Installing an invalid dependency leaves the manifest and lock unchanged. A changed implementation requires a lock refresh, even with the same public signature.
+
+| File | Contents and compatibility |
+| --- | --- |
+| `Panda.pndi` | Format 1 JSON. The package identity, SemVer, compiler version, portable target `panda-pil`, ABI `pil-values-1`, object digest and public symbols. Each symbol uses the same contract as `panda doc --json`. Optional documentation and underlying host effects accompany it. Public source locations in a consumer refer to the interface keys. |
+| `Panda.pndo` | Compiler-private portable [PIL](pil.md) object. The contract digest binds identities, public contracts and host effects. Typed instructions refer to local slots, function indices, record layouts and field ordinals. Documentation changes leave the object untouched. |
+
+The checker verifies both SHA-256 digests and requires the producer's exact compiler version, target and ABI. It resolves the portable operations in isolation, checks ordinary Panda rules and requires that the checked instruction tree reproduce the object. Linking relocates the operations into the consumer and rechecks contracts, access and ownership before either backend emits code. A digest identifies content. It cannot authenticate a publisher. Private labels and parameter bindings are erased. Shipped literals, layouts and algorithms remain inspectable.
+
+The portable profile accepts independent modules, functions, instance and type-level methods, record layouts, scalar defaults, `Int`, `Float`, `Bool`, `String`, `Unit`, assignments, direct calls, conditionals, checked arithmetic, `try`, built-in failures, `Console` printing and proven `HeapAlloc` restrictions. The first profile requires intra-module calls and types. Tests remain with the producer. Use source dependencies for open generics, third-party imports, cross-module calls, loops, custom error variants, collection operations and unsupported call targets. Oversized or unsupported bodies fail packaging. Each file is limited to 16 MiB. A package can contain up to 256 modules with at most 64 directory levels and a combined interface mapping of 64 MiB.
+
+The [archive tests](../../tests/projects/archives.rs) delete the producer before building, exercise private layout and failed write-back, compare with a clean source build and reject malformed operations, stale contracts and incompatible artifacts.
 
 ## Foreign function interfaces
 

@@ -15,6 +15,7 @@ mod query;
 pub use query::{Answer, Query};
 mod manifest;
 mod names;
+mod pack;
 mod paths;
 use names::has_source_extension;
 mod test;
@@ -64,6 +65,7 @@ pub fn report(problem: Option<&Problem>) -> Value {
 
 #[derive(Debug)]
 struct Source {
+    bundle: Option<std::sync::Arc<pack::Bundle>>,
     path: PathBuf,
     package: String,
     module: String,
@@ -175,6 +177,7 @@ fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> 
         name: String::new(),
         packages: BTreeMap::new(),
         sources: vec![Source {
+            bundle: None,
             path: path.to_owned(),
             text: read_file(path)?,
             package: String::new(),

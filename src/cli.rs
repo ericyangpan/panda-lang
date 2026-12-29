@@ -24,7 +24,7 @@ Quality
   verify     Check, lint and test a locked project
 
 Project
-  pkg        Manage local dependencies and the lockfile
+  pkg        Manage dependencies, lockfiles and precompiled libraries
   doc        Generate public API documentation
 
 Analysis
@@ -61,11 +61,15 @@ fn help(command: &str) -> Result<(), String> {
         "pkg" => {
             "pkg add <name> --path <relative-path> [--version <requirement>]
        panda pkg remove <name>
-       panda pkg lock [<directory>]"
+       panda pkg lock [<directory>]
+       panda pkg pack [<directory>] -o <new-directory>"
         }
         "pkg add" => "pkg add <name> --path <relative-path> [--version <requirement>]",
         "pkg remove" => "pkg remove <name>",
         "pkg lock" => "pkg lock [<directory>]",
+        "pkg pack" => {
+            "pkg pack [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a portable interface and implementation pair."
+        }
         "doc" => "doc [<directory>] [-o <output>] [--locked] [--json]",
         "inspect" => {
             "inspect <symbol> [--refs|--callers|--impact|--memory] [--project <directory>] [--locked] [--json]"
@@ -88,6 +92,9 @@ pub enum Action {
     },
     Remove,
     Lock,
+    Pack {
+        output: PathBuf,
+    },
     Check,
     Build {
         native: bool,
@@ -145,7 +152,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             }
             Some(sub) => command = format!("pkg {}", text(sub)?),
             None if requested_help => {}
-            None => return Err("expected pkg add, remove or lock".into()),
+            None => return Err("expected pkg add, remove, lock or pack".into()),
         }
     }
     if requested_help && command != "help" {
@@ -222,6 +229,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         },
         "pkg remove" => Action::Remove,
         "pkg lock" => Action::Lock,
+        "pkg pack" => Action::Pack {
+            output: values
+                .remove("-o")
+                .ok_or("missing -o <new-directory>")?
+                .into(),
+        },
         "check" => {
             json = flags.remove("--json");
             Action::Check

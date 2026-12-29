@@ -70,10 +70,11 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Add a local dependency | `panda pkg add numbers --path ../numbers` |
 | Remove a dependency | `panda pkg remove numbers` |
 | Refresh the lockfile | `panda pkg lock` |
+| Package a locked portable library | `panda pkg pack numbers -o numbers-bin` |
 
 `--name` sets only the package name and accepts a portable ASCII `snake_case` identifier. It works in both new and existing directories, including with `--lib`. When the directory cannot supply a valid name, `panda init` exits with status 1 before creating a directory or writing any files. For example, `panda init 气象站` requests `--name`. Missing or repeated option values are usage errors (exit 2).
 
-Scripts that require a fresh directory must check that precondition before using `init`. The three dependency operations live under `pkg`. Adding or removing a dependency updates the manifest and lock together. Refreshing the lock alone preserves the manifest.
+Scripts that require a fresh directory must check that precondition before using `init`. The `pkg` commands accept both source dependencies and [precompiled libraries](../compiler/module-interfaces.md#portable-libraries). Adding or removing a dependency updates the manifest and lock together. Refreshing the lock alone preserves the manifest.
 
 ## Checks and edits
 

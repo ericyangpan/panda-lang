@@ -59,7 +59,7 @@ fn effect_bindings(
 }
 
 impl Contract {
-    fn exported(&self) -> Self {
+    pub(super) fn exported(&self) -> Self {
         match self {
             Self::Record { init, fields } => Self::Record {
                 init: if *init == Visibility::Public {
@@ -253,6 +253,9 @@ impl Index<'_> {
                 return false;
             }
             let file = self.project.locate(self.symbols[id].span).0;
+            if file.bundle.is_some() && self.symbols[id].visibility != Visibility::Public {
+                return false;
+            }
             let components = if self.project.packages.is_empty() {
                 0
             } else {
@@ -288,6 +291,9 @@ impl Index<'_> {
     fn symbol(&self, id: &str, public_only: bool) -> Value {
         let symbol = &self.symbols[id];
         let mut data = json!({"name":id,"public":symbol.visibility == Visibility::Public, "visibility":symbol.visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)});
+        if self.project.locate(symbol.span).0.bundle.is_some() {
+            data["contract"] = json!(symbol.contract.exported());
+        }
         if let Some(doc) = self.documentation.get(id) {
             if !doc.text.is_empty() {
                 data["documentation"] = json!(doc.text);
@@ -383,7 +389,11 @@ impl Project {
             out,
             "{}{}  {}",
             symbol.visibility.prefix(),
-            symbol.contract.signature(id),
+            if self.locate(symbol.span).0.bundle.is_some() {
+                symbol.contract.exported().signature(id)
+            } else {
+                symbol.contract.signature(id)
+            },
             self.describe(symbol.span)
         )
         .unwrap();

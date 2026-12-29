@@ -147,6 +147,7 @@ fn perform(request: Request) -> Result<bool> {
         Action::Init { library, name } => {
             project::init_with_name(&input, library, name.as_deref())?
         }
+        Action::Pack { output } => Project::open(&input, Lock::Locked)?.pack(&output)?,
         Action::Lock => {
             Project::open(&input, Lock::Update)?;
         }

@@ -21,7 +21,9 @@ pub(super) fn reserved_output(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    source_suffix(path) || project_file(name)
+    source_suffix(path)
+        || project_file(name)
+        || matches!(collision_key(name).as_str(), "panda.pndi" | "panda.pndo")
 }
 
 pub(super) fn project_file(name: &str) -> bool {

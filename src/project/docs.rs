@@ -129,6 +129,18 @@ impl Project {
             }
             docs.insert(ty.name.text.clone(), doc);
         }
+        for file in &self.sources {
+            let Some(bundle) = &file.bundle else {
+                continue;
+            };
+            let prefix = file.module_id() + ".";
+            for (id, doc) in docs
+                .range_mut(prefix.clone()..)
+                .take_while(|(id, _)| id.starts_with(&prefix))
+            {
+                *doc = bundle.document(id);
+            }
+        }
         docs
     }
 }

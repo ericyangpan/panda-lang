@@ -1277,3 +1277,6 @@ mod names;
 mod paths;
 #[path = "projects/publication.rs"]
 mod publication;
+
+#[path = "projects/archives.rs"]
+mod archives;

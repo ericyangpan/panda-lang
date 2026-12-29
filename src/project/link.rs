@@ -901,7 +901,11 @@ impl Project {
         let mut table = standard();
         let mut units = vec![];
         for source in &self.sources {
-            let unit = parser::parse_at(&source.text, source.base, true)?;
+            let unit = if let Some(bundle) = &source.bundle {
+                bundle.unit(source)?
+            } else {
+                parser::parse_at(&source.text, source.base, true)?
+            };
             if let Some(id) = unit.module.entry
                 && !source.module.is_empty()
             {
