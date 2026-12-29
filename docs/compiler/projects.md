@@ -1,6 +1,6 @@
 # Panda 0.5 · Projects
 
-A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each `.pnd` file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
+A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.pnd` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
 See the [CLI reference](../tooling/cli.md) for the complete command set. The planned [directory-based module model](../language/namespaces.md#packages-and-modules) changes the mapping in [0.6](../roadmap.md#06--source-contracts-and-modules).
 
@@ -70,7 +70,7 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | `Panda.toml` | Package name, version and direct dependencies |
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
 | `src/main.pnd` | Application entry and declarations |
-| `src/math.pnd` | Public function and private test functions |
+| `src/math/square.pnd` | Public function and private test functions |
 | `target/wasm/`, `target/native/` | Package build outputs |
 | `target/standalone/` | Single-file outputs grouped by target |
 
@@ -78,7 +78,7 @@ With no input path the compiler uses `Panda.toml` in the current directory. Pass
 
 ## Imports and visibility
 
-The generated `src/main.pnd` imports a public function from a sibling module.
+The generated `src/main.pnd` imports a public function from a child module.
 
 ```panda
 use math.square
@@ -91,14 +91,22 @@ fn main()
     Err(_) -> do print(-1)
 ```
 
-A file in the same package can import `use module.symbol`. A direct dependency adds one more segment, as in `use calibration.sensor.calibrate`. Names resolve across the entire package graph before any body executes.
+An import applies to one file. Use `use math.square` for an individual name or `use math` for qualified access such as `math.square(12)`. Modules can nest, as in `use tools.stats.average`. Prefix a dependency with its package name. A direct dependency's root can export `use bank.open`. A group brings each listed name into scope.
 
-- Package names and module stems use 1 to 250 ASCII characters. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Two module names in one package cannot differ only in ASCII case. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
-- A module has one namespace for its types, free functions, effect aliases and imports. Declarations are private by default. `pub fn`, `pub type` and `pub effects` expose a declaration. Private names can repeat in different modules.
+```panda
+use calibration.sensor
+  calibrate
+  ReadingError
+```
+
+Moving a declaration between sibling files preserves its identity. Moving it to a subdirectory changes the module and its access boundary. The compiler rejects competing declarations and ambiguous imports before selecting calls.
+
+- Package names and module stems use 1 to 250 ASCII characters. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Sibling directories and sibling source files must have distinct names under ASCII case folding. The compiler accepts up to 64 nested module directories. The `target/` build directory and `.panda-stage-` staging directories are reserved. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
+- A module has one namespace for its types, free functions, effect aliases and imports. Declarations are module-private by default. `pkg` extends access to the package. `pub` extends it to consumers. Private names can repeat in different modules.
 - Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
 - An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
 - Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
-- Only the root package's `src/main.pnd` supplies [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
+- Only a direct `.pnd` file in the root package's `src/` can supply [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
 
 ## Local dependencies
 
@@ -133,7 +141,7 @@ panda check --locked
 
 ## Reproducible builds
 
-Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the ASCII module stem and UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
+Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over all source files sorted by relative path components. Each file contributes a dotted ASCII key of its directories and file stem (for example `math.square` for `src/math/square.pnd`), followed by its exact UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
 
 The lock excludes machine paths and timestamps. Moving a package without changing its identity, dependency graph or source bytes preserves the resolution. A change to dependency source bytes, including a line ending, changes the digest. The lock checks consistency with the selected local inputs. It does not authenticate a package author.
 

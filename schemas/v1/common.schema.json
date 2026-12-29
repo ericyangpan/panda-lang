@@ -123,10 +123,11 @@
     },
     "symbol": {
       "type": "object",
-      "required": ["name", "public", "location", "contract"],
+      "required": ["name", "public", "visibility", "location", "contract"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "public": {"type": "boolean"},
+        "visibility": {"enum": ["private", "pkg", "pub"]},
         "location": {"$ref": "#/$defs/location"},
         "contract": {"$ref": "#/$defs/contract"}
       }

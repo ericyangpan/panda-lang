@@ -35,7 +35,7 @@ pub struct Edit {
 
 #[derive(PartialEq, Eq)]
 struct Evidence {
-    contracts: BTreeMap<String, (bool, super::index::Contract)>,
+    contracts: BTreeMap<String, (crate::ast::Visibility, super::index::Contract)>,
     references: Vec<(String, String, &'static str)>,
     wasm: Vec<u8>,
 }
@@ -49,7 +49,7 @@ impl Project {
         let contracts = index
             .symbols
             .into_iter()
-            .map(|(id, s)| (id, (s.public, s.contract)))
+            .map(|(id, s)| (id, (s.visibility, s.contract)))
             .collect();
         let mut references: Vec<_> = index
             .incoming
@@ -93,9 +93,38 @@ impl Project {
                 text: String::new(),
             });
         }
+        let mut remove = BTreeMap::new();
         for unused in self.unused_imports(&index) {
-            let (file, local) = self.locate(unused.span);
-            // A use declaration occupies one line. Preserve any trailing comment.
+            remove.insert(unused.span.start, unused.span);
+        }
+        // A group header by itself imports a namespace. Remove it with its
+        // last member so a repair never introduces a new binding.
+        for file in self.sources.iter().filter(|f| f.package == self.name) {
+            if remove
+                .range(file.base..file.base + file.text.len())
+                .next()
+                .is_none()
+            {
+                continue;
+            }
+            let parsed =
+                parser::parse_at(&file.text, file.base, true).map_err(|e| self.problem(e))?;
+            for group in parsed.imports.chunk_by(|a, b| a[0].span == b[0].span) {
+                let first = &group[0];
+                let header = first[0].span;
+                let member = first.last().unwrap().span;
+                if file.text[header.start - file.base..member.start - file.base].contains('\n')
+                    && group
+                        .iter()
+                        .all(|p| remove.contains_key(&p.last().unwrap().span.start))
+                {
+                    remove.insert(header.start, header);
+                }
+            }
+        }
+        for at in remove.into_values() {
+            let (file, local) = self.locate(at);
+            // Preserve any trailing comment on a header or member.
             let start_byte = file.text[..local.start].rfind('\n').map_or(0, |i| i + 1);
             let end_byte = file.text[local.end..]
                 .find(['#', '\n'])

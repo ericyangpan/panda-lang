@@ -2,7 +2,7 @@
 
 [Log checker](../../examples/0.5/log_check/src/main.pnd) · [Console tests](../../tests/console.rs) · [Entry tests](../../tests/entry.rs) · [Acceptance matrix](#acceptance-matrix)
 
-Applications and single-file scripts declare `fn main()`. The entry is private, takes no arguments and returns `Unit` on success. Its `fails` and `uses` clauses work like those of any other function. A library can omit the entry. An executable requires exactly one. The application entry lives in `src/main.pnd` in a project. Running a package starts only its own entry. Neither imports nor the test runner invoke an entry.
+Applications and single-file scripts declare `fn main()`. The entry is private, takes no arguments and returns `Unit` on success. Its `fails` and `uses` clauses work like those of any other function. A library can omit the entry. An executable requires exactly one. The application entry lives in the root `src/` module. New projects place it in `src/main.pnd`. Running a package starts only its own entry. Neither imports nor the test runner invoke an entry.
 
 ## Reference program
 

@@ -5,7 +5,7 @@ use super::{
     index::{Contract, Index, Parameter},
     link::Reference,
 };
-use crate::effects::Effects;
+use crate::{ast::Visibility, effects::Effects};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -101,7 +101,15 @@ impl Contract {
 impl Index<'_> {
     fn id(&self, name: &str) -> Result<&str> {
         let normalized = crate::nfc(name);
-        let accepts = |id: &str| crate::identifier::matches_qualifiers(id, name);
+        let accepts = |id: &str| {
+            let file = self.project.locate(self.symbols[id].span).0;
+            let components = if self.project.packages.is_empty() {
+                0
+            } else {
+                file.module_id().split('.').count()
+            };
+            crate::identifier::matches_qualifiers(id, name, components)
+        };
         if let Some((id, _)) = self.symbols.get_key_value(normalized.as_ref())
             && accepts(id)
         {
@@ -129,7 +137,7 @@ impl Index<'_> {
 
     fn symbol(&self, id: &str) -> Value {
         let symbol = &self.symbols[id];
-        json!({"name":id,"public":symbol.public,"contract":symbol.contract,"location":self.project.location(symbol.span)})
+        json!({"name":id,"public":symbol.visibility == Visibility::Public, "visibility":symbol.visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)})
     }
 
     fn reference(&self, r: &Reference) -> Value {
@@ -213,7 +221,7 @@ impl Project {
         writeln!(
             out,
             "{}{}  {}",
-            if symbol.public { "pub " } else { "" },
+            symbol.visibility.prefix(),
             symbol.contract.signature(id),
             self.describe(symbol.span)
         )
@@ -291,14 +299,19 @@ impl Project {
         let index = self.index(false, false)?;
         let mut out = format!("# {}\n", self.name);
         let mut symbols = vec![];
-        let mut module = "";
+        let mut module = None;
         for (id, symbol) in &index.symbols {
             let (file, _) = self.locate(symbol.span);
-            if file.package != self.name || !symbol.public {
+            if file.package != self.name || symbol.visibility != Visibility::Public {
                 continue;
             }
-            if module != file.module {
-                module = &file.module;
+            if module != Some(file.module.as_str()) {
+                module = Some(&file.module);
+                let module = if file.module.is_empty() {
+                    &self.name
+                } else {
+                    &file.module
+                };
                 writeln!(out, "\n## `{module}`").unwrap();
             }
             writeln!(out, "\n- `{}`", symbol.contract.signature(id)).unwrap();
@@ -326,12 +339,12 @@ impl Project {
             let before = old
                 .symbols
                 .get(id)
-                .filter(|s| s.public)
+                .filter(|s| s.visibility == Visibility::Public)
                 .map(|s| &s.contract);
             let after = new
                 .symbols
                 .get(id)
-                .filter(|s| s.public)
+                .filter(|s| s.visibility == Visibility::Public)
                 .map(|s| &s.contract);
             if before == after {
                 continue;

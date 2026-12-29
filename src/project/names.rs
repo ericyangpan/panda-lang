@@ -14,6 +14,7 @@ pub(super) fn has_source_extension(path: &Path) -> bool {
 
 pub(super) const MANIFEST: &str = "Panda.toml";
 pub(super) const LOCKFILE: &str = "Panda.lock";
+pub(super) const STAGING_PREFIX: &str = ".panda-stage-";
 pub(super) const PROJECT_FILES: [&str; 2] = [MANIFEST, LOCKFILE];
 
 pub(super) fn reserved_output(path: &Path) -> bool {

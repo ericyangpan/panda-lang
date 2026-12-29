@@ -207,7 +207,7 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
         error[payload] = report[payload].clone();
         assert!(!schema.is_valid(&error));
     }
-    fs::write(app.join("src/data.pnd"), "pub type Item\n  id: Int\n").unwrap();
+    fs::write(module_path(&app, "data"), "pub type Item\n  id: Int\n").unwrap();
     let mut item = json_output(&app, &["inspect", "Item", "--json"], 0);
     assert!(item.get("bodyRequirements").is_none());
     item["view"] = json!("unknown");
@@ -243,14 +243,14 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
     assert!(
         affected
             .iter()
-            .any(|r| r["kind"] == "call" && r["from"] == "demo.main.main")
+            .any(|r| r["kind"] == "call" && r["from"] == "demo.main")
     );
     assert!(affected.iter().all(|r| r["kind"] != "import"));
     impact["affected"] = json!([import]);
     assert!(!SCHEMAS["inspect"].is_valid(&impact));
 
     fs::write(
-        app.join("src/math.pnd"),
+        app.join("src/math/square.pnd"),
         "pub fn square(_ n: Int) -> Int\n  true\n",
     )
     .unwrap();
@@ -264,7 +264,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
 fn checked_effects_are_arrays_and_partial_effects_can_be_unknown() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let api = app.join("src/api.pnd");
+    let api = module_path(&app, "api");
     fs::write(&api, "pub effects Output = Console\n").unwrap();
     for args in [
         &["inspect", "square", "--json"][..],
@@ -306,7 +306,7 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let passed = json_output(&app, &["verify", "--json"], 0);
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
-    fs::remove_file(app.join("src/math.pnd")).unwrap();
+    fs::remove_file(app.join("src/math/square.pnd")).unwrap();
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
     let skipped = json_output(&app, &["verify", "--json"], 0);
     for (report, stage, field) in [

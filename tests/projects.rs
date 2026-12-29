@@ -66,7 +66,11 @@ fn lock_is_relocatable_and_checks_dependency_contents() {
         )
         .unwrap();
         Project::open(&app, Lock::Locked).unwrap();
-        fs::write(lib.join("src/math.pnd"), "pub fn seven() -> Int\n  7").unwrap();
+        fs::write(
+            lib.join("src/math/square.pnd"),
+            "pub fn seven() -> Int\n  7",
+        )
+        .unwrap();
         let issue = Project::open(&app, Lock::Locked).unwrap_err();
         assert!(issue.rendered.contains("stale"));
         assert_eq!(fs::read_to_string(&lock).unwrap(), first);
@@ -83,12 +87,16 @@ fn format_one_hashes_sorted_length_prefixed_utf8_bytes() {
     let app = temp.package("app", false);
     let lib = temp.package("numbers", true);
     fs::write(lib.join("src/values.pnd"), "# 🐼\r\n").unwrap();
-    fs::write(lib.join("src/math.pnd"), "pub fn seven() -> Int\n  7\n").unwrap();
+    fs::write(
+        lib.join("src/math/square.pnd"),
+        "pub fn seven() -> Int\n  7\n",
+    )
+    .unwrap();
     edit_dependency(&app, "numbers", Some(("../numbers", "*"))).unwrap();
     let lock = fs::read_to_string(app.join("Panda.lock")).unwrap();
-    // SHA-256 of math, its source, values and its source, each prefixed with
+    // SHA-256 of math.square, its source, values and its source, each prefixed with
     // the UTF-8 byte count as a big-endian u64. Line endings are significant.
-    assert!(lock.contains("cde4ede18289272ccbe582760fba1ba00097d345affdc16b3aa7ad0aecfdd506"));
+    assert!(lock.contains("8eb8d31fbdb4531c0104eb923478035e282501eaaf1e78fec61966094aeee93c"));
 }
 
 #[test]
@@ -277,7 +285,7 @@ fn symlinked_inputs_are_not_followed() {
     let app = temp.package("app", false);
     let other = temp.package("other", true);
     let link = app.join("src/shared.pnd");
-    symlink(other.join("src/math.pnd"), &link).unwrap();
+    symlink(other.join("src/math/square.pnd"), &link).unwrap();
     assert!(
         Project::open(&app, Lock::Read)
             .unwrap_err()
@@ -297,11 +305,40 @@ fn symlinked_inputs_are_not_followed() {
     Project::open(&other, Lock::Locked).unwrap();
 }
 
+fn module_path(root: &Path, name: &str) -> PathBuf {
+    let dir = root.join("src").join(name);
+    fs::create_dir_all(&dir).unwrap();
+    let stem = match name {
+        "math" => "square",
+        "myTools" => "tools",
+        _ => name,
+    };
+    dir.join(format!("{stem}.pnd"))
+}
+
+fn copy_sources(src: &Path, dest: &Path) {
+    fs::create_dir_all(dest).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let path = entry.unwrap().path();
+        let target = dest.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_sources(&path, &target);
+        } else {
+            fs::copy(&path, &target).unwrap();
+        }
+    }
+}
+
 fn program(files: &[(&str, &str)]) -> (Temp, Project) {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     for &(name, text) in files {
-        fs::write(app.join("src").join(format!("{name}.pnd")), text).unwrap();
+        let path = if name == "main" {
+            app.join("src/main.pnd")
+        } else {
+            module_path(&app, name)
+        };
+        fs::write(path, text).unwrap();
     }
     let project = Project::open(&app, Lock::Locked).unwrap();
     (temp, project)
@@ -443,12 +480,12 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     let transit = temp.package("transit", true);
     edit_dependency(&lib, "transit", Some(("../transit", "*"))).unwrap();
     fs::write(
-        transit.join("src/data.pnd"),
+        module_path(&transit, "data"),
         "pub type Item\n  n: Int\npub fn make() -> Item\n  Item(n: 3)",
     )
     .unwrap();
     fs::write(
-        lib.join("src/api.pnd"),
+        module_path(&lib, "api"),
         "use transit.data.make\npub fn call() -> Int\n  make().n",
     )
     .unwrap();
@@ -477,7 +514,7 @@ fn packages_need_direct_edges_and_imported_names_have_nominal_identity() {
     )
     .unwrap();
     let e = p().check(true).unwrap_err();
-    assert_eq!(e.diagnostic["expected"], "app.main.Item");
+    assert_eq!(e.diagnostic["expected"], "app.Item");
     assert_eq!(e.diagnostic["actual"], "transit.data.Item");
 }
 
@@ -553,7 +590,12 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
         .unwrap();
         assert!(native.status.success(), "{native:?}");
         assert_eq!(native.stdout, run.stdout);
-        for target in ["Panda.toml", "Panda.lock", "src/main.pnd", "src/math.pnd"] {
+        for target in [
+            "Panda.toml",
+            "Panda.lock",
+            "src/main.pnd",
+            "src/math/square.pnd",
+        ] {
             let original = fs::read(demo.join(target)).unwrap();
             panda(&demo, &["build", "-o", target], 1);
             assert_eq!(fs::read(demo.join(target)).unwrap(), original);
@@ -597,7 +639,7 @@ fn cli_checks_locked_content_without_rewriting_and_updates_on_request() {
     )
     .unwrap();
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"49\n");
-    let dep = temp.0.join("numbers/src/math.pnd");
+    let dep = temp.0.join("numbers/src/math/square.pnd");
     let lock = app.join("Panda.lock");
     let original = fs::read(&lock).unwrap();
     fs::write(
@@ -649,12 +691,12 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
     assert_eq!(fail["ok"], false);
     assert_eq!(
         fail["tests"][0],
-        json!({"name":"app.main.test_wrong","passed":false})
+        json!({"name":"app.test_wrong","passed":false})
     );
     let text = String::from_utf8(panda(&app, &["test"], 1).stdout).unwrap();
     assert_eq!(
         text,
-        "FAILED app.main.test_wrong\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n"
+        "FAILED app.test_wrong\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n"
     );
     for invalid in [
         "fn test_f(_ x: Int) -> Bool\n  true",
@@ -715,7 +757,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let dep = temp.package("dep", true);
-    let other = dep.join("src/math.pnd");
+    let other = dep.join("src/math/square.pnd");
     let messy = "pub fn   value(  )->Int\n     7\n";
     fs::write(&other, messy).unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
@@ -748,7 +790,7 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
-    let util = app.join("src/tools.pnd");
+    let util = module_path(&app, "tools");
     let one = "# 🐼\nuse tools.answer\nfn main()\n  uses Console\n\n  do print(do answer())\n  let result = do answer()\n";
     let two = "fn n() -> Int\n  42\npub fn answer() -> Int\n  do   n()\n";
     fs::write(&main, one).unwrap();
@@ -793,7 +835,7 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
-    let util = app.join("src/tools.pnd");
+    let util = module_path(&app, "tools");
     let redundant = "fn n() -> Int\n  7\nfn m() -> Int\n  do n()";
     fs::write(&util, redundant).unwrap();
     for (text, code) in [
@@ -839,6 +881,9 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
     assert_eq!(fs::read_to_string(file).unwrap(), redundant);
     assert_eq!(fs::read_to_string(util).unwrap(), redundant);
 }
+
+#[path = "projects/modules.rs"]
+mod modules;
 
 #[path = "projects/queries.rs"]
 mod queries;
@@ -945,7 +990,7 @@ fn init_scaffolds_an_existing_directory_once_and_preserves_git_settings() {
     fs::create_dir(lib.join("src")).unwrap();
     panda(&temp.0, &["init", "--lib", "tools"], 0);
     assert!(!lib.join("src/main.pnd").exists());
-    assert!(lib.join("src/math.pnd").is_file());
+    assert!(lib.join("src/math/square.pnd").is_file());
     panda(&lib, &["test", "--locked"], 0);
 }
 
@@ -967,7 +1012,7 @@ fn init_adopts_existing_modules_and_rejects_conflicts_without_writing() {
     assert!(!temp.0.join(".gitignore").exists());
     fs::remove_file(lock).unwrap();
     panda(&temp.0, &["init", "."], 0);
-    assert!(!src.join("math.pnd").exists());
+    assert!(!src.join("math/square.pnd").exists());
     assert_eq!(
         fs::read_to_string(src.join("main.pnd")).unwrap(),
         "fn main()\n  uses Console\n\n  do print(7)"

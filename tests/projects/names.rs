@@ -25,7 +25,7 @@ fn explicit_package_names_preserve_unicode_paths_and_program_identifiers() {
             .contains("[app]")
     );
     fs::write(
-        lib.join("src/temperature.pnd"),
+        module_path(&lib, "temperature"),
         "type 温度\n  数值: Int\n\npub fn 读数() -> Int\n  let 结果 = 温度(数值: 23)\n  结果.数值\n",
     )
     .unwrap();
@@ -187,7 +187,7 @@ fn source_aliases_cannot_hide_unicode_filenames() {
 fn canonical_symbol_identity_keeps_the_original_utf8_ranges() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let math = app.join("src/math.pnd");
+    let math = app.join("src/math/square.pnd");
     let main = app.join("src/main.pnd");
     let declaration = "pub fn cafe\u{301}() -> Int\n  42\n";
     fs::write(&math, declaration).unwrap();
@@ -211,7 +211,7 @@ fn canonical_symbol_identity_keeps_the_original_utf8_ranges() {
     let old = temp.0.join("old");
     fs::create_dir_all(old.join("src")).unwrap();
     fs::copy(app.join("Panda.toml"), old.join("Panda.toml")).unwrap();
-    fs::write(old.join("src/math.pnd"), "pub fn café() -> Int\n  42\n").unwrap();
+    fs::write(module_path(&old, "math"), "pub fn café() -> Int\n  42\n").unwrap();
     fs::copy(&main, old.join("src/main.pnd")).unwrap();
     let diff = json_output(&app, &["diff", "../old", "--json"], 0);
     assert!(diff["changes"].as_array().unwrap().is_empty());
@@ -384,8 +384,8 @@ fn hard_links_to_inputs_cannot_be_outputs() {
     for input in [
         app.join("Panda.lock"),
         app.join("Panda.toml"),
-        app.join("src/math.pnd"),
-        dep.join("src/math.pnd"),
+        app.join("src/math/square.pnd"),
+        dep.join("src/math/square.pnd"),
     ] {
         let alias = app.join("alias");
         fs::hard_link(&input, &alias).unwrap();
@@ -436,22 +436,16 @@ fn queries_distinguish_ascii_qualifiers_from_unicode_owners_and_members() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     rename_package(&app, "Kit");
-    fs::write(app.join("src/K.pnd"), "pub fn value() -> Int\n  42\n").unwrap();
+    fs::write(module_path(&app, "K"), "pub fn value() -> Int\n  42\n").unwrap();
     fs::write(
         app.join("src/main.pnd"),
         "type K\n  n: Int\nextend K\n  fn café() -> Int\n    @n\n",
     )
     .unwrap();
-    for invalid in ["Kit.K.value", "Kit.K.value", "K.value", "Kit.main.K.café"] {
+    for invalid in ["Kit.K.value", "Kit.K.value", "K.value", "Kit.K.café"] {
         panda(&app, &["inspect", invalid], 1);
     }
-    for valid in [
-        "Kit.K.value",
-        "K.value",
-        "Kit.main.K.cafe\u{301}",
-        "main.K.café",
-        "K.café",
-    ] {
+    for valid in ["Kit.K.value", "K.value", "Kit.K.cafe\u{301}", "K.café"] {
         panda(&app, &["inspect", valid], 0);
     }
 }

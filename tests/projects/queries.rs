@@ -15,10 +15,7 @@ fn snapshot(temp: &Temp, app: &Path) {
     for file in ["Panda.lock", "Panda.toml"] {
         fs::copy(app.join(file), old.join(file)).unwrap();
     }
-    for file in fs::read_dir(app.join("src")).unwrap() {
-        let path = file.unwrap().path();
-        fs::copy(&path, old.join("src").join(path.file_name().unwrap())).unwrap();
-    }
+    copy_sources(&app.join("src"), &old.join("src"));
     panda(&old, &["check", "--locked"], 0);
 }
 
@@ -34,9 +31,9 @@ fn change(app: &Path, effects_only: bool) -> Value {
 fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let aliases = app.join("src/permissions.pnd");
+    let aliases = module_path(&app, "permissions");
     fs::write(&aliases, "pub effects Log = Console").unwrap();
-    fs::write(app.join("src/report.pnd"),"use permissions.Log\neffects Write = Log\npub fn show(_ n: Int)\n  uses Write\n  do print(n)").unwrap();
+    fs::write(module_path(&app, "report"),"use permissions.Log\neffects Write = Log\npub fn show(_ n: Int)\n  uses Write\n  do print(n)").unwrap();
     fs::write(
         app.join("src/main.pnd"),
         "use report.show\nfn caller()\n  uses Console\n  do show(42)\nfn main()\n  uses Console\n\n  do caller()",
@@ -61,8 +58,8 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
         [
             "demo.report.Write",
             "demo.report.show",
-            "demo.main.caller",
-            "demo.main.main"
+            "demo.caller",
+            "demo.main"
         ]
     );
     assert_eq!(impact["affected"][3]["depth"], 4);
@@ -72,7 +69,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     assert_eq!(diff["changes"][1]["addedEffects"], json!(["Network"]));
     assert_eq!(
         diff["changes"][1]["affected"],
-        json!(["demo.main.caller", "demo.main.main"])
+        json!(["demo.caller", "demo.main"])
     );
     assert_eq!(
         diff["changes"][0]["beforeSites"].as_array().unwrap().len(),
@@ -99,7 +96,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
     let temp = Temp::new();
     let app = temp.package("demo", false);
     snapshot(&temp, &app);
-    let math = app.join("src/math.pnd");
+    let math = app.join("src/math/square.pnd");
     let original = fs::read_to_string(&math).unwrap();
     for (decl, kind) in [
         (
@@ -119,7 +116,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
         assert_eq!(
             diff["changes"][0]["affected"],
             json!([
-                "demo.main.main",
+                "demo.main",
                 "demo.math.test_overflow",
                 "demo.math.test_square"
             ])
@@ -131,7 +128,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
                 "mut"
             );
             let direct = json_output(&app, &["inspect", "--callers", "math.square", "--json"], 0);
-            assert_eq!(field(&direct["references"], "from"), ["demo.main.main"]);
+            assert_eq!(field(&direct["references"], "from"), ["demo.main"]);
         }
     }
     fs::write(&math, original.replace("n * n", "n + n")).unwrap();
@@ -173,12 +170,12 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
     );
     assert_eq!(
         field(&calls["references"], "from"),
-        ["demo.left.again", "demo.main.main", "demo.main.main"]
+        ["demo.left.again", "demo.main", "demo.main"]
     );
     let impact = json_output(app, &["inspect", "--impact", "left.walk", "--json"], 0);
     assert_eq!(
         field(&impact["affected"], "from"),
-        ["demo.left.again", "demo.main.main"]
+        ["demo.left.again", "demo.main"]
     );
     let other = json_output(app, &["inspect", "--callers", "right.walk", "--json"], 0);
     assert_eq!(other["references"], json!([]));
@@ -216,7 +213,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
     let json = json_output(app, &["doc", "--json"], 0);
     assert_eq!(json["symbols"].as_array().unwrap().len(), 5);
     let method = json_output(app, &["inspect", "--callers", "Item.number", "--json"], 0);
-    assert_eq!(field(&method["references"], "from"), ["demo.main.main"]);
+    assert_eq!(field(&method["references"], "from"), ["demo.main"]);
     let calls = json_output(app, &["inspect", "--callers", "Item", "--json"], 0);
     assert_eq!(field(&calls["references"], "kind"), ["constructor"]);
     let refs = json_output(app, &["inspect", "--refs", "Item", "--json"], 0);
@@ -273,7 +270,7 @@ fn static_storage_sites_are_distinct_from_measured_costs() {
 fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let data = app.join("src/data.pnd");
+    let data = module_path(&app, "data");
     let original = "pub type Item\n  n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
     fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
@@ -284,7 +281,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     assert_eq!(calls["diagnostics"][0]["code"], "E0302");
     assert_eq!(
         field(&calls["references"], "from"),
-        ["demo.main.first", "demo.main.second", "demo.main.main"]
+        ["demo.first", "demo.second", "demo.main"]
     );
     let diff = change(&app, false);
     assert_eq!(
@@ -298,7 +295,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
 fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let log = app.join("src/log.pnd");
+    let log = module_path(&app, "log");
     fs::write(&log, "pub effects Log = Console").unwrap();
     fs::write(
         app.join("src/main.pnd"),
@@ -313,9 +310,9 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     assert_eq!(diff["changes"][0]["kind"], "removed");
     assert_eq!(
         diff["changes"][0]["affected"],
-        json!(["demo.main.main", "demo.main.show"])
+        json!(["demo.main", "demo.show"])
     );
-    assert_eq!(diff["changes"][1]["name"], "demo.main.show");
+    assert_eq!(diff["changes"][1]["name"], "demo.show");
     assert_eq!(diff["changes"][1]["after"]["effects"], Value::Null);
     assert_eq!(diff["changes"][1]["removedEffects"], Value::Null);
     assert_eq!(diff["changes"][1]["addedEffects"], Value::Null);
@@ -359,7 +356,7 @@ fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contrac
     );
     panda(app, &["check", "--locked"], 0);
     panda(app, &["fix"], 0);
-    assert_eq!(fs::read_to_string(app.join("src/api.pnd")).unwrap(), api);
+    assert_eq!(fs::read_to_string(module_path(app, "api")).unwrap(), api);
     assert_eq!(
         fs::read_to_string(app.join("src/main.pnd")).unwrap(),
         caller.replace("use math.square\n", "")
@@ -384,7 +381,7 @@ fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
     let app = temp.package("demo", false);
     let dep = temp.package("lib", true);
     fs::write(
-        dep.join("src/data.pnd"),
+        module_path(&dep, "data"),
         "pub type State\n  Ready\n  Waiting\nfn local()\n  uses Network\n  ()",
     )
     .unwrap();
@@ -413,8 +410,8 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
         assert_eq!(issue["requiredAccess"], "mut");
         let verification = json_output(app, &["verify", "--json"], 1);
         assert_eq!(&verification["diagnostics"][0], issue);
-        assert_eq!(issue["enclosingFunction"]["name"], "demo.main.work");
-        assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main.main"]);
+        assert_eq!(issue["enclosingFunction"]["name"], "demo.work");
+        assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main"]);
         assert_eq!(
             issue["related"][0]["location"]["startByte"],
             set.find("n: Int").unwrap()
@@ -470,7 +467,7 @@ fn diagnostics_keep_failure_types_and_propagation_decisions_explicit() {
     )]);
     let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
     assert_eq!(issue["missingFailures"], json!(["Overflow"]));
-    assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main.main"]);
+    assert_eq!(field(&issue["reviewImpact"], "from"), ["demo.main"]);
 }
 
 #[test]
@@ -595,7 +592,7 @@ fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
     fs::write(dep.join("src/Other.pnd"), "pub fn badName()\n  ()").unwrap();
     edit_dependency(&app, "DepLib", Some(("../DepLib", "*"))).unwrap();
     fs::write(
-        app.join("src/myTools.pnd"),
+        module_path(&app, "myTools"),
         "pub fn getValue() -> Int\n  1\n",
     )
     .unwrap();
@@ -621,7 +618,7 @@ fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
         errors[1]["primary"]["file"]
             .as_str()
             .unwrap()
-            .ends_with("myTools.pnd")
+            .ends_with("myTools")
     );
     panda(&app, &["check", "--locked"], 0);
 }
@@ -663,7 +660,7 @@ fn constant_contracts_compare_values_and_track_references() {
     let refs = json_output(app, &["inspect", "limit", "--refs", "--json"], 0);
     assert_eq!(field(&refs["references"], "kind"), ["import", "constant"]);
     snapshot(&temp, app);
-    let limits = app.join("src/limits.pnd");
+    let limits = module_path(app, "limits");
     fs::write(&limits, "pub const limit = 42\n").unwrap();
     assert_eq!(change(app, false)["changes"], json!([]));
     fs::write(&limits, "pub const limit = 43\n").unwrap();

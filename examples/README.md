@@ -54,7 +54,7 @@ panda build examples/0.3/views.pnd --target native -o target/views
 The profiler writes its [storage counters](../docs/compiler/memory-report.md) to standard error. The executable prints one integer per line.
 ## 0.4 projects
 
-The [report application](0.4/report/src/main.pnd) passes three batches through the [normalizer](0.4/report/src/batch.pnd). The [calibration package](0.4/calibration/src/sensor.pnd) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
+The [report application](0.4/report/src/main.pnd) passes three batches through the [normalizer](0.4/report/src/batch/batch.pnd). The [calibration package](0.4/calibration/src/sensor/sensor.pnd) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
 
 | Input | Lines printed | Outcome |
 | --- | --- | --- |

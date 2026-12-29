@@ -39,7 +39,7 @@ fn test_square_overflow()
   assert(overflowed)
 ```
 
-The [batch rollback test](../../examples/0.4/report/src/batch.pnd) has three distinct failure sites. In the target syntax a report can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
+The [batch rollback test](../../examples/0.4/report/src/batch/batch.pnd) has three distinct failure sites. In the target syntax a report can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
 
 ```panda
 fn test_rollback()

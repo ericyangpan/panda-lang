@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
 pub(super) struct Directory {
-    name: &'static str,
+    pub(super) name: &'static str,
     children: &'static [Directory],
 }
 

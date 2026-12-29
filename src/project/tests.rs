@@ -90,7 +90,11 @@ fn project_edits_preserve_source_mapping_and_never_execute() {
 #[test]
 fn project_nesting_stays_within_the_same_parser_limits_as_a_file() {
     let mut p = Project::open(Path::new("examples/0.4/report"), Lock::Locked).unwrap();
-    let i = p.sources.iter().position(|s| s.module == "main").unwrap();
+    let i = p
+        .sources
+        .iter()
+        .position(|s| s.module.is_empty() && s.package == p.name)
+        .unwrap();
     for tail in [
         "()".to_owned(),
         ["1"; 128].join("+"),

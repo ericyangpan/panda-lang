@@ -155,7 +155,7 @@ An empty diagnostic list can accompany a blocked run. Input errors such as a mis
 
 [Name checks](../language/style.md#naming-conventions) report each declaration once. Repeated parameters and explicit declarations such as `mut badName = 1` each have their own location, even when `check` reports a duplicate binding. Assignments to a visible binding do not repeat its naming error.
 
-The JSON fields `name`, `declaration` and `expected` identify the spelling, category and convention. Package and module errors refer to the manifest and the module file respectively with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
+The JSON fields `name`, `declaration` and `expected` identify the spelling, category and convention. Package, module and source filename errors point to the manifest, directory or file with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
 
 Required capabilities include all statically checked branches and the full declared bounds of called functions. A callee may itself use fewer capabilities than it declares. Changing its contract requires a separate review.
 
@@ -172,7 +172,7 @@ panda inspect normalize --memory
 panda run --locked --profile memory
 ```
 
-A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Package and module components require exact ASCII spelling in both complete names and suffixes. Compare type, function and member names in NFC. Ambiguous queries list the alternatives. The application entry is `report.main.main`.
+A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Package and module components require exact ASCII spelling in both complete names and suffixes. Compare type, function and member names in NFC. Ambiguous queries list the alternatives. The application entry is `report.main`. A symbol includes its `visibility` (`private`, `pkg` or `pub`). Only `pub` sets the `public` flag.
 
 Every `inspect --json` report identifies the selected `view`, including errors. A successful query includes `symbol` and the fields below. Empty result lists are arrays. A failed query has diagnostics and omits the symbol and analysis fields.
 
@@ -191,7 +191,7 @@ In a checked result, `symbol.contract.effects` for a function, method or effect 
 - `--callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.
 - `--impact` follows references backwards. Imports appear in `--refs` and are excluded from both `affected` and diagnostic `reviewImpact`. Actual uses of imported symbols still count. Each affected declaration has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
 
-In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main.main`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
+In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
 
 ## Contract differences
 
@@ -200,7 +200,7 @@ The baseline is another local project with the same root package name and a vali
 ```sh
 work=$(mktemp -d)
 cp -R examples/0.4 "$work/current"
-printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions.pnd"
+printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions/permissions.pnd"
 panda diff examples/0.4/report --project "$work/current/report" --effects
 panda diff examples/0.4/report --project "$work/current/report" --json
 ```
@@ -225,6 +225,6 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 `run --profile memory` keeps program output on standard output. A successful run writes one JSON object to standard error with `version`, `lastUse`, aggregate `memory` counters and a `sites` array. Each storage helper reports a location, operation (`new`, `thaw`, `set!` or `fill!`), executions, allocations, pool hits, copied bytes and in-place writes. The helper's counters exclude argument evaluation. A checked write with an invalid index counts as an execution and performs no write. An early exit during argument evaluation skips the helper.
 
-The [report sample](../../examples/0.4/report/src/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
+The [report sample](../../examples/0.4/report/src/batch/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
 Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.5 command set.

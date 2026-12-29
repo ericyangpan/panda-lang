@@ -179,8 +179,20 @@ impl Project {
                 &self.name,
                 &self.root.join(super::names::MANIFEST),
             );
+            let mut checked = BTreeSet::new();
             for file in self.sources.iter().filter(|f| f.package == self.name) {
-                path_name("module", &file.module, &file.path);
+                let mut path = self.root.join("src");
+                for part in file.module.split('.').filter(|p| !p.is_empty()) {
+                    path.push(part);
+                    if checked.insert(path.clone()) {
+                        path_name("module", part, &path);
+                    }
+                }
+                path_name(
+                    "source file",
+                    file.path.file_stem().unwrap().to_str().unwrap(),
+                    &file.path,
+                );
             }
         }
     }
@@ -323,7 +335,15 @@ impl Project {
     }
 
     pub(super) fn unused_imports(&self, index: &Index<'_>) -> Vec<Diagnostic> {
-        let mut unused = vec![];
+        let mut unused: Vec<_> = index
+            .unused_modules
+            .iter()
+            .filter(|e| self.locate(e.span).0.package == self.name)
+            .map(|e| {
+                e.span
+                    .issue(Code::UNUSED_IMPORT, format!("unused import '{}'", e.text))
+            })
+            .collect();
         for (id, refs) in &index.incoming {
             let used: BTreeSet<_> = refs
                 .iter()

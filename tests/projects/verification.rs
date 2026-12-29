@@ -167,7 +167,11 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let dep = temp.package("lib", true);
-    fs::write(dep.join("src/math.pnd"), "fn test_bad() -> Bool\n    false").unwrap();
+    fs::write(
+        dep.join("src/math/square.pnd"),
+        "fn test_bad() -> Bool\n    false",
+    )
+    .unwrap();
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
     let success = json_output(&temp.0, &["verify", "demo", "--json"], 0);
     assert_eq!(success["ok"], true);
@@ -181,7 +185,11 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     );
     let lock = app.join("Panda.lock");
     let locked = fs::read(&lock).unwrap();
-    fs::write(dep.join("src/math.pnd"), "fn test_bad() -> Bool\n  true\n").unwrap();
+    fs::write(
+        dep.join("src/math/square.pnd"),
+        "fn test_bad() -> Bool\n  true\n",
+    )
+    .unwrap();
     for missing in [false, true] {
         if missing {
             fs::remove_file(&lock).unwrap();
@@ -254,7 +262,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     assert_eq!(report["stages"]["test"]["status"], "failed");
     assert_eq!(report["diagnostics"][0]["code"], "E1001");
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(777)\n").unwrap();
-    fs::remove_file(app.join("src/math.pnd")).unwrap();
+    fs::remove_file(app.join("src/math/square.pnd")).unwrap();
     let report = json_output(&app, &["verify", "--json"], 0);
     assert_eq!(report["stages"]["test"]["status"], "skipped");
     assert!(report["stages"]["test"]["reason"].is_string());
@@ -265,7 +273,7 @@ fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     fs::write(
-        app.join("src/data.pnd"),
+        module_path(&app, "data"),
         "pub type State\n  Ready\n  Waiting\n",
     )
     .unwrap();
@@ -367,7 +375,7 @@ fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() 
     let app = temp.package("DemoApp", false);
     rename_package(&app, "DemoApp");
     let dep = temp.package("dep", true);
-    fs::write(dep.join("src/math.pnd"), "fn badDep()\n    ()\n").unwrap();
+    fs::write(dep.join("src/math/square.pnd"), "fn badDep()\n    ()\n").unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
     fs::write(app.join("src/BrokenFile.pnd"), "fn unfinished(").unwrap();
     let source = "# 🐼\nfn main()\n  let badName = if true\n      1\n  else\n      2\n";

@@ -322,7 +322,7 @@ fn publication_rechecks_manifests_sources_and_module_membership() {
                         app.join("src/main.pnd"),
                         "fn main()\n  uses Console\n\n  do print(2)",
                     ),
-                    "dependency source" => fs::write(dep.join("src/math.pnd"), "# changed"),
+                    "dependency source" => fs::write(dep.join("src/math/square.pnd"), "# changed"),
                     "added" => fs::write(dep.join("src/extra.pnd"), "# added"),
                     "removed" => fs::remove_file(app.join("src/main.pnd")),
                     _ => unreachable!(),

@@ -11,7 +11,6 @@ pub fn parse(source: &str) -> Result<Module> {
 
 pub(crate) struct Unit {
     pub module: Module,
-    pub public: std::collections::BTreeSet<usize>,
     pub imports: Vec<Vec<Name>>,
 }
 
@@ -43,7 +42,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
 
 fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit> {
     let mut imports = vec![];
-    let mut public = std::collections::BTreeSet::new();
+    let mut access = std::collections::BTreeMap::new();
     let mut parser = Parser {
         tokens,
         pos: 0,
@@ -62,31 +61,39 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 path.push(parser.path_name()?);
             }
             parser.expect(Newline)?;
-            if !(2..=3).contains(&path.len()) {
-                return Err(path[0]
-                    .span
-                    .error("expected use module.name or use package.module.name"));
-            }
-            let (symbol, modules) = path.split_last_mut().unwrap();
-            for part in modules {
+            let grouped = parser.eat(Indent).is_some();
+            for part in &path[..path.len() - usize::from(!grouped)] {
                 if !part.text.is_ascii() {
                     return Err(part.span.error("package and module names must be ASCII"));
                 }
             }
-            symbol.text = crate::nfc(&symbol.text).into_owned();
-            imports.push(path);
+            if grouped {
+                while parser.peek() != Dedent {
+                    let mut member = path.clone();
+                    let mut item = parser.path_name()?;
+                    item.text = crate::nfc(&item.text).into_owned();
+                    member.push(item);
+                    imports.push(member);
+                    parser.expect(Newline)?;
+                }
+                parser.expect(Dedent)?;
+            } else {
+                let item = path.last_mut().unwrap();
+                item.text = crate::nfc(&item.text).into_owned();
+                imports.push(path);
+            }
             continue;
         }
-        if project && let Some(span) = parser.eat(Word("pub")) {
+        if project && let Some((span, visibility)) = parser.visibility() {
             if !matches!(parser.peek(), Word("fn" | "type" | "effects" | "const")) {
-                return Err(span.error("pub requires fn, type, effects or const"));
+                return Err(span.error("visibility requires fn, type, effects or const"));
             }
-            public.insert(parser.tokens[parser.pos + 1].span.start);
+            access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
         if parser.eat(Word("fn")).is_some() {
             let f = parser.function(None)?;
             if f.name.text == "main" {
-                if public.contains(&f.name.span.start)
+                if access.contains_key(&f.name.span.start)
                     || !f.params.is_empty()
                     || f.result != Type::Unit
                 {
@@ -133,10 +140,10 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Newline)?;
             parser.expect(Indent)?;
             while parser.peek() != Dedent {
-                let exported = project && parser.eat(Word("pub")).is_some();
+                let exported = project.then(|| parser.visibility()).flatten();
                 parser.expect(Word("fn"))?;
-                if exported {
-                    public.insert(parser.current().span.start);
+                if let Some((_, visibility)) = exported {
+                    access.insert(parser.current().span.start, visibility);
                 }
                 functions.push(parser.function(Some(owner.clone()))?);
             }
@@ -150,8 +157,9 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
     }
     Ok(Unit {
         imports,
-        public,
         module: Module {
+            access,
+            origins: Default::default(),
             deep,
             constants,
             effects,
@@ -195,6 +203,12 @@ impl<'s> Parser<'s> {
         })
     }
 
+    fn visibility(&mut self) -> Option<(Span, Visibility)> {
+        self.eat(Word("pub"))
+            .map(|s| (s, Visibility::Public))
+            .or_else(|| self.eat(Word("pkg")).map(|s| (s, Visibility::Package)))
+    }
+
     fn path_name(&mut self) -> Result<Name> {
         let Token { kind, span } = self.current();
         let Word(word) = kind else {
@@ -215,6 +229,9 @@ impl<'s> Parser<'s> {
         if matches!(
             word,
             "fn" | "mut"
+                | "pub"
+                | "pkg"
+                | "use"
                 | "let"
                 | "const"
                 | "discard"
@@ -268,14 +285,25 @@ impl<'s> Parser<'s> {
         Ok(name)
     }
 
+    fn type_name(&mut self) -> Result<Name> {
+        let mut name = self.name()?;
+        if self.eat(Symbol(".")).is_some() {
+            let next = self.name()?;
+            name.text.push('.');
+            name.text.push_str(&next.text);
+            name.span = name.span.through(next.span);
+        }
+        Ok(name)
+    }
+
     fn ty(&mut self) -> Result<Type> {
         if let Some(span) = self.eat(Word("Result")) {
             self.expect(Symbol("["))?;
             let success = self.ty()?;
             self.expect(Symbol(","))?;
-            let mut errors = vec![self.name()?];
+            let mut errors = vec![self.type_name()?];
             while self.eat(Symbol("|")).is_some() {
-                errors.push(self.name()?);
+                errors.push(self.type_name()?);
             }
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
@@ -296,7 +324,7 @@ impl<'s> Parser<'s> {
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
-            Word(_) => return Ok(Type::Named(self.name()?)),
+            Word(_) => return Ok(Type::Named(self.type_name()?)),
             other => {
                 return Err(self.current().span.error(format!(
                     "expected Int, String, Bool, Unit or Array[Int], found {other}"
@@ -454,7 +482,7 @@ impl<'s> Parser<'s> {
         let mut fails = vec![];
         if self.eat(Word("fails")).is_some() {
             loop {
-                fails.push(self.name()?);
+                fails.push(self.type_name()?);
                 if self.eat(Symbol(",")).is_none() {
                     break;
                 }

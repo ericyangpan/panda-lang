@@ -422,7 +422,7 @@ fn nested_initialization_preserves_the_parent_layout() {
 fn discovery_skips_only_structurally_valid_apple_double_metadata() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let sidecar = app.join("src/._math.pnd");
+    let sidecar = app.join("src/math/._square.pnd");
     let mut metadata = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
     metadata.extend_from_slice(b"Mac OS X        ");
     metadata.extend_from_slice(&1u16.to_be_bytes());
@@ -435,7 +435,7 @@ fn discovery_skips_only_structurally_valid_apple_double_metadata() {
         panda(&app, &[cmd], 0);
         assert_eq!(fs::read(&sidecar).unwrap(), metadata);
     }
-    rejected(&app, &["check", "src/._math.pnd"]);
+    rejected(&app, &["check", "src/math/._square.pnd"]);
     for invalid in [
         &metadata[..69],
         &metadata[..8],
@@ -795,8 +795,8 @@ fn generated_ignore_rules_include_nested_standalone_builds() {
 fn hard_links_in_an_edit_batch_are_preserved_before_the_first_write() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let first = app.join("src/alpha.pnd");
-    let second = app.join("src/beta.pnd");
+    let first = module_path(&app, "alpha");
+    let second = module_path(&app, "beta");
     fs::write(&first, "fn x() -> Int\n    1").unwrap();
     fs::hard_link(&first, &second).unwrap();
     let original = same_file::Handle::from_path(&first).unwrap();
@@ -853,7 +853,7 @@ fn hard_links_to_project_inputs_block_lock_refreshes_across_commands() {
         app.join("Panda.toml"),
         app.join("src/main.pnd"),
         dep.join("Panda.toml"),
-        dep.join("src/math.pnd"),
+        dep.join("src/math/square.pnd"),
     ] {
         fs::remove_file(&lock).unwrap();
         fs::hard_link(&input, &lock).unwrap();

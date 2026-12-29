@@ -89,6 +89,7 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
 struct InitialTree {
     inputs: Inputs,
     src: Option<same_file::Handle>,
+    has_entry: bool,
 }
 
 impl InitialTree {
@@ -105,14 +106,24 @@ impl InitialTree {
             }
         }
         let src = root.join("src");
+        let mut has_entry = false;
         let src = if src.try_exists().map_err(|e| Problem::input(&src, e))? {
             let directory = identity(&src)?;
-            load_sources(root, name, &mut |path| inputs.read(path))?;
+            let sources = load_sources(root, name, &mut |path| inputs.read(path))?;
+            has_entry = sources.iter().any(|source| {
+                source.module.is_empty()
+                    && crate::parser::parse_at(&source.text, 0, true)
+                        .is_ok_and(|unit| unit.module.entry.is_some())
+            });
             Some(directory)
         } else {
             None
         };
-        Ok(Self { inputs, src })
+        Ok(Self {
+            inputs,
+            src,
+            has_entry,
+        })
     }
 
     fn install(&self, name: &str, changes: &[Change<'_>]) -> Result<()> {
@@ -168,8 +179,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
 
     let src = root.join("src");
     let samples = tree.inputs.files.is_empty();
-    let application =
-        !library && (samples || tree.inputs.files.contains_key(&src.join("main.pnd")));
+    let application = !library && (samples || tree.has_entry);
     if application {
         check_app_name(root, app)?;
     }
@@ -186,7 +196,11 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     files.push((root.join(names::MANIFEST), manifest.as_str()));
     files.push((root.join(names::LOCKFILE), lock.as_str()));
     if samples {
-        files.push((src.join("math.pnd"), MATH));
+        let math = src.join("math");
+        if !layout::real_directory(&math)? {
+            dirs.create(&math).map_err(|e| Problem::input(&math, e))?;
+        }
+        files.push((math.join("square.pnd"), MATH));
         if !library {
             files.push((src.join("main.pnd"), MAIN));
         }

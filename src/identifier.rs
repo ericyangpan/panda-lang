@@ -32,13 +32,13 @@ pub(crate) fn upper_camel_case(name: &str) -> bool {
 }
 
 // A suffix may start at the module, the type or the member. Its role
-// can only be decided against the resolved package.module.symbol[.method].
-pub(crate) fn matches_qualifiers(id: &str, query: &str) -> bool {
+// depends on the declaring source directory and the resolved owner.
+pub(crate) fn matches_qualifiers(id: &str, query: &str, components: usize) -> bool {
     let Some(skipped) = id.split('.').count().checked_sub(query.split('.').count()) else {
         return false;
     };
     query
         .split('.')
-        .take(2usize.saturating_sub(skipped))
+        .take(components.saturating_sub(skipped))
         .all(str::is_ascii)
 }

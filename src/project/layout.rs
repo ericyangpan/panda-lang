@@ -17,7 +17,15 @@ enum Role {
 }
 
 fn source_directory(path: &Path) -> bool {
-    path.ends_with("src") && path.parent().is_some_and(super::has_manifest)
+    for ancestor in path.ancestors() {
+        if ancestor.ends_with("target") {
+            return false;
+        }
+        if ancestor.ends_with("src") && ancestor.parent().is_some_and(super::has_manifest) {
+            return true;
+        }
+    }
+    false
 }
 
 // A loose source reserves its own build root even for a different caller.

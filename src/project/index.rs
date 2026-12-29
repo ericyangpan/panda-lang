@@ -50,7 +50,7 @@ pub(super) enum Contract {
 
 pub(super) struct Symbol {
     pub contract: Contract,
-    pub public: bool,
+    pub visibility: crate::ast::Visibility,
     pub span: Span,
 }
 
@@ -70,6 +70,7 @@ pub(super) struct Index<'a> {
     pub symbols: BTreeMap<String, Symbol>,
     pub incoming: BTreeMap<String, Vec<Reference>>,
     pub problem: Option<Problem>,
+    pub unused_modules: Vec<Name>,
     pub memory: BTreeMap<String, Value>,
     pub requirements: BTreeMap<String, Requirements>,
 }
@@ -130,7 +131,7 @@ fn contracts(
             name,
             Symbol {
                 span,
-                public: linked.public.contains(&span.start),
+                visibility: linked.module.visibility(span),
                 contract,
             },
         );
@@ -362,6 +363,7 @@ impl Project {
             symbols,
             incoming,
             problem,
+            unused_modules: linked.unused_modules,
             memory: analyses,
             requirements,
         };

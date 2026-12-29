@@ -3,24 +3,24 @@
 use super::{Project, Source};
 use crate::{
     Code, Span,
-    ast::{self, Kind, Name, Type},
+    ast::{self, Kind, Name, Type, Visibility},
     check,
     diagnostic::Result,
     ir, ownership,
     parser::{self, Unit},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{cell::Cell, collections::BTreeMap};
 
 pub(super) struct Linked {
     pub module: ast::Module,
-    pub public: BTreeSet<usize>,
+    pub unused_modules: Vec<Name>,
 }
 
 #[derive(Clone)]
 struct Symbol {
     id: String,
     span: Span,
-    public: bool,
+    visibility: Visibility,
     constant: bool,
     variants: Vec<Name>,
 }
@@ -41,9 +41,9 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
             ));
         }
         let symbol = Symbol {
-            id: format!("{}.{}.{}", source.package, source.module, name.text),
+            id: format!("{}.{}", source.module_id(), name.text),
             span: name.span,
-            public: unit.public.contains(&name.span.start),
+            visibility: unit.module.visibility(name.span),
             constant,
             variants: variants.to_vec(),
         };
@@ -90,7 +90,29 @@ pub(super) struct Reference {
     pub span: Span,
 }
 
+struct Namespace<'a> {
+    name: Name,
+    symbols: &'a Symbols,
+    minimum: Visibility,
+    used: Cell<bool>,
+}
+
+fn visible(symbol: &Symbol, minimum: Visibility, at: Span) -> Result<()> {
+    if symbol.visibility < minimum {
+        let why = if symbol.visibility == Visibility::Package {
+            "package-private"
+        } else {
+            "private"
+        };
+        return Err(at
+            .issue(Code::PRIVATE, format!("'{}' is {why}", symbol.id))
+            .note(symbol.span, "declared here"));
+    }
+    Ok(())
+}
+
 struct Scope<'a> {
+    modules: BTreeMap<String, Namespace<'a>>,
     refs: Option<&'a mut Vec<Reference>>,
     caller: String,
     symbols: Symbols,
@@ -98,7 +120,11 @@ struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    fn new(symbols: Symbols, refs: Option<&'a mut Vec<Reference>>) -> Result<Self> {
+    fn new(
+        symbols: Symbols,
+        modules: BTreeMap<String, Namespace<'a>>,
+        refs: Option<&'a mut Vec<Reference>>,
+    ) -> Result<Self> {
         let mut variants = BTreeMap::new();
         for sym in symbols.values() {
             for variant in &sym.variants {
@@ -117,11 +143,31 @@ impl<'a> Scope<'a> {
             }
         }
         Ok(Self {
+            modules,
             symbols,
             variants,
             refs,
             caller: String::new(),
         })
+    }
+
+    fn member(&self, prefix: &str, name: &str, at: Span) -> Result<&Symbol> {
+        let Some(module) = self.modules.get(prefix) else {
+            return Err(at.issue(Code::IMPORT, format!("import module '{prefix}' with use")));
+        };
+        module.used.set(true);
+        let Some(symbol) = module.symbols.get(name) else {
+            return Err(at.issue(Code::IMPORT, format!("unknown member '{prefix}.{name}'")));
+        };
+        visible(symbol, module.minimum, at)?;
+        Ok(symbol)
+    }
+
+    fn binding(&self, name: &Name) -> Result<()> {
+        if let Some(module) = self.modules.get(&name.text) {
+            return Err(duplicate(name, module.name.span));
+        }
+        Ok(())
     }
 
     fn qualify(&self, name: &mut Name) {
@@ -162,14 +208,28 @@ impl<'a> Scope<'a> {
         }
     }
 
-    fn type_name(&self, name: &mut Name, public: bool) -> Result<()> {
-        if let Some(symbol) = self.symbols.get(&name.text) {
-            if public && !symbol.public {
+    fn type_name(&self, name: &mut Name, public: Visibility) -> Result<()> {
+        let symbol = if let Some((prefix, item)) = name.text.split_once('.') {
+            Some(self.member(prefix, item, name.span)?)
+        } else {
+            self.symbols.get(&name.text)
+        };
+        if let Some(symbol) = symbol {
+            if public > symbol.visibility {
                 return Err(name
                     .span
                     .issue(
                         Code::PRIVATE,
-                        format!("public contract exposes private type '{}'", name.text),
+                        format!(
+                            "{}contract exposes {} type '{}'",
+                            public.prefix(),
+                            if symbol.visibility == Visibility::Package {
+                                "package-private"
+                            } else {
+                                "private"
+                            },
+                            name.text
+                        ),
                     )
                     .note(symbol.span, "declared here"));
             }
@@ -178,7 +238,7 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    fn ty(&self, ty: &mut Type, public: bool) -> Result<()> {
+    fn ty(&self, ty: &mut Type, public: Visibility) -> Result<()> {
         match ty {
             Type::Named(name) => self.type_name(name, public)?,
             Type::Result(_, inner, errors) => {
@@ -194,8 +254,16 @@ impl<'a> Scope<'a> {
 
     fn effects(&self, names: &mut [Name]) -> Result<()> {
         for name in names {
-            // A dotted capability is a built-in, never an implicit import.
-            if name.text.matches('.').count() > 1 {
+            if let Some((prefix, item)) = name.text.split_once('.')
+                && self.modules.contains_key(prefix)
+            {
+                name.text = self.member(prefix, item, name.span)?.id.clone();
+                continue;
+            }
+            // No implicit import for built-in dotted capabilities.
+            if name.text.contains('.')
+                && !matches!(name.text.as_str(), "FileSystem.Read" | "FileSystem.Write")
+            {
                 return Err(name
                     .span
                     .issue(Code::IMPORT, "import an effect alias with use"));
@@ -210,13 +278,19 @@ impl<'a> Scope<'a> {
         for (name, expr) in &mut ast.constants {
             self.qualify(name);
             self.caller.clone_from(&name.text);
-            self.expr(expr);
+            self.expr(expr)?;
             self.caller.clear();
         }
         for record in &mut ast.records {
             self.qualify(&mut record.name);
             for (_, ty) in &mut record.fields {
-                self.ty(ty, unit.public.contains(&record.name.span.start))?;
+                self.ty(
+                    ty,
+                    ast.access
+                        .get(&record.name.span.start)
+                        .copied()
+                        .unwrap_or_default(),
+                )?;
             }
         }
         for decl in &mut ast.enums {
@@ -230,10 +304,15 @@ impl<'a> Scope<'a> {
             self.effects(members)?;
         }
         for f in &mut ast.functions {
-            let public = unit.public.contains(&f.name.span.start);
+            let public = ast
+                .access
+                .get(&f.name.span.start)
+                .copied()
+                .unwrap_or_default();
             if let Some(owner) = &mut f.owner {
                 let local = self.symbols.get(&owner.text).is_some_and(|s| {
-                    (source.base..=source.base + source.text.len()).contains(&s.span.start)
+                    s.id.rsplit_once('.')
+                        .is_some_and(|(owner, _)| owner == source.module_id())
                 });
                 if !local {
                     return Err(owner.span.issue(
@@ -246,6 +325,7 @@ impl<'a> Scope<'a> {
                 self.qualify(&mut f.name);
             }
             for p in &mut f.params {
+                self.binding(&p.name)?;
                 self.value_name(&mut p.name);
                 self.ty(&mut p.ty, public)?;
             }
@@ -257,30 +337,53 @@ impl<'a> Scope<'a> {
             if self.refs.is_some() {
                 self.caller = check::key(f);
             }
-            self.block(&mut f.body);
+            self.block(&mut f.body)?;
             self.caller.clear();
         }
         Ok(())
     }
 
-    fn block(&mut self, block: &mut ast::Block) {
+    fn block(&mut self, block: &mut ast::Block) -> Result<()> {
         for expr in block {
-            self.expr(expr);
+            self.expr(expr)?;
         }
+        Ok(())
     }
 
-    fn expr(&mut self, expr: &mut ast::Expr) {
+    fn expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
         match &mut expr.kind {
+            Kind::Field(base, name) if matches!(&base.kind, Kind::Name(n) if self.modules.contains_key(&n.text)) =>
+            {
+                let Kind::Name(n) = &base.kind else {
+                    unreachable!()
+                };
+                let symbol = self.member(&n.text, &name.text, name.span)?;
+                let qualified = Name {
+                    text: symbol.id.clone(),
+                    span: name.span,
+                };
+                if symbol.constant
+                    && let Some(refs) = &mut self.refs
+                {
+                    refs.push(Reference {
+                        from: self.caller.clone(),
+                        to: qualified.text.clone(),
+                        kind: "constant",
+                        span: name.span,
+                    });
+                }
+                expr.kind = Kind::Name(qualified);
+            }
             Kind::Closure { params, body } => {
                 for p in params {
+                    self.binding(&p.name)?;
                     self.value_name(&mut p.name);
                     // Local parameter types are never exposed by this declaration.
-                    self.ty(&mut p.ty, false)
-                        .expect("private types need no public access check");
+                    self.ty(&mut p.ty, Visibility::Private)?;
                 }
-                self.block(body);
+                self.block(body)?;
             }
-            Kind::Sequence(body) => self.block(body),
+            Kind::Sequence(body) => self.block(body)?,
             Kind::Name(n) => self.value_name(n),
             Kind::Call {
                 receiver,
@@ -288,8 +391,15 @@ impl<'a> Scope<'a> {
                 args,
                 ..
             } => {
+                if let Some(r) = receiver.as_ref()
+                    && let Kind::Name(n) = &r.kind
+                    && self.modules.contains_key(&n.text)
+                {
+                    name.text = self.member(&n.text, &name.text, name.span)?.id.clone();
+                    *receiver = None;
+                }
                 if let Some(r) = receiver {
-                    self.expr(r);
+                    self.expr(r)?;
                 } else {
                     self.qualify(name);
                     if let Some(refs) = &mut self.refs
@@ -304,7 +414,7 @@ impl<'a> Scope<'a> {
                     }
                 }
                 for a in args {
-                    self.expr(&mut a.value);
+                    self.expr(&mut a.value)?;
                 }
             }
             Kind::Field(x, _)
@@ -312,15 +422,25 @@ impl<'a> Scope<'a> {
             | Kind::Discard(x)
             | Kind::Fail(x)
             | Kind::Take(x)
-            | Kind::Break(Some(x)) => self.expr(x),
+            | Kind::Break(Some(x)) => self.expr(x)?,
+            Kind::Assign { target, .. } if matches!(&target.kind, Kind::Name(_)) => {
+                let Kind::Assign { target, value, .. } = &mut expr.kind else {
+                    unreachable!()
+                };
+                if let Kind::Name(n) = &target.kind {
+                    self.binding(n)?;
+                }
+                self.expr(target)?;
+                self.expr(value)?;
+            }
             Kind::Assign {
                 target: left,
                 value: right,
                 ..
             }
             | Kind::Binary { left, right, .. } => {
-                self.expr(left);
-                self.expr(right);
+                self.expr(left)?;
+                self.expr(right)?;
             }
             Kind::Loop {
                 control,
@@ -329,29 +449,30 @@ impl<'a> Scope<'a> {
             } => {
                 match control {
                     ast::Loop::For(name, x) => {
+                        self.binding(name)?;
                         self.value_name(name);
-                        self.expr(x);
+                        self.expr(x)?;
                     }
-                    ast::Loop::While(x) => self.expr(x),
+                    ast::Loop::While(x) => self.expr(x)?,
                     ast::Loop::Forever => {}
                 }
-                self.block(body);
-                self.block(otherwise);
+                self.block(body)?;
+                self.block(otherwise)?;
             }
             Kind::If {
                 condition,
                 then,
                 otherwise,
             } => {
-                self.expr(condition);
-                self.block(then);
-                self.block(otherwise);
+                self.expr(condition)?;
+                self.block(then)?;
+                self.block(otherwise)?;
             }
             Kind::Switch { value, arms } => {
-                self.expr(value);
+                self.expr(value)?;
                 for (pattern, body) in arms {
                     self.variant(pattern);
-                    self.block(body);
+                    self.block(body)?;
                 }
             }
             Kind::Match {
@@ -361,15 +482,17 @@ impl<'a> Scope<'a> {
                 ok,
                 err,
             } => {
-                self.expr(value);
+                self.expr(value)?;
                 if let Some(n) = binding {
+                    self.binding(n)?;
                     self.value_name(n);
                 }
                 if let Some(n) = error {
+                    self.binding(n)?;
                     self.value_name(n);
                 }
-                self.block(ok);
-                self.block(err);
+                self.block(ok)?;
+                self.block(err)?;
             }
             Kind::Int(_)
             | Kind::Text(_)
@@ -379,6 +502,7 @@ impl<'a> Scope<'a> {
             | Kind::Continue
             | Kind::Break(None) => {}
         }
+        Ok(())
     }
 }
 
@@ -395,89 +519,152 @@ impl Project {
         if self.packages.is_empty() {
             return Ok(Linked {
                 module: crate::parse(&self.sources[0].text)?,
-                public: BTreeSet::new(),
+                unused_modules: vec![],
             });
         }
-        let mut table = BTreeMap::new();
+        let mut table = BTreeMap::<String, Symbols>::new();
         let mut units = vec![];
         for source in &self.sources {
             let unit = parser::parse_at(&source.text, source.base, true)?;
             if let Some(id) = unit.module.entry
-                && source.module != "main"
+                && !source.module.is_empty()
             {
                 return Err(unit.module.functions[id].name.span.issue(
                     Code::ENTRY,
-                    "only the root src/main.pnd module of a package can declare an entry",
+                    "only the root src/ module of a package can declare an entry",
                 ));
             }
-            table.insert(
-                (&source.package, &source.module),
-                declarations(source, &unit)?,
-            );
+            let module = table.entry(source.module_id()).or_default();
+            for (text, symbol) in declarations(source, &unit)? {
+                if let Some(first) = module.get(&text) {
+                    return Err(duplicate(
+                        &Name {
+                            text,
+                            span: symbol.span,
+                        },
+                        first.span,
+                    ));
+                }
+                module.insert(text, symbol);
+            }
             units.push(unit);
         }
         let mut module = ast::Module::default();
-        let mut public = BTreeSet::new();
+        let mut unused_modules = vec![];
         for (source, mut unit) in self.sources.iter().zip(units) {
-            let key = (&source.package, &source.module);
-            let mut scope = table[&key].clone();
+            let id = source.module_id();
+            let mut symbols = table[&id].clone();
+            let mut modules = BTreeMap::<String, Namespace>::new();
             for path in &unit.imports {
-                let (pkg, file, name) = match &path[..] {
-                    [file, name] => (&source.package, &file.text, name),
-                    [pkg, file, name] => {
-                        if !self.packages[&source.package].depends_on(&pkg.text) {
-                            return Err(pkg.span.issue(
-                                Code::IMPORT,
-                                format!("'{}' is not a direct dependency", pkg.text),
-                            ));
-                        }
-                        (&pkg.text, &file.text, name)
-                    }
-                    _ => unreachable!("parser checks import length"),
+                let name = path.last().unwrap();
+                let head = &path[0];
+                let spelling = path
+                    .iter()
+                    .map(|n| n.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let local = format!("{}.{}", source.package, spelling);
+                let dependency = self.packages[&source.package].depends_on(&head.text);
+                let exists = |s: &str| {
+                    table.contains_key(s)
+                        || s.rsplit_once('.').is_some_and(|(module, item)| {
+                            table.get(module).is_some_and(|m| m.contains_key(item))
+                        })
                 };
-                let Some(symbol) = table.get(&(pkg, file)).and_then(|s| s.get(&name.text)) else {
+                if dependency && exists(&local) && exists(&spelling) {
+                    return Err(head.span.issue(
+                        Code::IMPORT,
+                        format!("ambiguous package and module '{spelling}'"),
+                    ));
+                }
+                let absolute = dependency || head.text == source.package && !exists(&local);
+                let full = if absolute { &spelling } else { &local };
+                let owner = full.rsplit_once('.');
+                let symbol = owner.and_then(|(owner, member)| table.get(owner)?.get(member));
+                let namespace = table.get(full);
+                if namespace.is_none() && symbol.is_none() {
                     if allow_broken_imports {
                         continue;
                     }
-                    return Err(name.span.issue(
-                        Code::IMPORT,
-                        format!("unknown import '{pkg}.{file}.{}'", name.text),
-                    ));
-                };
-                if !symbol.public && !allow_broken_imports {
+                    if !absolute && self.packages.contains_key(&head.text) {
+                        return Err(head.span.issue(
+                            Code::IMPORT,
+                            format!("'{}' is not a direct dependency", head.text),
+                        ));
+                    }
                     return Err(name
                         .span
-                        .issue(Code::PRIVATE, format!("'{}' is private", symbol.id))
-                        .note(symbol.span, "declared here"));
+                        .issue(Code::IMPORT, format!("unknown import '{spelling}'")));
                 }
-                if let Some(refs) = &mut refs {
-                    refs.push(Reference {
-                        from: format!("{}.{}", source.package, source.module),
-                        to: symbol.id.clone(),
-                        kind: "import",
-                        span: name.span,
-                    });
-                }
-                if let Some(prev) = scope.insert(name.text.clone(), symbol.clone()) {
+                if let Some(prev) = symbols.get(&name.text) {
                     return Err(duplicate(name, prev.span));
                 }
+                if let Some(prev) = modules.get(&name.text) {
+                    return Err(duplicate(name, prev.name.span));
+                }
+                let boundary = |target: &str| {
+                    if dependency {
+                        Visibility::Public
+                    } else if target == id {
+                        Visibility::Private
+                    } else {
+                        Visibility::Package
+                    }
+                };
+                if let Some(members) = namespace {
+                    if let Some(symbol) = symbol {
+                        return Err(duplicate(name, symbol.span));
+                    }
+                    modules.insert(
+                        name.text.clone(),
+                        Namespace {
+                            name: name.clone(),
+                            symbols: members,
+                            minimum: boundary(full),
+                            used: Cell::new(false),
+                        },
+                    );
+                } else if let Some(symbol) = symbol {
+                    if !allow_broken_imports {
+                        visible(symbol, boundary(owner.unwrap().0), name.span)?;
+                    }
+                    if let Some(refs) = &mut refs {
+                        refs.push(Reference {
+                            from: id.clone(),
+                            to: symbol.id.clone(),
+                            kind: "import",
+                            span: name.span,
+                        });
+                    }
+                    symbols.insert(name.text.clone(), symbol.clone());
+                }
             }
-            Scope::new(scope, refs.as_deref_mut())?.module(source, &mut unit)?;
-            public.append(&mut unit.public);
+            crate::stack::run(unit.module.deep, || {
+                let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
+                scope.module(source, &mut unit)?;
+                for namespace in scope.modules.values().filter(|m| !m.used.get()) {
+                    unused_modules.push(namespace.name.clone());
+                }
+                Ok(())
+            })?;
+            module.origins.insert(source.base, id);
+            module.access.append(&mut unit.module.access);
             module.deep |= unit.module.deep;
             module.constants.append(&mut unit.module.constants);
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);
-            if source.package == self.name && source.module == "main" {
-                module.entry = unit
-                    .module
-                    .entry
-                    .map(|index| module.functions.len() + index);
+            if source.package == self.name
+                && let Some(index) = unit.module.entry
+            {
+                module.entry = Some(module.functions.len() + index);
             }
             module.functions.append(&mut unit.module.functions);
         }
-        Ok(Linked { module, public })
+        Ok(Linked {
+            module,
+            unused_modules,
+        })
     }
 
     pub(super) fn lower(&self, linked: &Linked, last_use: bool) -> Result<ir::Module> {
@@ -504,8 +691,8 @@ impl Project {
                             return;
                         };
                         if f.owner.is_some()
-                            && !linked.public.contains(&f.name.span.start)
-                            && self.locate(e.span).0.base != self.locate(f.name.span).0.base
+                            && linked.module.visibility(f.name.span)
+                                < linked.module.boundary(e.span, f.name.span)
                             && error.is_none()
                         {
                             error = Some(

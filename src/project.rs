@@ -68,6 +68,16 @@ struct Source {
     base: usize,
 }
 
+impl Source {
+    fn module_id(&self) -> String {
+        if self.module.is_empty() {
+            self.package.clone()
+        } else {
+            format!("{}.{}", self.package, self.module)
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
@@ -216,7 +226,7 @@ impl Project {
                 .sources
                 .iter()
                 .filter(|s| s.package == self.name)
-                .min_by_key(|s| s.module != "main")
+                .min_by_key(|s| (!s.module.is_empty(), !s.path.ends_with("main.pnd")))
         {
             e.span = Span {
                 start: file.base,

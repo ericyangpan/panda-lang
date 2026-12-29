@@ -1,9 +1,54 @@
 //! Syntax before name resolution. Names and operations retain their source spans.
 
 use crate::Span;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Visibility {
+    #[default]
+    Private,
+    #[serde(rename = "pkg")]
+    Package,
+    #[serde(rename = "pub")]
+    Public,
+}
+
+impl Visibility {
+    pub fn prefix(self) -> &'static str {
+        match self {
+            Self::Private => "",
+            Self::Package => "pkg ",
+            Self::Public => "pub ",
+        }
+    }
+}
+
+impl Module {
+    pub fn visibility(&self, at: Span) -> Visibility {
+        self.access.get(&at.start).copied().unwrap_or_default()
+    }
+
+    /// Minimum visibility needed to reach a declaration from a use site.
+    pub(crate) fn boundary(&self, from: Span, to: Span) -> Visibility {
+        let origin = |s: Span| self.origins.range(..=s.start).next_back().map(|(_, id)| id);
+        match (origin(from), origin(to)) {
+            (Some(a), Some(b)) if a != b => {
+                if a.split('.').next() == b.split('.').next() {
+                    Visibility::Package
+                } else {
+                    Visibility::Public
+                }
+            }
+            _ => Visibility::Private,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Module {
+    pub(crate) access: BTreeMap<usize, Visibility>,
+    pub(crate) origins: BTreeMap<usize, String>,
     /// Conservative parser estimate used to select a compiler worker stack.
     pub(crate) deep: bool,
     pub constants: Vec<(Name, Expr)>,

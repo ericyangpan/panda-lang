@@ -110,56 +110,108 @@ fn load_sources(
     if !meta.is_dir() {
         return Err(Problem::input(&dir, "expected a source directory"));
     }
-    let paths = fs::read_dir(&dir)
-        .and_then(|files| {
-            files
-                .map(|e| e.map(|f| f.path()))
-                .collect::<std::io::Result<Vec<_>>>()
-        })
-        .map_err(|e| Problem::input(&dir, e))?;
+    let mut pending = vec![(dir, String::new(), 0usize)];
     let mut sources = vec![];
-    let mut spellings = BTreeMap::new();
-    for path in paths {
-        if !super::names::source_suffix(&path)
-            || super::layout::apple_double(&path).map_err(|e| Problem::input(&path, e))?
-        {
-            continue;
-        }
-        if !super::has_source_extension(&path) {
-            return Err(Problem::input(
-                &path,
-                "expected a source filename with the exact lowercase .pnd extension",
-            ));
-        }
-        let module = path
-            .file_stem()
+    while let Some((dir, module, depth)) = pending.pop() {
+        let mut entries = fs::read_dir(&dir)
+            .and_then(|files| files.collect::<std::io::Result<Vec<_>>>())
+            .map_err(|e| Problem::input(&dir, e))?;
+        entries.sort_by_key(|e| e.file_name());
+        let mut spellings = BTreeMap::new();
+        for entry in entries {
+            let path = entry.path();
+            let kind = entry.file_type().map_err(|e| Problem::input(&path, e))?;
+            // A transactional write rechecks its inputs while staging output.
+            if kind.is_dir()
+                && entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(names::STAGING_PREFIX)
+            {
+                continue;
+            }
+            if super::layout::apple_double(&path).map_err(|e| Problem::input(&path, e))? {
+                continue;
+            }
+            let source = names::source_suffix(&path);
+            if !source && !kind.is_dir() {
+                if kind.is_symlink() {
+                    return Err(Problem::input(
+                        &path,
+                        "expected a real module directory or regular file",
+                    ));
+                }
+                continue;
+            }
+            if source && !super::has_source_extension(&path) {
+                return Err(Problem::input(
+                    &path,
+                    "expected a source filename with the exact lowercase .pnd extension",
+                ));
+            }
+            let stem = if source {
+                path.file_stem()
+            } else {
+                path.file_name()
+            }
             .and_then(|s| s.to_str())
             .filter(|s| identifier(s))
             .ok_or_else(|| {
                 Problem::input(&path, "module name must be a portable ASCII identifier")
             })?;
-        if let Some(other) = spellings.insert(module.to_ascii_lowercase(), module.to_owned()) {
-            return Err(Problem::input(
-                &path,
-                format!("module names '{other}' and '{module}' differ only in case"),
-            ));
+            let key = (source, stem.to_ascii_lowercase());
+            if let Some(other) = spellings.insert(key, stem.to_owned()) {
+                return Err(Problem::input(
+                    &path,
+                    format!("module names '{other}' and '{stem}' differ only in case"),
+                ));
+            }
+            if source {
+                sources.push(Source {
+                    package: name.to_owned(),
+                    module: module.clone(),
+                    text: read(&path)?,
+                    path,
+                    base: 0,
+                });
+            } else if stem == super::artifact::ROOT.name {
+                // Standalone builds of a source in this directory use target/.
+                super::artifact::ROOT.check_tree(&dir)?;
+            } else {
+                if depth >= 64 {
+                    return Err(Problem::input(&path, "module path exceeds 64 directories"));
+                }
+                if !super::layout::real_directory(&path)? {
+                    return Err(Problem::input(
+                        &path,
+                        "module directory changed during resolution",
+                    ));
+                }
+                let child = if module.is_empty() {
+                    stem.to_owned()
+                } else {
+                    format!("{module}.{stem}")
+                };
+                pending.push((path, child, depth + 1));
+            }
         }
-        sources.push(Source {
-            package: name.to_owned(),
-            module: module.to_owned(),
-            text: read(&path)?,
-            path,
-            base: 0,
-        });
     }
-    sources.sort_by(|a, b| a.module.cmp(&b.module));
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(sources)
 }
 
 fn checksum(sources: &[Source]) -> String {
     let mut hash = Sha256::new();
     for file in sources {
-        for s in [&file.module, &file.text] {
+        // The portable key includes both the owning module and the sibling
+        // filename. Neither absolute paths nor host separators enter the lock.
+        let stem = file.path.file_stem().unwrap().to_str().unwrap();
+        let key = if file.module.is_empty() {
+            stem.to_owned()
+        } else {
+            format!("{}.{}", file.module, stem)
+        };
+        for s in [&key, &file.text] {
             hash.update((s.len() as u64).to_be_bytes());
             hash.update(s.as_bytes());
         }
@@ -303,7 +355,7 @@ impl Project {
         project.inputs = Some(Arc::new(inputs));
         project
             .sources
-            .sort_by(|a, b| (&a.package, &a.module).cmp(&(&b.package, &b.module)));
+            .sort_by(|a, b| (&a.package, &a.path).cmp(&(&b.package, &b.path)));
         project.rebase();
         Ok(project)
     }

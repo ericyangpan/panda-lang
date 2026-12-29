@@ -188,7 +188,7 @@ impl Staging {
         let fail = |e| Problem::input(parent, e);
         let resolved = parent.canonicalize().map_err(fail)?;
         let dir = tempfile::Builder::new()
-            .prefix(".panda-stage-")
+            .prefix(super::names::STAGING_PREFIX)
             .tempdir_in(&resolved)
             .map_err(fail)?;
         Ok(Self {

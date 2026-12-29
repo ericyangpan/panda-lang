@@ -8,10 +8,7 @@ fn copy_sample(dir: &Path) {
         for file in ["Panda.toml", "Panda.lock"] {
             fs::copy(package.join(file), copy.join(file)).unwrap();
         }
-        for file in fs::read_dir(package.join("src")).unwrap() {
-            let path = file.unwrap().path();
-            fs::copy(&path, copy.join("src").join(path.file_name().unwrap())).unwrap();
-        }
+        copy_sources(&package.join("src"), &copy.join("src"));
     }
 }
 
@@ -47,7 +44,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
     assert_eq!(site["copiedBytes"], 32);
     let loc = &site["location"];
     let path = report.join(loc["file"].as_str().unwrap());
-    assert!(path.ends_with("src/batch.pnd"));
+    assert!(path.ends_with("src/batch/batch.pnd"));
     let source = fs::read_to_string(path).unwrap();
     assert_eq!(
         &source[loc["startByte"].as_u64().unwrap() as usize
@@ -79,7 +76,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     copy_sample(&temp.0);
     copy_sample(&temp.0.join("before"));
     let report = temp.0.join("report");
-    let sensor = temp.0.join("calibration/src/sensor.pnd");
+    let sensor = temp.0.join("calibration/src/sensor/sensor.pnd");
     let lock = report.join("Panda.lock");
     let original = fs::read(&lock).unwrap();
     fs::write(
@@ -97,7 +94,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     for id in [
         "report.batch.normalize",
         "report.display.show",
-        "report.main.main",
+        "report.main",
     ] {
         assert!(change["affected"].as_array().unwrap().contains(&json!(id)));
     }
