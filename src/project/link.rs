@@ -356,6 +356,12 @@ impl Project {
         mut refs: Option<&mut Vec<Reference>>,
         allow_broken_imports: bool,
     ) -> Result<Linked> {
+        if self.packages.is_empty() {
+            return Ok(Linked {
+                module: crate::parse(&self.sources[0].text)?,
+                public: BTreeSet::new(),
+            });
+        }
         let mut table = BTreeMap::new();
         let mut units = vec![];
         for source in &self.sources {

@@ -1,6 +1,6 @@
 # Panda style guide
 
-**Accepted style for Panda 0.4.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. Authors choose names and organize declarations using the conventions in this guide.
+**Accepted style for Panda 0.4.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
 [Countdown](../../examples/0.1/countdown.panda) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
@@ -55,6 +55,8 @@ Names are case-sensitive and support Unicode. A name starts with an underscore o
 | Method with a writable receiver | A verb ending in `!` | `rect.scale!(2)` |
 | Test entry | `test_` followed by the behavior | `test_rollback` |
 
+[Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. In `UpperCamelCase`, capitalize the first letter and omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
+
 The suffixes affect the function contract. A predicate must return `Bool` on success. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
 
 ## Organization conventions
@@ -66,10 +68,15 @@ The suffixes affect the function contract. A predicate must return `Bool` on suc
 
 ## Checking a file or project
 
+[`panda lint`](../tooling/verification.md#command-responsibilities) checks layout by comparing source with `fmt` output. Use `fmt` for layout alone. Removing a proven-unused import belongs to `fix`, even when the import occupies a whole line.
+
+Run these commands from the repository root.
+
 ```sh
-panda fmt --check examples/0.1/countdown.panda
-panda fmt --check examples/0.4/report
+panda lint examples/0.1/countdown.panda
+panda fmt --dry-run examples/0.4/report
 panda check examples/0.4/report --locked
+panda lint examples/0.4/report --locked
 ```
 
-`panda fmt --check` reports pending edits without writing. Omit `--check` to apply them. The [formatter](../tooling/agent-interface.md#formatting-and-safe-repairs) preserves significant line breaks and single blank lines between groups. It does not introduce missing section breaks, rename symbols, reorder declarations or wrap lines. Run `panda check` separately to verify the program.
+`panda fmt --dry-run` reports pending edits without writing. Omit `--dry-run` to apply them. The [formatter](../tooling/agent-interface.md#formatting-and-safe-repairs) preserves significant line breaks and single blank lines between groups. It does not introduce missing section breaks, rename symbols, reorder declarations or wrap lines. Run `panda check` separately to verify the program.

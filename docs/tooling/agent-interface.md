@@ -1,15 +1,8 @@
 # Tooling and agent interface
 
-Panda 0.4 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs retain the [0.1 Wasm interface](../compiler/wasm-mvp.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` for the complete command grammar.
+Panda 0.4 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs retain the [0.1 Wasm interface](../compiler/wasm-mvp.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` to list commands and `panda help <command>` for options.
 
-| Purpose | Commands |
-| --- | --- |
-| Packages | `new`, `add`, `remove`, `lock` |
-| Verification | `check`, `fmt --check`, `lint`, `test` |
-| Builds and execution | `build --target wasm`, `build --target native`, `run` |
-| Review | `doc`, `inspect`, `refs`, `callers`, `impact` |
-| Changes | `diff --contracts`, `diff --effects`, `fix --safe`, `fmt` |
-| Storage costs | `inspect --memory`, `run --profile memory` |
+See the [CLI reference](cli.md) for [package management](cli.md#initialization-and-packages), [symbol queries and comparisons](cli.md#symbol-and-project-analysis) and [shared options](cli.md#shared-options). Run [`panda verify --json`](verification.md#aggregate-verification) for a single locked check, lint and test report.
 
 All source positions use zero-based UTF-8 byte offsets with exclusive ends. Human diagnostics use one-based lines and Unicode scalar columns. A path is relative to the invocation directory when the input path is relative. Each related declaration and edit carries its own path.
 
@@ -68,7 +61,45 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0601`, `E0602` | Failure types, whether propagation is covered, missing failure declarations and review options |
 | `E0801` through `E0805` | [Ownership diagnostics](../compiler/ownership.md#acceptance) with previous moves, view uses or possible writes |
 
-`panda lint` checks root sources and reports unused imports (`W0201`) and declared capabilities that calls in the body do not require (`W0501`). Required capabilities include all statically checked branches and the full declared bounds of called functions. A callee may itself use fewer capabilities than it declares. Changing its contract requires a separate review. Warnings are advisory unless `--deny-warnings` is set.
+## Lint errors
+
+Run `panda lint` in a package or pass a project directory or standalone file. Lint reports convention violations in the selected file or root package. It leaves sources and lockfiles unchanged. Each violation has severity `error`.
+
+Package and module names can be checked as soon as the project loads. Each parseable root file also gets declaration naming and layout checks. Unused imports and unnecessary capabilities require a successful check of the program and its dependencies. If that check fails, lint retains the independent findings and marks the run `blocked`. Run `panda check` for the language diagnostic or [`panda verify`](verification.md#aggregate-verification) for a combined project report.
+
+| Result | Exit | Plain output |
+| --- | --- | --- |
+| Complete, no violations | 0 | Silent |
+| Complete, violations found | 1 | Errors on standard error |
+| Blocked by a language error | 1 | Available lint errors and a prompt to run `panda check` on standard error |
+| Input or lockfile error | 1 | Input diagnostic on standard error |
+| Invalid command usage | 2 | Usage error on standard error |
+
+With `--json`, read `ok` from the report on standard output. It is true only for a complete, clean run. A blocked report adds `status` and `prerequisite` to the usual diagnostic envelope. For a file containing `do print(unknown)` with a final newline, the report is
+
+```json
+{
+  "version": 1,
+  "ok": false,
+  "status": "blocked",
+  "prerequisite": "check",
+  "diagnostics": []
+}
+```
+
+An empty diagnostic list can accompany a blocked run. Input errors such as a missing file or a stale lock with `--locked` are reported before source analysis. Usage errors always go to standard error.
+
+| Code | Check |
+| --- | --- |
+| `E0901` | Use `snake_case` for packages, modules, functions, methods, fields, parameters and local bindings. |
+| `E0902` | Use `UpperCamelCase` for types, enum variants and effect aliases. |
+| `E0903` | An imported declaration is unused in the importing module. |
+| `E0904` | A declared capability is unnecessary for the calls in the body. |
+| `E0905` | Source differs from `panda fmt` output. The range marks the first difference in the file. |
+
+[Name checks](../language/style.md#naming-conventions) report each declaration once. The JSON fields `name`, `declaration` and `expected` identify its spelling, category and convention. Package and module errors refer to the manifest and the module file respectively with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
+
+Required capabilities include all statically checked branches and the full declared bounds of called functions. A callee may itself use fewer capabilities than it declares. Changing its contract requires a separate review.
 
 ## Semantic queries
 
@@ -76,9 +107,9 @@ Run these commands in [the report package](../../examples/0.4/report/Panda.toml)
 
 ```sh
 panda inspect batch.normalize
-panda refs permissions.Output
-panda callers calibration.sensor.calibrate
-panda impact permissions.Output
+panda inspect permissions.Output --refs
+panda inspect calibration.sensor.calibrate --callers
+panda inspect permissions.Output --impact
 panda inspect normalize --memory
 panda run --locked --profile memory
 ```
@@ -86,9 +117,9 @@ panda run --locked --profile memory
 A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Ambiguous queries list the alternatives. The script has the name `report.main.<script>`. Quote it in a shell.
 
 - `inspect` returns a declaration, source location, access modes, success type, failure set and expanded effects as applicable. A checked function's `bodyRequirements` lists its required capabilities and the calls that impose them.
-- `refs` includes imports, type mentions, variant uses, effect references, constructors and calls to the queried symbol.
-- `callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.
-- `impact` follows references backwards, excluding unused imports. Each affected declaration or script has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
+- `--refs` includes imports, type mentions, variant uses, effect references, constructors and calls to the queried symbol.
+- `--callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.
+- `--impact` follows references backwards, excluding unused imports. Each affected declaration or script has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
 
 In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main.<script>`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
 
@@ -100,13 +131,13 @@ The baseline is another local project with the same root package name and a vali
 work=$(mktemp -d)
 cp -R examples/0.4 "$work/current"
 printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions.panda"
-panda diff --effects --against examples/0.4/report "$work/current/report"
-panda diff --contracts --against examples/0.4/report "$work/current/report" --json
+panda diff examples/0.4/report --project "$work/current/report" --effects
+panda diff examples/0.4/report --project "$work/current/report" --json
 ```
 
 Both commands report the added `Network` permission on the public alias and on `show`, even though its declaration and call sites are unchanged. The script still permits only `Console`. A check therefore reports `E0501`.
 
-`--contracts` compares public function and method parameters, access modes, return types, failure sets, expanded effects, public records and enum variants across the graph. `--effects` filters for changes in expanded capabilities. Equivalent effect sets compare equal regardless of declaration order. Private definitions can affect public contracts through expansion. The JSON `changes` array includes before and after contracts, capability deltas, affected names and witness sites from both revisions.
+`panda diff <baseline>` compares public function and method parameters, access modes, return types, failure sets, expanded effects, public records and enum variants across the graph. `--effects` filters for changes in expanded capabilities. Equivalent effect sets compare equal regardless of declaration order. Private definitions can affect public contracts through expansion. The JSON `changes` array includes before and after contracts, capability deltas, affected names and witness sites from both revisions.
 
 A successful query or diff sets `ok` to true. `checked` reports whether the current program passed the checker. When an edit breaks an import or a function body, partial analysis can still resolve declarations and free calls. Method references require a resolved receiver. An earlier error can prevent resolution of later expressions in the same body. Unknown effect sets and their deltas are `null`. Use `check` to decide whether a build is valid. Unparseable projects and invalid baselines can prevent a comparison.
 
@@ -114,9 +145,9 @@ A successful query or diff sets `ok` to true. `checked` reports whether the curr
 
 `panda fmt` normalizes spacing, two-space nesting, blank lines and LF endings as defined in the [Panda style guide](../language/style.md). It preserves comments and checks that the token sequence, significant newlines and indentation boundaries stay identical. It parses all selected files before writing. A project edit affects only the root package.
 
-`panda fix --safe` removes redundant `do` markers on calls the checker proves pure. The repair pass tolerates this one diagnostic, checks the resulting program in strict mode and compares both generated Wasm binaries. Any other error prevents installation of the edit set. The command does not add `mut`, `take`, `do`, `uses` or `fails`, widen aliases, discard failures or select a recovery policy.
+[`panda fix`](verification.md#safe-edits) applies layout, removes proven-unused imports and removes redundant `do` markers on pure calls. It preserves comments on removed imports. The repair pass tolerates redundant markers during planning, then checks the edited program in strict mode and compares resolved references, contracts and generated Wasm. Any other compiler error prevents installation of the edit set. Permissions, ownership, recovery and naming decisions remain with the author.
 
-Both commands accept `--check` for a read-only preview. They return 1 if that preview contains edits. `--json` includes the file, SHA-256 of the original UTF-8 bytes and `replacements` with original byte ranges and replacement text. A formatter replacement covers the full file. Apply ranges from high to low. The CLI verifies the source revisions and stages replacements before installation. Each file is replaced by a same-directory rename. A multi-file operation has best-effort rollback on a write failure and no crash-atomic guarantee across files.
+Both commands accept `--dry-run` for a read-only preview. Successful previews exit with status 0 even when edits are pending. `--json` includes the file, SHA-256 of the original UTF-8 bytes and `replacements` with original byte ranges and replacement text. A formatter replacement covers the full file. Apply ranges from high to low. The CLI verifies the source revisions and stages replacements before installation. Each file is replaced by a same-directory rename. A multi-file operation has best-effort rollback on a write failure and no crash-atomic guarantee across files.
 
 ## Storage evidence
 

@@ -8,31 +8,74 @@ use std::{
 
 pub const HELP: &str = "Panda compiler
 
-Usage:
-  panda new <directory> [--lib]
-  panda check [--json] [<file.panda>|<directory>]
-  panda build [<file.panda>|<directory>] [-o <output>] [--target wasm|native]
-  panda run [--profile memory [--no-last-use]] [<file.panda>|<directory>]
-  panda test [--json] [<directory>]
-  panda lint [--deny-warnings] [--json] [<directory>]
-  panda fmt [--check] [--json] [<file.panda>|<directory>]
-  panda fix --safe [--check] [--json] [<file.panda>|<directory>]
-  panda doc [--json] [-o <output>] [<directory>]
-  panda inspect <symbol> [--memory] [--json] [--project <directory>]
-  panda refs|callers|impact <symbol> [--json] [--project <directory>]
-  panda diff --contracts|--effects --against <baseline> [--json] [<directory>]
-  panda add <name> --path <relative-path> [--version <requirement>]
-  panda remove <name>
-  panda lock [<directory>]
+Usage: panda <command> [options]
 
-Omit the input in a project with Panda.toml. Use --locked on check, build,
-run, test, lint, doc or a query to require the exact Panda.lock.
-A file builds next to its source. A project builds under target/.
-Native builds require rustc on PATH and use the host platform.
-Use -- before a filename that starts with a dash.";
+Development
+  init       Initialize a package in a new or existing directory
+  build      Build a WebAssembly module or native executable
+  run        Execute the program
+
+Quality
+  fmt        Format source layout
+  lint       Check layout, names, imports and permissions
+  check      Check language rules and contracts
+  fix        Apply verified repairs
+  test       Run the package tests
+  verify     Check, lint and test a locked project
+
+Project
+  pkg        Manage local dependencies and the lockfile
+  doc        Generate public API documentation
+
+Analysis
+  inspect    Inspect a symbol, its uses or its storage operations
+  diff       Compare public contracts with a baseline
+
+Use 'panda help <command>' for usage. Omit the input inside a project.
+Use -- before a filename that starts with a dash. Use --version for the compiler version.";
+
+fn help(command: &str) -> Result<(), String> {
+    let usage = match command {
+        "init" => "init [<directory>] [--lib]",
+        "build" => {
+            "build [<file.panda>|<directory>] [-o <output>] [--target wasm|native] [--locked]"
+        }
+        "run" => "run [<file.panda>|<directory>] [--profile memory [--no-last-use]] [--locked]",
+        "fmt" => {
+            "fmt [<file.panda>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
+        }
+        "lint" => {
+            "lint [<file.panda>|<directory>] [--locked] [--json]\nCheck source conventions. If semantic rules are blocked, run 'panda check'."
+        }
+        "check" => "check [<file.panda>|<directory>] [--locked] [--json]",
+        "fix" => {
+            "fix [<file.panda>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
+        }
+        "test" => "test [<directory>] [--locked] [--json]",
+        "verify" => {
+            "verify [<directory>] [--json]\nRequires an exact Panda.lock. Never updates project files."
+        }
+        "pkg" => {
+            "pkg add <name> --path <relative-path> [--version <requirement>]
+       panda pkg remove <name>
+       panda pkg lock [<directory>]"
+        }
+        "pkg add" => "pkg add <name> --path <relative-path> [--version <requirement>]",
+        "pkg remove" => "pkg remove <name>",
+        "pkg lock" => "pkg lock [<directory>]",
+        "doc" => "doc [<directory>] [-o <output>] [--locked] [--json]",
+        "inspect" => {
+            "inspect <symbol> [--refs|--callers|--impact|--memory] [--project <directory>] [--locked] [--json]"
+        }
+        "diff" => "diff <baseline> [--effects] [--project <directory>] [--locked] [--json]",
+        _ => return Err(format!("unknown command '{command}'")),
+    };
+    println!("Usage: panda {usage}");
+    Ok(())
+}
 
 pub enum Action {
-    New {
+    Init {
         library: bool,
     },
     Add {
@@ -51,9 +94,8 @@ pub enum Action {
         last_use: bool,
     },
     Test,
-    Lint {
-        deny: bool,
-    },
+    Verify,
+    Lint,
     Doc {
         output: Option<PathBuf>,
     },
@@ -85,7 +127,26 @@ fn text(s: OsString) -> Result<String, String> {
 
 pub fn parse_args() -> Result<Option<Request>, String> {
     let mut args = env::args_os().skip(1);
-    let command = text(args.next().ok_or("missing command")?)?;
+    let mut command = text(args.next().ok_or("missing command")?)?;
+    let requested_help = command == "help";
+    if requested_help && let Some(topic) = args.next() {
+        command = text(topic)?;
+    }
+    if command == "pkg" {
+        match args.next() {
+            Some(sub) if sub == "--help" || sub == "-h" => {
+                help("pkg")?;
+                return Ok(None);
+            }
+            Some(sub) => command = format!("pkg {}", text(sub)?),
+            None if requested_help => {}
+            None => return Err("expected pkg add, remove or lock".into()),
+        }
+    }
+    if requested_help && command != "help" {
+        help(&command)?;
+        return Ok(None);
+    }
     match command.as_str() {
         "--help" | "-h" | "help" => {
             println!("{HELP}");
@@ -105,18 +166,13 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         if options && arg == "--" {
             options = false;
         } else if options && (arg == "-h" || arg == "--help") {
-            println!("{HELP}");
+            help(&command)?;
             return Ok(None);
         } else if options && arg.to_string_lossy().starts_with('-') {
             let key = text(arg)?;
             let duplicate = if matches!(
                 key.as_str(),
-                "-o" | "--target"
-                    | "--profile"
-                    | "--path"
-                    | "--version"
-                    | "--against"
-                    | "--project"
+                "-o" | "--target" | "--profile" | "--path" | "--version" | "--project"
             ) {
                 let value = args.next().ok_or_else(|| {
                     if key == "-o" {
@@ -139,15 +195,15 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     let mut json = false;
     let mut locked = false;
     let action = match command.as_str() {
-        "new" => Action::New {
+        "init" => Action::Init {
             library: flags.remove("--lib"),
         },
-        "add" => Action::Add {
+        "pkg add" => Action::Add {
             path: text(values.remove("--path").ok_or("missing --path")?)?,
             version: text(values.remove("--version").unwrap_or_else(|| "*".into()))?,
         },
-        "remove" => Action::Remove,
-        "lock" => Action::Lock,
+        "pkg remove" => Action::Remove,
+        "pkg lock" => Action::Lock,
         "check" => {
             json = flags.remove("--json");
             Action::Check
@@ -156,11 +212,13 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             json = flags.remove("--json");
             Action::Test
         }
+        "verify" => {
+            json = flags.remove("--json");
+            Action::Verify
+        }
         "lint" => {
             json = flags.remove("--json");
-            Action::Lint {
-                deny: flags.remove("--deny-warnings"),
-            }
+            Action::Lint
         }
         "doc" => {
             json = flags.remove("--json");
@@ -168,32 +226,32 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 output: values.remove("-o").map(PathBuf::from),
             }
         }
-        "inspect" | "refs" | "callers" | "impact" => {
+        "inspect" => {
             use panda_lang::project::Query;
             json = flags.remove("--json");
-            let kind = match command.as_str() {
-                "refs" => Query::Refs,
-                "callers" => Query::Callers,
-                "impact" => Query::Impact,
-                _ if flags.remove("--memory") => Query::Memory,
-                _ => Query::Inspect,
-            };
+            let mut views = [
+                ("--refs", Query::Refs),
+                ("--callers", Query::Callers),
+                ("--impact", Query::Impact),
+                ("--memory", Query::Memory),
+            ]
+            .into_iter()
+            .filter_map(|(flag, kind)| flags.remove(flag).then_some(kind));
+            let kind = views.next().unwrap_or(Query::Inspect);
+            if views.next().is_some() {
+                return Err("choose only one inspect view".into());
+            }
             let symbol = text(input.take().ok_or("missing symbol")?.into_os_string())?;
             input = values.remove("--project").map(PathBuf::from);
             Action::Query { kind, symbol }
         }
         "diff" => {
             json = flags.remove("--json");
-            let effects_only = flags.remove("--effects");
-            if flags.remove("--contracts") == effects_only {
-                return Err("choose --contracts or --effects".into());
-            }
+            let baseline = input.take().ok_or("missing baseline directory")?;
+            input = values.remove("--project").map(PathBuf::from);
             Action::Diff {
-                baseline: values
-                    .remove("--against")
-                    .ok_or("expected --against <baseline>")?
-                    .into(),
-                effects_only,
+                baseline,
+                effects_only: flags.remove("--effects"),
             }
         }
         "fix" | "fmt" => {
@@ -201,14 +259,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             json = flags.remove("--json");
             let mode = if command == "fmt" {
                 EditMode::Format
-            } else if flags.remove("--safe") {
-                EditMode::Safe
             } else {
-                return Err("fix requires --safe".into());
+                EditMode::Safe
             };
             Action::Edit {
                 mode,
-                preview: flags.remove("--check"),
+                preview: flags.remove("--dry-run"),
             }
         }
         "build" => {
@@ -240,7 +296,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         action,
         Action::Check
             | Action::Test
-            | Action::Lint { .. }
+            | Action::Lint
             | Action::Build { .. }
             | Action::Run { .. }
             | Action::Doc { .. }
@@ -253,7 +309,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         return Err(format!("unknown option '{option}' for {command}"));
     }
     let input = match action {
-        Action::New { .. } => input.ok_or("missing project directory")?,
+        Action::Init { .. } | Action::Verify => input.unwrap_or_else(|| PathBuf::from(".")),
         Action::Add { .. } | Action::Remove => input.ok_or("missing package name")?,
         _ => match input {
             Some(path) => path,

@@ -1,0 +1,298 @@
+use super::*;
+
+#[test]
+fn help_and_parser_share_the_documented_command_set() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let help = String::from_utf8(panda(&app, &["--help"], 0).stdout).unwrap();
+    let commands: Vec<_> = help
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
+        .collect();
+    let documented: Vec<_> = include_str!("../../docs/tooling/cli.md")
+        .lines()
+        .take_while(|s| !s.starts_with("## Initialization"))
+        .filter(|s| s.starts_with("| ") && s.contains(" | `"))
+        .map(|s| s.split('`').nth(1).unwrap())
+        .collect();
+    assert_eq!(commands.len(), 13);
+    assert_eq!(commands, documented);
+    for cmd in commands {
+        let usage = panda(&app, &[cmd, "--help"], 0);
+        assert_eq!(usage.stdout, panda(&app, &["help", cmd], 0).stdout);
+        assert!(
+            usage
+                .stdout
+                .starts_with(format!("Usage: panda {cmd}").as_bytes())
+        );
+    }
+    for sub in ["add", "remove", "lock"] {
+        assert_eq!(
+            panda(&app, &["pkg", sub, "--help"], 0).stdout,
+            panda(&app, &["help", "pkg", sub], 0).stdout
+        );
+    }
+    for args in [
+        &["new", "unused"][..],
+        &["ci"],
+        &["add", "lib", "--path", "../lib"],
+        &["remove", "lib"],
+        &["lock"],
+        &["refs", "square"],
+        &["callers", "square"],
+        &["impact", "square"],
+        &["inspect", "square", "--impact", "--refs"],
+        &["diff", "--contracts", "."],
+        &["diff", "--against", "."],
+        &["fmt", "--check"],
+        &["fix", "--check"],
+        &["fix", "--safe"],
+        &["verify", "--fix"],
+        &["pkg"],
+        &["pkg", "update"],
+    ] {
+        panda(&app, args, 2);
+    }
+    let diff = json_output(
+        &temp.0,
+        &["diff", "demo", "--project", "demo", "--locked", "--json"],
+        0,
+    );
+    assert_eq!(diff["changes"], json!([]));
+    panda(
+        &temp.0,
+        &["inspect", "square", "--project", "demo", "--refs"],
+        0,
+    );
+}
+
+#[test]
+fn verify_shares_one_locked_project_and_runs_only_root_tests() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dep = temp.package("lib", true);
+    fs::write(
+        dep.join("src/math.panda"),
+        "fn test_bad() -> Bool\n    false",
+    )
+    .unwrap();
+    edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
+    let success = json_output(&temp.0, &["verify", "demo", "--json"], 0);
+    assert_eq!(success["ok"], true);
+    assert_eq!(success["diagnostics"], json!([]));
+    for stage in ["check", "lint", "test"] {
+        assert_eq!(success["stages"][stage]["status"], "passed");
+    }
+    assert_eq!(
+        success["tests"],
+        json_output(&app, &["test", "--locked", "--json"], 0)["tests"]
+    );
+    let lock = app.join("Panda.lock");
+    let locked = fs::read(&lock).unwrap();
+    fs::write(
+        dep.join("src/math.panda"),
+        "fn test_bad() -> Bool\n  true\n",
+    )
+    .unwrap();
+    for missing in [false, true] {
+        if missing {
+            fs::remove_file(&lock).unwrap();
+        }
+        let failure = json_output(&app, &["verify", "--json"], 1);
+        assert_eq!(failure["ok"], false);
+        assert_eq!(failure["stages"]["check"]["status"], "failed");
+        for stage in ["lint", "test"] {
+            assert_eq!(
+                failure["stages"][stage],
+                json!({"status":"blocked","prerequisite":"check"})
+            );
+        }
+        assert_eq!(failure["tests"], json!([]));
+        assert!(
+            failure["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("panda pkg lock")
+        );
+        if missing {
+            assert!(!lock.exists());
+        } else {
+            assert_eq!(fs::read(&lock).unwrap(), locked);
+        }
+    }
+    panda(&app, &["pkg", "lock"], 0);
+    panda(&app, &["verify"], 0);
+    assert!(!app.join("target").exists());
+}
+
+#[test]
+fn verify_retains_independent_failures_without_writing_or_running_the_script() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    let messy = "# 🐼\ndo   print(777)\nfn test_result() -> Bool\n  false\n";
+    fs::write(&main, messy).unwrap();
+    let lint = json_output(&app, &["lint", "--json"], 1);
+    let report = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(report["diagnostics"], lint["diagnostics"]);
+    assert_eq!(report["diagnostics"][0]["code"], "E0905");
+    assert_eq!(
+        report["diagnostics"][0]["primary"]["startByte"],
+        messy.find("   ").unwrap() + 1
+    );
+    assert_eq!(report["stages"]["check"]["status"], "passed");
+    assert_eq!(report["stages"]["lint"]["status"], "failed");
+    assert_eq!(report["stages"]["test"]["status"], "failed");
+    assert_eq!(report["tests"][0]["passed"], false);
+    assert_eq!(fs::read_to_string(&main).unwrap(), messy);
+    fs::write(&main, messy.replace("false", "true")).unwrap();
+    let report = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(report["stages"]["test"]["status"], "passed");
+    assert_eq!(report["ok"], false);
+    panda(&app, &["fmt"], 0);
+    panda(&app, &["verify"], 0);
+
+    fs::write(&main, "do print(unknown)").unwrap();
+    let report = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 2);
+    assert_eq!(report["diagnostics"][0]["code"], "E0201");
+    assert_eq!(report["diagnostics"][1]["code"], "E0905");
+    assert_eq!(report["stages"]["lint"]["status"], "blocked");
+    assert_eq!(report["stages"]["test"]["status"], "blocked");
+    assert_eq!(report["tests"], json!([]));
+    fs::write(&main, "fn test_wrong() -> Int\n  1\n").unwrap();
+    let report = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(report["stages"]["test"]["status"], "failed");
+    assert_eq!(report["diagnostics"][0]["code"], "E0301");
+    fs::write(&main, "do print(777)\n").unwrap();
+    fs::remove_file(app.join("src/math.panda")).unwrap();
+    let report = json_output(&app, &["verify", "--json"], 0);
+    assert_eq!(report["stages"]["test"]["status"], "skipped");
+    assert!(report["stages"]["test"]["reason"].is_string());
+}
+
+#[test]
+fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        app.join("src/data.panda"),
+        "pub type State\n  Ready\n  Waiting\n",
+    )
+    .unwrap();
+    let main = app.join("src/main.panda");
+    let source = "use math.square  # keep 🐼\nuse data.State\nfn one() -> Int\n    1\nmatch Ready\n  Ready -> do print(do one())\n  Waiting -> ()";
+    fs::write(&main, source).unwrap();
+    let preview = json_output(&app, &["fix", "--dry-run", "--json"], 0);
+    assert_eq!(fs::read_to_string(&main).unwrap(), source);
+    assert_eq!(preview["preview"], true);
+    assert_eq!(
+        preview["edits"],
+        json_output(&app, &["fix", "--json"], 0)["edits"]
+    );
+    let expected = "# keep 🐼\nuse data.State\nfn one() -> Int\n  1\nmatch Ready\n  Ready -> do print(one())\n  Waiting -> ()\n";
+    assert_eq!(fs::read_to_string(&main).unwrap(), expected);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
+    panda(&app, &["verify"], 0);
+    assert_eq!(json_output(&app, &["fix", "--json"], 0)["edits"], json!([]));
+    fs::write(&main, source).unwrap();
+    panda(&app, &["fmt"], 0);
+    assert_eq!(
+        fs::read_to_string(main).unwrap(),
+        format!("{}\n", source.replace("    1", "  1"))
+    );
+    panda(&app, &["check"], 1);
+}
+
+#[test]
+fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    for (source, compiler_code, codes) in [
+        ("do print(unknown)\n", "E0201", vec![]),
+        ("do   print(unknown)\n", "E0201", vec!["E0905"]),
+        (
+            "fn update()\n  fails Overflow\n  try missingValue += 1\n",
+            "E0201",
+            vec![],
+        ),
+        (
+            "use math.square\nbadName = unknown\n",
+            "E0201",
+            vec!["E0901"],
+        ),
+        (
+            "use missing.name\nfn badName(rawInput: Int)\n  uses Console\n  ()\n",
+            "E0204",
+            vec!["E0901", "E0901"],
+        ),
+    ] {
+        fs::write(&main, source).unwrap();
+        let check = json_output(&app, &["check", "--json"], 1);
+        let lint = json_output(&app, &["lint", "--json"], 1);
+        let verify = json_output(&app, &["verify", "--json"], 1);
+        let compiler = check["diagnostics"].as_array().unwrap();
+        assert_eq!(compiler.len(), 1);
+        assert_eq!(compiler[0]["code"], compiler_code);
+        assert_eq!(lint["ok"], false);
+        assert_eq!(lint["status"], "blocked");
+        assert_eq!(lint["prerequisite"], "check");
+        let conventions = lint["diagnostics"].as_array().unwrap();
+        assert_eq!(
+            conventions
+                .iter()
+                .map(|d| d["code"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            codes
+        );
+        assert_eq!(
+            verify["diagnostics"],
+            json!([compiler.as_slice(), conventions.as_slice()].concat())
+        );
+        assert_eq!(
+            verify["stages"]["lint"],
+            json!({"status":"blocked","prerequisite":"check"})
+        );
+        assert_eq!(verify["tests"], json!([]));
+        let text = panda(&app, &["lint"], 1);
+        assert!(text.stdout.is_empty());
+        let message = String::from_utf8(text.stderr).unwrap();
+        assert!(message.contains("blocked") && message.contains("panda check"));
+        assert!(!message.contains(compiler[0]["code"].as_str().unwrap()));
+        assert_eq!(fs::read_to_string(&main).unwrap(), source);
+    }
+}
+
+#[test]
+fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() {
+    let temp = Temp::new();
+    let app = temp.package("DemoApp", false);
+    let dep = temp.package("dep", true);
+    fs::write(dep.join("src/math.panda"), "fn badDep()\n    ()\n").unwrap();
+    edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
+    fs::write(app.join("src/BrokenFile.panda"), "fn unfinished(").unwrap();
+    let source = "# 🐼\nbadName = if true\n    1\nelse\n    2\n";
+    fs::write(app.join("src/main.panda"), source).unwrap();
+    let lint = json_output(&app, &["lint", "--locked", "--json"], 1);
+    assert_eq!(lint["status"], "blocked");
+    let errors = lint["diagnostics"].as_array().unwrap();
+    assert_eq!(errors.len(), 4);
+    assert_eq!(errors[0]["name"], "DemoApp");
+    assert_eq!(errors[1]["name"], "BrokenFile");
+    assert_eq!(errors[2]["name"], "badName");
+    assert_eq!(
+        errors[2]["primary"]["startByte"],
+        source.find("badName").unwrap()
+    );
+    assert!(
+        errors[2]["primary"]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("main.panda")
+    );
+    assert_eq!(errors[3]["code"], "E0905");
+    let verify = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(verify["diagnostics"][0]["code"], "E0100");
+    assert_eq!(&verify["diagnostics"].as_array().unwrap()[1..], errors);
+}

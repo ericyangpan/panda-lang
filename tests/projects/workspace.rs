@@ -25,9 +25,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
         copy_sample(dir);
         for name in ["report", "calibration"] {
             let package = dir.join(name);
-            panda(&package, &["fmt", "--check"], 0);
-            panda(&package, &["check", "--locked"], 0);
-            let tests = json_output(&package, &["test", "--locked", "--json"], 0);
+            let tests = json_output(&package, &["verify", "--json"], 0);
             assert_eq!(tests["tests"].as_array().unwrap().len(), 2);
         }
         let report = dir.join("report");
@@ -92,13 +90,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     )
     .unwrap();
     panda(&report, &["build", "--locked"], 1);
-    let args = [
-        "diff",
-        "--contracts",
-        "--against",
-        "../before/report",
-        "--json",
-    ];
+    let args = ["diff", "../before/report", "--json"];
     let diff = json_output(&report, &args, 0);
     let change = &diff["changes"][0];
     assert_eq!(change["name"], "calibration.sensor.calibrate");
@@ -109,7 +101,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     ] {
         assert!(change["affected"].as_array().unwrap().contains(&json!(id)));
     }
-    let refs = json_output(&report, &["callers", "calibrate", "--json"], 0);
+    let refs = json_output(&report, &["inspect", "--callers", "calibrate", "--json"], 0);
     assert!(
         refs["references"]
             .as_array()
@@ -118,6 +110,6 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
             .any(|r| r["from"] == "report.batch.normalize")
     );
     assert_eq!(fs::read(&lock).unwrap(), original);
-    panda(&report, &["fix", "--safe"], 1);
+    panda(&report, &["fix"], 1);
     assert_eq!(fs::read(&lock).unwrap(), original);
 }

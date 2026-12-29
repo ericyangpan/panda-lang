@@ -5,7 +5,7 @@ use super::{
     index::{Contract, Index, Parameter},
     link::Reference,
 };
-use crate::{Span, effects::Effects};
+use crate::effects::Effects;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -126,14 +126,6 @@ impl Index<'_> {
         json!({"name":id,"public":symbol.public,"contract":symbol.contract,"location":self.project.location(symbol.span)})
     }
 
-    pub(super) fn describe(&self, span: Span) -> String {
-        let (source, span) = self.project.locate(span);
-        let prefix = &source.text[..span.start];
-        let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
-        let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
-        format!("{}:{line}:{col}", source.path.display())
-    }
-
     fn reference(&self, r: &Reference) -> Value {
         json!({"from":r.from,"to":r.to,"kind":r.kind,"location":self.project.location(r.span)})
     }
@@ -208,7 +200,7 @@ impl Project {
             "{}{}  {}",
             if symbol.public { "pub " } else { "" },
             symbol.contract.signature(id),
-            index.describe(symbol.span)
+            self.describe(symbol.span)
         )
         .unwrap();
         match query {
@@ -257,7 +249,7 @@ impl Project {
                     .filter(|r| query == Query::Refs || matches!(r.kind, "call" | "constructor"))
                     .collect();
                 for r in &refs {
-                    writeln!(out, "  {}  {}  {}", r.from, r.kind, index.describe(r.span)).unwrap();
+                    writeln!(out, "  {}  {}  {}", r.from, r.kind, self.describe(r.span)).unwrap();
                 }
                 data["references"] =
                     Value::Array(refs.into_iter().map(|r| index.reference(r)).collect());
@@ -270,7 +262,7 @@ impl Project {
                         "  {depth}  {} via {}  {}",
                         r.from,
                         r.to,
-                        index.describe(r.span)
+                        self.describe(r.span)
                     )
                     .unwrap();
                     let mut reference = index.reference(r);

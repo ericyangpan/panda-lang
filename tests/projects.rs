@@ -434,9 +434,9 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
     let mut artifacts = vec![];
     for _ in 0..2 {
         let temp = Temp::new();
-        panda(&temp.0, &["new", "demo"], 0);
+        panda(&temp.0, &["init", "demo"], 0);
         let demo = temp.0.join("demo");
-        panda(&temp.0, &["new", "demo"], 1);
+        panda(&temp.0, &["init", "demo"], 1);
         assert_eq!(
             json_output(&demo, &["check", "--json", "--locked"], 0),
             json!({"version":1,"ok":true,"diagnostics":[]})
@@ -498,10 +498,11 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
 fn cli_checks_locked_content_without_rewriting_and_updates_on_request() {
     let temp = Temp::new();
     let app = temp.package("app", false);
-    panda(&temp.0, &["new", "numbers", "--lib"], 0);
+    panda(&temp.0, &["init", "numbers", "--lib"], 0);
     panda(
         &app,
         &[
+            "pkg",
             "add",
             "numbers",
             "--path",
@@ -531,10 +532,10 @@ fn cli_checks_locked_content_without_rewriting_and_updates_on_request() {
     }
     let fail = json_output(&app, &["check", "--json", "--locked"], 1);
     assert_eq!(fail["diagnostics"][0]["code"], "E0001");
-    panda(&app, &["lock"], 0);
+    panda(&app, &["pkg", "lock"], 0);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"14\n");
     assert_ne!(fs::read(&lock).unwrap(), original);
-    panda(&app, &["remove", "numbers"], 0);
+    panda(&app, &["pkg", "remove", "numbers"], 0);
     let err = json_output(&app, &["check", "--json", "--locked"], 1);
     assert_eq!(err["diagnostics"][0]["code"], "E0204");
 }
@@ -632,7 +633,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     let messy = "pub fn   value(  )->Int\n     7\n";
     fs::write(&other, messy).unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
-    panda(&app, &["fmt", "--check"], 0);
+    assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
     let main = app.join("src/main.panda");
     let src = "use dep . math . value\r\n# keep 🐼\r\ndo   print(   value(  ) ) # hi";
     fs::write(&main, src).unwrap();
@@ -641,7 +642,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     panda(&app, &["fmt"], 1);
     assert_eq!(fs::read_to_string(&main).unwrap(), src);
     fs::remove_file(bad).unwrap();
-    let preview = json_output(&app, &["fmt", "--json", "--check"], 1);
+    let preview = json_output(&app, &["fmt", "--json", "--dry-run"], 0);
     assert_eq!(preview["edits"].as_array().unwrap().len(), 1);
     assert_eq!(fs::read_to_string(&main).unwrap(), src);
     let output = json_output(&app, &["fmt", "--json"], 0);
@@ -651,7 +652,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
         "use dep.math.value\n# keep 🐼\ndo print(value())  # hi\n"
     );
     assert_eq!(fs::read_to_string(&other).unwrap(), messy);
-    panda(&app, &["fmt", "--check"], 0);
+    assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"7\n");
 }
 
@@ -666,7 +667,7 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     let two = "fn n() -> Int\n  42\npub fn answer() -> Int\n  do   n()\n";
     fs::write(&main, one).unwrap();
     fs::write(&util, two).unwrap();
-    let preview = json_output(&app, &["fix", "--safe", "--check", "--json"], 1);
+    let preview = json_output(&app, &["fix", "--dry-run", "--json"], 0);
     let list = preview["edits"].as_array().unwrap();
     assert_eq!(list.len(), 2);
     assert_eq!(
@@ -679,7 +680,7 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     assert_eq!(spans[1]["endByte"], one.rfind("do answer").unwrap() + 3);
     assert_eq!(fs::read_to_string(&main).unwrap(), one);
     assert_eq!(fs::read_to_string(&util).unwrap(), two);
-    let applied = json_output(&app, &["fix", "--safe", "--json"], 0);
+    let applied = json_output(&app, &["fix", "--json"], 0);
     assert_eq!(applied["edits"], preview["edits"]);
     assert_eq!(
         fs::read_to_string(&main).unwrap(),
@@ -690,14 +691,10 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
         two.replace("do   n", "n")
     );
     assert_eq!(panda(&app, &["run"], 0).stdout, b"42\n");
-    assert!(
-        panda(&app, &["fix", "--safe", "--check"], 0)
-            .stdout
-            .is_empty()
-    );
+    assert!(panda(&app, &["fix", "--dry-run"], 0).stdout.is_empty());
     let file = temp.0.join("script.panda");
     fs::write(&file, "fn f() -> Int\n  7\ndo print(do f())").unwrap();
-    panda(&temp.0, &["fix", "--safe", "script.panda"], 0);
+    panda(&temp.0, &["fix", "script.panda"], 0);
     assert_eq!(panda(&temp.0, &["run", "script.panda"], 0).stdout, b"7\n");
 }
 
@@ -726,7 +723,7 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
         ),
     ] {
         fs::write(&main, text).unwrap();
-        let issue = json_output(&app, &["fix", "--safe", "--json"], 1);
+        let issue = json_output(&app, &["fix", "--json"], 1);
         assert_eq!(issue["diagnostics"][0]["code"], code, "{text}\n{issue}");
         assert_eq!(fs::read_to_string(&main).unwrap(), text);
         assert_eq!(fs::read_to_string(&util).unwrap(), redundant);
@@ -736,14 +733,17 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
     let file = dep.join("src/error.panda");
     fs::write(&file, redundant).unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
-    panda(&app, &["fix"], 2);
-    panda(&app, &["fix", "--safe"], 1);
+    panda(&app, &["fix", "--safe"], 2);
+    panda(&app, &["fix"], 1);
     assert_eq!(fs::read_to_string(file).unwrap(), redundant);
     assert_eq!(fs::read_to_string(util).unwrap(), redundant);
 }
 
 #[path = "projects/queries.rs"]
 mod queries;
+
+#[path = "projects/verification.rs"]
+mod verification;
 
 #[path = "projects/workspace.rs"]
 mod workspace;
@@ -791,4 +791,79 @@ fn project_guide_commands_and_source_snippets_stay_executable() {
         fs::read_to_string(temp.0.join("demo/.gitattributes")).unwrap(),
         include_str!("../.gitattributes")
     );
+}
+
+#[test]
+fn init_scaffolds_an_existing_directory_once_and_preserves_git_settings() {
+    let temp = Temp::new();
+    let app = temp.0.join("my-app");
+    fs::create_dir(&app).unwrap();
+    fs::write(app.join(".gitignore"), "cache/\n").unwrap();
+    fs::write(app.join(".gitattributes"), "* text=auto\n").unwrap();
+    fs::write(app.join("README.md"), "existing").unwrap();
+    panda(&app, &["init"], 0);
+    assert_eq!(Project::open(&app, Lock::Locked).unwrap().name(), "my_app");
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"144\n");
+    panda(&app, &["test", "--locked"], 0);
+    assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
+    panda(&app, &["lint", "--locked"], 0);
+    let manifest = app.join("Panda.toml");
+    fs::write(&manifest, "# keep\n").unwrap();
+    panda(&app, &["init"], 1);
+    assert_eq!(fs::read_to_string(manifest).unwrap(), "# keep\n");
+    assert_eq!(
+        fs::read_to_string(app.join(".gitignore")).unwrap(),
+        "cache/\n"
+    );
+    assert_eq!(
+        fs::read_to_string(app.join(".gitattributes")).unwrap(),
+        "* text=auto\n"
+    );
+    assert_eq!(
+        fs::read_to_string(app.join("README.md")).unwrap(),
+        "existing"
+    );
+
+    let lib = temp.0.join("tools");
+    fs::create_dir(&lib).unwrap();
+    fs::create_dir(lib.join("src")).unwrap();
+    panda(&temp.0, &["init", "--lib", "tools"], 0);
+    assert!(!lib.join("src/main.panda").exists());
+    assert!(lib.join("src/math.panda").is_file());
+    panda(&lib, &["test", "--locked"], 0);
+}
+
+#[test]
+fn init_adopts_existing_modules_and_rejects_conflicts_without_writing() {
+    let temp = Temp::new();
+    let src = temp.0.join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("main.panda"), "do print(7)").unwrap();
+    let lock = temp.0.join("Panda.lock");
+    fs::write(&lock, "keep").unwrap();
+    panda(&temp.0, &["init"], 1);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "keep");
+    assert!(!temp.0.join("Panda.toml").exists());
+    assert!(!temp.0.join(".gitignore").exists());
+    fs::remove_file(lock).unwrap();
+    panda(&temp.0, &["init", "."], 0);
+    assert!(!src.join("math.panda").exists());
+    assert_eq!(
+        fs::read_to_string(src.join("main.panda")).unwrap(),
+        "do print(7)"
+    );
+    assert_eq!(panda(&temp.0, &["run", "--locked"], 0).stdout, b"7\n");
+    panda(&temp.0, &["init", "missing"], 0);
+    assert!(temp.0.join("missing/Panda.lock").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn init_rejects_linked_source_directories_before_writing() {
+    let temp = Temp::new();
+    let other = Temp::new();
+    std::os::unix::fs::symlink(&other.0, temp.0.join("src")).unwrap();
+    panda(&temp.0, &["init"], 1);
+    assert!(!temp.0.join("Panda.toml").exists());
+    assert_eq!(fs::read_dir(&other.0).unwrap().count(), 0);
 }

@@ -64,11 +64,11 @@ The [report application](0.4/report/src/main.panda) passes three batches through
 
 ```sh
 panda test examples/0.4/calibration --locked
-panda test examples/0.4/report --locked
+panda verify examples/0.4/report
 panda run examples/0.4/report --locked
 panda build examples/0.4/report --locked
 node tools/run-wasm.mjs examples/0.4/report/target/report.wasm
-panda impact Output --project examples/0.4/report
+panda inspect Output --impact --project examples/0.4/report
 ```
 
 The two packages have independent [manifests and locks](../docs/compiler/projects.md). See the [agent guide](../docs/tooling/agent-interface.md) for an example comparing a permission change against a separate copy.

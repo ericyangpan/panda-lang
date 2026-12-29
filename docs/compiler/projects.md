@@ -2,17 +2,16 @@
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.panda) uses the [calibration library](../../examples/0.4/calibration/src/sensor.panda) to demonstrate a recoverable failure across a package boundary.
 
+See the [CLI reference](../tooling/cli.md) for the complete command set.
+
 ## Start a project
 
 Run these commands in a directory that has no `demo` child. The [quick start](../../README.md#quick-start) puts the compiler on PATH.
 
 ```sh
-panda new demo
+panda init demo
 cd demo
-panda check --locked
-panda fmt --check
-panda lint --deny-warnings --locked
-panda test --locked
+panda verify
 panda build --locked
 panda run --locked
 panda doc -o API.md
@@ -20,7 +19,17 @@ panda doc -o API.md
 
 The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
 
-`panda new demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts. The directory must be new. A hyphen in the directory name becomes an underscore in the package name.
+`panda init demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts. A hyphen in the directory name becomes an underscore in the package name.
+
+[`panda verify`](../tooling/verification.md#aggregate-verification) checks the locked program, lints root sources and runs root tests without updating the lockfile.
+
+### Initialize an existing directory
+
+Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
+
+If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.panda` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
+
+### Project layout
 
 | Path | Purpose |
 | --- | --- |
@@ -30,7 +39,7 @@ The new program prints `144`. Its two tests check a successful square and a reco
 | `src/math.panda` | Public function and private test functions |
 | `target/` | Generated Wasm and native builds |
 
-With no input path the compiler uses `Panda.toml` in the current directory. Pass a project directory to operate elsewhere. Passing a source file to `check`, `run` or `build` selects the [single-file language](wasm-mvp.md) with its [0.2](contracts.md) and [0.3](ownership.md) extensions. It does not load surrounding project modules.
+With no input path the compiler uses `Panda.toml` in the current directory. Pass a project directory to operate elsewhere. Passing a source file to `check`, `lint`, `run` or `build` selects the [single-file language](wasm-mvp.md) with its [0.2](contracts.md) and [0.3](ownership.md) extensions. It does not load surrounding project modules.
 
 ## Imports and visibility
 
@@ -73,16 +82,16 @@ The resolver checks the package found at the path against every incoming require
 Run the following in a fresh directory to manage a local package.
 
 ```sh
-panda new app
-panda new numbers --lib
+panda init app
+panda init numbers --lib
 cd app
-panda add numbers --path ../numbers --version '^0.1'
+panda pkg add numbers --path ../numbers --version '^0.1'
 panda check --locked
-panda remove numbers
+panda pkg remove numbers
 panda check --locked
 ```
 
-`add` defaults to the requirement `*`. The dependency must exist before the command runs. Both commands validate the proposed graph before replacing the manifest and lockfile. They preserve unrelated manifest comments. Remove any imports that referred to a removed package before checking the source again.
+`pkg add` defaults to the requirement `*`. The dependency must exist before the command runs. Both commands validate the proposed graph before replacing the manifest and lockfile. They preserve unrelated manifest comments. Remove any imports that referred to a removed package before checking the source again.
 
 ## Reproducible builds
 
@@ -92,13 +101,14 @@ The lock excludes machine paths and timestamps. Moving a package without changin
 
 | Command | Lock behavior |
 | --- | --- |
-| `new`, `lock`, `add`, `remove` | Write the resolved graph |
+| `init`, `pkg lock`, `pkg add`, `pkg remove` | Write the resolved graph |
 | `build`, `run`, `test` | Refresh a missing or outdated lock by default |
 | `check`, `lint`, `doc`, semantic queries and contract diffs | Read current sources without modifying the lock |
 | `--locked` with either of the two preceding groups | Require an exact lock. For a diff, check both roots. |
-| `fmt` and `fix --safe` | Operate on root sources and leave the lock unchanged |
+| `verify` | Require an exact lock and leave it unchanged |
+| `fmt` and `fix` | Operate on root sources and leave the lock unchanged |
 
-Use `panda lock` to regenerate the lock explicitly. Review the changes before committing. With the same compiler and inputs, a normal Wasm build produces identical bytes across directories. Native binary bytes can depend on the host and Rust toolchain. Failed compilation leaves an existing build artifact intact.
+Use `panda pkg lock` to regenerate the lock explicitly. Review the changes before committing. With the same compiler and inputs, a normal Wasm build produces identical bytes across directories. Native binary bytes can depend on the host and Rust toolchain. Failed compilation leaves an existing build artifact intact.
 
 ## Tests and documentation
 

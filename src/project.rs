@@ -5,11 +5,14 @@ mod files;
 mod index;
 mod link;
 mod lint;
+pub use lint::lint;
 mod query;
 pub use query::{Answer, Query};
 mod manifest;
 mod test;
+mod verify;
 pub use test::Test;
+pub use verify::verify;
 
 use crate::{Diagnostic, Span, ir};
 use serde_json::{Value, json};
@@ -18,7 +21,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use manifest::{Lock, create, edit_dependency};
+pub use manifest::{Lock, create, edit_dependency, init};
 
 /// Both presentations of an error refer to the same source snapshot.
 #[derive(Debug)]
@@ -66,6 +69,24 @@ pub struct Project {
     name: String,
     packages: BTreeMap<String, manifest::Package>,
     sources: Vec<Source>,
+}
+
+fn input(path: &Path, policy: Lock) -> Result<Project> {
+    if path.is_dir() {
+        return Project::open(path, policy);
+    }
+    Ok(Project {
+        root: path.to_owned(),
+        name: String::new(),
+        packages: BTreeMap::new(),
+        sources: vec![Source {
+            path: path.to_owned(),
+            text: files::required(path)?,
+            package: String::new(),
+            module: String::new(),
+            base: 0,
+        }],
+    })
 }
 
 impl Project {
@@ -122,6 +143,14 @@ impl Project {
                 end: span.end - file.base,
             },
         )
+    }
+
+    pub(super) fn describe(&self, span: Span) -> String {
+        let (source, span) = self.locate(span);
+        let prefix = &source.text[..span.start];
+        let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+        let col = prefix.rsplit('\n').next().unwrap().chars().count() + 1;
+        format!("{}:{line}:{col}", source.path.display())
     }
 
     fn location(&self, span: Span) -> Value {

@@ -163,16 +163,15 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     lower_inner(module, None, None)
 }
 
-// Only the repair verifier may tolerate and collect redundant markers.
-pub(crate) fn repair(module: &ast::Module, markers: &mut Vec<Span>) -> Result<ir::Module> {
-    lower_inner(module, Some(markers), None)
-}
-
 // Record resolved receivers before checking arguments and effects. Checking
 // other functions after the first broken call is for queries only. A partial
 // program never reaches either code generator.
-pub(crate) fn index(module: &ast::Module, sites: &mut Vec<MethodSite>) -> Result<ir::Module> {
-    lower_inner(module, None, Some(sites))
+pub(crate) fn index(
+    module: &ast::Module,
+    sites: &mut Vec<MethodSite>,
+    markers: Option<&mut Vec<Span>>,
+) -> Result<ir::Module> {
+    lower_inner(module, markers, Some(sites))
 }
 
 fn lower_inner(

@@ -192,7 +192,7 @@ fn perform(request: Request) -> Result<bool> {
     } else if matches!(
         action,
         Action::Check
-            | Action::Lint { .. }
+            | Action::Lint
             | Action::Doc { .. }
             | Action::Query { .. }
             | Action::Diff { .. }
@@ -207,7 +207,7 @@ fn perform(request: Request) -> Result<bool> {
             .ok_or_else(|| Problem::input(&input, "expected a package name"))
     };
     match action {
-        Action::New { library } => project::create(&input, library)?,
+        Action::Init { library } => project::init(&input, library)?,
         Action::Lock => {
             Project::open(&input, Lock::Update)?;
         }
@@ -251,12 +251,19 @@ fn perform(request: Request) -> Result<bool> {
                 panda_lang::execute(&program.compile()?, io::stdout().lock()).map_err(fail)?;
             }
         }
-        Action::Lint { deny } => {
-            let (ok, report) = Project::open(&input, policy)?.lint(deny)?;
+        Action::Lint | Action::Verify => {
+            let (ok, report) = if matches!(action, Action::Verify) {
+                project::verify(&input)
+            } else {
+                project::lint(&input, policy)?
+            };
             if json {
                 print_line(report.json)?;
-            } else if !report.text.is_empty() {
+            } else if ok && !report.text.is_empty() {
                 print_line(report.text)?;
+            } else if !ok {
+                writeln!(io::stderr().lock(), "{}", report.text)
+                    .map_err(|e| Problem::input(&input, e))?;
             }
             return Ok(ok);
         }
@@ -298,17 +305,15 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Edit { mode, preview } => {
             let edits = project::edit(&input, mode, preview)?;
-            let ok = !preview || edits.is_empty();
             if json {
                 print_line(
-                    json!({"version":1,"ok":ok,"preview":preview,"edits":edits,"diagnostics":[]}),
+                    json!({"version":1,"ok":true,"preview":preview,"edits":edits,"diagnostics":[]}),
                 )?;
             } else {
                 for edit in edits {
                     print_line(edit.file.display())?;
                 }
             }
-            return Ok(ok);
         }
         Action::Test => {
             let tests = Project::open(&input, policy)?.test()?;

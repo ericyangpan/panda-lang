@@ -122,9 +122,6 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
             base: 0,
         });
     }
-    if sources.is_empty() {
-        return Err(Problem::input(&dir, "no .panda source files"));
-    }
     sources.sort_by(|a, b| a.module.cmp(&b.module));
     Ok(sources)
 }
@@ -225,6 +222,9 @@ impl Project {
         }
         stack.pop();
         let sources = load_sources(path, &name)?;
+        if sources.is_empty() {
+            return Err(Problem::input(&path.join("src"), "no .panda source files"));
+        }
         self.packages.insert(
             name,
             Package {
@@ -278,12 +278,7 @@ impl Project {
                     .collect(),
             })
             .collect();
-        toml_edit::ser::to_string_pretty(&Resolution {
-            format: 1,
-            root: &self.name,
-            package,
-        })
-        .map_err(|e| Problem::input(&self.root.join("Panda.lock"), e))
+        encode_lock(&self.root, &self.name, package)
     }
 
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
@@ -296,7 +291,7 @@ impl Project {
                 if original.as_deref() != Some(text.as_str()) {
                     return Err(Problem::input(
                         &path,
-                        "missing or stale lockfile, run 'panda lock' to review a new resolution",
+                        "missing or stale lockfile, run 'panda pkg lock' to review a new resolution",
                     ));
                 }
             } else {
@@ -380,35 +375,101 @@ match square(12)
   Err(_) -> do print(-1)
 ";
 
-pub fn create(root: &Path, library: bool) -> Result<()> {
-    let name = root
-        .file_name()
+fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<String> {
+    toml_edit::ser::to_string_pretty(&Resolution {
+        format: 1,
+        root: name,
+        package,
+    })
+    .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
+}
+
+fn package_name(root: &Path) -> Result<String> {
+    root.file_name()
         .and_then(|n| n.to_str())
         .map(|s| s.replace('-', "_"))
         .filter(|n| identifier(n))
-        .ok_or_else(|| Problem::input(root, "expected a project directory name"))?;
+        .ok_or_else(|| Problem::input(root, "expected a project directory name"))
+}
+
+pub fn create(root: &Path, library: bool) -> Result<()> {
+    let name = package_name(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
-    let src = root.join("src");
-    fs::create_dir(&src).map_err(|e| Problem::input(&src, e))?;
-    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[dependencies]\n");
-    for (path, text) in [
-        ("Panda.toml", manifest.as_str()),
+    scaffold(root, &name, library)
+}
+
+/// Create a directory or adopt an existing source tree.
+pub fn init(root: &Path, library: bool) -> Result<()> {
+    if !root.try_exists().map_err(|e| Problem::input(root, e))? {
+        return create(root, library);
+    }
+    let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
+    if !dir.is_dir() {
+        return Err(Problem::input(root, "expected an existing directory"));
+    }
+    scaffold(root, &package_name(&dir)?, library)
+}
+
+fn scaffold(root: &Path, name: &str, library: bool) -> Result<()> {
+    for file in ["Panda.toml", "Panda.lock"] {
+        let path = root.join(file);
+        if files::read(&path)?.is_some() {
+            return Err(Problem::input(&path, "already exists"));
+        }
+    }
+    const VERSION: &str = "0.1.0";
+    let manifest =
+        format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n[dependencies]\n");
+    let lock = encode_lock(
+        root,
+        name,
+        vec![Resolved {
+            name,
+            version: VERSION.into(),
+            dependencies: vec![],
+            sha256: None,
+        }],
+    )?;
+    let mut files = vec![
+        (root.join("Panda.toml"), manifest.as_str()),
+        (root.join("Panda.lock"), lock.as_str()),
+    ];
+    for (file, text) in [
         (".gitignore", "/target/\n"),
         (
             ".gitattributes",
             "*.panda text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
         ),
-        ("src/math.panda", MATH),
-        ("src/main.panda", MAIN),
     ] {
-        if library && path == "src/main.panda" {
-            continue;
+        let path = root.join(file);
+        if files::read(&path)?.is_none() {
+            files.push((path, text));
         }
-        files::apply(&[Change {
-            path: &root.join(path),
+    }
+
+    let src = root.join("src");
+    let created = match fs::create_dir(&src) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+        Err(e) => return Err(Problem::input(&src, e)),
+    };
+    if created || load_sources(root, name)?.is_empty() {
+        files.push((src.join("math.panda"), MATH));
+        if !library {
+            files.push((src.join("main.panda"), MAIN));
+        }
+    }
+    let changes: Vec<_> = files
+        .iter()
+        .map(|(path, text)| Change {
+            path,
             original: None,
             text,
-        }])?;
+        })
+        .collect();
+    let result = files::apply(&changes);
+    if created && result.is_err() {
+        let _ = fs::remove_dir(src);
     }
-    Project::open(root, Lock::Update).map(|_| ())
+    result
 }

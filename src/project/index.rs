@@ -56,6 +56,11 @@ pub(super) struct Requirements {
     pub calls: Vec<Value>,
 }
 
+pub(super) struct Checked {
+    pub module: crate::ast::Module,
+    pub program: ir::Module,
+}
+
 pub(super) struct Index<'a> {
     pub project: &'a Project,
     pub symbols: BTreeMap<String, Symbol>,
@@ -212,6 +217,28 @@ impl Project {
     /// Partial indexes expose declaration and free-call references during
     /// migrations. They never enter the build, execution or edit paths.
     pub(super) fn index(&self, partial: bool, memory: bool) -> Result<Index<'_>> {
+        Ok(self.analyze(partial, memory, None)?.0)
+    }
+
+    // The lint rules and test runner consume the same successful resolution.
+    // Only repair planning may collect redundant markers before strict rechecking.
+    pub(super) fn checked_index(
+        &self,
+        markers: Option<&mut Vec<Span>>,
+    ) -> Result<(Index<'_>, Checked)> {
+        let (index, checked) = self.analyze(false, false, markers)?;
+        Ok((
+            index,
+            checked.expect("strict analysis returns a checked program"),
+        ))
+    }
+
+    fn analyze(
+        &self,
+        partial: bool,
+        memory: bool,
+        markers: Option<&mut Vec<Span>>,
+    ) -> Result<(Index<'_>, Option<Checked>)> {
         let mut refs = vec![];
         let mut problem = None;
         let linked = match self.resolve_names(Some(&mut refs), false) {
@@ -230,8 +257,8 @@ impl Project {
         let symbols = contracts(self, &linked, &mut refs).map_err(|e| self.problem(e))?;
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
-        let mut methods = vec![];
-        let checked = check::index(&linked.module, &mut methods)
+        let mut sites = vec![];
+        let checked = check::index(&linked.module, &mut sites, markers)
             .and_then(|p| self.validate(&linked, p, true));
         let ids: Vec<_> = linked
             .module
@@ -240,7 +267,7 @@ impl Project {
             .map(check::key)
             .chain([format!("{}.main.<script>", self.name)])
             .collect();
-        for site in methods {
+        for site in sites {
             refs.push(Reference {
                 from: ids[site.caller].clone(),
                 to: ids[site.target].clone(),
@@ -248,7 +275,7 @@ impl Project {
                 span: site.span,
             });
         }
-        match checked {
+        let checked = match checked {
             Ok(mut program) => {
                 let console = crate::effects::console();
                 let managed = |ty: ir::Type| match ty {
@@ -298,12 +325,17 @@ impl Project {
                         }));
                     }
                 }
+                Some(Checked {
+                    module: linked.module,
+                    program,
+                })
             }
-            Err(e) if partial => {
+            Err(e) => {
+                // Finish the reference index so strict reports can include caller impact.
                 problem.get_or_insert_with(|| self.problem(e));
+                None
             }
-            Err(e) => return Err(self.problem(e)),
-        }
+        };
         refs.sort_by_key(|r| (r.span.start, r.span.end, r.kind));
         refs.dedup_by(|a, b| {
             a.span == b.span && a.kind == b.kind && a.from == b.from && a.to == b.to
@@ -327,7 +359,10 @@ impl Project {
             requirements,
         };
         index.annotate();
-        Ok(index)
+        if !partial && let Some(error) = index.problem.take() {
+            return Err(error);
+        }
+        Ok((index, checked))
     }
 }
 

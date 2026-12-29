@@ -25,6 +25,7 @@ Build with stable Rust and Cargo (Rust 1.88 or newer). Run the following command
 cargo build --locked --release
 export PATH="$PWD/target/release:$PATH"
 panda check examples/0.1/square.panda
+panda lint examples/0.1/square.panda
 panda check --json examples/design/transfer.panda
 panda run examples/0.1/square.panda
 panda run examples/0.2/readings.panda
@@ -40,13 +41,17 @@ Try the [report project](examples/0.4/report/src/main.panda) from this repositor
 
 ```sh
 panda build examples/0.4/report --locked
-panda test examples/0.4/report --locked
+panda verify examples/0.4/report
 panda run examples/0.4/report --locked
-panda impact Output --project examples/0.4/report
+panda inspect Output --impact --project examples/0.4/report
 panda inspect normalize --memory --project examples/0.4/report
 ```
 
-To create a project, run `panda new demo` in a directory with no `demo` child. From inside the new package, `panda run --locked` prints `144`. `panda fmt --check` previews formatting changes, `panda lint` reports unused permissions, and `panda doc` prints the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
+Run `panda init demo` to create or initialize a directory. Omit the path for the current directory. Add `--lib` for a library. In a fresh application, `panda run --locked` prints `144`. Use `panda doc` to read the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
+
+Run [`panda verify`](docs/tooling/verification.md) to check, lint and test a locked project. Use `panda check` for language errors and `panda lint` for layout, naming, unused imports and unnecessary permissions.
+
+Run `panda fmt` for layout alone or `panda fix` for all verified repairs. Preview either command with `--dry-run`.
 
 ## Native builds and verification
 
@@ -95,4 +100,4 @@ The [roadmap](docs/roadmap.md) lists compiler capabilities and open language des
 - [Type identity](docs/language/type-identity.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
 - [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)
 - [Wasm target](docs/compiler/wasm-mvp.md) · [Function contracts](docs/compiler/contracts.md) · [Ownership and native builds](docs/compiler/ownership.md) · [Memory measurements](docs/compiler/memory-report.md)
-- [Projects, imports and builds](docs/compiler/projects.md) · [Tooling and agent interface](docs/tooling/agent-interface.md)
+- [CLI reference](docs/tooling/cli.md) · [Projects, imports and builds](docs/compiler/projects.md) · [Tooling and agent interface](docs/tooling/agent-interface.md)

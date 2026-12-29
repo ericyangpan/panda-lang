@@ -22,8 +22,12 @@ fn snapshot(temp: &Temp, app: &Path) {
     panda(&old, &["check", "--locked"], 0);
 }
 
-fn change(app: &Path, mode: &str) -> Value {
-    json_output(app, &["diff", mode, "--against", "../old", "--json"], 0)
+fn change(app: &Path, effects_only: bool) -> Value {
+    let mut args = vec!["diff", "../old", "--json"];
+    if effects_only {
+        args.push("--effects");
+    }
+    json_output(app, &args, 0)
 }
 
 #[test]
@@ -40,16 +44,16 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     .unwrap();
     snapshot(&temp, &app);
     let id = "demo.permissions.Log";
-    let refs = json_output(&app, &["refs", id, "--json"], 0);
+    let refs = json_output(&app, &["inspect", "--refs", id, "--json"], 0);
     assert_eq!(field(&refs["references"], "kind"), ["import", "effect"]);
-    assert_eq!(change(&app, "--contracts")["changes"], json!([]));
+    assert_eq!(change(&app, false)["changes"], json!([]));
     // Set membership, not spelling or source positions, determines equality.
     fs::write(&aliases, "\n\npub effects Log = Console, Console").unwrap();
-    assert_eq!(change(&app, "--effects")["changes"], json!([]));
+    assert_eq!(change(&app, true)["changes"], json!([]));
     fs::write(&aliases, "pub effects Log = Network, Console").unwrap();
     let err = json_output(&app, &["check", "--json"], 1);
     assert_eq!(err["diagnostics"][0]["missingEffects"], json!(["Network"]));
-    let impact = json_output(&app, &["impact", "Log", "--json"], 0);
+    let impact = json_output(&app, &["inspect", "--impact", "Log", "--json"], 0);
     assert_eq!(impact["checked"], false);
     assert_eq!(impact["diagnostics"], err["diagnostics"]);
     assert_eq!(
@@ -62,7 +66,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
         ]
     );
     assert_eq!(impact["affected"][3]["depth"], 4);
-    let diff = change(&app, "--effects");
+    let diff = change(&app, true);
     assert_eq!(diff["checked"], false);
     assert_eq!(field(&diff["changes"], "name"), [id, "demo.report.show"]);
     assert_eq!(diff["changes"][1]["addedEffects"], json!(["Network"]));
@@ -83,7 +87,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
         show["symbol"]["contract"]["effects"],
         json!(["Console", "Network"])
     );
-    panda(&app, &["fix", "--safe"], 1);
+    panda(&app, &["fix"], 1);
     assert_eq!(
         fs::read_to_string(aliases).unwrap(),
         "pub effects Log = Network, Console"
@@ -108,7 +112,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
         ("fn helper() -> Int\n  0", "removed"),
     ] {
         fs::write(&math, decl).unwrap();
-        let diff = change(&app, "--contracts");
+        let diff = change(&app, false);
         assert_eq!(diff["checked"], false, "{diff}");
         assert_eq!(diff["changes"][0]["kind"], kind);
         assert_eq!(diff["changes"][0]["before"]["fails"], json!(["Overflow"]));
@@ -120,18 +124,18 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
                 "demo.math.test_square"
             ])
         );
-        assert_eq!(change(&app, "--effects")["changes"], json!([]));
+        assert_eq!(change(&app, true)["changes"], json!([]));
         if decl.contains("mut n") {
             assert_eq!(
                 diff["changes"][0]["after"]["parameters"][0]["access"],
                 "mut"
             );
-            let direct = json_output(&app, &["callers", "math.square", "--json"], 0);
+            let direct = json_output(&app, &["inspect", "--callers", "math.square", "--json"], 0);
             assert_eq!(field(&direct["references"], "from"), ["demo.main.<script>"]);
         }
     }
     fs::write(&math, original.replace("n * n", "n + n")).unwrap();
-    let diff = change(&app, "--contracts");
+    let diff = change(&app, false);
     assert_eq!(diff["checked"], true);
     assert_eq!(diff["changes"], json!([]));
 }
@@ -157,12 +161,16 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
             .unwrap()
             .contains("ambiguous")
     );
-    let refs = json_output(app, &["refs", "left.walk", "--json"], 0);
+    let refs = json_output(app, &["inspect", "--refs", "left.walk", "--json"], 0);
     assert_eq!(
         field(&refs["references"], "kind"),
         ["call", "import", "call", "call"]
     );
-    let calls = json_output(app, &["callers", "demo.left.walk", "--json"], 0);
+    let calls = json_output(
+        app,
+        &["inspect", "--callers", "demo.left.walk", "--json"],
+        0,
+    );
     assert_eq!(
         field(&calls["references"], "from"),
         [
@@ -171,12 +179,12 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
             "demo.main.<script>"
         ]
     );
-    let impact = json_output(app, &["impact", "left.walk", "--json"], 0);
+    let impact = json_output(app, &["inspect", "--impact", "left.walk", "--json"], 0);
     assert_eq!(
         field(&impact["affected"], "from"),
         ["demo.left.again", "demo.main.<script>"]
     );
-    let other = json_output(app, &["callers", "right.walk", "--json"], 0);
+    let other = json_output(app, &["inspect", "--callers", "right.walk", "--json"], 0);
     assert_eq!(other["references"], json!([]));
     let external = json_output(
         app.parent().unwrap(),
@@ -211,11 +219,11 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
     panda(app, &["doc", "-o", "src/main.panda"], 1);
     let json = json_output(app, &["doc", "--json"], 0);
     assert_eq!(json["symbols"].as_array().unwrap().len(), 5);
-    let method = json_output(app, &["callers", "Item.number", "--json"], 0);
+    let method = json_output(app, &["inspect", "--callers", "Item.number", "--json"], 0);
     assert_eq!(field(&method["references"], "from"), ["demo.main.<script>"]);
-    let calls = json_output(app, &["callers", "Item", "--json"], 0);
+    let calls = json_output(app, &["inspect", "--callers", "Item", "--json"], 0);
     assert_eq!(field(&calls["references"], "kind"), ["constructor"]);
-    let refs = json_output(app, &["refs", "Item", "--json"], 0);
+    let refs = json_output(app, &["inspect", "--refs", "Item", "--json"], 0);
     assert!(field(&refs["references"], "kind").contains(&"type"));
 }
 
@@ -275,14 +283,14 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     fs::write(app.join("src/main.panda"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(2).value()\ndo print(Item(1).value())").unwrap();
     snapshot(&temp, &app);
     fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
-    let calls = json_output(&app, &["callers", "Item.value", "--json"], 0);
+    let calls = json_output(&app, &["inspect", "--callers", "Item.value", "--json"], 0);
     assert_eq!(calls["checked"], false);
     assert_eq!(calls["diagnostics"][0]["code"], "E0302");
     assert_eq!(
         field(&calls["references"], "from"),
         ["demo.main.first", "demo.main.second", "demo.main.<script>"]
     );
-    let diff = change(&app, "--contracts");
+    let diff = change(&app, false);
     assert_eq!(
         diff["changes"][0]["afterSites"].as_array().unwrap().len(),
         3
@@ -303,7 +311,7 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     .unwrap();
     snapshot(&temp, &app);
     fs::write(&log, "# no exports").unwrap();
-    let diff = change(&app, "--effects");
+    let diff = change(&app, true);
     assert_eq!(diff["checked"], false);
     assert_eq!(diff["changes"][0]["name"], "demo.log.Log");
     assert_eq!(diff["changes"][0]["kind"], "removed");
@@ -321,8 +329,9 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
 
 #[test]
 fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contracts() {
-    let api = "pub effects Wide = Console, Network\npub fn log()\n  uses Wide\n  do print(9)";
-    let caller = "use api.log\nuse api.Wide\nuse math.square\nfn relay()\n  uses Wide\n  do log()";
+    let api = "pub effects Wide = Console, Network\npub fn log()\n  uses Wide\n  do print(9)\n";
+    let caller =
+        "use api.log\nuse api.Wide\nuse math.square\nfn relay()\n  uses Wide\n  do log()\n";
     let (_temp, p) = program(&[("api", api), ("main", caller)]);
     let app = p.directory();
     let inspect = json_output(app, &["inspect", "log", "--json"], 0);
@@ -341,32 +350,40 @@ fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contrac
         relay["bodyRequirements"]["calls"][0]["name"],
         "demo.api.log"
     );
-    let report = json_output(app, &["lint", "--locked", "--json"], 0);
-    assert_eq!(field(&report["diagnostics"], "code"), ["W0501", "W0201"]);
+    let report = json_output(app, &["lint", "--locked", "--json"], 1);
+    assert_eq!(field(&report["diagnostics"], "code"), ["E0904", "E0903"]);
     assert_eq!(
         report["diagnostics"][0]["unusedEffects"],
         json!(["Network"])
     );
-    let denied = json_output(app, &["lint", "--deny-warnings", "--json"], 1);
-    assert_eq!(denied["ok"], false);
-    assert_eq!(denied["diagnostics"], report["diagnostics"]);
-    panda(app, &["fix", "--safe"], 0);
+    assert_eq!(report["ok"], false);
+    assert_eq!(
+        field(&report["diagnostics"], "severity"),
+        ["error", "error"]
+    );
+    panda(app, &["check", "--locked"], 0);
+    panda(app, &["fix"], 0);
     assert_eq!(fs::read_to_string(app.join("src/api.panda")).unwrap(), api);
     assert_eq!(
         fs::read_to_string(app.join("src/main.panda")).unwrap(),
-        caller
+        caller.replace("use math.square\n", "")
     );
     fs::write(
         app.join("src/main.panda"),
         caller.replace("uses Wide", "uses Console"),
     )
     .unwrap();
-    let error = json_output(app, &["lint", "--json"], 1);
+    let error = json_output(app, &["check", "--json"], 1);
     assert_eq!(error["diagnostics"][0]["code"], "E0501");
+    let lint = json_output(app, &["lint", "--json"], 1);
+    assert_eq!(lint["status"], "blocked");
+    assert_eq!(lint["prerequisite"], "check");
+    assert_eq!(lint["ok"], false);
+    assert_eq!(lint["diagnostics"], json!([]));
 }
 
 #[test]
-fn lint_respects_implicit_variant_uses_and_limits_warnings_to_the_root() {
+fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let dep = temp.package("lib", true);
@@ -378,11 +395,11 @@ fn lint_respects_implicit_variant_uses_and_limits_warnings_to_the_root() {
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
     fs::write(
         app.join("src/main.panda"),
-        "use lib.data.State\nmatch Ready\n  Ready -> do print(1)\n  Waiting -> ()",
+        "use lib.data.State\nmatch Ready\n  Ready -> do print(1)\n  Waiting -> ()\n",
     )
     .unwrap();
-    panda(&dep, &["lint", "--deny-warnings"], 1);
-    panda(&app, &["lint", "--deny-warnings", "--locked"], 0);
+    panda(&dep, &["lint"], 1);
+    panda(&app, &["lint", "--locked"], 0);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
 }
 
@@ -398,6 +415,8 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
         let issue = &json_output(app, &["check", "--json"], 1)["diagnostics"][0];
         assert_eq!(issue["code"], "E0401");
         assert_eq!(issue["requiredAccess"], "mut");
+        let verification = json_output(app, &["verify", "--json"], 1);
+        assert_eq!(&verification["diagnostics"][0], issue);
         assert_eq!(issue["enclosingFunction"]["name"], "demo.main.work");
         assert_eq!(
             field(&issue["reviewImpact"], "from"),
@@ -418,7 +437,7 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
         let start = insert["startByte"].as_u64().unwrap() as usize;
         assert!(main[start..].starts_with(arg));
         let file = app.join("src/main.panda");
-        panda(app, &["fix", "--safe"], 1);
+        panda(app, &["fix"], 1);
         assert_eq!(fs::read_to_string(&file).unwrap(), main);
         let mut updated = main;
         updated.insert_str(start, insert["text"].as_str().unwrap());
@@ -455,5 +474,168 @@ fn diagnostics_keep_failure_types_and_propagation_decisions_explicit() {
     assert_eq!(
         field(&issue["reviewImpact"], "from"),
         ["demo.main.<script>"]
+    );
+}
+
+#[test]
+fn lint_checks_declarations_once_and_preserves_source_spans() {
+    let src = "# 🐼
+type bank_account
+  currentBalance: Int
+type state
+  not_ready
+effects output = Console
+extend bank_account
+  fn isEmpty?() -> Bool
+    @currentBalance == 0
+  fn reset!()
+    @currentBalance = 0
+fn readValue(rawValue: Int) -> Int
+  mut myValue = rawValue
+  myValue = rawValue
+  myValue
+for eachItem in [1]
+  match eachItem + 1
+    Ok(newValue) -> do print(readValue(newValue))
+    Err(myError) -> ()
+";
+    let temp = Temp::new();
+    let file = temp.0.join("single-file.panda");
+    fs::write(&file, src).unwrap();
+    let report = json_output(&temp.0, &["lint", "--json", "single-file.panda"], 1);
+    assert_eq!(report["ok"], false);
+    let errors = &report["diagnostics"];
+    assert_eq!(
+        field(errors, "name"),
+        [
+            "bank_account",
+            "currentBalance",
+            "state",
+            "not_ready",
+            "output",
+            "isEmpty?",
+            "readValue",
+            "rawValue",
+            "myValue",
+            "eachItem",
+            "newValue",
+            "myError",
+        ]
+    );
+    for error in errors.as_array().unwrap() {
+        let loc = &error["primary"];
+        let start = loc["startByte"].as_u64().unwrap() as usize;
+        let end = loc["endByte"].as_u64().unwrap() as usize;
+        assert_eq!(error["name"], &src[start..end]);
+        assert_eq!(error["severity"], "error");
+        match error["declaration"].as_str().unwrap() {
+            "type" | "variant" | "effect alias" => assert_eq!(error["code"], "E0902"),
+            _ => assert_eq!(error["code"], "E0901"),
+        }
+    }
+    let out = panda(&temp.0, &["lint", "single-file.panda"], 1);
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("single-file.panda:2:6: error[E0902]")
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), src);
+    panda(&temp.0, &["lint", "--locked", "single-file.panda"], 2);
+    // An invalid initializer must not hide declarations or turn updates into bindings.
+    fs::write(
+        &file,
+        src.replacen("myValue = rawValue", "myValue = not_here", 1),
+    )
+    .unwrap();
+    let blocked = json_output(&temp.0, &["lint", "--json", "single-file.panda"], 1);
+    assert_eq!(blocked["status"], "blocked");
+    assert_eq!(blocked["diagnostics"], *errors);
+}
+
+#[test]
+fn lint_accepts_uncased_names_and_method_suffixes_and_checks_standalone_effects() {
+    let temp = Temp::new();
+    let file = temp.0.join("script.panda");
+    let src = "type 温度
+  当前值: Int
+extend 温度
+  fn below_zero?() -> Bool
+    @当前值 < 0
+  fn reset!()
+    @当前值 = 0
+mut 读数 = 温度(2)
+读数.reset!()
+if 读数.below_zero?()
+  do print(-1)\n";
+    fs::write(&file, src).unwrap();
+    panda(&temp.0, &["lint", "script.panda"], 0);
+    fs::write(&file, "fn noop()\n  uses Console\n  ()\n").unwrap();
+    let report = json_output(&temp.0, &["lint", "script.panda", "--json"], 1);
+    assert_eq!(field(&report["diagnostics"], "code"), ["E0904"]);
+    fs::write(&file, "badName = unknown").unwrap();
+    let report = json_output(&temp.0, &["lint", "script.panda", "--json"], 1);
+    assert_eq!(report["status"], "blocked");
+    assert_eq!(field(&report["diagnostics"], "code"), ["E0901", "E0905"]);
+    assert_eq!(report["diagnostics"][0]["name"], "badName");
+    let check = json_output(&temp.0, &["check", "script.panda", "--json"], 1);
+    assert_eq!(field(&check["diagnostics"], "code"), ["E0201"]);
+}
+
+#[test]
+fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
+    let temp = Temp::new();
+    let app = temp.package("DemoApp", false);
+    let dep = temp.package("DepLib", true);
+    fs::write(dep.join("src/Other.panda"), "pub fn badName()\n  ()").unwrap();
+    edit_dependency(&app, "DepLib", Some(("../DepLib", "*"))).unwrap();
+    fs::write(
+        app.join("src/myTools.panda"),
+        "pub fn getValue() -> Int\n  1\n",
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        "use myTools.getValue\ndo print(getValue())\n",
+    )
+    .unwrap();
+    let report = json_output(&app, &["lint", "--json", "--locked"], 1);
+    let errors = &report["diagnostics"];
+    assert_eq!(field(errors, "name"), ["DemoApp", "myTools", "getValue"]);
+    assert_eq!(
+        field(errors, "declaration"),
+        ["package", "module", "function"]
+    );
+    assert!(
+        errors[0]["primary"]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("Panda.toml")
+    );
+    assert!(
+        errors[1]["primary"]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("myTools.panda")
+    );
+    panda(&app, &["check", "--locked"], 0);
+}
+
+#[test]
+fn lint_has_one_mode_and_is_silent_on_success() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let out = panda(&app, &["lint"], 0);
+    assert!(out.stdout.is_empty() && out.stderr.is_empty());
+    assert_eq!(
+        json_output(&app, &["lint", "--json"], 0),
+        json!({"version":1,"ok":true,"diagnostics":[]})
+    );
+    panda(&app, &["lint", "--deny-warnings"], 2);
+    let help = panda(&app, &["help"], 0);
+    assert!(
+        !String::from_utf8(help.stdout)
+            .unwrap()
+            .contains("--deny-warnings")
     );
 }

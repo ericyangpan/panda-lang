@@ -1,7 +1,7 @@
 //! Extra exports are confined to the in-memory test module. Each test
 //! receives fresh Wasm globals and memory. No invocation runs _start.
 use super::{Problem, Project, Result};
-use crate::{Code, ast, wasm};
+use crate::{Code, ast, ir, wasm};
 use serde::Serialize;
 use wasmi::{Engine, Error, Linker, Module, Store};
 
@@ -17,8 +17,16 @@ impl Project {
     pub fn test(&self) -> Result<Vec<Test>> {
         let linked = self.link().map_err(|e| self.problem(e))?;
         let checked = self.lower(&linked, true).map_err(|e| self.problem(e))?;
+        self.test_checked(&linked.module, &checked)
+    }
+
+    pub(super) fn test_checked(
+        &self,
+        module: &ast::Module,
+        checked: &ir::Module,
+    ) -> Result<Vec<Test>> {
         let mut tests = vec![];
-        for (i, f) in linked.module.functions.iter().enumerate() {
+        for (i, f) in module.functions.iter().enumerate() {
             if f.owner.is_some()
                 || self.locate(f.name.span).0.package != self.name
                 || !f.name.text.rsplit('.').next().unwrap().starts_with("test_")
@@ -37,7 +45,10 @@ impl Project {
             }
             tests.push((i, f.name.text.as_str()));
         }
-        let bytes = wasm::emit_with_tests(&checked, false, &tests);
+        if tests.is_empty() {
+            return Ok(vec![]);
+        }
+        let bytes = wasm::emit_with_tests(checked, false, &tests);
         let engine = Engine::default();
         let fail = |error: Error| Problem::input(&self.root, error);
         let module = Module::new(&engine, &bytes[..]).map_err(fail)?;

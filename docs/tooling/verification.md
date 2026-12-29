@@ -1,0 +1,98 @@
+# Project verification and permission reports
+
+## Command responsibilities
+
+The [CLI](cli.md#commands) shares analysis across commands. Each diagnostic identifies a rule. A separate safety check determines whether a tool may edit the source.
+
+| Command | Responsibility | Writes source |
+| --- | --- | --- |
+| `panda fmt` | Apply the [standard layout](../language/style.md#standard-layout). | Layout only |
+| `panda lint` | Check formatting, naming and engineering conventions. | No |
+| `panda check` | Check syntax, name resolution, types, mutation, ownership, effects, failures and control flow. | No |
+| `panda fix` | Apply all proven-safe repairs for lint and compiler diagnostics. | Verified edits only |
+| `panda test` | Execute the selected tests and report their results. | No |
+| `panda verify` | Combine `check`, `lint` and `test` for one locked project. | No |
+
+`lint` compares the source with the exact output of `fmt`. A difference is a lint error. The formatter is the sole definition of canonical layout. Each lint violation is an error. A lint violation alone leaves `check`, `build`, `run` and `test` available.
+
+| Example | Diagnostic owner | Action |
+| --- | --- | --- |
+| A valid block uses four spaces per level | `lint` | `fmt` changes the indentation to two spaces. |
+| A dedent misses every enclosing level | `check` | The author chooses the intended block. |
+| A binding is named `userName` | `lint` | A rename requires checking all references and possible collisions. |
+| A reference has no visible declaration | `check` | The author identifies the intended binding. |
+| An imported name has no uses | `lint` | `fix` may remove the import when resolution and behavior are preserved. |
+| A function declares an unnecessary capability | `lint` | Changing a public contract requires review. |
+| A caller lacks a required capability | `check` | The author decides whether to grant it or change the call. |
+| A pure call has a redundant `do` | `check` | `fix` can remove the marker after proving the call pure. |
+
+Additional lint candidates include unused locals and private declarations, unnecessary `mut` and redundant `fails` entries. These require evidence of non-use and a policy for intentional public contracts. See the [implemented lint rules](agent-interface.md#lint-errors).
+
+### When a program fails to check
+
+`check` reports language errors. `lint` reports conventions and uses the compiler's resolved names and contracts for semantic rules. When compilation fails, package and module naming checks still run. Each parseable root file also receives declaration naming and layout checks. The unused import and unnecessary capability rules remain blocked until the program checks successfully.
+
+For example, a project with `do   print(unknown)` in `src/main.panda` has both an unknown name and extra spaces.
+
+| Command | Findings | Outcome |
+| --- | --- | --- |
+| `panda check` | `E0201` for the unknown name | Failed |
+| `panda lint` | `E0905` for the spacing | Blocked by `check` |
+| `panda verify` | `E0201` and `E0905`, each once | Check failed, lint and tests blocked |
+
+All three commands exit with status 1 in this example. After `panda fmt`, lint remains [blocked](agent-interface.md#lint-errors) with an empty diagnostic list until the language error is resolved.
+
+## Safe edits
+
+`fmt` preserves tokens, significant line breaks, block structure and comment content. Formatting twice produces the same source. It never renames a binding, removes an import or rewrites an expression. An editor can safely request layout alone on save.
+
+`fix` handles safe repairs for both `lint` and `check`. Any layout edits use the same formatter. The repair pass rechecks edited sources and compares resolved references, contracts and generated Wasm before writing. It rejects changes to the original inputs during editing. For example, an enum import may be used through a variant even when the enum name never appears again.
+
+Leave decisions about permissions, ownership and recovery to the author. Never introduce `mut`, `take`, `do`, `uses`, `fails` or `try` to silence an error, invent a fallback or match arm, discard a failure or weaken a resource guarantee. Neither a repair nor a completion may introduce unsupported field shorthand as a second construction syntax.
+
+Both editing commands operate on the selected file or root package. They leave dependencies, manifests and lockfiles unchanged. All four commands `fmt`, `fix`, `lint` and `check` support `--json`. The output format never changes whether an edit is applied.
+
+Use `panda fmt --dry-run` or `panda fix --dry-run` to preview edits without writing. A successful preview exits with status 0 even when changes are pending. With `--json`, the preview includes the [source hashes and replacement ranges](agent-interface.md#formatting-and-safe-repairs).
+
+## Aggregate verification
+
+`panda verify` is the single project verification command for developers, agents and CI. It requires an exact `Panda.lock` and runs three stages against the same inputs.
+
+| Stage | Scope |
+| --- | --- |
+| `check` | Validate the program and its dependency contracts. |
+| `lint` | Check root-package conventions, including layout. |
+| `test` | Run the root package's [test suite](../compiler/projects.md#tests-and-documentation). |
+
+All stages share one resolution and checked program. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged.
+
+`panda verify --json` writes a version 1 report to standard output. It contains the overall `ok` flag, `stages.check`, `stages.lint` and `stages.test` objects, a single list of [diagnostics](agent-interface.md#structured-diagnostics) and a `tests` array with individual results. Each stage has a `status`. A blocked stage names its `prerequisite`. A skipped stage includes a `reason`.
+
+| Stage status | Meaning |
+| --- | --- |
+| `passed` | The stage ran successfully. |
+| `failed` | The stage ran and found a violation or execution error. |
+| `blocked` | A failed prerequisite prevented completion. Independent findings are retained. |
+| `skipped` | The stage does not apply. Give the reason. |
+
+A formatting difference fails `lint` and leaves compilation and tests runnable. A compiler error blocks semantic lint and test execution. The report includes the compiler diagnostic once and retains [independent lint findings](#when-a-program-fails-to-check). A missing or stale lock fails `check` and blocks the other stages. A checked package with no tests skips the test stage. Any failed or blocked stage sets `ok` to false and produces exit status 1.
+
+Run `panda verify examples/0.4/report` from the repository root to check the [report package](../../examples/0.4/report/Panda.toml).
+
+## Effect requirements and authority · Accepted design
+
+**Programs declare requirements. Compilers verify contracts. Environments grant authority.**
+
+The application entry's explicit `uses` contract bounds its external effects. Check each caller against the declared requirements of its callees. Resolve transparent aliases and preserve the path to each requirement. A declaration permits a call in the static checker. Only the host can grant access to a resource such as a file or endpoint.
+
+- `Panda.toml` carries no duplicate permission list. Derive human reports, JSON and any artifact metadata from the same checked contracts.
+- An associated effect has an explicit interface ceiling. Check each implementation against that ceiling. Generic callers may propagate the associated requirement. The entry must set its own ceiling independently of the selected implementation, including through aliases.
+- A dependency that exceeds a caller's ceiling fails verification. Report the missing capability and the path that introduced it. Never update the ceiling automatically.
+
+The explicit entry and associated effects are language design targets. [Panda 0.4](../language/effects.md) uses an implicit script entry with Console access. Its static checks do not enforce a runtime sandbox.
+
+## Inspecting effects
+
+In the report project, run `panda inspect report.display.show --locked --json`. The 0.4 response includes the declared bound in `symbol.contract.effects`, the checked body's requirements in `bodyRequirements.effects` and the relevant calls in `bodyRequirements.calls`. Both sets contain `Console` in this example. Use [`panda diff <baseline> --effects`](agent-interface.md#contract-differences) to compare expanded public effects against a baseline.
+
+**Draft report contract.** An entry-level report should identify the entry, its declared ceiling, statically required effects and any gaps. Include a path from each requirement to the responsible call and implementation when known. Retain abstract capability names alongside resolved host requirements. Mark incomplete analysis as unknown. An empty set means the checker established that no effects are required. Keep runtime grants separate from compiler output.

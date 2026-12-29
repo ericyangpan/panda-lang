@@ -30,6 +30,11 @@ impl Code {
     pub const ESCAPE: Self = Self("E0803", "invalid_escape");
     pub const ATOMICITY: Self = Self("E0804", "write_before_failure");
     pub const TAKE: Self = Self("E0805", "invalid_transfer");
+    pub const NON_SNAKE_CASE: Self = Self("E0901", "non_snake_case");
+    pub const NON_UPPER_CAMEL_CASE: Self = Self("E0902", "non_upper_camel_case");
+    pub const UNUSED_IMPORT: Self = Self("E0903", "unused_import");
+    pub const UNUSED_EFFECT: Self = Self("E0904", "unused_effect");
+    pub const LAYOUT: Self = Self("E0905", "non_canonical_layout");
     pub const BACKEND: Self = Self("E0701", "invalid_module");
 }
 

@@ -1,0 +1,77 @@
+# Panda command line
+
+Use `panda help` to list commands or `panda <command> --help` for usage. See the [project guide](../compiler/projects.md) and the [agent interface](agent-interface.md) for examples and structured output.
+
+## Commands
+
+Each command has one responsibility. Options select a view, an output format or an execution constraint. Commands that need the same rule share its implementation.
+
+| Group | Command | Responsibility |
+| --- | --- | --- |
+| Development | `init` | Initialize a package in a new or existing directory. |
+| Development | `build` | Produce a build artifact for the selected target. |
+| Development | `run` | Execute the program. |
+| Quality | `fmt` | Apply canonical source layout. |
+| Quality | `lint` | Check conventions, including canonical layout. |
+| Quality | `check` | Check language rules and contracts. |
+| Quality | `fix` | Apply proven-safe repairs for lint and compiler diagnostics. |
+| Quality | `test` | Run tests and report results. |
+| Quality | `verify` | Run the locked project checks and tests together. |
+| Project | `pkg` | Manage dependencies and the lockfile. |
+| Project | `doc` | Generate public API documentation for a package. |
+| Analysis | `inspect` | Examine one symbol in a project. |
+| Analysis | `diff` | Compare public contracts across two versions of a project. |
+
+The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
+
+## Initialization and packages
+
+`panda init [directory] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.
+
+| Task | Command |
+| --- | --- |
+| Initialize a new or existing directory | `panda init demo` |
+| Add a local dependency | `panda pkg add numbers --path ../numbers` |
+| Remove a dependency | `panda pkg remove numbers` |
+| Refresh the lockfile | `panda pkg lock` |
+
+Scripts that require a fresh directory must check that precondition before using `init`. The three dependency operations live under `pkg`. Adding or removing a dependency updates the manifest and lock together. Refreshing the lock alone preserves the manifest.
+
+## Checks and edits
+
+The [verification specification](verification.md#command-responsibilities) defines rule ownership, [edit safety](verification.md#safe-edits) and [stage outcomes](verification.md#aggregate-verification). The formatter defines layout once. Lint compares against it without writing. Use `check` for language errors and `lint` for convention violations. If a language error [blocks semantic lint rules](verification.md#when-a-program-fails-to-check), lint reports the available naming and layout findings and exits with status 1. Only `fix` can apply a repair that changes code tokens.
+
+`panda verify` runs `check`, `lint` and `test` against the same locked inputs. It never formats or repairs the project. Developers, agents and CI use the same command.
+
+## Symbol and project analysis
+
+`panda inspect <symbol>` shows the declaration and its contract. A view selects the question to answer about that symbol. The [query definitions](agent-interface.md#semantic-queries) specify reference kinds, symbol resolution and impact paths.
+
+| Question | Command |
+| --- | --- |
+| Where is the symbol referenced? | `panda inspect transfer --refs` |
+| Which sites call or construct it directly? | `panda inspect transfer --callers` |
+| Which callers and declarations are affected transitively? | `panda inspect transfer --impact` |
+| Which storage operations appear in its body? | `panda inspect transfer --memory` |
+| Which public contracts changed? | `panda diff ../old` |
+| Which public effect requirements changed? | `panda diff ../old --effects` |
+
+Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <directory>` to select the current project.
+
+`--callers` filters the reference set to direct calls and constructors. `--impact` follows references transitively. `inspect --memory` reports static storage operations. Use `run --profile memory` for measured execution data.
+
+`panda diff <baseline>` takes the baseline as its positional argument and compares all public contracts by default. `--effects` filters that comparison to changes in expanded effects.
+
+## Shared options
+
+An option has the same meaning on every command that accepts it. Support depends on the operation.
+
+| Option | Meaning |
+| --- | --- |
+| `--json` | Return structured output. Preserve the operation and its success criteria. |
+| `--dry-run` | Preview the edits that `fmt` or `fix` would apply without writing. |
+| `--locked` | Require an exact lockfile and leave it unchanged. |
+| `--target` | Select the compilation target. |
+| `--profile` | Collect runtime measurements. |
+| `-o` | Select an output path. |
+| `--help` | Show usage for the selected command. |
