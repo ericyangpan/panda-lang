@@ -31,7 +31,7 @@ Adding `Cancelled` exposes a missing branch.
 
 **Accepted target.** A variant with one payload can suppress its external label with `_` before the internal name, as in `Some(_ value: T)`. Construct it with `Some(user)` and match it with `Some(value)`. Multiple payloads require explicit labels in declaration order. See [Option and Result](errors.md#results-as-values--implemented-subset).
 
-For a closed enum, name every outer variant. Reject a top-level `_` fallback even when all remaining variants would share a branch. A payload wildcard such as `Err(_)` ignores the payload of a named variant. The [0.4 subset](../compiler/contracts.md#handling-results) still permits a final wildcard for ordinary enums.
+For a closed enum, name every outer variant. Reject a top-level `_` fallback even when all remaining variants would share a branch. A payload wildcard such as `Err(_)` ignores the payload of a named variant. When [migrating older code](core-scope.md#migration-from-04), replace the final catch-all arm of an ordinary enum with explicit cases.
 
 ```panda
 let label = match outcome
@@ -50,7 +50,7 @@ For `Result[Option[User], DatabaseError]`, omitting the second arm leaves `Ok(No
 | `for` | Same | Iteration completes, including an empty input |
 | `while` | Same | The condition is false, including the first check |
 
-Ordinary `for` and `while` produce `Unit`. To produce a value through `break` they also need `else` to cover natural completion. `break` skips `else`. `continue` starts the next iteration. `return` and propagated failure exit the function.
+Ordinary `for` and `while` produce `Unit`. To produce a value through `break` they also need `else` to cover natural completion. `break` skips `else`. `continue` starts the next iteration. An escaping failure exits the function. A normal result comes from the final expression.
 
 ```panda
 fn first_positive(values: Array[Int], fallback: Int) -> Int

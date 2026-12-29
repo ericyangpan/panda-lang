@@ -101,3 +101,76 @@ fn program_and_import_examples_use_the_documented_standard_library() {
         assert_eq!(check(&invalid).unwrap_err().code, panda_lang::Code::IMPORT);
     }
 }
+
+#[test]
+fn supported_contracts_link_to_real_test_filters() {
+    use std::{collections::HashMap, fs, path::Path};
+
+    let guide = include_str!("../docs/release-1.0.md");
+    let index = guide
+        .split_once("## Conformance index\n")
+        .unwrap()
+        .1
+        .split_once("\n## Compatibility\n")
+        .unwrap()
+        .0;
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let mut sources = HashMap::new();
+    let mut covered = 0;
+    for row in index.lines().filter(|line| {
+        line.starts_with("| ") && !line.starts_with("| Area ") && !line.starts_with("| ---")
+    }) {
+        // Each contract's last column contains source links whose labels
+        // can be pasted into cargo test as filters.
+        let links = row
+            .strip_suffix(" |")
+            .unwrap()
+            .rsplit_once(" | ")
+            .unwrap()
+            .1;
+        for link in links.split(", ") {
+            let (filter, file) = link
+                .strip_prefix("[`")
+                .unwrap_or_else(|| panic!("no test for {row}"))
+                .strip_suffix(')')
+                .unwrap()
+                .split_once("`](")
+                .unwrap();
+            assert!(!filter.is_empty() && file.ends_with(".rs"));
+            let text = sources
+                .entry(file)
+                .or_insert_with(|| fs::read_to_string(docs.join(file)).unwrap());
+            assert!(
+                text.split("#[test]").skip(1).any(|item| {
+                    item.lines()
+                        .find_map(|line| line.trim_start().strip_prefix("fn "))
+                        .and_then(|s| s.split_once('('))
+                        .is_some_and(|(name, _)| name.contains(filter))
+                }),
+                "{file} has no test matching {filter}"
+            );
+        }
+        covered += 1;
+    }
+    assert!(covered > 0);
+}
+
+#[test]
+fn failure_examples_preserve_each_layer_and_handle_input_locally() {
+    let mut programs = snippets(include_str!("../docs/language/errors.md"), "panda");
+    let age = programs.next().unwrap();
+    check(age).unwrap();
+    let unsupported = age
+        .replace("  BelowMinimum", "  BelowMinimum(_ n: Int)")
+        .replace("fail BelowMinimum", "fail BelowMinimum(age)");
+    let issue = check(&unsupported).unwrap_err();
+    assert!(issue.message.contains("error enum"), "{issue:?}");
+    let local = compile(programs.next().unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    panda_lang::execute_with_input(&local, &[0xff][..], &mut bytes).unwrap();
+    assert_eq!(bytes, b"Invalid input\n");
+    bytes.clear();
+    execute(&compile(programs.next().unwrap()).unwrap(), &mut bytes).unwrap();
+    assert_eq!(bytes, b"Unavailable\nOverflow\n42\n");
+    assert!(programs.next().is_none());
+}

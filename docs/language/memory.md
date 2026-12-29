@@ -6,9 +6,9 @@ Ordinary values are logically independent. As long as an original value is obser
 
 Application code should work without explicit lifetimes or a mandatory tracing collector. Code with strict allocation, copy or layout constraints needs verifiable controls. `mut` and receiver `!` authorize changes to logical values. They make no promise about unique storage, address stability or zero allocation.
 
-## Current implementation · 0.4
+## Supported storage
 
-[Ownership and native code](../compiler/ownership.md) specifies explicit `take`, read-only `View[Int]`, exclusive `Buffer[Int]`, mutable arrays, last-use transfers and the checks on failure after in-place writes. [Storage measurements](../compiler/memory-report.md) cover equal workloads with different numbers of retained values. The [agent interface](../tooling/agent-interface.md) reports storage operations and measures allocations and copies by source location. The remaining designs below include future capabilities.
+The [collections and text guide](types.md#collections-and-text) lists the supported specializations, including maps, UTF-8 views and byte buffers. [Ownership and native code](../compiler/ownership.md) specifies explicit `take`, read-only `View[Int]`, exclusive `Buffer[Int]`, mutable arrays, last-use transfers and the checks on failure after in-place writes. [Storage measurements](../compiler/memory-report.md) cover equal workloads with different numbers of retained values. The [agent interface](../tooling/agent-interface.md) reports storage operations and measures allocations and copies by source location. The remaining designs below include future capabilities.
 
 For a single-element write, both backends check the index before detaching shared storage. The [Wasm allocator](../../src/wasm/storage.rs) traps on a failed linear-memory growth request before writing the new block. The [native runtime](../../src/native/runtime.rs) uses host allocation and reference-counted arrays. Neither backend returns an allocation error from `set!`. The Wasm trap alone does not identify a unique cause.
 
@@ -22,7 +22,7 @@ Implicit storage choices must preserve the declared failure set. Keeping a snaps
 | A logical request exceeds a declared size limit | Reject known invalid sizes at compile time or return an explicit size error for dynamic input |
 | A request exceeds an explicit, bounded pool | Return a capacity error and preserve the pool and protected inputs |
 | A fallible allocator explicitly declines a request | Return a small allocation error that needs no secondary allocation |
-| Implicit allocation cannot proceed, or the host stops execution | [Runtime fault](errors.md#runtime-faults--draft). No general cleanup or rollback guarantee |
+| Implicit allocation cannot proceed, or the host stops execution | [Runtime fault](errors.md#runtime-faults). No general cleanup or rollback guarantee |
 
 An API that promises recovery must secure all required storage before committing observable writes. A capacity check on a shared array is insufficient. The write can still need private storage. An exclusive buffer backed by preallocated storage can instead guarantee a fixed range of writes without allocation. A reservation must state its extent, lifetime and rules for sharing. A successful reservation cannot guarantee that the host will keep the process alive.
 

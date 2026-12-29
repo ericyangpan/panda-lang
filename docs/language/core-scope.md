@@ -2,7 +2,7 @@
 
 Panda is a statically typed, general-purpose language for people to read, agents to write and compilers to verify. A reader should be able to locate a call's inputs, mutation, failures and external effects without reading its implementation.
 
-**Accepted** means a language decision. **Draft** marks a proposed rule or spelling. **Open** identifies a choice that still needs a decision. The [versioned compiler guides](../compiler/projects.md) describe runnable subsets. The [roadmap](../roadmap.md) assigns acceptance tests to future releases. See the [1.0 design freeze](../freeze-1.0.md) for the implementation boundary. Examples may use target syntax before it ships. Statements shown without an enclosing function are function-body fragments.
+**Accepted** means a language decision. **Draft** marks a proposed rule or spelling. **Open** identifies a choice that still needs a decision. The [1.0 profile](../release-1.0.md) lists supported contracts and runnable tests. The [roadmap](../roadmap.md) defines the release gates. See the [1.0 design freeze](../freeze-1.0.md) for the implementation boundary. Examples may use target syntax before it ships. Statements shown without an enclosing function are function-body fragments.
 
 ## Where to find a rule
 

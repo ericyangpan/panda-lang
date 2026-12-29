@@ -75,7 +75,7 @@ fn test_rollback()
 - Distinguish a false assertion, an unchecked case and an unexpected runtime trap. Record the failed expression and source location. Evaluate operands once and preserve short-circuit behavior. Shrinking must reproduce the same failed check, including its location, rather than accepting an unrelated trap.
 - The runner can continue in a fresh instance. Discarding a failed instance does not imply a rollback guarantee for assertions or undo external effects.
 
-Production assertions and [termination semantics](../language/errors.md#runtime-faults--draft) remain open. Recoverable input errors continue to use [typed failures](../language/errors.md).
+Production assertions and [termination semantics](../language/errors.md#runtime-faults) remain open. Recoverable input errors continue to use [typed failures](../language/errors.md).
 
 ## Example · Floor division
 
