@@ -193,7 +193,16 @@ impl Project {
 
     pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
         let index = self.index(query != Query::Memory, query == Query::Memory)?;
-        let id = index.id(name)?;
+        if let Some((_, c)) = crate::lexer::ignorable(name) {
+            return Err(Problem::input(
+                &self.root,
+                format!(
+                    "default-ignorable character U+{:04X} in symbol name",
+                    c as u32
+                ),
+            ));
+        }
+        let id = index.id(&crate::nfc(name))?;
         let symbol = &index.symbols[id];
         let mut out = String::new();
         let mut data = json!({"view":query, "symbol":index.symbol(id)});

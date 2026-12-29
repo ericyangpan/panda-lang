@@ -6,6 +6,7 @@ rust-version = "1.88"
 description = "Panda compiler and project tools for WebAssembly and native targets"
 
 [dependencies]
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 icu_properties = "2.4"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

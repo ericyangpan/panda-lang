@@ -21,6 +21,10 @@ pub use diagnostic::{Code, Diagnostic, Span};
 pub use host::{MemoryTrace, execute, execute_profiled};
 pub use parser::parse;
 
+fn nfc(text: &str) -> std::borrow::Cow<'_, str> {
+    icu_normalizer::ComposingNormalizer::new_nfc().normalize(text)
+}
+
 /// Resolve all signatures, then check every body and the script without executing it.
 pub fn check(source: &str) -> Result<ir::Module, Diagnostic> {
     lower(source, true)

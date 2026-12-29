@@ -44,7 +44,9 @@ Indent **two spaces per level**. The parser accepts other consistent widths. Use
 
 ## Naming conventions
 
-Identifiers in source declarations are case-sensitive and support Unicode. A name starts with an underscore or a Unicode identifier start character. Digits can follow. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
+Identifiers are case-sensitive. Compare them in Unicode NFC, including imported symbols and names passed to `inspect`. For example, `café` and `cafe` followed by U+0301 refer to the same name. Declaring both in one scope is a duplicate. Formatting preserves the original spelling and diagnostic byte ranges refer to the original UTF-8 bytes.
+
+A name starts with `_` or a Unicode `XID_Start` character and continues with `XID_Continue` characters. Unicode `Default_Ignorable_Code_Point` characters, including join controls and variation selectors, are forbidden in identifiers. Comments may contain them. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
 
 | Kind | Convention | Examples |
 | --- | --- | --- |

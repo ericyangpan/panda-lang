@@ -50,6 +50,13 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
                     .span
                     .error("expected use module.name or use package.module.name"));
             }
+            let (symbol, modules) = path.split_last_mut().unwrap();
+            for part in modules {
+                if !part.text.is_ascii() {
+                    return Err(part.span.error("package and module names must be ASCII"));
+                }
+            }
+            symbol.text = crate::nfc(&symbol.text).into_owned();
             imports.push(path);
             continue;
         }
@@ -205,7 +212,7 @@ impl<'s> Parser<'s> {
         }
         self.pos += 1;
         Ok(Name {
-            text: word.into(),
+            text: crate::nfc(word).into_owned(),
             span,
         })
     }

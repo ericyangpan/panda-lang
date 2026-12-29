@@ -31,10 +31,12 @@ enum Case {
 
 impl Case {
     fn check(self, kind: &str, name: &str, span: Span) -> Option<Diagnostic> {
+        let normalized = crate::nfc(name);
+        let name_stem = normalized.as_ref();
         let stem = if matches!(kind, "function" | "method") {
-            name.strip_suffix(['!', '?']).unwrap_or(name)
+            name_stem.strip_suffix(['!', '?']).unwrap_or(name_stem)
         } else {
-            name
+            name_stem
         };
         let bare = stem.strip_prefix('_').unwrap_or(stem);
         let (code, expected, valid) = match self {

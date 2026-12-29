@@ -32,6 +32,13 @@ pub struct Token<'s> {
     pub span: Span,
 }
 
+pub(crate) fn ignorable(text: &str) -> Option<(usize, char)> {
+    let set =
+        icu_properties::CodePointSetData::new::<icu_properties::props::DefaultIgnorableCodePoint>();
+    text.char_indices()
+        .find(|&(_, c)| !c.is_ascii() && set.contains(c))
+}
+
 pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
     use Kind::*;
     let mut tokens = Vec::new();
@@ -45,6 +52,17 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
             .or_else(|| raw.strip_suffix('\n'))
             .unwrap_or(raw);
         let code = line.split('#').next().unwrap().trim_end_matches(' ');
+        if let Some((index, c)) = ignorable(code) {
+            let start = base + index;
+            return Err(Span {
+                start,
+                end: start + c.len_utf8(),
+            }
+            .error(format!(
+                "default-ignorable character U+{:04X} is not allowed in identifiers",
+                c as u32
+            )));
+        }
         if code.is_empty() {
             continue;
         }

@@ -168,3 +168,79 @@ fn source_aliases_cannot_hide_unicode_filenames() {
     std::os::unix::fs::symlink("温度.pnd", temp.0.join("sensor.pnd")).unwrap();
     panda(&temp.0, &["check", "sensor.pnd"], 1);
 }
+
+#[test]
+fn canonical_symbol_identity_keeps_the_original_utf8_ranges() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let math = app.join("src/math.pnd");
+    let main = app.join("src/main.pnd");
+    let declaration = "pub fn cafe\u{301}() -> Int\n  42\n";
+    fs::write(&math, declaration).unwrap();
+    fs::write(&main, "use math.café\n\ndo print(cafe\u{301}())\n").unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"42\n");
+    let refs = json_output(
+        &app,
+        &["inspect", "demo.math.cafe\u{301}", "--refs", "--json"],
+        0,
+    );
+    assert_eq!(refs["symbol"]["name"], "demo.math.café");
+    assert_eq!(refs["references"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        refs,
+        json_output(&app, &["inspect", "café", "--refs", "--json"], 0)
+    );
+    let old = temp.0.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::copy(app.join("Panda.toml"), old.join("Panda.toml")).unwrap();
+    fs::write(old.join("src/math.pnd"), "pub fn café() -> Int\n  42\n").unwrap();
+    fs::copy(&main, old.join("src/main.pnd")).unwrap();
+    let diff = json_output(&app, &["diff", "../old", "--json"], 0);
+    assert!(diff["changes"].as_array().unwrap().is_empty());
+    let doc = json_output(&app, &["doc", "--json"], 0);
+    assert_eq!(doc["symbols"][0]["name"], "demo.math.café");
+    fs::write(&math, declaration.replace("fn ", "fn   ")).unwrap();
+    panda(&app, &["fmt"], 0);
+    assert_eq!(fs::read_to_string(&math).unwrap(), declaration);
+    fs::write(&math, format!("{declaration}\nfn café() -> Int\n  1\n")).unwrap();
+    let check = json_output(&app, &["check", "--json"], 1);
+    let error = &check["diagnostics"][0];
+    assert_eq!(error["code"], "E0202");
+    assert_eq!(error["primary"]["startByte"], declaration.len() + 4);
+    fs::write(&math, declaration).unwrap();
+    fs::write(&main, "use K.café\n").unwrap();
+    let check = json_output(&app, &["check", "--json"], 1);
+    assert_eq!(check["diagnostics"][0]["code"], "E0100");
+}
+
+#[test]
+fn invisible_identifier_characters_fail_at_the_exact_scalar() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let file = app.join("src/main.pnd");
+    let prefix = "# 👩‍💻\nfn 气";
+    for c in [
+        '\u{200b}',
+        '\u{200c}',
+        '\u{200d}',
+        '\u{fe0f}',
+        '\u{034f}',
+        '\u{3164}',
+        '\u{e0100}',
+    ] {
+        fs::write(&file, format!("{prefix}{c}温() -> Int\n  1\n")).unwrap();
+        let check = json_output(&app, &["check", "--json"], 1);
+        let d = &check["diagnostics"][0];
+        assert_eq!(d["code"], "E0100");
+        assert_eq!(d["primary"]["startByte"], prefix.len());
+        assert_eq!(d["primary"]["endByte"], prefix.len() + c.len_utf8());
+        assert!(
+            d["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("U+{:04X}", c as u32))
+        );
+    }
+    fs::write(file, "# 👩‍💻\ndo print(42)\n").unwrap();
+    panda(&app, &["check"], 0);
+}
