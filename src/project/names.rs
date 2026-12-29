@@ -1,10 +1,10 @@
-//! Portable leaf names. Directory paths are interpreted by the host OS.
+//! Portable filename and package rules, independent of the filesystem.
 use super::{Problem, Result};
 use icu_properties::{
     CodePointSetData,
     props::{BidiControl, DefaultIgnorableCodePoint, VariationSelector},
 };
-use std::{fs, path::Path};
+use std::path::Path;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
@@ -18,76 +18,28 @@ pub(super) fn reserved_output(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    let name = crate::nfc(name);
-    name.as_bytes()
-        .last_chunk::<4>()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(b".pnd"))
+    let name = collision_key(name);
+    source_suffix(path)
         || PROJECT_FILES
             .iter()
             .any(|file| name.eq_ignore_ascii_case(file))
 }
 
-fn entries(dir: &Path) -> Result<impl Iterator<Item = Result<std::ffi::OsString>> + '_> {
-    let root = if dir.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        dir
-    };
-    let files = fs::read_dir(root).map_err(|e| Problem::input(root, e))?;
-    Ok(files.map(move |entry| {
-        entry
-            .map(|entry| entry.file_name())
-            .map_err(|e| Problem::input(root, e))
-    }))
+// Match canonical equivalents and Unicode case variants without rewriting
+// the path used for I/O, diagnostics or the project manifest.
+pub(super) fn collision_key(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    let normalized = crate::nfc(name);
+    let folded = icu_casemap::CaseMapper::new().fold_string(&normalized);
+    crate::nfc(&folded).into_owned()
 }
 
-// Host lookups may ignore case, normalize Unicode or expand short names.
-// Compare directory entries directly without following the final symlink.
-pub(super) fn exact_entry(path: &Path) -> Result<()> {
-    let Some(name) = path.file_name() else {
-        return Err(Problem::input(path, "expected a filename"));
-    };
-    for entry in entries(path.parent().unwrap())? {
-        if entry? == name {
-            return Ok(());
-        }
-    }
-    Err(Problem::input(
-        path,
-        "missing entry or spelling does not match the exact filename on disk",
-    ))
-}
-
-pub(super) fn check_layout(root: &Path, reserved: &[&str]) -> Result<()> {
-    let mut missing = reserved.to_vec();
-    for entry in entries(root)? {
-        let name = entry?;
-        let Some(text) = name.to_str() else { continue };
-        let normalized = crate::nfc(text);
-        if let Some(&expected) = reserved.iter().find(|s| normalized.eq_ignore_ascii_case(s)) {
-            if text != expected {
-                return Err(Problem::input(
-                    &root.join(name),
-                    format!("expected the exact filename '{expected}'"),
-                ));
-            }
-            missing.retain(|&s| s != expected);
-        }
-    }
-    for expected in missing {
-        let path = root.join(expected);
-        match path.symlink_metadata() {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(e) => return Err(Problem::input(&path, e)),
-            Ok(_) => {
-                return Err(Problem::input(
-                    &path,
-                    format!("expected the exact filename '{expected}'"),
-                ));
-            }
-        }
-    }
-    Ok(())
+pub(super) fn source_suffix(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.as_encoded_bytes().last_chunk::<4>())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(b".pnd"))
 }
 
 // Windows reserves device names even before an extension, on every drive.
@@ -117,8 +69,10 @@ fn device_name(name: &str) -> bool {
 pub(super) fn portable_filename(name: &str) -> bool {
     let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let bidi = CodePointSetData::new::<BidiControl>();
-    name.chars()
-        .any(|c| !c.is_whitespace() && !ignored.contains(c) && c.width().unwrap_or_default() > 0)
+    name.len() <= 255
+        && name.chars().any(|c| {
+            !c.is_whitespace() && !ignored.contains(c) && c.width().unwrap_or_default() > 0
+        })
         && !name.chars().any(|c| bidi.contains(c))
         && !name.ends_with([' ', '.'])
         && !name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])

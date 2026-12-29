@@ -39,6 +39,7 @@ impl Drop for Stage {
 
 impl Change<'_> {
     fn verify(&self) -> Result<()> {
+        super::paths::entry(self.path)?;
         if read(self.path)?.as_deref() != self.original {
             return Err(Problem::input(self.path, "file changed since it was read"));
         }

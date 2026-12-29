@@ -93,7 +93,11 @@ fn standalone_commands_and_project_discovery_use_the_same_source_extension() {
             assert!(String::from_utf8_lossy(&out.stderr).contains(".pnd"));
         }
         assert!(!path.with_extension("wasm").exists());
-        assert_eq!(fs::read_to_string(path).unwrap(), original);
+        assert_eq!(fs::read_to_string(&path).unwrap(), original);
+        if name == "alternate.PND" {
+            panda(&app, &["verify"], 1);
+            fs::remove_file(path).unwrap();
+        }
     }
     panda(&temp.0, &["verify", "adopted.panda"], 0);
     panda(&app, &["fmt"], 0);

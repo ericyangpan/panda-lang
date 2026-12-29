@@ -1160,3 +1160,5 @@ fn libraries_use_only_package_identity_and_acronyms_stay_together() {
 
 #[path = "projects/names.rs"]
 mod names;
+#[path = "projects/paths.rs"]
+mod paths;

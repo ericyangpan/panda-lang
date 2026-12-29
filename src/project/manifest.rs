@@ -17,21 +17,6 @@ use toml_edit::{DocumentMut, InlineTable, Table, value};
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
-fn check_project_filenames(root: &Path) -> Result<()> {
-    super::names::check_layout(root, &["Panda.toml", "Panda.lock", "src", "target"])
-}
-
-fn dependency_path(root: &Path, relative: &str) -> Result<PathBuf> {
-    let mut path = root.to_owned();
-    for component in Path::new(relative).components() {
-        path.push(component);
-        if matches!(component, std::path::Component::Normal(_)) {
-            super::names::exact_entry(&path)?;
-        }
-    }
-    Ok(path)
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -132,6 +117,12 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
     let mut sources = vec![];
     let mut spellings = BTreeMap::new();
     for path in paths {
+        if super::names::source_suffix(&path) && !super::has_source_extension(&path) {
+            return Err(Problem::input(
+                &path,
+                "expected a source filename with the exact lowercase .pnd extension",
+            ));
+        }
         if !super::has_source_extension(&path) {
             continue;
         }
@@ -188,7 +179,7 @@ impl Project {
         stack: &mut Vec<String>,
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
-        check_project_filenames(path)?;
+        super::paths::check_layout(path)?;
         let manifest_path = path.join("Panda.toml");
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;
@@ -256,17 +247,13 @@ impl Project {
         stack.push(name.clone());
         let mut height = 1;
         for (dep, spec) in &manifest.dependencies {
-            if spec.path.is_empty()
-                || spec.path.starts_with('/')
-                || spec.path.contains(['\\', ':'])
-                || !identifier(dep)
-            {
+            if !identifier(dep) {
                 return Err(fail(format!(
-                    "expected a portable ASCII package name and a relative path using '/' without a drive prefix for '{dep}'"
+                    "expected a portable ASCII package name for '{dep}'"
                 )));
             }
             let child_height = self.visit(
-                &dependency_path(path, &spec.path)?,
+                &super::paths::dependency(path, &spec.path)?,
                 None,
                 Some((dep, &spec.version)),
                 stack,
@@ -294,6 +281,7 @@ impl Project {
     }
 
     fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
+        super::paths::check_directory(root)?;
         let mut project = Self {
             root: root.to_owned(),
             name: String::new(),
@@ -458,6 +446,8 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
         check_app_name(root, app)?;
     }
     let package = initial_package(root, app, name)?;
+    super::paths::check_parents(root)?;
+    super::paths::entry(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
     scaffold(root, &package, app, library)
 }
@@ -472,6 +462,7 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     if !root.try_exists().map_err(|e| Problem::input(root, e))? {
         return create_named(root, library, name);
     }
+    super::paths::check_directory(root)?;
     let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
@@ -482,7 +473,7 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
 }
 
 fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
-    check_project_filenames(root)?;
+    super::paths::check_layout(root)?;
     for file in ["Panda.toml", "Panda.lock"] {
         let path = root.join(file);
         if files::read(&path)?.is_some() {
@@ -509,6 +500,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
         ),
     ] {
         let path = root.join(file);
+        super::paths::entry(&path)?;
         if files::read(&path)?.is_none() {
             files.push((path, text));
         }

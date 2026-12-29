@@ -10,6 +10,7 @@ mod query;
 pub use query::{Answer, Query};
 mod manifest;
 mod names;
+mod paths;
 use names::{has_source_extension, reserved_output};
 mod test;
 mod verify;
@@ -73,9 +74,16 @@ pub struct Project {
     sources: Vec<Source>,
 }
 
+/// A malformed or aliased manifest still identifies a project. Let opening
+/// the project explain the invalid entry instead of reporting missing CLI input.
+pub fn has_manifest(root: &Path) -> bool {
+    !matches!(paths::entry(&root.join("Panda.toml")), Ok(None))
+}
+
 /// Validate the reserved spelling before creating or reusing the build directory.
 pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    names::check_layout(root, &["target"])?;
+    paths::check_directory(root)?;
+    paths::check_build_directory(root)?;
     let dir = root.join("target");
     match std::fs::create_dir(&dir) {
         Ok(()) => {}
@@ -125,7 +133,7 @@ pub fn validate_output_path(output: &Path) -> Result<()> {
         ));
     }
     if resolved.is_some() {
-        names::exact_entry(output)?;
+        paths::required(output)?;
         let parent = output.parent().unwrap();
         protect_inputs(output, names::PROJECT_FILES.map(|name| parent.join(name)))?;
     }
@@ -167,7 +175,8 @@ fn require_source_path(path: &Path) -> Result<&Path> {
     if !has_source_extension(&resolved) {
         return Err(invalid());
     }
-    names::exact_entry(path)?;
+    paths::check_parents(path)?;
+    paths::required(path)?;
     for file in [path, resolved.as_path()] {
         if !file
             .file_stem()
