@@ -25,12 +25,12 @@
 | `0.1 + 0.2` and `0.1d + 0.2d` | Binary floating-point arithmetic and an exact decimal result of `0.3d` respectively |
 | `9007199254740993.0d` | Construct from the digits and decimal exponent |
 | A `Decimal` price plus a `Float` rate | Reject implicit mixing. Select the target and rounding policy explicitly. |
-| `5d / 2` and `1d / 3` | Exact `2.5d` and a recoverable failure for the repeating quotient |
+| `5d / 2` and `1d / 3` | Exact `2.5d` and [`InexactDivision`](arithmetic.md#numeric-error-identities) for the repeating quotient |
 | `1.0d` and `1.00d` | Evaluate numeric equality and consistent hashing separately from display and serialization |
 
 Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Mutable global settings cannot influence rounding. Units and settlement policies belong to domain types.
 
-**Draft representation.** A signed coefficient with up to 34 decimal digits and a scale from 0 through 34 is a candidate. Precision alone does not fix the scale range, bit layout or public ABI. The scale bounds, rounding modes and error identities need a separate decision.
+**Draft representation.** A signed coefficient with up to 34 decimal digits and a scale from 0 through 34 is a candidate. Precision alone does not fix the scale range, bit layout or public ABI. The scale bounds and rounding modes remain open.
 
 ## Collections and text
 

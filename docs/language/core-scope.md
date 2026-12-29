@@ -34,6 +34,8 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Expressions by default. | A value-producing construct covers every normal exit. |
 | Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
 | Exact by default. Approximate by choice. | Integer and decimal arithmetic preserve exact results or report failure. Choose floor division, explicit rounding or floating-point arithmetic when appropriate. |
+| Errors describe facts. Callers decide recovery. | Report the failed condition. Callers decide whether to propagate, translate or recover. |
+| Separate what must be checked independently. | Give independently verifiable failures distinct type identities. Combine them in transparent error sets. |
 | Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
 | Nothing important happens silently. | A discarded non-Unit result requires an explicit decision. |
 | Safe defaults. Explicit expansion. | Bindings and fields start immutable. Visibility starts at the module. External effects start empty. |

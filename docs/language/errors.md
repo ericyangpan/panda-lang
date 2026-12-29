@@ -73,6 +73,10 @@ Here `try` handles the current read. A stored job result remains a separate valu
 
 ## Composition and diagnostics
 
+**Errors describe facts. Callers decide recovery.** An error identifies the failed condition. The caller chooses whether to propagate, translate, retry or use a fallback. Diagnostics may explain alternatives. A repair must preserve the caller's recovery policy.
+
+**Separate what must be checked independently.** A `fails` clause tracks error types. Distinct variants of a single type can be matched separately, but declaring that type admits every variant. Use separate types when the compiler must verify their propagation independently. Use variants and payloads for distinctions within one contract, and diagnostic details for information only the tooling needs. See [numeric errors](arithmetic.md#numeric-error-identities).
+
 A [transparent error set](contracts.md#aliases) such as `errors ConfigError = FileError, ParseError` names an error set. A subset can propagate directly. Translating between abstract error types requires an explicit mapping. Expanding a public contract should reveal affected callers and newly incomplete matches.
 
 Reject implicit discard of non-`Unit` values. `discard try parse_int(text)` propagates failure and drops the success value. The policy for an explicitly discarded, unhandled `Result` and for bound but unused results remains open. See [failure atomicity](memory.md) for mutable inputs and [checked array access](../compiler/ownership.md) for `Bounds`.

@@ -59,12 +59,23 @@ Check zero divisors, quotient overflow where a quotient is requested, and exactn
 
 | Expression | Outcome |
 | --- | --- |
-| `6 / 2`, `5 / 2` | Integer 3, then a failure because the quotient is fractional |
+| `6 / 2`, `5 / 2` | Integer 3, then `InexactDivision` because the quotient is fractional |
 | `Int.min / -1` and `Int.min // -1` | `Overflow` |
 | `1 / 0`, `1 // 0`, `1 % 0` | `DivisionByZero` |
-| `5d / 2`, `1d / 3` | Exact `2.5d`, then a failure because the decimal expansion never terminates |
+| `5d / 2`, `1d / 3` | Exact `2.5d`, then `InexactDivision` because the decimal expansion never terminates |
 
-**Open.** The error type for an inexact result and the exact spelling of a rounded division call remain undecided. The following floating-point cases are proposals.
+## Numeric error identities
+
+**Accepted target.** `InexactDivision` and `PrecisionLoss` are independent error types. Use `InexactDivision` when an in-range quotient cannot be represented exactly by integer or decimal division. Use `PrecisionLoss` for other in-range, inexact operations or conversions that require exactness, such as `Int(3.14d)`. Keep `DivisionByZero` and `Overflow` distinct.
+
+```panda
+errors DivisionError = DivisionByZero, Overflow, InexactDivision
+errors ArithmeticError = DivisionError, PrecisionLoss
+```
+
+These [transparent sets](contracts.md#aliases) illustrate grouping. A function declaring only `fails DivisionError` cannot propagate `PrecisionLoss` from a newly added conversion. It must handle that error locally or change its public contract. A caller handling an inexact quotient can keep that recovery specific to division.
+
+**Open.** The exact spelling of a rounded division call remains undecided. The following floating-point cases are proposals.
 
 | Expression | Proposed behavior |
 | --- | --- |

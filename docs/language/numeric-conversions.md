@@ -48,7 +48,7 @@ Constant folding, branch analysis and cross-function inlining do not grant liter
 
 ## Explicit conversions
 
-`Target(value)` requests an exact conversion. Inexact, nonfinite or out-of-range inputs can produce a [recoverable failure](errors.md). A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The exact rounding modes and library error names remain open.
+`Target(value)` requests an exact conversion. An in-range finite input that cannot be represented exactly produces [`PrecisionLoss`](arithmetic.md#numeric-error-identities). Out-of-range results produce `Overflow`. A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The exact rounding modes and the error identity for nonfinite inputs remain open.
 
 ```panda
 fn scale(count: Int, factor: Float) -> Float
