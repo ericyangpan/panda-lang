@@ -206,18 +206,18 @@ fn outputs_cannot_occupy_reserved_slots_or_traverse_misspelled_directories() {
     fs::create_dir_all(app.join("target/Docs/Api")).unwrap();
     fs::write(app.join("target/Docs/Api/report"), "keep").unwrap();
     for output in [
-        "TARGET/demo.wasm",
+        "TARGET/wasm/demo.wasm",
         "./TARGET/no_file",
         "target/docs/Api/report",
         "target/Docs/API/new",
         "target/Docs/Api/REPORT",
-        "target/docs/../demo.wasm",
+        "target/docs/../wasm/demo.wasm",
         "target/Docs/Api/report/",
         "target/Docs/Api/report/.",
     ] {
         reject_outputs(&app, output);
     }
-    reject_outputs(&app, app.join("TARGET/demo.wasm").to_str().unwrap());
+    reject_outputs(&app, app.join("TARGET/wasm/demo.wasm").to_str().unwrap());
     panda(&app, &["doc", "-o", "target/Docs/Api/report"], 0);
     assert!(
         fs::read_to_string(app.join("target/Docs/Api/report"))
@@ -234,7 +234,12 @@ fn output_collisions_do_not_depend_on_the_host_or_lock_freshness() {
     let app = output_project(&temp, "Demo");
     panda(&app, &["build"], 0);
     let exe = std::env::consts::EXE_SUFFIX;
-    fs::write(app.join(format!("target/Demo{exe}")), "existing native").unwrap();
+    fs::create_dir(app.join("target/native")).unwrap();
+    fs::write(
+        app.join(format!("target/native/Demo{exe}")),
+        "existing native",
+    )
+    .unwrap();
     let manifest = app.join("Panda.toml");
     fs::write(
         &manifest,
@@ -297,7 +302,12 @@ fn standalone_defaults_check_both_artifact_names_and_build_directory_slots() {
     }
     fs::create_dir(root.join("target")).unwrap();
     for (target, ext) in [("native", std::env::consts::EXE_SUFFIX), ("wasm", ".wasm")] {
-        fs::write(root.join(format!("target/Demo{ext}")), "previous").unwrap();
+        fs::create_dir_all(root.join(format!("target/standalone/{target}"))).unwrap();
+        fs::write(
+            root.join(format!("target/standalone/{target}/Demo{ext}")),
+            "previous",
+        )
+        .unwrap();
         rejected(root, &["build", "demo.pnd", "--target", target]);
     }
 }
@@ -409,4 +419,110 @@ fn discovery_skips_only_structurally_valid_apple_double_metadata() {
     metadata[29] = 1;
     fs::write(&sidecar, metadata).unwrap();
     rejected(&app, &["verify"]);
+}
+
+#[test]
+fn default_artifacts_are_disjoint_across_scopes_and_targets() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::create_dir(app.join("target")).unwrap();
+    fs::write(app.join("target/demo.wasm"), "old output").unwrap();
+    fs::write(app.join("demo.pnd"), "do print(2)\n").unwrap();
+    fs::write(app.join("demo.wasm.pnd"), "do print(3)\n").unwrap();
+    panda(&app, &["build"], 0);
+    let package = fs::read(app.join("target/wasm/demo.wasm")).unwrap();
+    panda(&app, &["build", "demo.pnd"], 0);
+    let file = fs::read(app.join("target/standalone/wasm/demo.wasm")).unwrap();
+    assert_ne!(package, file);
+    let exe = std::env::consts::EXE_SUFFIX;
+    for (src, path, expected) in [
+        (".", "target/native/demo", "144\n"),
+        ("demo.pnd", "target/standalone/native/demo", "2\n"),
+        ("demo.wasm.pnd", "target/standalone/native/demo.wasm", "3\n"),
+    ] {
+        panda(&app, &["build", src, "--target", "native"], 0);
+        let binary = app.join(format!("{path}{exe}"));
+        let result = Command::new(&binary).output().unwrap();
+        assert!(result.status.success());
+        assert_eq!(result.stdout, expected.as_bytes());
+    }
+    assert_eq!(
+        fs::read(app.join("target/demo.wasm")).unwrap(),
+        b"old output"
+    );
+    assert_eq!(
+        fs::read(app.join("target/wasm/demo.wasm")).unwrap(),
+        package
+    );
+    assert_eq!(
+        fs::read(app.join("target/standalone/wasm/demo.wasm")).unwrap(),
+        file
+    );
+}
+
+#[test]
+fn intermediate_build_directories_cannot_become_files_or_packages() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    fs::create_dir(app.join("target")).unwrap();
+    for name in ["target/wasm", "target/NATIVE", "target/Standalone"] {
+        reject_outputs(&app, name);
+        rejected(&app, &["init", name, "--lib"]);
+    }
+    fs::create_dir(app.join("target/standalone")).unwrap();
+    for name in ["target/standalone/wasm", "target/standalone/NATIVE"] {
+        reject_outputs(&app, name);
+        rejected(&app, &["init", name, "--lib"]);
+    }
+    fs::write(app.join("target/standalone/wasm"), "keep").unwrap();
+    rejected(&app, &["build", "standalone.pnd"]);
+    fs::create_dir(app.join("target/WASM")).unwrap();
+    rejected(&app, &["build"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_and_default_paths_reject_links_at_every_build_directory() {
+    use std::os::unix::fs::symlink;
+    for component in [
+        "target",
+        "target/standalone",
+        "target/standalone/wasm",
+        "target/standalone/native",
+    ] {
+        let temp = Temp::new();
+        let root = &temp.0;
+        fs::write(root.join("demo.pnd"), "do print(7)\n").unwrap();
+        let foreign = root.join("foreign");
+        fs::create_dir(&foreign).unwrap();
+        let dest = foreign.join("demo.wasm");
+        fs::write(&dest, "keep").unwrap();
+        let dir = root.join(component);
+        fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        symlink(&foreign, &dir).unwrap();
+        let kind = if component.ends_with("native") {
+            "native"
+        } else {
+            "wasm"
+        };
+        panda(root, &["build", "demo.pnd", "--target", kind], 1);
+        for suffix in ["demo.wasm", "fresh"] {
+            let path = format!("{component}/{suffix}");
+            let error = panda(root, &["build", "demo.pnd", "-o", &path], 1);
+            assert!(String::from_utf8_lossy(&error.stderr).contains("build directory"));
+        }
+        assert_eq!(fs::read(dest).unwrap(), b"keep");
+        assert_eq!(fs::read_dir(&foreign).unwrap().count(), 1);
+        // Ordinary explicit paths outside Panda's build tree still follow host rules.
+        symlink(&foreign, root.join("export")).unwrap();
+        panda(root, &["build", "demo.pnd", "-o", "export/ok"], 0);
+    }
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::create_dir_all(app.join("target/foreign")).unwrap();
+    symlink("foreign", app.join("target/wasm")).unwrap();
+    for cmd in ["build", "doc"] {
+        panda(&app, &[cmd, "-o", "target/wasm/report"], 1);
+    }
+    assert!(!app.join("target/foreign/report").exists());
 }

@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    env,
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
@@ -98,27 +97,11 @@ impl Input {
     }
 
     fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<project::Output> {
-        let output = if let Some(output) = requested {
-            output
-        } else {
-            let (root, mut filename) = match self {
-                Self::File(path, _) => (
-                    path.parent().unwrap_or(Path::new(".")),
-                    path.file_stem().expect("validated source path").to_owned(),
-                ),
-                Self::Project(project) => (project.directory(), project.app_name().into()),
-            };
-            filename.push(if native {
-                env::consts::EXE_SUFFIX
-            } else {
-                ".wasm"
-            });
-            project::build_directory(root)?.join(filename)
-        };
         match self {
-            Self::File(source, _) => project::Output::standalone(source, &output),
-            Self::Project(project) => project.output(&output),
+            Self::File(source, _) => project::Artifact::Standalone(source),
+            Self::Project(project) => project::Artifact::Package(project),
         }
+        .output(requested, native)
     }
 }
 

@@ -41,10 +41,13 @@ fn explicit_package_names_preserve_unicode_paths_and_program_identifiers() {
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"23\n");
     panda(&app, &["build", "--locked"], 0);
     panda(&app, &["build", "--locked", "--target", "native"], 0);
-    assert!(app.join("target/气象站.wasm").is_file());
+    assert!(app.join("target/wasm/气象站.wasm").is_file());
     assert!(
-        app.join(format!("target/气象站{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
+        app.join(format!(
+            "target/native/气象站{}",
+            std::env::consts::EXE_SUFFIX
+        ))
+        .is_file()
     );
 }
 

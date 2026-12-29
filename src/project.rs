@@ -82,8 +82,10 @@ pub fn has_manifest(root: &Path) -> bool {
     !matches!(paths::entry(&root.join("Panda.toml")), Ok(None))
 }
 
+mod artifact;
 mod output;
-pub use output::{Output, build_directory, validate_output_path};
+pub use artifact::{Artifact, build_directory};
+pub use output::{Output, validate_output_path};
 
 fn require_source_path(path: &Path) -> Result<&Path> {
     let invalid = || Problem::input(path, "expected a source file with the .pnd extension");

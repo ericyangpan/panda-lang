@@ -17,7 +17,7 @@ panda run --locked
 panda doc -o API.md
 ```
 
-The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
+The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/wasm/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
 
 `panda init demo --lib` creates the same package without `src/main.pnd`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts.
 
@@ -42,12 +42,12 @@ name = "DemoApp"
   - `panda init` treats each grapheme containing a Unicode variation selector as a separator. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
   - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. If non-ASCII letters or combining marks remain, supply `--name`. The application name retains the original directory spelling.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
-- `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml` or `Panda.lock` in any ASCII case.
+- `app.name` selects the default artifact name. The example builds `target/wasm/DemoApp.wasm` or a native `target/native/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml` or `Panda.lock` in any ASCII case.
 - `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
 Portable filenames are limited to 255 UTF-8 bytes and must contain at least one visible, non-whitespace character. They exclude Unicode bidirectional controls, other control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. These restrictions apply on every host to sources, package and module names, application names and output filenames. Working directories and transient CLI paths can use host-specific directory names. Each named component must match the spelling on disk. Panda compares siblings using Unicode NFC and case folding to detect conflicting names before opening or creating an entry. Names are stored as supplied. Within a package, spell `Panda.toml`, `Panda.lock`, `src` and `target` exactly. The manifest and lockfile must be regular files. The source and build directories must be real directories when present. Case variants and canonically equivalent aliases such as `Panda.locK` are reserved, even on a case-sensitive volume.
 
-`panda init 气象站 --name weather_station` creates the directory `气象站/` with `package.name = "weather_station"` and `app.name = "气象站"`. Its default WebAssembly artifact is `气象站/target/气象站.wasm`. The command `panda init 气象站` alone exits with code 1 and leaves the filesystem untouched. Package name inference never translates or transliterates words.
+`panda init 气象站 --name weather_station` creates the directory `气象站/` with `package.name = "weather_station"` and `app.name = "气象站"`. Its default WebAssembly artifact is `气象站/target/wasm/气象站.wasm`. The command `panda init 气象站` alone exits with code 1 and leaves the filesystem untouched. Package name inference never translates or transliterates words.
 
 Changing `app.name` leaves imports, public contracts and the lockfile unchanged. Moving the project directory preserves both manifest names.
 
@@ -67,7 +67,8 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
 | `src/main.pnd` | Optional script and application declarations |
 | `src/math.pnd` | Public function and private test functions |
-| `target/` | Generated Wasm and native builds |
+| `target/wasm/`, `target/native/` | Package build outputs |
+| `target/standalone/` | Single-file outputs grouped by target |
 
 With no input path the compiler uses `Panda.toml` in the current directory. Pass a project directory to operate elsewhere. Passing a source file to `check`, `lint`, `run` or `build` selects the [single-file language](wasm-mvp.md) with its [0.2](contracts.md) and [0.3](ownership.md) extensions. It does not load surrounding project modules.
 

@@ -11,7 +11,8 @@ fn help_and_parser_share_the_documented_command_set() {
         .collect();
     let documented: Vec<_> = include_str!("../../docs/tooling/cli.md")
         .lines()
-        .take_while(|s| !s.starts_with("## Initialization"))
+        .skip_while(|s| !s.starts_with("| Group | Command |"))
+        .take_while(|s| s.starts_with("| "))
         .filter(|s| s.starts_with("| ") && s.contains(" | `"))
         .map(|s| s.split('`').nth(1).unwrap())
         .collect();

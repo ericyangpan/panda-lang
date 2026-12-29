@@ -67,7 +67,7 @@ panda test examples/0.4/calibration --locked
 panda verify examples/0.4/report
 panda run examples/0.4/report --locked
 panda build examples/0.4/report --locked
-node tools/run-wasm.mjs examples/0.4/report/target/report.wasm
+node tools/run-wasm.mjs examples/0.4/report/target/wasm/report.wasm
 panda inspect Output --impact --project examples/0.4/report
 ```
 

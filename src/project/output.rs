@@ -9,20 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    paths::check_directory(root)?;
-    super::layout::check_build_directory(root)?;
-    let dir = root.join("target");
-    match fs::create_dir(&dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            super::layout::check_build_directory(root)?
-        }
-        Err(e) => return Err(Problem::input(&dir, e)),
-    }
-    Ok(dir)
-}
-
 #[derive(PartialEq, Eq)]
 struct Destination {
     directory: Handle,
@@ -30,8 +16,8 @@ struct Destination {
 }
 
 impl Destination {
-    fn inspect(output: &Path) -> Result<Self> {
-        let Some(name) = output.file_name().and_then(|s| s.to_str()).filter(|name| {
+    fn inspect(output: &Path, standalone: Option<&Path>) -> Result<Self> {
+        let Some(_) = output.file_name().and_then(|s| s.to_str()).filter(|name| {
             names::portable_filename(name)
                 && output
                     .as_os_str()
@@ -51,12 +37,7 @@ impl Destination {
         }
         let parent = paths::directory(output.parent().unwrap());
         paths::check_directory(parent)?;
-        if super::layout::reserved_directory(name) && super::has_manifest(parent) {
-            return Err(Problem::input(
-                output,
-                "src and target are reserved project directories",
-            ));
-        }
+        super::layout::check_destination(output, standalone)?;
         let file = match paths::entry(output)? {
             Some(ty) if ty.is_file() => Some(Snapshot::read(output)?),
             Some(_) => return Err(Problem::input(output, "output must be a regular file")),
@@ -73,11 +54,16 @@ impl Destination {
 pub struct Output {
     path: PathBuf,
     original: Destination,
+    standalone: Option<PathBuf>,
 }
 
 impl Output {
-    fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
-        let original = Destination::inspect(path)?;
+    fn prepare(
+        path: &Path,
+        inputs: impl IntoIterator<Item = PathBuf>,
+        standalone: Option<&Path>,
+    ) -> Result<Self> {
+        let original = Destination::inspect(path, standalone)?;
         if let Some(dest) = &original.file {
             let local = names::PROJECT_FILES.map(|f| path.with_file_name(f));
             for input in inputs.into_iter().chain(local) {
@@ -98,6 +84,7 @@ impl Output {
         Ok(Self {
             path: path.to_owned(),
             original,
+            standalone: standalone.map(Path::to_owned),
         })
     }
 
@@ -105,20 +92,8 @@ impl Output {
         let input = source
             .canonicalize()
             .map_err(|e| Problem::input(source, e))?;
-        let dest = Self::prepare(path, [input])?;
-        if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| names::collision_key(name) == "target")
-            && dest.original.directory
-                == identity(paths::directory(source.parent().unwrap_or(Path::new("."))))?
-        {
-            return Err(Problem::input(
-                path,
-                "target is reserved for the build directory",
-            ));
-        }
-        Ok(dest)
+        let parent = paths::directory(source.parent().unwrap_or(Path::new(".")));
+        Self::prepare(path, [input], Some(parent))
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {
@@ -138,7 +113,7 @@ impl Output {
             .path()
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
         produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
-        if Destination::inspect(&self.path)? != self.original {
+        if Destination::inspect(&self.path, self.standalone.as_deref())? != self.original {
             return Err(Problem::input(
                 &self.path,
                 "output changed during generation",
@@ -154,7 +129,7 @@ impl Output {
 }
 
 pub fn validate_output_path(output: &Path) -> Result<()> {
-    Output::prepare(output, []).map(drop)
+    Output::prepare(output, [], None).map(drop)
 }
 
 impl Project {
@@ -163,7 +138,11 @@ impl Project {
             .packages
             .values()
             .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-        Output::prepare(path, self.files().map(Path::to_owned).chain(manifests))
+        Output::prepare(
+            path,
+            self.files().map(Path::to_owned).chain(manifests),
+            None,
+        )
     }
 
     pub fn validate_output(&self, output: &Path) -> Result<()> {

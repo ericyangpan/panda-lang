@@ -502,7 +502,7 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
             json!({"version":1,"ok":true,"diagnostics":[]})
         );
         assert!(panda(&demo, &["build", "--locked"], 0).stdout.is_empty());
-        let artifact = demo.join("target/demo.wasm");
+        let artifact = demo.join("target/wasm/demo.wasm");
         artifacts.push((
             fs::read(&artifact).unwrap(),
             fs::read(demo.join("Panda.lock")).unwrap(),
@@ -526,7 +526,7 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
         assert_eq!(node.stdout, run.stdout);
         panda(&demo, &["build", "--target", "native", "--locked"], 0);
         let native = Command::new(
-            demo.join("target/demo")
+            demo.join("target/native/demo")
                 .with_extension(std::env::consts::EXE_EXTENSION),
         )
         .output()
@@ -542,7 +542,7 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
         assert!(panda(&demo, &["run"], 1).stdout.is_empty());
         panda(&demo, &["build"], 1);
         assert_eq!(
-            fs::read(demo.join("target/demo.wasm")).unwrap(),
+            fs::read(demo.join("target/wasm/demo.wasm")).unwrap(),
             artifacts.last().unwrap().0
         );
     }
@@ -951,14 +951,14 @@ fn app_name_selects_artifacts_and_package_name_selects_contracts() {
     assert_eq!(project.app_name(), "DemoApp");
     panda(&app, &["verify"], 0);
     panda(&app, &["build", "--locked"], 0);
-    let original = fs::read(app.join("target/DemoApp.wasm")).unwrap();
+    let original = fs::read(app.join("target/wasm/DemoApp.wasm")).unwrap();
     let lock = fs::read(app.join("Panda.lock")).unwrap();
     let manifest = app.join("Panda.toml");
     let text = fs::read_to_string(&manifest).unwrap();
     fs::write(&manifest, text.replace("DemoApp", "Demo.App 2")).unwrap();
     panda(&app, &["build", "--locked"], 0);
     assert_eq!(
-        fs::read(app.join("target/Demo.App 2.wasm")).unwrap(),
+        fs::read(app.join("target/wasm/Demo.App 2.wasm")).unwrap(),
         original
     );
     assert_eq!(fs::read(app.join("Panda.lock")).unwrap(), lock);
@@ -966,8 +966,11 @@ fn app_name_selects_artifacts_and_package_name_selects_contracts() {
     assert_eq!(info["symbol"]["name"], "demo_app.math.square");
     panda(&app, &["build", "--target", "native", "--locked"], 0);
     assert!(
-        app.join(format!("target/Demo.App 2{}", std::env::consts::EXE_SUFFIX))
-            .is_file()
+        app.join(format!(
+            "target/native/Demo.App 2{}",
+            std::env::consts::EXE_SUFFIX
+        ))
+        .is_file()
     );
     for invalid in ["", " ", "..", "../outside", "/abs", "bad:name", "a\\\\b"] {
         fs::write(&manifest, text.replace("DemoApp", invalid)).unwrap();

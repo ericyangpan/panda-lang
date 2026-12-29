@@ -89,7 +89,7 @@ Wasm uses private linear memory. Array literals have permanent templates. Dynami
 | Property | WebAssembly | Native |
 | --- | --- | --- |
 | Build | Default, or `--target wasm` | `--target native` requires `rustc` and a working host linker |
-| Artifact | Portable `.wasm` with `panda.print` and `_start` | Host executable, by default in `target/` beside the source, with the platform executable suffix |
+| Artifact | Portable `.wasm` with `panda.print` and `_start` | Host executable, by default in `target/standalone/native/` beside the source, with the platform executable suffix |
 | Execution | `panda run` uses Wasmi. The Node.js host accepts the same module. | Run the executable directly. It uses the native standard library for integer output. |
 | Memory | Private linear memory, instrumentable with `--profile memory` | Rust reference-counted storage and host allocation. A live native view can retain its source longer than a Wasm view. |
 | Limits | Wasm validation, memory and engine stack limits | Native toolchain, address space and process stack limits |

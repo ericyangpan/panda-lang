@@ -9,31 +9,55 @@ use std::{
     path::Path,
 };
 
-pub(super) fn reserved_directory(name: &str) -> bool {
-    matches!(names::collision_key(name).as_str(), "src" | "target")
+fn directory_slot(path: &Path, standalone: Option<&Path>) -> Result<Option<&'static str>> {
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| names::collision_key(n) == "src")
+        && super::has_manifest(paths::directory(path.parent().unwrap()))
+    {
+        return Ok(Some("src"));
+    }
+    super::artifact::slot(path, standalone)
+}
+
+/// New packages and output files must respect the roles of all ancestor
+/// directories even when the caller passed an explicit path.
+pub(super) fn check_destination(path: &Path, standalone: Option<&Path>) -> Result<()> {
+    if directory_slot(path, standalone)?.is_some() {
+        return Err(Problem::input(path, "reserved project or build directory"));
+    }
+    for dir in path.ancestors().skip(1) {
+        if let Some(expected) = directory_slot(dir, standalone)? {
+            if dir.file_name().unwrap() != expected {
+                return Err(Problem::input(
+                    dir,
+                    format!("expected the exact directory name '{expected}'"),
+                ));
+            }
+            if !paths::required(dir)?.is_dir() {
+                return Err(Problem::input(
+                    dir,
+                    "expected a real source or build directory",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 // Check both the requested slot and an adopted directory's physical location
 // (for example "init ." inside an existing target directory).
 pub(super) fn check_package_slot(path: &Path) -> Result<()> {
+    check_destination(path, None)?;
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
         return Ok(());
     };
-    if (reserved_directory(name) || names::project_file(name))
-        && super::has_manifest(paths::directory(path.parent().unwrap()))
-    {
+    if names::project_file(name) && super::has_manifest(paths::directory(path.parent().unwrap())) {
         return Err(Problem::input(
             path,
             "cannot initialize a package in a reserved project entry",
         ));
-    }
-    Ok(())
-}
-
-pub(super) fn check_build_directory(root: &Path) -> Result<()> {
-    let target = root.join("target");
-    if entry(&target)?.is_some_and(|ty| !ty.is_dir()) {
-        return Err(Problem::input(&target, "expected a build directory"));
     }
     Ok(())
 }
@@ -49,7 +73,8 @@ pub(super) fn check_layout(root: &Path) -> Result<()> {
     if entry(&src)?.is_some_and(|ty| !ty.is_dir()) {
         return Err(Problem::input(&src, "expected a source directory"));
     }
-    check_build_directory(root)
+    super::artifact::is_directory(&root.join(super::artifact::ROOT))?;
+    Ok(())
 }
 
 // AppleDouble stores metadata for files on volumes without native support.

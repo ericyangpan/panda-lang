@@ -30,7 +30,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
         }
         let report = dir.join("report");
         panda(&report, &["build", "--locked"], 0);
-        let path = report.join("target/report.wasm");
+        let path = report.join("target/wasm/report.wasm");
         bytes.push(fs::read(&path).unwrap());
     }
     assert_eq!(bytes[0], bytes[1]);
@@ -56,7 +56,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
     );
     let node = Command::new("node")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
-        .arg(report.join("target/report.wasm"))
+        .arg(report.join("target/wasm/report.wasm"))
         .output()
         .unwrap();
     assert!(node.status.success(), "{node:?}");
@@ -64,7 +64,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
     panda(&report, &["build", "--target", "native", "--locked"], 0);
     let native = Command::new(
         report
-            .join("target/report")
+            .join("target/native/report")
             .with_extension(std::env::consts::EXE_EXTENSION),
     )
     .output()

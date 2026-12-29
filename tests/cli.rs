@@ -76,7 +76,7 @@ impl Drop for Project {
 fn check_and_build_never_execute_the_program() {
     let p = Project::new("do print(9007199254740993)");
     p.success(&["check", "program.pnd"], "");
-    assert!(!p.0.join("target/program.wasm").exists());
+    assert!(!p.0.join("target/standalone/wasm/program.wasm").exists());
     p.success(&["build", "program.pnd"], "");
     p.success(
         &[
@@ -91,7 +91,7 @@ fn check_and_build_never_execute_the_program() {
     );
     assert_eq!(
         fs::read(p.0.join("other.wasm")).unwrap(),
-        fs::read(p.0.join("target/program.wasm")).unwrap()
+        fs::read(p.0.join("target/standalone/wasm/program.wasm")).unwrap()
     );
     p.success(&["run", "program.pnd"], "9007199254740993\n");
     p.node("other.wasm", "9007199254740993\n");
@@ -100,8 +100,8 @@ fn check_and_build_never_execute_the_program() {
 #[test]
 fn invalid_source_preserves_output_and_has_no_side_effects() {
     let p = Project::new("do print(42)\nprint(7)");
-    let module = p.0.join("target/program.wasm");
-    fs::create_dir(p.0.join("target")).unwrap();
+    let module = p.0.join("target/standalone/wasm/program.wasm");
+    fs::create_dir_all(module.parent().unwrap()).unwrap();
     fs::write(&module, b"previous").unwrap();
     for cmd in ["check", "run", "build"] {
         p.reject(&[cmd, "program.pnd"], "program.pnd:2:1: error:");
@@ -223,7 +223,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
                 "{error}"
             );
         }
-        assert!(!p.0.join("target/program.wasm").exists());
+        assert!(!p.0.join("target/standalone/wasm/program.wasm").exists());
     }
 }
 
@@ -707,13 +707,16 @@ fn standalone_defaults_keep_sibling_files_intact() {
         fs::write(dir.join(file), "keep").unwrap();
     }
     p.success(&["build", "scripts/README.md.pnd"], "");
-    p.node("scripts/target/README.md.wasm", "23\n");
+    p.node("scripts/target/standalone/wasm/README.md.wasm", "23\n");
     p.success(
         &["build", "scripts/README.md.pnd", "--target", "native"],
         "",
     );
     p.native(
-        &format!("scripts/target/README.md{}", std::env::consts::EXE_SUFFIX),
+        &format!(
+            "scripts/target/standalone/native/README.md{}",
+            std::env::consts::EXE_SUFFIX
+        ),
         "23\n",
     );
     for file in ["README.md", "README.md.exe", "README.md.wasm"] {
@@ -800,7 +803,10 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
 
     project.success(&["build", "--target", "native", "program.pnd"], "");
     project.native(
-        &format!("target/program{}", std::env::consts::EXE_SUFFIX),
+        &format!(
+            "target/standalone/native/program{}",
+            std::env::consts::EXE_SUFFIX
+        ),
         "7\n",
     );
 }
