@@ -77,6 +77,8 @@ pub enum Host {
     PrintDecimal,
     PrintText,
     ReadStdin,
+    ReadFile,
+    NetworkRequest,
     DecimalArithmetic,
     DecimalCompare,
     DecimalToFloat,

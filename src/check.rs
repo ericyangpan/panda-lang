@@ -394,6 +394,36 @@ fn lower_inner(
             param_spans: vec![],
         },
     );
+    for (name, host, effect, tag) in [
+        (
+            "std.fs.read",
+            Host::ReadFile,
+            "FileSystem.Read",
+            crate::records::FILE_TAG,
+        ),
+        (
+            "std.net.request",
+            Host::NetworkRequest,
+            "Network",
+            crate::records::NETWORK_TAG,
+        ),
+    ] {
+        let errors = tag as usize - 1;
+        signatures.insert(
+            name.into(),
+            Signature {
+                target: Target::Host(host),
+                params: vec![(Text, Access::Value)],
+                result: types.outcome(Text, errors),
+                success: Text,
+                failures: Some(errors),
+                effects: Effects::from([effect.to_owned()]),
+                span: None,
+                labels: vec![None],
+                param_spans: vec![],
+            },
+        );
+    }
     signatures.insert(
         "String.contains?".into(),
         Signature {

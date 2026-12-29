@@ -6,7 +6,7 @@ use crate::{
 };
 
 pub fn parse(source: &str) -> Result<Module> {
-    Ok(parse_at(source, 0, false)?.module)
+    crate::project::standalone(parse_at(source, 0, false)?)
 }
 
 pub(crate) struct Unit {
@@ -71,8 +71,13 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
     let mut functions = vec![];
     let mut entry = None;
     while parser.peek() != Eof {
-        if project && parser.eat(Word("use")).is_some() {
+        if parser.eat(Word("use")).is_some() {
             let mut path = vec![parser.path_name()?];
+            if !project && path[0].text != "std" {
+                return Err(path[0]
+                    .span
+                    .error("single files can import only standard modules"));
+            }
             while parser.eat(Symbol(".")).is_some() {
                 path.push(parser.path_name()?);
             }
@@ -1225,6 +1230,7 @@ impl<'s> Parser<'s> {
                 }
             }
             Word("Invalid") => self.failure_name()?,
+            Word(_) if self.tokens[self.pos + 1].kind == Symbol(".") => self.type_name()?,
             _ => self.binding_name()?,
         };
         let mut fields = vec![];

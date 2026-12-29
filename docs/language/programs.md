@@ -35,6 +35,19 @@ fn main()
 
 Start with core types and variants, common collection types, `Overflow`, `Bounds`, `Console` and `print` in the prelude. Make `assert` available in test contexts. Use explicit imports for additional modules and capabilities. The 0.5 example's `read_stdin()` is a provisional API. Expose one canonical spelling per operation at stabilization. Agree on an exact tested export list before marking the prelude stable. Module names do not imply a complete library in 1.0.
 
+### Host-backed standard modules
+
+Import `std.fs` or `std.net` in the source file that uses it. Grouped imports of individual members also work. A standalone file may import standard modules. The namespace `std` is reserved for the toolchain. Both operations require `do`, a covering `uses` declaration and ordinary failure handling.
+
+| Operation | Success | Failure | Requirement |
+| --- | --- | --- | --- |
+| `fs.read("config.json")` | Exact UTF-8 text | `fs.FileError` | `FileSystem.Read` |
+| `net.request("sample-order")` | Host-supplied text | `net.NetworkError` | `Network` |
+
+The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable accept the same two per-run options. With no grant, the operation fails. `--allow-read config.json` permits that exact spelling relative to the host working directory. `./config.json` is a different request. Supply one ordinary file. A final symlink, directory, invalid UTF-8, excess over 16 MiB or read error yields `FileError`. The host chooses the path. Use trusted input directories. This check does not isolate the executable from the operating system or protect against a hostile filesystem.
+
+`--mock-network receipt` supplies the same local response to every request for that invocation. The host has no live transport. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant neither resource.
+
 ## JSON
 
 **Accepted direction.** Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).

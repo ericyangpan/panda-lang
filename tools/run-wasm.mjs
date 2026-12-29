@@ -1,13 +1,13 @@
 // Independent host. Run with node tools/run-wasm.mjs path/to/program.wasm
 import { readFile } from "node:fs/promises";
-import { readSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { decimalText, math } from "./decimal.mjs";
 
 const inputLimit = 16 * 1024 * 1024;
 let pending;
 
-function readStdin() {
+function readText(fd) {
   const chunks = [];
   let length = 0;
   let chunk = Buffer.allocUnsafe(65536);
@@ -16,7 +16,7 @@ function readStdin() {
     let n;
     try {
       const available = Math.min(chunk.length - filled, inputLimit + 1 - length);
-      n = readSync(0, chunk, filled, available, null);
+      n = readSync(fd, chunk, filled, available, null);
     } catch (error) {
       if (error.code === "EINTR") continue;
       return null;
@@ -37,9 +37,48 @@ function readStdin() {
   return null;
 }
 
-if (process.argv.length !== 3) {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm>");
+function usage() {
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--mock-network <response>]");
   process.exit(2);
+}
+
+if (process.argv.length < 3) usage();
+const grants = new Map();
+for (let i = 3; i < process.argv.length; i += 2) {
+  const [key, value] = process.argv.slice(i, i + 2);
+  if (!["--allow-read", "--mock-network"].includes(key) || grants.has(key) ||
+      !value || value.startsWith("-")) usage();
+  grants.set(key, value);
+}
+
+function readFileGrant(requested) {
+  const path = grants.get("--allow-read");
+  if (path !== requested) return null;
+  let fd;
+  try {
+    const before = lstatSync(path, { bigint: true });
+    if (!before.isFile() || before.size > inputLimit) return null;
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const after = fstatSync(fd, { bigint: true });
+    if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) return null;
+    return readText(fd);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function text(offset, length) {
+  const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+function copy(offset, length) {
+  if (pending?.length !== length) throw new Error("No matching text read");
+  const dest = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length);
+  dest.set(pending);
+  pending = null;
 }
 
 const bytes = await readFile(process.argv[2]);
@@ -53,14 +92,20 @@ const instance = await WebAssembly.instantiate(module, {
       process.stdout.write(decimalText(lo, hi) + "\n");
     },
     stdin_size() {
-      pending = readStdin();
+      pending = readText(0);
       return pending?.length ?? -1;
     },
-    stdin_copy(offset, length) {
-      if (pending?.length !== length) throw new Error("No matching stdin read");
-      const dest = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length);
-      dest.set(pending);
-      pending = null;
+    stdin_copy: copy,
+    text_copy: copy,
+    file_read(offset, length) {
+      pending = readFileGrant(text(offset, length));
+      return pending?.length ?? -1;
+    },
+    network_request(offset, length) {
+      text(offset, length);
+      const response = grants.get("--mock-network");
+      pending = response && Buffer.byteLength(response) <= inputLimit ? Buffer.from(response) : null;
+      return pending?.length ?? -1;
     },
     print(value) {
       if (typeof value !== "bigint") throw new Error("Expected an i64 argument");
@@ -84,9 +129,7 @@ const instance = await WebAssembly.instantiate(module, {
       process.stdout.write(text + "\n");
     },
     print_text(offset, length) {
-      const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
-      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      process.stdout.write(text + "\n");
+      process.stdout.write(text(offset, length) + "\n");
     },
   },
 });

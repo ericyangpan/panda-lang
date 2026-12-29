@@ -181,7 +181,11 @@ fn perform(request: Request) -> Result<bool> {
                 destination.write(&bytes)?;
             }
         }
-        Action::Run { profile, last_use } => {
+        Action::Run {
+            profile,
+            last_use,
+            grants,
+        } => {
             let program = Input::read(&input, policy)?;
             let fail = |e: wasmi::Error| {
                 if let Some(error) = e.downcast_ref::<panda_lang::EntryFailure>() {
@@ -193,14 +197,15 @@ fn perform(request: Request) -> Result<bool> {
             if profile {
                 let report = program
                     .trace(last_use)?
-                    .execute_with_input(io::stdin().lock(), io::stdout().lock())
+                    .execute_with_grants(io::stdin().lock(), io::stdout().lock(), grants)
                     .map_err(fail)?;
                 writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
             } else {
-                panda_lang::execute_with_input(
+                panda_lang::execute_with_grants(
                     &program.compile()?,
                     io::stdin().lock(),
                     io::stdout().lock(),
+                    grants,
                 )
                 .map_err(fail)?;
             }

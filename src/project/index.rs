@@ -629,6 +629,9 @@ impl Project {
         let mut incoming = BTreeMap::<String, Vec<Reference>>::new();
         for mut r in refs {
             let Some(target) = symbols.get(&r.to) else {
+                if r.to.starts_with("std.") {
+                    incoming.entry(r.to.clone()).or_default().push(r);
+                }
                 continue;
             };
             if r.kind == "call"
@@ -664,6 +667,11 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
     use ir::{Collection as C, Kind as K, Target};
     Some(match &e.kind {
         K::Array(_) => "literal",
+        K::Call {
+            target:
+                Target::Host(ir::Host::ReadFile | ir::Host::ReadStdin | ir::Host::NetworkRequest),
+            ..
+        } => "allocate",
         K::Move(p) if managed(p.ty) => "move",
         K::Borrow(_) => "borrow",
         K::Get(p) if managed(p.ty) => "retain",

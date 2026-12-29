@@ -14,6 +14,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     let entry = module.require_entry()?;
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
+    out.push_str(include_str!("native/grants.rs"));
     writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
     writeln!(out, "\nmod decimal {{\n{}\n}}", include_str!("decimal.rs")).unwrap();
     if module.unicode {
@@ -45,7 +46,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     if module.functions[entry].fails {
         writeln!(
             out,
-            "fn main()->std::process::ExitCode {{ match f{entry}() {{"
+            "fn main()->std::process::ExitCode {{ configure(); match f{entry}() {{"
         )
         .unwrap();
         writeln!(
@@ -63,7 +64,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
         } } }"#,
         );
     } else {
-        writeln!(out, "fn main() {{ f{entry}() }}").unwrap();
+        writeln!(out, "fn main() {{ configure(); f{entry}() }}").unwrap();
     }
     Ok(out)
 }
@@ -285,6 +286,16 @@ impl<'a> Body<'a> {
                 return format!(
                     "read_text(std::io::stdin().lock()).map(|s|Text::Owned(Rc::new(s))).ok_or({}i32)",
                     crate::records::INPUT_TAG
+                );
+            }
+            Target::Host(host @ (Host::ReadFile | Host::NetworkRequest)) => {
+                let (method, tag) = if host == Host::ReadFile {
+                    ("read_file", crate::records::FILE_TAG)
+                } else {
+                    ("network", crate::records::NETWORK_TAG)
+                };
+                return format!(
+                    "grants().{method}(({args}).as_str()).map(|s|Text::Owned(Rc::new(s))).ok_or({tag}i32)"
                 );
             }
             Target::Host(Host::PrintText) => {

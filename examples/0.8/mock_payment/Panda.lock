@@ -1,0 +1,7 @@
+format = 1
+root = "mock_payment"
+
+[[package]]
+name = "mock_payment"
+version = "0.1.0"
+dependencies = []

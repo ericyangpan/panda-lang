@@ -732,3 +732,43 @@ fn main() => ()
     fs::write(&main, private.replace("Payment", "Clock")).unwrap();
     check_error(&app, "E0202");
 }
+
+#[test]
+fn standard_imports_are_explicit_file_local_and_support_grouped_error_patterns() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let src = app.join("src");
+    let main = src.join("main.pnd");
+    let code = r#"use std.fs
+
+fn main()
+  uses Console, FileSystem.Read
+
+  match do fs.read("config.json")
+    Ok(text) -> do print(text)
+    Err(fs.FileError) -> do print("denied")
+"#;
+    fs::write(&main, code).unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"denied\n");
+    fs::write(app.join("config.json"), "熊猫").unwrap();
+    assert_eq!(
+        panda(&app, &["run", "--allow-read", "config.json"], 0).stdout,
+        "熊猫\n".as_bytes()
+    );
+    let helper = src.join("helper.pnd");
+    fs::write(&helper,"fn missing() -> String\n  fails fs.FileError\n  uses FileSystem.Read\n\n  try do fs.read(\"config.json\")\n").unwrap();
+    check_error(&app, "E0204");
+    fs::remove_file(&helper).unwrap();
+    let group = code
+        .replace("fs.", "")
+        .replace("use std.fs", "use std.fs\n  read\n  FileError");
+    fs::write(&main, &group).unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"denied\n");
+    fs::write(&main, group.replace("Err(FileError)", "Err(_)")).unwrap();
+    let lint = json_output(&app, &["lint", "--json"], 1);
+    assert_eq!(lint["diagnostics"][0]["code"], "E0903");
+    panda(&app, &["fix"], 0);
+    json_output(&app, &["verify", "--json"], 0);
+}

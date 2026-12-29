@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn external(host: Host) -> Option<(&'static str, &'static str)> {
     match host {
+        Host::ReadFile => Some(("std.fs.read", "FileSystem.Read")),
+        Host::NetworkRequest => Some(("std.net.request", "Network")),
         Host::ReadStdin => Some(("read_stdin", "Console")),
         Host::PrintInt | Host::PrintFloat | Host::PrintDecimal | Host::PrintText => {
             Some(("print", "Console"))

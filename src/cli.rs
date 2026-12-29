@@ -41,7 +41,9 @@ fn help(command: &str) -> Result<(), String> {
             "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
-        "run" => "run [<file.pnd>|<directory>] [--profile memory [--no-last-use]] [--locked]",
+        "run" => {
+            "run [<file.pnd>|<directory>] [--allow-read <path>] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked]"
+        }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
         }
@@ -92,6 +94,7 @@ pub enum Action {
         output: Option<PathBuf>,
     },
     Run {
+        grants: panda_lang::Grants,
         profile: bool,
         last_use: bool,
     },
@@ -176,6 +179,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 key.as_str(),
                 "-o" | "--name"
                     | "--target"
+                    | "--allow-read"
+                    | "--mock-network"
                     | "--profile"
                     | "--path"
                     | "--version"
@@ -309,6 +314,10 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 _ => return Err("expected --profile memory".into()),
             };
             Action::Run {
+                grants: panda_lang::Grants {
+                    allow_read: values.remove("--allow-read").map(text).transpose()?,
+                    mock_network: values.remove("--mock-network").map(text).transpose()?,
+                },
                 profile,
                 last_use: !profile || !flags.remove("--no-last-use"),
             }

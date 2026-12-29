@@ -1,4 +1,5 @@
-//! Minimal console host for Panda modules.
+//! Wasm host with explicit per-invocation grants.
+use crate::Grants;
 
 mod decimal;
 use serde_json::{Value, json};
@@ -29,12 +30,22 @@ pub fn execute<W: Write>(bytes: &[u8], output: W) -> Result<(), Error> {
 /// Run with a caller-supplied byte stream. The host reads lazily, only
 /// when the program invokes read_stdin.
 pub fn execute_with_input(bytes: &[u8], input: impl Read, output: impl Write) -> Result<(), Error> {
-    run(bytes, input, output, false, &mut []).map(|_| ())
+    execute_with_grants(bytes, input, output, Grants::default())
+}
+
+/// Grant individual resources to one trusted program invocation.
+pub fn execute_with_grants(
+    bytes: &[u8],
+    input: impl Read,
+    output: impl Write,
+    grants: Grants,
+) -> Result<(), Error> {
+    run(bytes, input, output, grants, false, &mut []).map(|_| ())
 }
 
 /// Run an instrumented module, returning the collection counters after exit.
 pub fn execute_profiled<W: Write>(bytes: &[u8], output: W) -> Result<BTreeMap<String, u64>, Error> {
-    run(bytes, io::empty(), output, true, &mut [])
+    run(bytes, io::empty(), output, Grants::default(), true, &mut [])
 }
 
 /// Validated Wasm and its source map. A trace is consumed by one run.
@@ -68,12 +79,17 @@ impl MemoryTrace {
         self.execute_with_input(io::empty(), output)
     }
 
-    pub fn execute_with_input(
+    pub fn execute_with_input(self, input: impl Read, output: impl Write) -> Result<Value, Error> {
+        self.execute_with_grants(input, output, Grants::default())
+    }
+
+    pub fn execute_with_grants(
         mut self,
         input: impl Read,
         output: impl Write,
+        grants: Grants,
     ) -> Result<Value, Error> {
-        let totals = run(&self.bytes, input, output, true, &mut self.sites)?;
+        let totals = run(&self.bytes, input, output, grants, true, &mut self.sites)?;
         Ok(json!({"version":1,"lastUse":self.last_use,"memory":totals,"sites":self.sites}))
     }
 }
@@ -82,6 +98,7 @@ pub(crate) struct Console<R, W> {
     input: R,
     output: W,
     pending: Option<String>,
+    grants: Grants,
 }
 
 fn console<R, W>(state: &mut Option<Console<R, W>>) -> Result<&mut Console<R, W>, Error> {
@@ -158,23 +175,46 @@ pub(crate) fn linker<R: Read, W: Write>(
             Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
         },
     )?;
-    linker.func_wrap(
-        "panda",
-        "stdin_copy",
-        |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
-            let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
-            let text = console(state)?
-                .pending
-                .take()
-                .filter(|text| text.len() == length as u32 as usize)
-                .ok_or_else(|| Error::new("no matching stdin read"))?;
-            data.get_mut(offset as u32 as usize..)
-                .and_then(|s| s.get_mut(..text.len()))
-                .ok_or_else(|| Error::new("stdin destination outside Panda memory"))?
-                .copy_from_slice(text.as_bytes());
-            Ok::<_, Error>(())
-        },
-    )?;
+    for (name, file) in [("file_read", true), ("network_request", false)] {
+        linker.func_wrap(
+            "panda",
+            name,
+            move |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
+                let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
+                let arg = data
+                    .get(offset as u32 as usize..)
+                    .and_then(|s| s.get(..length as u32 as usize))
+                    .and_then(|s| std::str::from_utf8(s).ok())
+                    .ok_or_else(|| Error::new("invalid Panda request text"))?;
+                let state = console(state)?;
+                state.pending = if file {
+                    state.grants.read_file(arg)
+                } else {
+                    state.grants.network(arg)
+                };
+                Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
+            },
+        )?;
+    }
+    for copy in ["stdin_copy", "text_copy"] {
+        linker.func_wrap(
+            "panda",
+            copy,
+            |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
+                let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
+                let text = console(state)?
+                    .pending
+                    .take()
+                    .filter(|text| text.len() == length as u32 as usize)
+                    .ok_or_else(|| Error::new("no matching stdin read"))?;
+                data.get_mut(offset as u32 as usize..)
+                    .and_then(|s| s.get_mut(..text.len()))
+                    .ok_or_else(|| Error::new("stdin destination outside Panda memory"))?
+                    .copy_from_slice(text.as_bytes());
+                Ok::<_, Error>(())
+            },
+        )?;
+    }
     Ok(linker)
 }
 
@@ -182,6 +222,7 @@ fn run<R: Read, W: Write>(
     bytes: &[u8],
     input: R,
     output: W,
+    grants: Grants,
     profile: bool,
     sites: &mut [Value],
 ) -> Result<BTreeMap<String, u64>, Error> {
@@ -193,6 +234,7 @@ fn run<R: Read, W: Write>(
             input,
             output,
             pending: None,
+            grants,
         }),
     );
     let linker = linker(&engine)?;

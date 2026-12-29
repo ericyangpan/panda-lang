@@ -54,6 +54,14 @@ fn allocation(expr: &Expr) -> Option<&'static str> {
             ..
         } => Some("read_stdin"),
         Kind::Call {
+            target: Target::Host(Host::ReadFile),
+            ..
+        } => Some("std.fs.read"),
+        Kind::Call {
+            target: Target::Host(Host::NetworkRequest),
+            ..
+        } => Some("std.net.request"),
+        Kind::Call {
             target:
                 Target::Numeric(
                     ir::Numeric::DecimalToFloat { .. }

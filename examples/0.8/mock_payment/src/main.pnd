@@ -1,0 +1,35 @@
+use std.net
+
+pub interface Payment
+  within Network
+
+  fn name() -> String
+
+  fn charge(_ order: String) -> String
+    fails net.NetworkError
+    uses Payment
+
+pub type Wallet
+  label: String
+
+extend Wallet as Payment
+  fn name() -> String => @label
+
+  fn charge(_ order: String) -> String
+    fails net.NetworkError
+    uses Network
+
+    try do net.request(order)
+
+pub fn checkout(_ payment: Payment, order: String) -> String
+  fails net.NetworkError
+  uses Payment
+
+  try do payment.charge(order)
+
+fn main()
+  fails net.NetworkError
+  uses Payment, Console
+
+  let wallet = Wallet(label: "Example") as Payment
+  do print(try do checkout(wallet, order: "sample-order"))

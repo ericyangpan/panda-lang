@@ -42,6 +42,14 @@ fn abi(host: Host) -> &'static [Import] {
         Host::DecimalToFloat => &[("decimal_to_float", &[I64, I64, I32], &[I64, I32])],
         Host::FloatToDecimal => &[("float_to_decimal", &[I64, I32], &[I64, I64, I32])],
         Host::PrintText => &[("print_text", &[I32, I32], &[])],
+        Host::ReadFile => &[
+            ("file_read", &[I32, I32], &[I32]),
+            ("text_copy", &[I32, I32], &[]),
+        ],
+        Host::NetworkRequest => &[
+            ("network_request", &[I32, I32], &[I32]),
+            ("text_copy", &[I32, I32], &[]),
+        ],
         Host::ReadStdin => &[
             ("stdin_size", &[], &[I32]),
             ("stdin_copy", &[I32, I32], &[]),
@@ -183,6 +191,8 @@ fn module(
             | Host::PrintText
             | Host::PrintFloat
             | Host::PrintDecimal
+            | Host::ReadFile
+            | Host::NetworkRequest
             | Host::ReadStdin => "panda",
         };
         for &(name, params, results) in abi(host) {
@@ -193,7 +203,12 @@ fn module(
             imports.import(namespace, name, EntityType::Function(index));
         }
     }
-    if program.hosts.contains(&Host::PrintText) || program.hosts.contains(&Host::ReadStdin) {
+    if program.hosts.iter().any(|h| {
+        matches!(
+            h,
+            Host::PrintText | Host::ReadStdin | Host::ReadFile | Host::NetworkRequest
+        )
+    }) {
         exports.export("memory", ExportKind::Memory, 0);
     }
     let test_assert = (!tests.is_empty()).then(|| {

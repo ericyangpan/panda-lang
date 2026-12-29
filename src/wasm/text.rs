@@ -43,7 +43,18 @@ impl Body<'_> {
             | Host::DecimalToFloat => {
                 self.w.call(id);
             }
-            Host::ReadStdin => self.read_stdin(id, span),
+            Host::ReadStdin => self.read_text(id, span, crate::records::INPUT_TAG, "read_stdin"),
+            Host::ReadFile | Host::NetworkRequest => {
+                let text = self.temp(I32);
+                self.w.local_tee(text).i32_const(HEADER).i32_add();
+                self.w.local_get(text).i32_load(BYTES);
+                if host == Host::ReadFile {
+                    self.read_text(id, span, crate::records::FILE_TAG, "std.fs.read");
+                } else {
+                    self.read_text(id, span, crate::records::NETWORK_TAG, "std.net.request");
+                }
+                self.release_local(text);
+            }
             Host::PrintText => {
                 let text = self.temp(I32);
                 self.w.local_tee(text).i32_const(HEADER).i32_add();
@@ -55,7 +66,7 @@ impl Body<'_> {
 
     // Query the byte count before allocating. The host retains the validated
     // bytes until the copy and cannot grow the module's heap itself.
-    fn read_stdin(&mut self, id: u32, span: crate::Span) {
+    fn read_text(&mut self, id: u32, span: crate::Span, tag: i32, operation: &'static str) {
         let size = self.temp(I32);
         let handle = self.temp(I32);
         self.w
@@ -67,9 +78,7 @@ impl Body<'_> {
         // A negative status (read or encoding error) also exceeds the
         // unsigned cap. Clear the handle if its scratch register was reused.
         self.w.i32_const(0).local_set(handle);
-        self.w
-            .i32_const(crate::records::INPUT_TAG)
-            .local_set(self.status);
+        self.w.i32_const(tag).local_set(self.status);
         self.w.else_();
         self.w
             .local_get(size)
@@ -77,7 +86,7 @@ impl Body<'_> {
             .i32_add()
             .i32_const(3)
             .i32_shr_u();
-        self.storage_call(span, "read_stdin", HeapOp::Alloc);
+        self.storage_call(span, operation, HeapOp::Alloc);
         self.w.local_tee(handle).local_get(size).i32_store(BYTES);
         self.w
             .local_get(handle)

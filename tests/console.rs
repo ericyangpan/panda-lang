@@ -297,3 +297,116 @@ fn calculator_checks_every_operand_operation_and_exit_on_each_host() {
     }
     program.verify(&[0xff], "", Some("main failed: InputError"));
 }
+
+impl Program {
+    fn granted(&self, args: &[&str], expected: &str, error: Option<&str>) {
+        let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
+        embedded.arg("run").arg(&self.source);
+        let mut node = Command::new("node");
+        node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+            .arg(&self.wasm);
+        for mut command in [embedded, node, Command::new(&self.native)] {
+            let out = command
+                .current_dir(self.work.path())
+                .args(args)
+                .output()
+                .unwrap();
+            assert_eq!(
+                out.status.code(),
+                Some(i32::from(error.is_some())),
+                "{command:?} {out:?}"
+            );
+            assert_eq!(out.stdout, expected.as_bytes(), "{command:?}");
+            if let Some(e) = error {
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains(e),
+                    "{command:?} {out:?}"
+                );
+                assert!(!String::from_utf8_lossy(&out.stderr).contains("secret"));
+            } else {
+                assert!(out.stderr.is_empty(), "{command:?} {out:?}")
+            }
+        }
+    }
+}
+
+#[test]
+fn explicit_file_and_fake_network_grants_are_scoped_to_one_execution() {
+    let source = r#"use std.fs
+use std.net
+
+fn main()
+  fails fs.FileError, net.NetworkError
+  uses FileSystem.Read, Network, Console
+
+  let text = try do fs.read("config.json")
+  do print(text)
+  do print(try do net.request(text))
+"#;
+    let program = Program::new(source);
+    let file = program.work.path().join("config.json");
+    fs::write(&file, "🐼\0熊猫").unwrap();
+    fs::write(program.work.path().join("other"), "secret").unwrap();
+    let denied = Some("main failed: std.fs.FileError");
+    program.granted(&[], "", denied);
+    program.granted(&["--allow-read", "other"], "", denied);
+    program.granted(&["--allow-read", "./config.json"], "", denied);
+    program.granted(
+        &["--allow-read", "config.json"],
+        "🐼\0熊猫\n",
+        Some("main failed: std.net.NetworkError"),
+    );
+    let grants = ["--allow-read", "config.json", "--mock-network", "receipt"];
+    program.granted(&grants, "🐼\0熊猫\nreceipt\n", None);
+    program.granted(&[], "", denied);
+    fs::write(&file, [255]).unwrap();
+    program.granted(&grants, "", denied);
+    fs::write(&file, vec![b'x'; INPUT_LIMIT + 1]).unwrap();
+    program.granted(&grants, "", denied);
+    fs::remove_file(&file).unwrap();
+    program.granted(&grants, "", denied);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("other", &file).unwrap();
+        program.granted(&grants, "", denied);
+        fs::remove_file(&file).unwrap();
+    }
+    fs::create_dir(&file).unwrap();
+    program.granted(&grants, "", denied);
+    assert_eq!(
+        check(&source.replace("FileSystem.Read, ", ""))
+            .unwrap_err()
+            .code,
+        Code::EFFECT
+    );
+    assert!(check(&source.replace("use std.net\n", "")).is_err());
+    assert_eq!(
+        check(&source.replace("try do fs.read", "try fs.read"))
+            .unwrap_err()
+            .code,
+        Code::MARKER
+    );
+    assert_eq!(
+        check(&source.replace("\n\n  let text", "\n  forbids HeapAlloc\n\n  let text"))
+            .unwrap_err()
+            .code,
+        Code::ALLOCATION
+    );
+}
+
+#[test]
+fn mock_payment_never_grants_ambient_network_access() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.8/mock_payment");
+    let program = Program::build(tempfile::tempdir().unwrap(), root);
+    program.granted(&[], "", Some("main failed: std.net.NetworkError"));
+    program.granted(&["--mock-network", "paid"], "paid\n", None);
+    let source = include_str!("../examples/0.8/mock_payment/src/main.pnd")
+        .replace("pub ", "")
+        .replace("payment.charge(order)", "net.request(order)");
+    let e = check(&source).unwrap_err();
+    assert_eq!(e.code, Code::EFFECT);
+    assert_eq!(
+        e.json("main.pnd")["missingEffects"],
+        serde_json::json!(["Network"])
+    );
+}

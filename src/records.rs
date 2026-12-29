@@ -18,6 +18,8 @@ pub(crate) const BOUNDS_TAG: i32 = 2;
 pub(crate) const BOUNDS_SET: usize = 1;
 pub(crate) const INPUT_TAG: i32 = 3;
 pub(crate) const INPUT_SET: usize = 2;
+pub(crate) const FILE_TAG: i32 = 8;
+pub(crate) const NETWORK_TAG: i32 = 9;
 const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("Overflow", crate::numbers::OVERFLOW),
     ("Bounds", BOUNDS_TAG),
@@ -26,6 +28,8 @@ const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("InexactDivision", crate::numbers::INEXACT_DIVISION),
     ("PrecisionLoss", crate::numbers::PRECISION_LOSS),
     ("NonFinite", crate::numbers::NONFINITE),
+    ("std.fs.FileError", FILE_TAG),
+    ("std.net.NetworkError", NETWORK_TAG),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {

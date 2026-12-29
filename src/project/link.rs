@@ -1,6 +1,6 @@
 //! Resolve imports in two passes. Qualified names preserve nominal identity
 //! across modules while local variables, fields and methods keep their syntax.
-use super::{Project, Source};
+use super::Project;
 use crate::{
     Code, Span,
     ast::{self, Kind, Name, Type, Visibility},
@@ -37,7 +37,7 @@ struct Symbol {
 
 type Symbols = BTreeMap<String, Symbol>;
 
-fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
+fn declarations(owner: &str, unit: &Unit) -> Result<Symbols> {
     let mut symbols = Symbols::new();
     let mut declare = |name: &Name, variants: &[Name], kind| -> Result<()> {
         if matches!(
@@ -51,7 +51,11 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
             ));
         }
         let symbol = Symbol {
-            id: format!("{}.{}", source.module_id(), name.text),
+            id: if owner.is_empty() {
+                name.text.clone()
+            } else {
+                format!("{owner}.{}", name.text)
+            },
             span: name.span,
             visibility: unit.module.visibility(name.span),
             kind,
@@ -67,6 +71,104 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
 }
 
 mod examples;
+
+/// These declarations have a trusted implementation in the selected host.
+/// Their names still enter scope only through explicit per-file imports.
+fn standard() -> BTreeMap<String, Symbols> {
+    use Declaration::*;
+    let mut table = BTreeMap::<String, Symbols>::new();
+    for (path, kind) in [
+        ("std.fs.read", Function),
+        ("std.fs.FileError", Type),
+        ("std.net.request", Function),
+        ("std.net.NetworkError", Type),
+    ] {
+        let (owner, local) = path.rsplit_once('.').unwrap();
+        table.entry(owner.to_owned()).or_default().insert(
+            local.to_string(),
+            Symbol {
+                id: path.to_owned(),
+                kind,
+                visibility: Visibility::Public,
+                span: Span { start: 0, end: 0 },
+                variants: vec![],
+            },
+        );
+    }
+    table
+}
+
+pub(crate) fn standalone(unit: Unit) -> Result<ast::Module> {
+    Ok(script(unit, None)?.module)
+}
+
+fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linked> {
+    let mut unused_modules = vec![];
+    if !unit.imports.is_empty() {
+        crate::stack::run(unit.module.deep, || {
+            let table = standard();
+            let mut symbols = declarations("", &unit)?;
+            let mut modules = BTreeMap::<String, Namespace>::new();
+            for path in &unit.imports {
+                let name = path.last().unwrap();
+                let id = path
+                    .iter()
+                    .map(|n| n.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                if let Some(first) = symbols.get(&name.text) {
+                    return Err(duplicate(name, first.span));
+                }
+                if let Some(first) = modules.get(&name.text) {
+                    return Err(duplicate(name, first.name.span));
+                }
+                if let Some(members) = table.get(&id) {
+                    modules.insert(
+                        name.text.clone(),
+                        Namespace {
+                            name: name.clone(),
+                            symbols: members,
+                            minimum: Visibility::Public,
+                            used: Cell::new(false),
+                        },
+                    );
+                } else if let Some(member) =
+                    id.rsplit_once('.').and_then(|(m, n)| table.get(m)?.get(n))
+                {
+                    let mut member = member.clone();
+                    member.span = name.span;
+                    if let Some(refs) = &mut refs {
+                        refs.push(Reference {
+                            from: "<file>".into(),
+                            to: member.id.clone(),
+                            kind: "import",
+                            span: name.span,
+                        });
+                    }
+                    symbols.insert(name.text.clone(), member);
+                } else {
+                    return Err(name
+                        .span
+                        .issue(Code::IMPORT, format!("unknown standard import '{id}'")));
+                }
+            }
+            let mut scope = Scope::new(symbols, modules, refs)?;
+            scope.module("", &mut unit)?;
+            unused_modules.extend(
+                scope
+                    .modules
+                    .values()
+                    .filter(|m| !m.used.get())
+                    .map(|m| m.name.clone()),
+            );
+            Ok(())
+        })?;
+    }
+    Ok(Linked {
+        module: unit.module,
+        unused_modules,
+    })
+}
 
 fn walk_declarations(
     module: &ast::Module,
@@ -248,6 +350,24 @@ impl<'a> Scope<'a> {
     }
 
     fn variant(&mut self, name: &mut Name) {
+        if let Some(sym) = self
+            .symbols
+            .get(&name.text)
+            .filter(|s| crate::records::builtin_error(&s.id))
+        {
+            name.text.clone_from(&sym.id);
+        }
+        if name.text.starts_with("std.") && crate::records::builtin_error(&name.text) {
+            if let Some(refs) = &mut self.refs {
+                refs.push(Reference {
+                    from: self.caller.clone(),
+                    to: name.text.clone(),
+                    kind: "type",
+                    span: name.span,
+                });
+            }
+            return;
+        }
         if let Some(case) = self.variants.get(&name.text) {
             name.text.clone_from(&case.text);
             if let Some(refs) = &mut self.refs
@@ -357,7 +477,7 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    fn module(&mut self, source: &Source, unit: &mut Unit) -> Result<()> {
+    fn module(&mut self, local_id: &str, unit: &mut Unit) -> Result<()> {
         let ast = &mut unit.module;
         for interface in &mut ast.interfaces {
             self.qualify(&mut interface.name);
@@ -484,7 +604,7 @@ impl<'a> Scope<'a> {
             if let Some(owner) = &mut f.owner {
                 let local = self.symbols.get(&owner.text).is_some_and(|s| {
                     s.id.rsplit_once('.')
-                        .is_some_and(|(owner, _)| owner == source.module_id())
+                        .map_or(local_id.is_empty(), |(owner, _)| owner == local_id)
                 });
                 if !local {
                     return Err(owner.span.issue(
@@ -534,7 +654,7 @@ impl<'a> Scope<'a> {
     }
 
     fn pattern(&mut self, p: &mut ast::Pattern) -> Result<()> {
-        if p.name.invalid_target().is_some() {
+        if p.name.invalid_target().is_some() || p.name.text.contains('.') {
             self.type_name(&mut p.name, Visibility::Private)?;
         }
         self.variant(&mut p.name);
@@ -746,12 +866,9 @@ impl Project {
         allow_broken_imports: bool,
     ) -> Result<Linked> {
         if self.packages.is_empty() {
-            return Ok(Linked {
-                module: crate::parse(&self.sources[0].text)?,
-                unused_modules: vec![],
-            });
+            return script(parser::parse_at(&self.sources[0].text, 0, false)?, refs);
         }
-        let mut table = BTreeMap::<String, Symbols>::new();
+        let mut table = standard();
         let mut units = vec![];
         for source in &self.sources {
             let unit = parser::parse_at(&source.text, source.base, true)?;
@@ -763,8 +880,15 @@ impl Project {
                     "only the root src/ module of a package can declare an entry",
                 ));
             }
+            if source.package == "std" {
+                return Err(Span {
+                    start: source.base,
+                    end: source.base,
+                }
+                .issue(Code::IMPORT, "the package name 'std' is reserved"));
+            }
             let module = table.entry(source.module_id()).or_default();
-            for (text, symbol) in declarations(source, &unit)? {
+            for (text, symbol) in declarations(&source.module_id(), &unit)? {
                 if let Some(first) = module.get(&text) {
                     return Err(duplicate(
                         &Name {
@@ -793,7 +917,8 @@ impl Project {
                     .collect::<Vec<_>>()
                     .join(".");
                 let local = format!("{}.{}", source.package, spelling);
-                let dependency = self.packages[&source.package].depends_on(&head.text);
+                let dependency =
+                    head.text == "std" || self.packages[&source.package].depends_on(&head.text);
                 let exists = |s: &str| {
                     table.contains_key(s)
                         || s.rsplit_once('.').is_some_and(|(module, item)| {
@@ -870,7 +995,7 @@ impl Project {
             }
             crate::stack::run(unit.module.deep, || {
                 let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
-                scope.module(source, &mut unit)?;
+                scope.module(&id, &mut unit)?;
                 for namespace in scope.modules.values().filter(|m| !m.used.get()) {
                     unused_modules.push(namespace.name.clone());
                 }

@@ -8,6 +8,7 @@ mod index;
 mod install;
 mod layout;
 mod link;
+pub(crate) use link::standalone;
 mod lint;
 pub use lint::lint;
 mod query;

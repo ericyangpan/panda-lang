@@ -123,3 +123,13 @@ printf '5 decimal 2\n' | panda run examples/0.7/calculator --locked
 | `1+2`, `a + 2`, `1 ^ 2` | `ExpectedExpression`, `InvalidInteger`, `UnknownOperator` |
 
 See the [CLI input matrix](../tests/console.rs) and [rational reference](../tools/check-numbers.py).
+
+## 0.8 programs
+
+The [mock checkout](0.8/mock_payment/src/main.pnd) calls an explicitly selected `Payment` implementation. Running it without a transport returns `std.net.NetworkError`. The local response prints `receipt` and never contacts a service.
+
+```sh
+panda verify examples/0.8/mock_payment
+panda inspect main --project examples/0.8/mock_payment --json
+panda run examples/0.8/mock_payment --locked --mock-network receipt
+```

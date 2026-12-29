@@ -113,5 +113,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--locked` | Require an exact lockfile and leave it unchanged. |
 | `--target` | Select the compilation target. |
 | `--profile` | Collect runtime measurements. |
+| `--allow-read <path>` | Grant one exact file spelling for `run`. |
+| `--mock-network <response>` | Supply a local response for `run` without opening a connection. |
 | `-o` | Select an output path. |
 | `--help` | Show usage for the selected command. |
