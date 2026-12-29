@@ -107,9 +107,8 @@ impl Input {
             let output = project::Artifact::Package(&project).plan(requested, native, policy)?;
             Ok((Self::Project(project), output))
         } else {
-            let output = project::Artifact::Standalone(input).plan(requested, native, policy)?;
-            let program = Self::File(input.to_owned(), project::read_source(input)?);
-            Ok((program, output))
+            let (text, output) = project::Output::plan_standalone(input, requested, native)?;
+            Ok((Self::File(input.to_owned(), text), output))
         }
     }
 }

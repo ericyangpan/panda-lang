@@ -1,7 +1,7 @@
 //! One installation path for all artifacts. Validate before staging, then
 //! recheck the spelling and file identity after the producer finishes.
 use super::install::{Guards, Snapshot, Staging, identity};
-use super::{Artifact, Lock, Problem, Project, Result, names, paths};
+use super::{Artifact, Lock, Problem, Project, Result, files::Revision, names, paths};
 use same_file::Handle;
 use std::{
     fs,
@@ -44,6 +44,23 @@ impl Destination {
         paths::check_directory(parent)?;
         super::layout::check_destination(output)?;
         Ok((identity(parent)?, paths::entry(output)?))
+    }
+
+    fn plan(
+        artifact: Artifact<'_>,
+        requested: Option<PathBuf>,
+        native: bool,
+    ) -> Result<(PathBuf, Self)> {
+        let (path, missing) = artifact.destination(requested, native)?;
+        let original = match missing {
+            Some(anchor) => Self {
+                directory: identity(&anchor)?,
+                anchor,
+                file: None,
+            },
+            None => Self::inspect(&path)?,
+        };
+        Ok((path, original))
     }
 
     fn inspect(output: &Path) -> Result<Self> {
@@ -95,54 +112,48 @@ pub struct Output {
 }
 
 impl Output {
-    pub(super) fn prepare(
-        artifact: Artifact<'_>,
-        path: PathBuf,
-        missing_below: Option<PathBuf>,
+    pub(super) fn package(
+        project: &Project,
+        requested: Option<PathBuf>,
+        native: bool,
         policy: Lock,
     ) -> Result<Self> {
-        let original = match missing_below {
-            Some(anchor) => Destination {
-                directory: identity(&anchor)?,
-                anchor,
-                file: None,
-            },
-            None => Destination::inspect(&path)?,
-        };
-        let origin = match artifact {
-            Artifact::Package(project) => {
-                let manifests = project
-                    .packages
-                    .values()
-                    .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-                original
-                    .check_inputs(&path, project.files().map(Path::to_owned).chain(manifests))?;
-                Origin::Package(project.publication(policy)?)
-            }
-            Artifact::Standalone(source) => {
-                let resolved = super::resolve_source_path(source)?;
-                let revision = Snapshot::read(&resolved)?;
-                original.check_inputs(&path, [resolved])?;
-                Origin::Standalone {
-                    source: source.to_owned(),
-                    revision,
-                }
-            }
-        };
+        let (path, original) = Destination::plan(Artifact::Package(project), requested, native)?;
+        let manifests = project
+            .packages
+            .values()
+            .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
+        original.check_inputs(&path, project.files().map(Path::to_owned).chain(manifests))?;
         Ok(Self {
             path,
             original,
-            origin,
+            origin: Origin::Package(project.publication(policy)?),
         })
     }
 
+    /// Return the exact source text whose revision will be checked at publication.
+    pub fn plan_standalone(
+        source: &Path,
+        requested: Option<PathBuf>,
+        native: bool,
+    ) -> Result<(String, Self)> {
+        let (path, original) = Destination::plan(Artifact::Standalone(source), requested, native)?;
+        let resolved = super::resolve_source_path(source)?;
+        let revision = Revision::source(source, &resolved)?;
+        original.check_inputs(&path, [resolved])?;
+        let output = Self {
+            path,
+            original,
+            origin: Origin::Standalone {
+                source: source.to_owned(),
+                revision: revision.snapshot,
+            },
+        };
+        Ok((revision.text, output))
+    }
+
     pub fn standalone(source: &Path, path: &Path) -> Result<Self> {
-        Self::prepare(
-            Artifact::Standalone(source),
-            path.to_owned(),
-            None,
-            Lock::Read,
-        )
+        Self::plan_standalone(source, Some(path.to_owned()), false).map(|(_, output)| output)
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {
@@ -220,7 +231,7 @@ pub fn validate_output_path(output: &Path) -> Result<()> {
 
 impl Project {
     pub fn output(&self, path: &Path) -> Result<Output> {
-        Output::prepare(Artifact::Package(self), path.to_owned(), None, Lock::Read)
+        Output::package(self, Some(path.to_owned()), false, Lock::Read)
     }
 
     pub fn validate_output(&self, output: &Path) -> Result<()> {

@@ -129,7 +129,14 @@ pub fn read_source(input: &Path) -> Result<String> {
 }
 
 fn read_utf8(input: &Path) -> Result<String> {
-    let bytes = std::fs::read(input).map_err(|e| Problem::input(input, e))?;
+    let file = std::fs::File::open(input).map_err(|e| Problem::input(input, e))?;
+    read_source_text(input, file)
+}
+
+fn read_source_text(input: &Path, mut file: impl std::io::Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .map_err(|e| Problem::input(input, e))?;
     String::from_utf8(bytes).map_err(|e| {
         let error = Diagnostic::input(e.utf8_error().valid_up_to(), "expected UTF-8 source");
         Problem {

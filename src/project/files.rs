@@ -44,14 +44,24 @@ pub(super) struct Revision {
 }
 
 impl Revision {
+    fn capture(path: &Path, file: fs::File, text: String) -> Result<Self> {
+        let handle = same_file::Handle::from_file(file).map_err(|e| Problem::input(path, e))?;
+        let snapshot = Snapshot::for_text(path, handle, &text)?;
+        Ok(Self { text, snapshot })
+    }
+
+    pub fn source(path: &Path, resolved: &Path) -> Result<Self> {
+        let mut file = open(resolved)?.ok_or_else(|| Problem::input(path, "file not found"))?;
+        let text = super::read_source_text(path, &mut file)?;
+        Self::capture(path, file, text)
+    }
+
     pub fn read(path: &Path) -> Result<Option<Self>> {
         let Some(mut file) = open(path)? else {
             return Ok(None);
         };
         let text = contents(path, &mut file)?;
-        let handle = same_file::Handle::from_file(file).map_err(|e| Problem::input(path, e))?;
-        let snapshot = Snapshot::for_text(path, handle, &text)?;
-        Ok(Some(Self { text, snapshot }))
+        Self::capture(path, file, text).map(Some)
     }
 
     pub fn required(path: &Path) -> Result<Self> {

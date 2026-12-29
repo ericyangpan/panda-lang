@@ -393,6 +393,33 @@ fn unrelated_files_do_not_invalidate_a_build() {
 }
 
 #[test]
+fn standalone_planning_returns_the_checked_text_and_preserves_utf8_diagnostics() {
+    use panda_lang::project::{Output, read_source};
+
+    let temp = Temp::new();
+    let source = temp.0.join("sample.pnd");
+    let dest = temp.0.join("artifact");
+    fs::write(&dest, "original").unwrap();
+    for native in [false, true] {
+        fs::write(&source, "do print(7)\n").unwrap();
+        let (text, output) = Output::plan_standalone(&source, Some(dest.clone()), native).unwrap();
+        fs::write(&source, "do print(9)\n").unwrap();
+        assert_eq!(text, "do print(7)\n");
+        output.write(b"stale").unwrap_err();
+        assert_eq!(fs::read(&dest).unwrap(), b"original");
+
+        fs::write(&source, b"do print(7)\n\xff").unwrap();
+        let expected = read_source(&source).unwrap_err();
+        let actual = Output::plan_standalone(&source, None, native)
+            .err()
+            .unwrap();
+        assert_eq!(actual.diagnostic, expected.diagnostic);
+        assert!(actual.rendered.contains("expected UTF-8 source"));
+        assert!(!temp.0.join("target").exists());
+    }
+}
+
+#[test]
 fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
     for explicit in [false, true] {
         let temp = Temp::new();

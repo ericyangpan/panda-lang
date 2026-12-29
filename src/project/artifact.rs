@@ -97,6 +97,22 @@ impl Artifact<'_> {
         Ok((root, dir.join(name)))
     }
 
+    pub(super) fn destination(
+        self,
+        requested: Option<PathBuf>,
+        native: bool,
+    ) -> Result<(PathBuf, Option<PathBuf>)> {
+        if let Some(path) = requested {
+            return Ok((path, None));
+        }
+        let (root, path) = self.default_path(native)?;
+        super::output::check_filename(&path)?;
+        let parent = path.parent().unwrap();
+        let anchor = existing_prefix(root, parent)?;
+        let missing = (anchor != parent).then_some(anchor);
+        Ok((path, missing))
+    }
+
     /// Capture the output and lock revisions before starting generation.
     pub fn plan(
         self,
@@ -104,18 +120,12 @@ impl Artifact<'_> {
         native: bool,
         policy: super::Lock,
     ) -> Result<Output> {
-        let (path, missing_below) = match requested {
-            Some(path) => (path, None),
-            None => {
-                let (root, path) = self.default_path(native)?;
-                super::output::check_filename(&path)?;
-                let parent = path.parent().unwrap();
-                let anchor = existing_prefix(root, parent)?;
-                let missing = (anchor != parent).then_some(anchor);
-                (path, missing)
+        match self {
+            Self::Package(project) => Output::package(project, requested, native, policy),
+            Self::Standalone(source) => {
+                Output::plan_standalone(source, requested, native).map(|(_, output)| output)
             }
-        };
-        Output::prepare(self, path, missing_below, policy)
+        }
     }
 
     // Planning can run before compilation: it only observes the filesystem.
