@@ -30,3 +30,8 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo test --locked --release
+      - name: Test case-sensitive APFS and exFAT volumes
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --locked --release
+          python3 tools/test-filesystems.py target/release/panda
