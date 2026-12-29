@@ -89,7 +89,7 @@ fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
 }
 
 pub(super) fn real_directory(path: &Path) -> Result<bool> {
-    let Some(kind) = entry(path)? else {
+    let Some(kind) = paths::layout_entry(path)? else {
         return Ok(false);
     };
     require_real_directory(path, kind)?;
@@ -129,7 +129,7 @@ pub(super) fn check_destination(path: &Path) -> Result<()> {
 pub(super) fn check_layout(root: &Path) -> Result<()> {
     for file in names::PROJECT_FILES {
         let path = root.join(file);
-        if entry(&path)?.is_some_and(|ty| !ty.is_file()) {
+        if paths::layout_entry(&path)?.is_some_and(|ty| !ty.is_file()) {
             return Err(Problem::input(&path, "expected a regular file"));
         }
     }

@@ -40,7 +40,7 @@ New files use a no-replace move or a hard link when supported. On filesystems su
 
 Before publishing a build or a documentation file, Panda rechecks the inputs. For a project this includes the project directory, manifests and set of source files across the resolved graph. Replacing a source with a different file containing the same text also invalidates the result. Unrelated files such as `src/notes.txt` do not invalidate a build. Standalone builds recheck the resolved source.
 
-Builds capture the output and lockfile revisions before compilation. A compiler error leaves the lockfile untouched. Replacing an output or a current lockfile stops publication, even if the new file has identical bytes. When a lockfile was missing or stale, parallel builds can reuse a refresh in the same project directory if its spelling and contents match the planned lockfile exactly.
+Builds capture the output and lockfile revisions before compilation. A compiler error leaves the lockfile untouched. Replacing an output or a current lockfile stops publication, even if the new file has identical bytes. Parallel builds can share a newly created build directory after its spelling and type have been checked. When a lockfile was missing or stale, they can reuse a refresh in the same project directory if its spelling and contents match the planned lockfile exactly.
 
 If installing the artifact fails after a lock refresh, Panda attempts to restore the previous lock or remove a newly created one. It leaves a reused lockfile alone. Failure cleanup only removes empty directories created by this invocation whose identities still match.
 

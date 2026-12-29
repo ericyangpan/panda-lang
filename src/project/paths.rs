@@ -50,10 +50,10 @@ thread_local! {
 
 // Index only requested names, then scan each parent once per validation pass.
 // Exact and folded matches are deliberately checked on every filesystem.
-fn inspect<'a>(
+fn scan<'a>(
     parent: &Path,
     paths: impl IntoIterator<Item = &'a Path>,
-) -> Result<BTreeMap<&'a Path, Option<fs::FileType>>> {
+) -> Result<impl Iterator<Item = (&'a Path, bool)>> {
     let parent = directory(parent);
     let mut wanted = HashMap::new();
     for path in paths {
@@ -84,21 +84,42 @@ fn inspect<'a>(
             *found = true;
         }
     }
-    let mut entries = BTreeMap::new();
-    for (_, (path, _, found)) in wanted {
-        let kind = match path.symlink_metadata() {
-            Ok(meta) if found => Some(meta.file_type()),
-            Err(e) if !found && e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(Problem::input(path, e)),
-            Ok(_) => return Err(Problem::input(path, "expected the exact filename on disk")),
-        };
-        entries.insert(path, kind);
+    Ok(wanted.into_values().map(|(path, _, found)| (path, found)))
+}
+
+// A parallel build can create a directory or lockfile between read_dir
+// and symlink_metadata. A layout check can repeat the spelling check once.
+// Never use this retry to select a file for replacement.
+#[derive(Clone, Copy)]
+enum Intent {
+    InspectLayout,
+    Exact,
+}
+
+fn observed(path: &Path, found: bool, intent: Intent) -> Result<Option<fs::FileType>> {
+    match path.symlink_metadata() {
+        Ok(meta) if found => Ok(Some(meta.file_type())),
+        Err(e) if !found && e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Problem::input(path, e)),
+        Ok(_) if matches!(intent, Intent::InspectLayout) && exact_entry(path)? => path
+            .symlink_metadata()
+            .map(|meta| Some(meta.file_type()))
+            .map_err(|e| Problem::input(path, e)),
+        Ok(_) => Err(Problem::input(path, "expected the exact filename on disk")),
     }
-    Ok(entries)
+}
+
+fn exact_entry(path: &Path) -> Result<bool> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    Ok(scan(parent, [path])?.any(|(_, exact)| exact))
 }
 
 pub(super) fn entry(path: &Path) -> Result<Option<fs::FileType>> {
-    Ok(inspect(path.parent().unwrap_or(Path::new(".")), [path])?[path])
+    observed(path, exact_entry(path)?, Intent::Exact)
+}
+
+pub(super) fn layout_entry(path: &Path) -> Result<Option<fs::FileType>> {
+    observed(path, exact_entry(path)?, Intent::InspectLayout)
 }
 
 pub(super) fn check_batch<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<()> {
@@ -107,7 +128,9 @@ pub(super) fn check_batch<'a>(paths: impl Iterator<Item = &'a Path>) -> Result<(
         groups.entry(path.parent().unwrap()).or_default().push(path);
     }
     for (parent, paths) in groups {
-        inspect(parent, paths)?;
+        for (path, found) in scan(parent, paths)? {
+            observed(path, found, Intent::Exact)?;
+        }
     }
     Ok(())
 }
@@ -153,4 +176,41 @@ pub(super) fn dependency(root: &Path, relative: &str) -> Result<PathBuf> {
         ));
     }
     walk(root, Path::new(relative), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_layout_checks_accept_exact_entries_created_during_a_scan() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("target");
+        let file = root.path().join(names::LOCKFILE);
+        let before: BTreeMap<_, _> = scan(root.path(), [target.as_path(), file.as_path()])
+            .unwrap()
+            .collect();
+        fs::create_dir(&target).unwrap();
+        fs::write(&file, "other build").unwrap();
+        assert!(
+            observed(&target, before[target.as_path()], Intent::InspectLayout)
+                .unwrap()
+                .unwrap()
+                .is_dir()
+        );
+        assert!(
+            observed(&file, before[file.as_path()], Intent::InspectLayout)
+                .unwrap()
+                .unwrap()
+                .is_file()
+        );
+        assert!(observed(&file, before[file.as_path()], Intent::Exact).is_err());
+        let alias = root.path().join("TARGET");
+        if alias.exists() {
+            assert!(observed(&alias, false, Intent::InspectLayout).is_err());
+        } else {
+            fs::create_dir(alias).unwrap();
+            assert!(observed(&target, false, Intent::InspectLayout).is_err());
+        }
+    }
 }
