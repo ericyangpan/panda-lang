@@ -58,15 +58,15 @@ An encoder can use an instance contract such as `to_json()`. A decoder can requi
 interface Collection
   alias Item
 
-  fn get(index: Int) -> Option[Item]
+  fn get(_ index: Int) -> Option[Item]
 
 extend UserList as Collection
   alias Item = User
 
-  fn get(index: Int) -> Option[User] => @lookup(index: index)
+  fn get(_ index: Int) -> Option[User] => @lookup(index: index)
 
 fn first[C: Collection](_ items: C) -> Option[C.Item]
-  items.get(index: 0)
+  items.get(0)
 ```
 
 | Requirement | Implementation | Meaning |

@@ -47,7 +47,7 @@ fn first(_ values: View[Int]) -> Int
   fails Bounds
   forbids HeapAlloc
 
-  try values.get(index: 0)
+  try values.get(0).require(Bounds)
 
 fn first_or_zero(values: View[Int]) -> Int
   forbids HeapAlloc

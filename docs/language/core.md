@@ -41,7 +41,7 @@ extend Rectangle
     @height = h
 ```
 
-`type` defines data. `extend` defines instance behavior and adds no storage. `extend type` defines [type-level behavior](interfaces.md). `@` denotes the current instance. Write `@width`, `@area()` or `measure(@)`. A bare name never falls back to a field. There is no `self` instance alias or `prop` declaration. Field access never invokes a computed getter. Use `name.length()` for computation.
+`type` defines data. `extend` defines instance behavior and adds no storage. `extend type` defines [type-level behavior](interfaces.md). `@` denotes the current instance. Write `@width`, `@area()` or `measure(@)`. A bare name never falls back to a field. There is no `self` instance alias or `prop` declaration. Field access never invokes a computed getter. Use `name.bytes().length()` for the UTF-8 byte length.
 
 ```panda
 mut rect = Rectangle(width: 3, height: 4)

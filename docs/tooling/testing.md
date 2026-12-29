@@ -48,9 +48,9 @@ fn test_rollback()
   match normalize(readings: mut data)
     Ok(_) -> assert(false)
     Err(_) ->
-      match data.get(index: 0)
-        Ok(n) -> assert(n == 7)
-        Err(_) -> assert(false)
+      match data.get(0)
+        Some(n) -> assert(n == 7)
+        None -> assert(false)
 ```
 
 - An expected recoverable failure is ordinary data for `match`. A false assertion ends the current case immediately. It cannot become `Err`, be caught by a caller's `match` or enter a function's `fails` set.

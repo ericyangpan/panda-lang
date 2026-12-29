@@ -34,9 +34,9 @@ Rounding each of three `0.005` amounts to two places with ties away from zero gi
 
 **Accepted target.** Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. The [0.4 collection methods](../compiler/ownership.md#choose-a-storage-contract) describe the current implementation.
 
-**The view defines the unit. Length means the number of elements you iterate.** For a finite collection or view that exposes `length()`, count one element per step of a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero.
+**The view defines the unit. Length means the number of elements you iterate.** The collection contract for `length() -> Int` guarantees O(1) time, including the first call. Its result equals the number of steps in a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero. A view requiring a scan exposes `count()`, which may take linear time. A lazy cache with a linear first call cannot satisfy the length guarantee.
 
-The initial UTF-8 subset leaves the default text unit open. Identifier normalization in the [style guide](style.md) does not decide string equality.
+`String` has no `length()`. Select a unit explicitly for counting and iteration. The UTF-8 byte view exposes `text.bytes().length()`. Count Unicode scalars with `text.scalars().count()` and extended grapheme clusters with `text.graphemes().count()`. Identifier normalization in the [style guide](style.md) does not decide string equality.
 
 | Text | UTF-8 bytes | Unicode scalar values | Extended grapheme clusters |
 | --- | --- | --- | --- |
@@ -44,7 +44,17 @@ The initial UTF-8 subset leaves the default text unit open. Identifier normaliza
 | `"é"` (U+00E9) | 2 | 1 | 1 |
 | `"é"` (U+0065 and U+0301) | 3 | 2 | 1 |
 
-**Open.** Decide which text views support constant-time length and positional lookup. The choice of a default traversal unit, the method names and the distinction between optional and required lookup remain open.
+## Collection access
+
+**Collections report absence. Callers decide whether absence is failure.** For arrays, buffers and indexed views, `get(i)` returns `Some(value)` at a valid zero-based position and `None` for a negative or out-of-range index. A map returns `None` for a missing key. A stored optional value preserves both layers, so a present key containing `None` yields `Some(None)`.
+
+```panda
+let entry = users.get(id)
+let user = try entry.require(UserNotFound)
+let token = try tokens.get(i).require(UnexpectedEnd)
+```
+
+`Option.require(error)` returns the payload on `Some` and fails with the supplied error on `None`. Normal argument evaluation applies even on success. The caller can also handle absence with an exhaustive match. `try` alone cannot propagate an `Option`. Array writes still require a valid position and can fail with `Bounds`. Whether scalar and grapheme views expose positional access remains open.
 
 ## Absence
 

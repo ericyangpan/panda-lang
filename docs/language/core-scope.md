@@ -29,7 +29,8 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | One concept, one idiom. One keyword, one responsibility. | The declaration selects the call form. Adding a shorthand also adds a permanent parsing and review decision. |
 | Make computation visible, and side effects explicit. | Calls have parentheses. Field access reads data. Mutation and external calls have independent markers. |
 | The view defines the unit. | The selected view determines which elements a traversal yields. Access uses methods, with no subscript syntax. |
-| Length means the number of elements you iterate. | For an unchanged finite collection or view exposing `length()`, the result equals the number of elements in one complete traversal. |
+| Length means the number of elements you iterate. | `length()` is O(1) and equals the number of elements in one complete traversal of the same unchanged value. Text requires an explicit view. |
+| Collections report absence. Callers decide whether absence is failure. | A lookup with `get` returns an `Option`. Use `require` on that value to supply the error for a missing element. |
 | Expressions by default. | A value-producing construct covers every normal exit. |
 | Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
 | Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
@@ -56,6 +57,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Functions and record construction take positional arguments. | Functions follow declared labels. Record construction always uses full labels in declaration order. |
 | Direct source files under `src/` are modules. | Each source directory is one module. Files share the module's private declarations. |
 | Public records expose their fields and construction. | Type, constructor and field visibility are independent. Fields also carry write permission. |
+| `data.get(i)` returns `Result[Int, Bounds]`. | Use `data.get(i)` for optional access and `try data.get(i).require(Bounds)` to preserve bounds propagation. See [collection access](types.md#collection-access). |
 | Top-level script code is the entry. | The 0.5 entry proposal adds explicit `main` and defines coexistence with scripts. |
 | Tests return `Bool`. | Migrate the runner, templates and cases together to `Unit` and `assert`. |
 | The checker knows a fixed set of effect names. | Resolve platform identities and distinguish abstract calls from underlying requirements. |
