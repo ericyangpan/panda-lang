@@ -54,7 +54,7 @@ Both editing commands operate on the selected file or root package. They leave d
 
 Each edit uses the [shared installation checks](cli.md#output-paths). A different file with identical bytes still counts as a replacement. If two inputs in a batch refer to the same file and either needs an edit, both preview and application fail before writing. Unchanged hard-linked inputs are allowed.
 
-Batch edits check sibling spellings by directory before staging, before installation and after installation. If a check fails, Panda attempts to restore earlier writes in reverse order. It only restores or removes a file if the installed identity and revision still match. Where available, Panda takes one guard per destination directory in path order and rechecks the inputs before installing the first change. Other readers may observe intermediate states. A batch is not an atomic filesystem transaction.
+Batch edits check sibling spellings by directory before staging, before installation and after installation. If a check fails, Panda attempts to restore earlier writes in reverse order. It only restores or removes a file if the installed identity and revision still match. Where available, Panda takes one guard per destination directory in path order, rechecks the inputs before installing the first change and keeps the guards until installation or rollback completes. Other readers may observe intermediate states. A batch is not an atomic filesystem transaction.
 
 Use `panda fmt --dry-run` or `panda fix --dry-run` to preview edits without writing. A successful preview exits with status 0 even when changes are pending. With `--json`, the preview includes the [source hashes and replacement ranges](agent-interface.md#formatting-and-safe-repairs).
 

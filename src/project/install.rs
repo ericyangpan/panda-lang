@@ -6,9 +6,11 @@ use super::{Problem, Result, paths};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Seek},
     path::{Path, PathBuf},
+    rc::Rc,
     time::SystemTime,
 };
 use tempfile::{TempDir, TempPath};
@@ -128,6 +130,51 @@ impl Snapshot {
     }
 }
 
+// Acquire once per physical directory in deterministic order. A batch can
+// share these handles with artifact installation and retain them for rollback.
+#[derive(Clone)]
+pub(super) struct Guards(Rc<BTreeMap<PathBuf, DirectoryGuard>>);
+
+struct DirectoryGuard {
+    access: guard::Access,
+    _file: Option<fs::File>,
+}
+
+impl Guards {
+    pub fn acquire<'a>(
+        writes: impl IntoIterator<Item = &'a Path>,
+        read: Option<&Path>,
+    ) -> Result<Self> {
+        use guard::Access;
+        let mut requests = BTreeMap::new();
+        let mut request = |path: &Path, access| -> Result<()> {
+            let dir = paths::directory(path)
+                .canonicalize()
+                .map_err(|e| Problem::input(path, e))?;
+            requests.insert(dir, access);
+            Ok(())
+        };
+        if let Some(path) = read {
+            request(path, Access::Read)?;
+        }
+        for path in writes {
+            request(path, Access::Write)?;
+        }
+        let mut held = BTreeMap::new();
+        for (path, access) in requests {
+            let file = guard::acquire(&path, access).map_err(|e| Problem::input(&path, e))?;
+            held.insert(
+                path,
+                DirectoryGuard {
+                    access,
+                    _file: file,
+                },
+            );
+        }
+        Ok(Self(Rc::new(held)))
+    }
+}
+
 /// One private staging directory per parent, even for a large edit batch.
 pub(super) struct Staging {
     dir: TempDir,
@@ -155,9 +202,16 @@ impl Staging {
         self.dir.path()
     }
 
-    pub fn guard(&self) -> Result<Guarded<'_>> {
-        let parent = self.path().parent().unwrap();
-        let guard = guard::acquire(parent).map_err(|e| Problem::input(parent, e))?;
+    pub fn parent(&self) -> &Path {
+        self.path().parent().unwrap()
+    }
+
+    pub fn guard<'a>(&'a self, guards: &'a Guards) -> Result<Guarded<'a>> {
+        let guard = guards
+            .0
+            .get(self.parent())
+            .filter(|guard| guard.access == guard::Access::Write)
+            .ok_or_else(|| Problem::input(self.parent(), "destination directory changed"))?;
         Ok(Guarded {
             staging: self,
             _guard: guard,
@@ -168,7 +222,7 @@ impl Staging {
 /// Only a guarded staging directory can modify a destination.
 pub(super) struct Guarded<'a> {
     staging: &'a Staging,
-    _guard: Option<fs::File>,
+    _guard: &'a DirectoryGuard,
 }
 
 impl Guarded<'_> {

@@ -9,7 +9,7 @@ use std::{
 
 use super::{
     Problem, Result,
-    install::{Snapshot, Staging},
+    install::{Guards, Snapshot, Staging},
     paths,
 };
 
@@ -93,16 +93,22 @@ impl Change<'_> {
         self.original.map(|(_, snapshot)| snapshot)
     }
 
-    fn rollback(&self, staging: &Staging, id: usize, installed: &Snapshot) -> Result<()> {
+    fn rollback(
+        &self,
+        staging: &Staging,
+        guards: &Guards,
+        id: usize,
+        installed: &Snapshot,
+    ) -> Result<()> {
         if let Some((text, original)) = self.original {
             let tmp = stage(staging, id, text, Some(original))
                 .map_err(|e| Problem::input(self.path, e))?;
             staging
-                .guard()?
+                .guard(guards)?
                 .publish(&tmp, self.path, Some(installed))
                 .map(drop)
         } else {
-            staging.guard()?.remove_created(self.path, installed)
+            staging.guard(guards)?.remove_created(self.path, installed)
         }
     }
 }
@@ -153,8 +159,16 @@ impl<'a> Batch<'a> {
     }
 
     pub fn install(self, validate: impl FnOnce() -> Result<()>) -> Result<Installed<'a>> {
+        self.install_under(None, validate)
+    }
+
+    pub fn install_under(
+        self,
+        guards: Option<&Guards>,
+        validate: impl FnOnce() -> Result<()>,
+    ) -> Result<Installed<'a>> {
         self.check_aliases()?;
-        install_with(self.changes, validate, |_| {})
+        install_with(self.changes, guards, validate, |_| {})
     }
 }
 
@@ -173,6 +187,7 @@ pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
 pub(super) struct Installed<'a> {
     changes: &'a [Change<'a>],
     dirs: BTreeMap<&'a Path, Staging>,
+    guards: Guards,
     published: Vec<(usize, Snapshot)>,
 }
 
@@ -187,23 +202,20 @@ impl Drop for Installed<'_> {
         for (index, snapshot) in self.published.iter().rev() {
             let change = &self.changes[*index];
             let dir = &self.dirs[change.path.parent().unwrap()];
-            let _ = change.rollback(dir, self.changes.len() + index, snapshot);
+            let _ = change.rollback(dir, &self.guards, self.changes.len() + index, snapshot);
         }
     }
 }
 
 fn install_with<'a>(
     changes: &'a [Change<'a>],
+    held: Option<&Guards>,
     validate: impl FnOnce() -> Result<()>,
     mut published: impl FnMut(usize),
 ) -> Result<Installed<'a>> {
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
-    let mut batch = Installed {
-        changes,
-        dirs: BTreeMap::new(),
-        published: Vec::new(),
-    };
+    let mut dirs = BTreeMap::new();
     let mut staged = vec![];
     for (i, change) in changes.iter().enumerate() {
         if let Some((text, original)) = change.original {
@@ -213,19 +225,23 @@ fn install_with<'a>(
             }
         }
         let parent = change.path.parent().unwrap();
-        if let std::collections::btree_map::Entry::Vacant(slot) = batch.dirs.entry(parent) {
+        if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
             slot.insert(Staging::new(parent)?);
         }
-        let tmp = stage(&batch.dirs[parent], i, change.text, change.expected())
+        let tmp = stage(&dirs[parent], i, change.text, change.expected())
             .map_err(|e| Problem::input(change.path, e))?;
         staged.push((i, tmp));
     }
-    // Acquire once per directory in stable path order. Validate the plan
-    // after any contention and before changing the first destination.
-    let mut guards = BTreeMap::new();
-    for (&parent, staging) in &batch.dirs {
-        guards.insert(parent, staging.guard()?);
-    }
+    let guards = match held {
+        Some(guards) => guards.clone(),
+        None => Guards::acquire(dirs.values().map(Staging::parent), None)?,
+    };
+    let mut batch = Installed {
+        changes,
+        dirs,
+        guards,
+        published: Vec::new(),
+    };
     validate()?;
     if staged.is_empty() {
         return Ok(batch);
@@ -233,7 +249,7 @@ fn install_with<'a>(
     check_names()?;
     for (i, tmp) in staged {
         let change = &changes[i];
-        let dir = &guards[change.path.parent().unwrap()];
+        let dir = batch.dirs[change.path.parent().unwrap()].guard(&batch.guards)?;
         let file = dir.publish(&tmp, change.path, change.expected())?;
         let revision = Snapshot::for_text(change.path, file, change.text)?;
         batch.published.push((i, revision));
@@ -318,6 +334,7 @@ mod tests {
                 let mut replacement = None;
                 let result = install_with(
                     &changes,
+                    None,
                     || Ok(()),
                     |index| {
                         assert_eq!(index, 0);
@@ -359,6 +376,7 @@ mod tests {
         };
         let result = install_with(
             &[change],
+            None,
             || Ok(()),
             |_| fs::write(&alias, "other").unwrap(),
         )

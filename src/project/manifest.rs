@@ -3,7 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Batch, Change, Revision},
-    install::{CreatedDirectories, Snapshot, identity},
+    install::{CreatedDirectories, Guards, Snapshot, identity},
     names::{self, artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
@@ -348,7 +348,7 @@ impl Project {
             let plan = project.publication(policy)?;
             // Validation of a current lock is complete after reading it.
             if plan.changes() {
-                plan.apply_then(|| Ok(()))?;
+                plan.refresh()?;
             }
         }
         Ok(project)
@@ -374,6 +374,8 @@ impl Project {
             return Ok(None);
         }
         let path = self.root.join(names::LOCKFILE);
+        // A refresh belongs to the installing build until it accepts the artifact.
+        let _reader = Guards::acquire([], Some(&self.root))?;
         let original = Revision::read(&path)?;
         let text = self.lock_text()?;
         if policy == Lock::Locked
@@ -397,7 +399,7 @@ impl Project {
     pub fn update_lock(&self) -> Result<()> {
         let publication = self.publication(Lock::Update)?;
         if publication.changes() {
-            publication.apply_then(|| Ok(()))
+            publication.refresh()
         } else {
             publication.verify_current()
         }
@@ -455,13 +457,24 @@ pub(super) struct Publication {
 }
 
 impl Publication {
-    pub fn changes(&self) -> bool {
+    fn changes(&self) -> bool {
         self.lock.as_ref().is_some_and(LockPlan::changes)
     }
 
-    // Publication may have waited for the output directory after refreshing
-    // the lock. Validate the resolved graph and its lock together at that point.
-    pub fn verify_current(&self) -> Result<()> {
+    // Coordinate even a current lock with pending refreshes. A visible
+    // refresh can still be rolled back until its artifact has been installed.
+    fn guards(&self, output: Option<&Path>) -> Result<Guards> {
+        let root = self.inputs.root.as_path();
+        let writes = output.into_iter().chain(self.changes().then_some(root));
+        Guards::acquire(writes, self.lock.as_ref().map(|_| root))
+    }
+
+    fn refresh(&self) -> Result<()> {
+        self.apply_then(&self.guards(None)?, || Ok(()))
+    }
+
+    // Validate the resolved graph and its lock together just before publication.
+    fn verify_current(&self) -> Result<()> {
         self.inputs.verify(None)?;
         if let Some(lock) = &self.lock {
             lock.verify_current(&self.inputs)?;
@@ -469,9 +482,26 @@ impl Publication {
         Ok(())
     }
 
-    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+    pub fn publish(
+        &self,
+        output: &Path,
+        check_output: impl FnOnce() -> Result<()>,
+        install: impl FnOnce(&Guards) -> Result<()>,
+    ) -> Result<()> {
+        let guards = self.guards(Some(output))?;
+        if self.changes() {
+            // Known conflicts must preserve even the original lock identity.
+            check_output()?;
+        }
+        self.apply_then(&guards, || {
+            self.verify_current()?;
+            install(&guards)
+        })
+    }
+
+    fn apply_then(&self, guards: &Guards, finish: impl FnOnce() -> Result<()>) -> Result<()> {
         match &self.lock {
-            Some(plan) if plan.changes() => plan.apply_then(&self.inputs, finish),
+            Some(plan) if plan.changes() => plan.apply_then(&self.inputs, guards, finish),
             _ => finish(),
         }
     }
@@ -511,7 +541,12 @@ impl LockPlan {
         Ok(files::read(&self.path)?.as_deref() == Some(&self.text))
     }
 
-    fn apply_then(&self, inputs: &Inputs, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+    fn apply_then(
+        &self,
+        inputs: &Inputs,
+        guards: &Guards,
+        finish: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         inputs.check_directory()?;
         let changes = [Change {
             path: &self.path,
@@ -522,7 +557,7 @@ impl LockPlan {
             changes: &changes,
             inputs: Some(&inputs.files),
         };
-        let installed = match batch.install(|| inputs.verify(None)) {
+        let installed = match batch.install_under(Some(guards), || inputs.verify(None)) {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.
@@ -780,7 +815,8 @@ mod publication {
                 let project = Project::open(&root, Lock::Read).unwrap();
                 let plan = project.publication(policy).unwrap();
                 let mut observed = None;
-                let result = plan.apply_then(|| {
+                let guards = plan.guards(Some(temp.path())).unwrap();
+                let result = plan.apply_then(&guards, || {
                     assert_eq!(fs::read(&lock).unwrap(), current);
                     match action {
                         "replace" => {

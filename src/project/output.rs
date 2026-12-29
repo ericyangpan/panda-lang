@@ -1,6 +1,6 @@
 //! One installation path for all artifacts. Validate before staging, then
 //! recheck the spelling and file identity after the producer finishes.
-use super::install::{Snapshot, Staging, identity};
+use super::install::{Guards, Snapshot, Staging, identity};
 use super::{Artifact, Lock, Problem, Project, Result, names, paths};
 use same_file::Handle;
 use std::{
@@ -183,31 +183,31 @@ impl Output {
             }
             Ok(())
         };
-        let publish = || {
-            let guard = staging.guard()?;
+        let publish = |guards: &Guards| {
             // A case or normalization collision can appear while waiting.
             check()?;
-            match &self.origin {
-                Origin::Standalone { source, revision } => {
-                    revision.verify(&super::resolve_source_path(source)?)?;
-                }
-                Origin::Package(plan) => plan.verify_current()?,
-            }
-            guard
+            staging
+                .guard(guards)?
                 .publish(&stage, &self.path, self.original.file.as_ref())
                 .map(drop)
         };
-        if let Origin::Package(plan) = &self.origin {
-            // A known output conflict must leave even the original lock identity intact.
-            if plan.changes() {
-                check()?;
-                if let Some(original) = &self.original.file {
-                    original.verify(&self.path)?;
-                }
+        match &self.origin {
+            Origin::Package(plan) => plan.publish(
+                staging.parent(),
+                || {
+                    check()?;
+                    if let Some(original) = &self.original.file {
+                        original.verify(&self.path)?;
+                    }
+                    Ok(())
+                },
+                publish,
+            )?,
+            Origin::Standalone { source, revision } => {
+                let guards = Guards::acquire([staging.parent()], None)?;
+                revision.verify(&super::resolve_source_path(source)?)?;
+                publish(&guards)?;
             }
-            plan.apply_then(publish)?;
-        } else {
-            publish()?;
         }
         dirs.keep();
         Ok(())
