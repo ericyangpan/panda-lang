@@ -39,28 +39,28 @@ Keep an unsuffixed integer literal exact until its unambiguous target is known. 
 | Expression | Expected behavior |
 | --- | --- |
 | `1 + 0.5` | Type the literal 1 as `Float` and produce 1.5 |
-| `n = 1` followed by `n + 0.5` | Reject a bound `Int`. Declare `n: Float = 1` if a float was intended. |
-| `price: Decimal = 19.99` | Reject and suggest `19.99d`. A target cannot reinterpret a fractional literal. |
-| `price = 19.99d` multiplied by `quantity: Int` | Convert quantity exactly and operate in decimal |
-| `a = 1 / 2` later used as a float | Later uses cannot change the [division](arithmetic.md) already selected |
+| `let n = 1` followed by `n + 0.5` | Reject a bound `Int`. Declare `let n: Float = 1` if a float was intended. |
+| `let price: Decimal = 19.99` | Reject and suggest `19.99d`. A target cannot reinterpret a fractional literal. |
+| `let price = 19.99d` multiplied by `quantity: Int` | Convert quantity exactly and operate in decimal |
+| `let a = 1 / 2` later used as a float | Later uses cannot change the [division](arithmetic.md) already selected |
 
-Constant folding, branch analysis and cross-function inlining do not grant literal typing to expressions. Extracting a literal into a binding should preserve its original type.
+Constant folding, branch analysis and cross-function inlining do not grant literal typing to expressions. A bound value follows its declared or inferred type. Losing a literal’s original context can change which conversions are valid.
 
-## Explicit conversion API · Draft
+## Explicit conversions
 
-`Target(value)` requests an exact conversion. Inexact, nonfinite or out-of-range inputs can produce a [recoverable failure](errors.md). A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. Named argument and mode spellings remain open.
+`Target(value)` requests an exact conversion. Inexact, nonfinite or out-of-range inputs can produce a [recoverable failure](errors.md). A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The exact rounding modes and library error names remain open.
 
 ```panda
 fn scale(count: Int, factor: Float) -> Float
   fails ConversionError
 
-  n = try Float(count)
+  let n = try Float(count)
   n * factor
 ```
 
 ```panda
-approx = Float(count, rounding: HalfEven)
-units = try Int(amount, rounding: HalfEven)
+let approx = Float(count, rounding: HalfEven)
+let units = try Int(amount, rounding: HalfEven)
 ```
 
 For `count: Int` all inputs fit the finite range of binary64. The first call rounds ties to even. For `amount: Decimal` the second call rounds before checking the integer range. `try` expresses propagation. Only the rounding argument permits precision loss. A lossy fix requires review.

@@ -1,6 +1,6 @@
 # Integer interval refinements · Draft
 
-The proposal uses declared types and limited local proofs to exclude specific failures. It assumes signed 64-bit `Int`, binary64 `Float` and [checked integer arithmetic](arithmetic.md).
+**Accepted direction.** Use declared types and limited local proofs to exclude specific failures. It assumes signed 64-bit `Int`, binary64 `Float` and [checked integer arithmetic](arithmetic.md).
 
 ## Bounds
 
@@ -14,12 +14,12 @@ Start with nonempty closed intervals and integer constant bounds. A refinement l
 
 | Case | Proposed behavior |
 | --- | --- |
-| `p: Pixel = 255` | Accept an in-range literal |
-| `p: Pixel = 256` | Diagnose 256 against the upper bound of 255 |
-| `p = try Pixel(raw)` with `raw: Int` | Validate explicitly, yielding `Pixel` or `Invalid[Pixel]` |
+| `let p: Pixel = 255` | Accept an in-range literal |
+| `let p: Pixel = 256` | Diagnose 256 against the upper bound of 255 |
+| `let p = try Pixel(raw)` with `raw: Int` | Validate explicitly, yielding `Pixel` or `Invalid[Pixel]` |
 | Pass `p: Pixel` to `Int` or `Float` by value | All possible inputs are exact |
 | Pass `mut Pixel` to `mut Int` | Reject a potential write of 256 |
-| Pass `n: Int = 42` to `Float` | Apply [whole-domain conversion rules](numeric-conversions.md) even if the optimizer knows the current value |
+| Pass `let n: Int = 42` to `Float` | Apply [whole-domain conversion rules](numeric-conversions.md) even if the optimizer knows the current value |
 
 An explicit constructor must preserve the ability to handle a failure even if failure on that path is statically known.
 
@@ -57,5 +57,11 @@ fn brighten(p: Pixel, delta: Pixel) -> Pixel
 A later extension could narrow a variable against a constant. For example, the false edge of `if n == Int.max` could prove `n + 1` safe. Writes, returned mutable borrows and control-flow joins must update or discard invalidated facts. Loop back edges should conservatively fall back to declared ranges.
 
 The first version needs no relational proofs, loop invariants or reasoning about arbitrary functions. Simple interval analysis may infer 0 through 510 for `p + (255 - p)` even though the result is 255. A diagnostic should distinguish insufficient proof from a proven violation and show the derived and required ranges.
+
+## Contract scope · Accepted
+
+Panda defers `requires` and `ensures`. Types carry reusable value constraints, and ordinary functions can check relationships between inputs and report recoverable failures. [Property tests](../tooling/testing.md) can exercise relationships between inputs and outputs. Passing sampled cases supplies no static proof to the type checker.
+
+## Open questions
 
 Open questions include type and value parameter syntax, combining intervals with `Result` and redundant `try` after excluding the last failure. See [constructor errors](validation-errors.md).

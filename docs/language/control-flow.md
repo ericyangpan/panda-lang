@@ -17,7 +17,7 @@ fn absolute(x: Int) -> Int
 An `if` that produces a value covers the false case. `match` covers every case of the matched type. Every normally completing branch must produce a compatible result.
 
 ```panda
-label = match status
+let label = match status
   Pending -> "Waiting"
   Paid    -> "Paid"
   Failed  -> "Failed"
@@ -49,6 +49,7 @@ With fallback 7, `[0, 4, 9]` yields 4. Both `[-1, 0]` and `[]` yield 7. The firs
 ```panda
 fn last_positive(values: Array[Int], fallback: Int) -> Int
   fails Overflow
+
   mut i = values.length()
 
   while i > 0
@@ -62,15 +63,15 @@ fn last_positive(values: Array[Int], fallback: Int) -> Int
 Here the example assumes integer lengths and in-bounds indexing. Align `else` with the loop header. The last expression in an iteration supplies no implicit loop result or collection. Changing the break value to a string should locate both incompatible result positions.
 
 ```panda
-answer = loop
-  candidate = do read_input()
+let answer = loop
+  let candidate = do read_input()
   if candidate.valid?()
     break candidate
 ```
 
 ## Typing and iteration · Draft
 
-- `Unit` represents normal completion with no information. An omitted result type means `Unit`. An `if` without `else` can perform actions.
+- `Unit` represents normal completion with no information. An omitted named result means `Unit` except for a predicate, whose `?` supplies `Bool`. An `if` without `else` can perform actions.
 - `Never` marks a position that cannot complete normally, such as `fail`, `return`, `continue` or `break`. A `break x` supplies `x` at the loop exit.
 - Conditions require `Bool`. Assignment produces no right-hand value. Chained assignment is invalid.
 - Ordinary iteration reads values. Candidate forms `for mut item in items` and `for item in take items` would grant exclusive element access and consumption respectively. Structural mutation requires separate rules.

@@ -1,0 +1,78 @@
+# Interfaces and associated declarations
+
+**Accepted design beyond 0.4.** Compatibility can be inferred. Intent must be declared. Matching methods alone never establish conformance. Use an explicit `extend ... as ...` implementation. A type can have one implementation for a given interface instantiation. Imported names cannot silently select another implementation.
+
+## Instance behavior
+
+```panda
+interface Printable
+  fn text() -> String
+
+extend User as Printable
+  fn text() -> String => @name
+
+fn render(_ item: Printable) -> String => item.text()
+fn render_typed[T: Printable](_ item: T) -> String => item.text()
+```
+
+- `Printable` in a value position denotes an interface value. Different concrete values can inhabit `Array[Printable]`. No `dyn` marker is required. Dynamic dispatch or boxing may be needed.
+- `T: Printable` preserves the concrete type and supports specialization. Optimizations may eliminate dispatch or boxing. A static cost guarantee still needs a verified contract.
+- **Same value, different views.** `(order as CacheKey).key()` and `(order as PartitionKey).key()` select distinct implementations. `order.key()` names an ordinary method. `order.CacheKey` can remain ordinary field access. A view grants no additional mutation permission.
+- A generic bound with one matching member supplies its interface view. Multiple applicable declarations require disambiguation. An expected return type, failure set or argument value cannot select an implementation.
+- Implementations preserve labels, access modes and value contracts. Follow the [contract compatibility rules](contracts.md#compatibility-and-diagnostics). [Capability encapsulation](effects.md) has a dedicated bound check.
+
+## Type-level behavior
+
+```panda
+interface type Parsable
+  errors Error
+
+  fn parse(_ text: String) -> Self
+    fails Error
+
+extend type Color as Parsable
+  errors Error = ColorError
+
+  fn parse(_ text: String) -> Color
+    fails Error
+
+    try parse_color(text)
+
+fn parse_value[T: Parsable](_ text: String) -> T
+  fails T.Error
+
+  try T.parse(text)
+```
+
+`extend type` attaches functions such as `User.register(...)` to a type. `interface type` constrains such behavior through a generic parameter. There is no instance receiver, `@` or receiver `!` in those methods. A type-level interface alone provides neither a runtime value nor a concrete implementation to call.
+
+`Self` denotes the concrete implementing type. The compiler binds it. Returning `String` from the implementation above violates the contract even if the underlying representation of `Color` is a string. `parse_value[Color]` returns `Color` and can fail with `ColorError`. Generic code checks the declared bound before specialization.
+
+An encoder can use an instance contract such as `to_json()`. A decoder can require a type-level `from_json(...) -> Self`. Encoding and decoding are separate opt-ins. JSON field order does not relax the declaration order of Panda construction. Codec names, error translation and schema policies remain library design choices.
+
+## Associated declarations
+
+**Parameters express choices. Associated types express dependencies.** A caller chooses `Array[User]`. Once a collection implementation is fixed, its element type is fixed as well.
+
+```panda
+interface Collection
+  alias Item
+
+  fn get(index: Int) -> Option[Item]
+
+extend UserList as Collection
+  alias Item = User
+
+  fn get(index: Int) -> Option[User] => @lookup(index: index)
+
+fn first[C: Collection](_ items: C) -> Option[C.Item]
+  items.get(index: 0)
+```
+
+| Requirement | Implementation | Meaning |
+| --- | --- | --- |
+| `alias Item` | `alias Item = User` | A type chosen by this implementation |
+| `errors Error` | `errors Error = SyntaxError, Invalid[Port]` | The implementation's recoverable failure set |
+| `effects Access within Network` | `effects Access = Network` | An effect set bounded by the interface |
+
+Bind associated members explicitly. Resolve projections by interface identity. A repeated name such as `T.Error` must identify a single bound or require an explicit interface view. Substitution retains type identity, effects and errors. Reject unresolved associated members in value positions. Associated `restrictions` are deferred. Syntax for binding associated members on erased interface values, general `Self` use on such values and multiple concurrent generic bounds remains open.

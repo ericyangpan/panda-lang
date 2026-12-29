@@ -7,28 +7,28 @@ A function declares its success result with `-> T`, its recoverable errors with 
 The [0.1 subset](../compiler/wasm-mvp.md) implements `Overflow`, `fail Overflow`, `try` and exhaustive immediate result matching. [0.2](../compiler/contracts.md) adds user-defined error enums, unions and stored results. Strings, generic declarations and payload-bearing user variants below illustrate the broader design.
 
 ```panda
-fn parse_age(text: String) -> Int
+fn parse_age(_ text: String) -> Int
   fails ParseError, InvalidAge
 
-  age = try parse_int(text)
+  let age = try parse_int(text)
   if age < 0 or age > 150
     fail InvalidAge(age)
   age
 ```
 
-`InvalidAge` is a domain error. The [validation proposal](validation-errors.md) describes `Invalid[T]` for constrained constructors. A trailing `?` is reserved for predicate names.
+`InvalidAge` is a domain error. The [validation rule](validation-errors.md) describes `Invalid[T]` for constrained constructors. A trailing `?` is reserved for predicate names.
 
 | Call | Example |
 | --- | --- |
-| Pure | `amount = total(items)` |
-| Pure and fallible | `age = try parse_age(text)` |
-| External | `now = do clock.now()` |
-| External and fallible | `text = try do file.read_text(path)` |
+| Pure | `let amount = total(items)` |
+| Pure and fallible | `let age = try parse_age(text)` |
+| External | `let now = do clock.now()` |
+| External and fallible | `let text = try do file.read_text(path)` |
 
 ## Local handling
 
 ```panda
-port = match parse_int(text)
+let port = match parse_int(text)
   Ok(n)  -> n
   Err(_) -> 8080
 ```
@@ -36,7 +36,7 @@ port = match parse_int(text)
 An exhaustive match can supply a fallback, log an error or translate it. A handled failure adds no propagation requirement. External effects remain visible.
 
 ```panda
-config = match do load_config(path)
+let config = match do load_config(path)
   Ok(value)  -> value
   Err(error) ->
     do log.warn(error)
@@ -49,7 +49,7 @@ config = match do load_config(path)
 
 ```panda
 type Option[T]
-  Some(value)
+  Some(value: T)
   None
 
 type Result[T, E]
@@ -57,7 +57,7 @@ type Result[T, E]
   Err(error: E)
 ```
 
-For `parse_int` returning `Int` and declaring `fails ParseError`, `r = parse_int(text)` would retain `Result[Int, ParseError]`. A later match could inspect it. `n = try parse_int(text)` instead binds an `Int` or exits.
+For `parse_int` returning `Int` and declaring `fails ParseError`, `let r = parse_int(text)` would retain `Result[Int, ParseError]`. A later match could inspect it. `let n = try parse_int(text)` instead binds an `Int` or exits.
 
 ```panda
 fn load_previous_result(id: JobId) -> Result[Report, JobError]
@@ -69,8 +69,22 @@ fn load_previous_result(id: JobId) -> Result[Report, JobError]
 
 Here `try` handles the current read. A stored job result remains a separate value. Two layers of failure must remain distinguishable.
 
-## Composition and diagnostics · Draft
+## Composition and diagnostics
 
-A [transparent alias](type-identity.md) such as `alias ConfigError = FileError | ParseError` names an error set. A subset can propagate directly. Translating between abstract error types requires an explicit mapping. Expanding a public contract should reveal affected callers and newly incomplete matches.
+A [transparent error set](contracts.md#aliases) such as `errors ConfigError = FileError, ParseError` names an error set. A subset can propagate directly. Translating between abstract error types requires an explicit mapping. Expanding a public contract should reveal affected callers and newly incomplete matches.
 
-Checks should cover dropped results and results bound but never inspected. Open questions include explicit dismissal, option unwrapping, error union identity, cleanup, panics and bounds failures. See [failure atomicity](memory.md) for mutable inputs.
+Reject implicit discard of non-`Unit` values. `discard try parse_int(text)` propagates failure and drops the success value. The policy for an explicitly discarded, unhandled `Result` and for bound but unused results remains open. See [failure atomicity](memory.md) for mutable inputs and [checked array access](../compiler/ownership.md) for `Bounds`.
+
+## Runtime faults · Draft
+
+**Recover from expected failures. Expose broken assumptions.** The accepted core omits a public `panic` operation and a matching catch mechanism. A caller can reason about recoverable outcomes from the signature. A function with no `fails` clause can still diverge or encounter a host fault.
+
+| Event | Boundary | Observable outcome |
+| --- | --- | --- |
+| An operation reports `Overflow` or `Bounds` | Panda call | A declared failure the caller can match or propagate |
+| A [test assertion](../tooling/testing.md) evaluates to false | Isolated test case | The runner reports the failed check and stops that case |
+| A backend invariant breaks or a host traps | Execution instance | The host stops the affected execution and reports a fault when possible |
+
+An unproved assumption must retain a checked path. A compiled exhaustive match needs no user-written fallback. A missing case is a compile error. Test-only assertions cannot justify eliminating production checks.
+
+Application code can translate a typed failure into an exit status at its outer boundary. A library cannot silently turn that failure into termination. An interrupted execution carries no general guarantee of stack unwinding, cleanup or rollback. An embedding host should discard affected state before serving another request. External effects may already have occurred.

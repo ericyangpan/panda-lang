@@ -1,6 +1,6 @@
-# Construction failures for refinements · Draft
+# Construction failures for refinements
 
-The proposed library type `Invalid[T]` means a candidate failed a constraint of `T`. The compiler checks construction and propagation using ordinary generic identity. No separate generated error name is needed per declaration.
+**Accepted design.** The library type `Invalid[T]` means a candidate failed a constraint of `T`. The compiler checks construction and propagation using ordinary generic identity. No separate generated error name is needed per declaration.
 
 ## Constructor contracts
 
@@ -37,7 +37,7 @@ type ContactError
   Empty
   InvalidFormat
 
-fn parse_email(raw: String) -> Email
+fn parse_email(_ raw: String) -> Email
   fails ContactError
 
   if raw.empty?()

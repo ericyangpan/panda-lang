@@ -1,73 +1,56 @@
-# Language core and simplifications
+# Panda language design
 
-**Design notes · Draft.** The [principles](../../README.md) favor a small core. The subject guides identify accepted guarantees.
+Panda is a statically typed, general-purpose language for people to read, agents to write and compilers to verify. A reader should be able to locate a call's inputs, mutation, failures and external effects without reading its implementation.
 
-## Binding syntax
+**Accepted** means a language decision. **Draft** marks a proposed rule or spelling. **Open** identifies a choice that still needs a decision. The [versioned compiler guides](../compiler/projects.md) describe runnable subsets. The [roadmap](../roadmap.md) assigns acceptance tests to future releases. Examples in the language guides may use the target syntax before it ships.
 
-The current spelling is `name = value` for immutable bindings and `mut name = value` for mutable bindings. Reassignment also uses `=`.
+## Where to find a rule
 
-```panda
-mut total = 0
-if ready
-  totla = amount
-total
-```
+| Question | Design reference |
+| --- | --- |
+| How are values declared, changed and passed? | [Bindings, functions and calls](core.md) · [Ownership and failure atomicity](memory.md) |
+| Who can construct, read or extend a type? | [Modules, visibility and construction](namespaces.md) |
+| Which paths return a value? | [Control flow](control-flow.md) · [Recoverable failures](errors.md) |
+| What does a conversion guarantee? | [Types](types.md) · [Conversions](numeric-conversions.md) · [Arithmetic](arithmetic.md) |
+| When are two types interchangeable? | [Identity](type-identity.md) · [Refinements](refinements.md) · [Validation](validation-errors.md) |
+| How does a generic caller select behavior? | [Interfaces, type methods and associated declarations](interfaces.md) |
+| What can a callee require or promise? | [Function contracts](contracts.md) · [Capabilities](effects.md) |
+| How do tools communicate and check intent? | [Style](style.md) · [Verification](../tooling/verification.md) · [Testing](../tooling/testing.md) |
+| What can cross a module or host boundary? | [Module interfaces and execution contexts](../compiler/module-interfaces.md) |
 
-An unknown target introduces a binding, so the typo is legal. An unused-binding check can catch the example, but a later read of `totla` would defeat that check. Moving code inside a scope with an existing mutable binding can also turn a declaration into a write.
+## Design principles
 
-One candidate uses explicit `let` for immutable declarations, keeps `mut` for mutable declarations and reserves bare assignment for existing mutable bindings.
+| Principle | Consequence |
+| --- | --- |
+| Optimize for reasoning, not typing. | Give agents explicit contracts and precise diagnostics. Readers can check the intent at the use site. |
+| Every feature must earn its place. | Require a concrete use case, a checkable rule or a measurable benefit. |
+| One concept, one idiom. One keyword, one responsibility. | The declaration selects the call form. Adding a shorthand also adds a permanent parsing and review decision. |
+| Make computation visible, and side effects explicit. | Calls have parentheses. Field access reads data. Mutation and external calls have independent markers. |
+| Expressions by default. | A value-producing construct covers every normal exit. |
+| Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
+| Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
+| Nothing important happens silently. | A discarded non-Unit result requires an explicit decision. |
+| Safe defaults. Explicit expansion. | Bindings and fields start immutable. Visibility starts at the module. External effects start empty. |
+| Make semantics explicit. Make costs observable. | Value independence survives optimization. Tools distinguish observed costs from static guarantees. |
+| Optimize automatically. Guarantee explicitly. | A proof must hold before optional optimization. |
+| Keep the language strict. Make the tools smart. | Diagnostics explain the mismatch. Repairs preserve contracts, permissions and evaluation order. |
+| Correctness is mandatory. Quality is configurable. | Language errors block compilation. Projects can run quality checks separately. Lint itself has pass and fail outcomes. |
+| One language, one style. One language, one project model. | A canonical formatter and package layout require no per-project dialect. |
+| One source of truth, multiple representations. | Derive documentation, diagnostics, machine interfaces and reports from the same declarations. |
+| Generate what can be derived. Declare what cannot. | Extract mechanical facts and require explicit information where behavior is underdetermined. |
+| One language, multiple execution contexts. | Reuse Panda syntax and types while enforcing the permissions of each execution stage. |
 
-```panda
-let initial = 0
-mut total = initial
-if ready
-  total = amount
-total
-```
+## Migration from 0.4
 
-This costs one word per immutable declaration and makes the target category syntactically visible. Shadowing remains a separate decision. Diagnostics may suggest similar names. They must never silently redirect a write.
+| 0.4 behavior | Accepted target or planned change |
+| --- | --- |
+| A new name on the left of `=` introduces a binding. | Require `let` or `mut`. An unknown assignment target is an error. |
+| A predicate explicitly declares `-> Bool`. | The `?` suffix supplies the Boolean success contract. |
+| Functions and record construction take positional arguments. | Functions follow declared labels. Record construction always uses full labels in declaration order. |
+| Direct source files under `src/` are modules. | Each source directory is one module. Files share the module's private declarations. |
+| Public records expose their fields and construction. | Type, constructor and field visibility are independent. Fields also carry write permission. |
+| Top-level script code is the entry. | The 0.5 entry proposal adds explicit `main` and defines coexistence with scripts. |
+| Tests return `Bool`. | Migrate the runner, templates and cases together to `Unit` and `assert`. |
+| The checker knows a fixed set of effect names. | Resolve platform identities and distinguish abstract calls from underlying requirements. |
 
-## Loop results
-
-The [loop design](control-flow.md) allows `break value`. A `for` or `while` also covers natural completion with `else`. Restricting those loops to `Unit` would still permit this alternative when a hit should exit the entire function.
-
-```panda
-fn first_positive(values: Array[Int], fallback: Int) -> Int
-  for value in values
-    if value > 0
-      return value
-  fallback
-```
-
-Code that continues after either outcome would need a helper or a mutable temporary. Keeping loop results lets one rule cover all normal exits, including natural completion.
-
-## Shared checks
-
-| Feature | Common rule | Distinction |
-| --- | --- | --- |
-| [Methods and functions](core.md) | Treat `@` as a receiver parameter. Share write checks for `!` and `mut`. | Authorize each argument separately. Preserve one call form. |
-| [Effects](effects.md) and [failures](errors.md) | Expand aliases, deduplicate and check set inclusion. | `do` marks interaction. `try` propagates failure. Local handling preserves effect requirements. |
-| [Aliases](type-identity.md) | Expand transparent aliases up to the first nominal declaration. | `type` introduces identity. Apply this inside generic errors too. |
-| [Operators](core.md) | Reuse parameter, result, purity and failure checks. | Fix precedence and the operator set. Forbid writes and external effects. |
-| [Conversions](numeric-conversions.md) | Check the entire source domain for values, returns and branch joins. | Literals may take a contextual type. Mutable storage must support write-back. |
-| [Values](memory.md) | Preserve every other observable value after a write. | Sharing and copying are implementation choices. Check explicit cost promises separately. |
-
-Separate `type` and `extend` declarations, mandatory call parentheses and direct field access keep operations visible.
-
-## Candidate simplifications
-
-- [Validation](validation-errors.md) can use one generic `Invalid[T]`. Ordinary functions supply domain categories and distinguish fields with the same type.
-- [Local recovery](errors.md) can use `try` for propagation and `match` for handling. A fallback then spells out both branches. Loop `else` keeps its own meaning.
-- [Interval proofs](refinements.md) can start with declared domains, literals and bounded interval operations. Predicate validation need not prove arbitrary properties. Optimization levels cannot affect types.
-- [Failure atomicity](memory.md) can start with checking all new values before writing. Explicit temporaries avoid implicit snapshots and cannot undo external operations.
-
-## Arithmetic boundaries
-
-In [0.1](../compiler/wasm-mvp.md) every potentially failing operation follows the call rule.
-
-```panda
-product = try (x * y)
-try (product + z)
-```
-
-A competing draft would treat `try (x * y + z)` as one propagation boundary. Extracting the multiplication would then yield a result value that cannot directly participate in addition. Replacing the multiplication with a fallible call would also change propagation. The per-operation rule costs additional markers, with the benefit that extraction preserves the contract. [Square](../../examples/0.1/square.pnd) covers the entire input domain even when the script passes only 12.
+When migrating a program, update its declarations, callers, fixtures, documentation examples and machine contracts together. Treat a change to an effect bound or evaluation order as a semantic change.

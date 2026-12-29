@@ -19,6 +19,12 @@ match do countdown()
   Err(_) -> do print(-1)
 ```
 
+## Target conventions beyond 0.4
+
+**One language, one style.** The formatter has no project-specific style settings. The target uses two spaces, a 100-column layout target, trailing commas in multiline lists and one pipeline stage per continuation line. Preserve comments and evaluation order. Multiline grammar and wrapping are future work.
+
+`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Future declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). The rules below describe 0.4.
+
 ## Syntax rules
 
 - Write UTF-8 source in files with portable ASCII names and the lowercase extension `.pnd`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.

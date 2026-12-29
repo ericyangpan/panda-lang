@@ -64,7 +64,7 @@ Use `panda fmt --dry-run` or `panda fix --dry-run` to preview edits without writ
 | `lint` | Check root-package conventions, including layout. |
 | `test` | Run the root package's [test suite](../compiler/projects.md#tests-and-documentation). |
 
-All stages share one resolution and checked program. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged.
+All stages share one resolution and checked program. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged. [Property and documentation tests](testing.md) are planned extensions of the test stage.
 
 `panda verify --json` writes a [version 1 report](../../schemas/v1/verify.schema.json) to standard output. The report contains the overall `ok` flag, `stages.check`, `stages.lint` and `stages.test` objects, a single list of [diagnostics](agent-interface.md#structured-diagnostics) and a `tests` array with individual results. Each stage has a `status`. A blocked stage names its `prerequisite`. A skipped stage includes a `reason`. See [JSON schemas](agent-interface.md#json-schemas) for validation and compatibility rules.
 
@@ -88,11 +88,11 @@ Run `panda verify examples/0.4/report` from the repository root to check the [re
 
 **Programs declare requirements. Compilers verify contracts. Environments grant authority.**
 
-The application entry's explicit `uses` contract bounds its external effects. Check each caller against the declared requirements of its callees. Resolve transparent aliases and preserve the path to each requirement. A declaration permits a call in the static checker. Only the host can grant access to a resource such as a file or endpoint.
+The application entry's explicit `uses` contract bounds the directly available effects. Check each caller against the declared requirements of its callees. Resolve transparent aliases and preserve the path to each requirement. A declaration permits a call in the static checker. Only the host can grant access to a resource such as a file or endpoint.
 
 - `Panda.toml` carries no duplicate permission list. Derive human reports, JSON and any artifact metadata from the same checked contracts.
-- An associated effect has an explicit interface ceiling. Check each implementation against that ceiling. Generic callers may propagate the associated requirement. The entry must set its own ceiling independently of the selected implementation, including through aliases.
-- A dependency that exceeds a caller's ceiling fails verification. Report the missing capability and the path that introduced it. Never update the ceiling automatically.
+- An associated effect has an explicit interface ceiling. Check each implementation against that ceiling. Generic callers may propagate the associated requirement. The entry explicitly names direct requirements in `uses`. It has no `within` clause. Derive underlying host requirements from the [capability boundaries](../language/effects.md#capability-boundaries), keeping their origin paths separate from direct permissions.
+- A callee that exceeds its caller's `uses` or an implementation that exceeds its interface ceiling fails verification. Report the missing capability and the path that introduced it. Never update the ceiling automatically. A change within the allowed bounds can still introduce a new host requirement. Surface that change in dependency review.
 
 The explicit entry and associated effects are language design targets. [Panda 0.4](../language/effects.md) uses an implicit script entry with Console access. Its static checks do not enforce a runtime sandbox.
 

@@ -32,20 +32,36 @@ The [Wasm numeric instructions](https://webassembly.github.io/spec/core/exec/num
 
 The square example prints −1 in its error arm because a successful square cannot be negative. This marker belongs to the program.
 
-## Division and remainder · Draft
+## Integer quotient and modulo · Accepted design
 
-The following candidates assume signed 64-bit integers and binary64 floats. Check zero divisors, quotient overflow and exactness in that order. The truncating quotient and remainder satisfy `a = q * b + r` over mathematical integers. The remainder has the dividend's sign when nonzero. Compute `Int.min % -1` directly as zero.
+For nonzero `b`, `a // b` rounds the mathematical quotient toward negative infinity. The paired remainder `a % b` has the divisor's sign when nonzero. Over mathematical integers, `q = a // b` and `r = a % b` satisfy both rules below.
+
+- `a = q * b + r`
+- For positive `b`, `0 <= r < b`. For negative `b`, `b < r <= 0`.
+
+| Inputs | Quotient | Remainder |
+| --- | --- | --- |
+| `5, 2` | 2 | 1 |
+| `-5, 2` | −3 | 1 |
+| `5, -2` | −3 | −1 |
+| `-5, -2` | 2 | −1 |
+| `-6, 2` | −3 | 0 |
+
+These operators are outside the 0.4 implementation. See the [testing proposal](../tooling/testing.md) for boundary cases and a property that distinguishes floor division from truncation.
+
+## Division failures and exact division · Draft
+
+The following candidates assume signed 64-bit integers and binary64 floats. Check zero divisors, quotient overflow where a quotient is requested, and exactness in that order. Compute `Int.min % -1` directly as zero.
 
 | Expression | Proposed behavior |
 | --- | --- |
 | `6 / 2`, `5 / 2` | Integer 3, then `InexactDivision` |
-| `5 // 2`, `-5 // 2`, `-5 % 2` | 2, −2 and −1 |
 | `Int.min / -1` and `Int.min // -1` | `Overflow` |
 | `1 / 0`, `1 // 0`, `1 % 0` | `DivisionByZero` |
 | `5d / 2`, `1d / 3` | `2.5d`, then `InexactDivision` unless precision and rounding are explicit |
 | `5.0 / 2` | 2 can be typed directly as `Float`. A bound `Int` requires conversion. |
 | `1.0 / 0.0`, `0.0 / 0.0` | IEEE 754 positive infinity and NaN. Finiteness is a separate check. |
 
-The spelling of `//` and choice of rounding direction remain open. Another candidate forbids integer `/` and requires the author to select an integer quotient, a decimal operation or a floating-point operation. Neither design silently discards a remainder. A backend must check trapping operands before executing signed division.
+An alternative for `/` forbids integer operands together and requires the author to select an integer quotient, a decimal operation or a floating-point operation. Neither design silently discards a remainder. A backend must check trapping operands before executing signed division.
 
 See [numeric conversions](numeric-conversions.md) for operand typing and [integer refinements](refinements.md) for possible static proofs of safety.

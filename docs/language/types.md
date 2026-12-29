@@ -4,13 +4,13 @@
 
 ## Numeric defaults
 
-`Int` is a signed 64-bit integer, independent of address width. The candidate default `Float` is binary64. Defaults should agree across targets. Additional widths, index types and some contextual typing rules remain open.
+`Int` is a signed 64-bit integer, independent of address width. `Float` defaults to IEEE 754 binary64. Defaults should agree across targets. Additional widths, index types and some contextual typing rules remain open.
 
 | Example | Expected constraint |
 | --- | --- |
-| `count = 42` | Use `Int` without another target. An integer literal may take a type that represents it exactly. |
-| `n = 2147483648` | Preserve all bits beyond the signed 32-bit range. |
-| `x = 9007199254740993` | The Wasm host must print this integer without an intermediate binary64 conversion. |
+| `let count = 42` | Use `Int` without another target. An integer literal may take a type that represents it exactly. |
+| `let n = 2147483648` | Preserve all bits beyond the signed 32-bit range. |
+| `let x = 9007199254740993` | The Wasm host must print this integer without an intermediate binary64 conversion. |
 | `square(50000)` | A successful result of 2500000000 detects accidental 32-bit multiplication. |
 | `1 + 0.5` | The integer literal can be typed as `Float`. A previously bound `Int` needs explicit conversion. |
 | `5 / 2`, `0 - 1` | Distinguish exact division, signed results and explicit narrowing. |
@@ -31,6 +31,8 @@
 Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Pure code must specify rounding in the operation or a fixed contract. Mutable global settings cannot influence it. Storage capacity, failure behavior and parity between constant evaluation and runtime remain open. Units and settlement policies belong to domain types.
 
 ## Text and absence · Open
+
+The initial UTF-8 subset leaves text indexing open. Identifier normalization in the [style guide](style.md) does not decide string equality.
 
 | Text | UTF-8 bytes | Unicode scalar values | Extended grapheme clusters |
 | --- | --- | --- | --- |

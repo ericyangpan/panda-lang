@@ -1,6 +1,6 @@
 # Type identity, aliases and constraints
 
-**Accepted design.** `alias` names an existing type transparently. `type` introduces a distinct identity. An alias preserves constraints and construction errors. Single-value constructors, permissions and predicate syntax below are drafts. See [integer refinements](refinements.md).
+**Accepted design.** `alias` names an existing type transparently. `type` introduces a distinct identity. An alias preserves constraints and construction errors. A nominal single-value constructor takes one positional value. See [record construction](namespaces.md#construction) for named fields. See [integer refinements](refinements.md).
 
 | Question | Example | Guarantee |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Expansion of `CustomerId` stops at `UserId`. The compiler may know its represent
 
 ## Construction and use
 
-Assume `same_user(a: UserId, b: UserId) -> Bool` compares same-type values. Let `u: UserId`, `c: CustomerId`, `o: OrderId`, `n: IdNumber` and `raw: Int`.
+Assume `same_user(_ a: UserId, _ b: UserId) -> Bool` compares same-type values. Let `u: UserId`, `c: CustomerId`, `o: OrderId`, `n: IdNumber` and `raw: Int`.
 
 | Expression | Proposed behavior |
 | --- | --- |
@@ -29,11 +29,11 @@ Assume `same_user(a: UserId, b: UserId) -> Bool` compares same-type values. Let 
 | `same_user(u, o)` | Reject and identify both declarations |
 | `same_user(u, n)`, `same_user(u, 42)` | Require an explicit domain constructor, even for a literal |
 | `same_user(u, UserId(n))` | Accept the proven range |
-| `id = try UserId(raw)` | Validate the range and propagate `Invalid[UserId]` on failure |
+| `let id = try UserId(raw)` | Validate the range and propagate `Invalid[UserId]` on failure |
 | `UserId(o)` | Require an explicit mapping between nominal types |
 | `u + 1` | Underlying arithmetic is unavailable by default |
 
-Nominal types can own extensions. Aliases cannot create separate overloads or method ownership. `mut UserId` cannot stand in for `mut Int`. Construction and access to representation depend on future module rules.
+Nominal types can own extensions. Aliases cannot create separate overloads or method ownership. `mut UserId` cannot stand in for `mut Int`. Construction and access to representation follow [module visibility](namespaces.md#visibility-and-fields).
 
 ## Declarative validation
 
@@ -54,4 +54,4 @@ fn parse_contact(raw: String) -> Email
 - A predicate cannot guarantee email ownership, deliverability or database uniqueness. Those checks depend on external state and require `uses`.
 - Start with stable value semantics. Prevent mutable access to an underlying representation. Construct and validate a replacement before writing it. Deserializers must enforce the same invariant.
 
-An error alias such as `alias ConfigError = FileError | ParseError` preserves the underlying union and supports subset propagation. A nominal error enum requires explicit mapping. Replacing a public alias with a nominal type changes the public contract.
+An error set such as `errors ConfigError = FileError, ParseError` preserves the underlying union and supports subset propagation. A nominal error enum requires explicit mapping. Replacing a public alias with a nominal type changes the public contract.

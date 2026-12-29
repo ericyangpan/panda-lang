@@ -1,59 +1,97 @@
-# External effects
+# External effects and authority
 
-## Function contracts · Accepted
+**Accepted design.** Programs declare requirements. Compilers verify contracts. Environments grant authority.
 
-Functions must declare dependencies on external state. Pure functions may allocate and mutate local values. External effects include time, files, networking, console access, environment variables, nondeterministic randomness and shared mutable state.
+## Function contracts
 
-```panda
-fn expired?(deadline: Time, now: Time) -> Bool
-  deadline < now
+Functions are pure by default. Local mutation and allocation are separate from external interaction. Time, external randomness, files, the console, networking, environment variables and shared mutable state require explicit capabilities. `uses` bounds what the function may call. `do` marks the immediate external operation. Neither one grants runtime access. Combine propagation and effects in the order `try do`.
 
-fn expired_now?(deadline: Time) -> Bool
-  uses Clock
-
-  expired?(deadline, do clock.now())
-```
-
-Reading the clock is an effect. Passing time as a value makes the first function directly testable. The host provides only Console. [0.2](../compiler/contracts.md) checks aliases and declared capabilities. Clock and file operations in these examples illustrate future host APIs.
-
-`uses` appears at the beginning of a function body and forms part of its signature. It bounds permitted capabilities. `do` applies to the immediate external call. A pure call rejects `do`. Local writes, mutable arguments and receiver mutation alone do not require it.
-
-| Call | Permission |
+| Call | Meaning |
 | --- | --- |
-| `sum(items)` | Read ordinary arguments |
-| `do clock.now()` | Read the clock |
-| `items.sort!()` | Change the receiver |
-| `do connection.refresh!()` | Change the receiver and use an external capability |
+| `sum(items)` | Pure computation |
+| `do clock.now()` | Read an external clock |
+| `items.sort!()` | Modify the receiver |
+| `try do connection.refresh!()` | Modify the receiver, interact externally and propagate failure |
 
-`do` has no asynchronous or failure-propagation meaning. Pure functions can fail. External calls can be infallible. See [recoverable failures](errors.md).
+`do` has no loop or asynchronous meaning. Reject a missing marker, a marker on a known pure call and a missing capability as distinct problems. Handling a failure does not undo an external effect.
 
-## Composition · Accepted
+## Capability identities
+
+| Declaration source | Example | Role |
+| --- | --- | --- |
+| Trusted platform interface | `Network`, `Clock`, `FileSystem.Read` | Primitive identity for an external resource category |
+| Interface with `within` | `Payment` | A named business capability with operations and an implementation ceiling |
+| Transparent set | `effects Storage = FileSystem.Read, FileSystem.Write` | A reusable union of existing identities |
+
+Import names using the [module rules](namespaces.md). A primitive such as `Network` is neither a runtime object nor the `http` module. Ordinary source cannot mint trusted primitives. An ordinary interface declaring a method with `uses Network` still requires its caller to cover `Network`. It acquires no independent capability identity.
+
+## Capability boundaries
+
+**`uses` declares requirements. `within` bounds implementations.** Use `within` only at a capability interface or on an associated effect declaration. It is unavailable on ordinary functions, methods and `main`. The initial ceiling consists of primitive capabilities or transparent sets of them. Nested abstract ceilings are deferred.
 
 ```panda
-effects Storage = FileSystem.Read, FileSystem.Write
-effects Backup = Storage, Clock
+interface Payment
+  within Network
 
-fn backup(source: Path, target: Path)
-  fails FileError
-  uses Backup
+  fn name() -> String
 
-  data = try do file.read(source)
-  stamped = stamp(data, do clock.now())
-  try do file.write(target, stamped)
+  fn charge(amount: Money) -> Receipt
+    fails PaymentError
+    uses Payment
+
+extend Stripe as Payment
+  fn name() -> String => "Stripe"
+
+  fn charge(amount: Money) -> Receipt
+    fails PaymentError
+    uses Network
+
+    try do charge_over_network(amount: amount)
+
+fn checkout(order: Order, payment: Payment) -> Receipt
+  fails PaymentError
+  uses Payment
+
+  try do payment.charge(amount: order.total)
 ```
 
-Assume `stamp` is pure. Both file operations declare `FileError` and a successful write returns `Unit`.
+Assume the helper translates transport failures into `PaymentError`. The same `Payment` declaration names an interface type and its capability. A caller selects an instance explicitly, for example `payment: stripe as Payment`. There is no implicit provider search and no `provide` or `provides` construct.
 
-- Commas combine effects. Expand aliases recursively and remove duplicates. Order has no semantic significance.
-- The caller's declaration must cover all direct and indirect effects.
-- Missing `do` and missing `uses` are separate errors. A call changing from pure to effectful needs a new marker even if the caller already has that permission.
-- A call already marked `do` can acquire new capabilities without a source edit. Review tools must compare expanded sets.
-- Handling an error neither reverses external effects nor removes the permissions needed for a call.
+**Declare what you need. Provide how it works.** The caller chooses the implementation explicitly. Two parameters can carry different instances of the same capability. No global registration is required.
 
-## Constraints and tools · Draft
+**Possession does not imply permission.** Passing a payment value or calling `name()` needs no payment effect. Calling `charge` through that view requires `uses Payment` and `do`. Only operations explicitly marked with the interface's own effect may encapsulate primitive requirements within its ceiling. Every other method obeys ordinary contract compatibility. Check each implementation body against its declared contract, then check its underlying requirements against the ceiling.
 
-The script has an implicit entry point and may print. Named functions must declare their effects. The checker rejects cycles in aliases. The [0.4 tools](../tooling/agent-interface.md) compare a declaration with the capabilities required by calls in its body and report unused capabilities. Expanding a declaration, an alias or another caller's permissions requires review.
+| Change | Required result |
+| --- | --- |
+| `checkout` calls an HTTP helper under `uses Payment` | Reject the uncovered `Network` call. |
+| `Stripe.charge` reads a file as well as posting a charge | Reject the undeclared effect or the widened implementation exceeding `within Network`. |
+| `Stripe.name` reads the clock | Reject the implementation of a pure method. |
+| The host denies a network endpoint | The declaration cannot override that denial. |
 
-The host controls runtime permissions such as accessible paths and endpoints. A `Network` declaration alone says nothing about a particular address or whether a transmission is appropriate.
+## Associated effects
 
-Open topics include capability granularity, user-defined effects, module ceilings, closure capture, effect polymorphism, chained calls, asynchronous execution, foreign functions and unrecoverable errors.
+```panda
+interface Source
+  errors Error
+  effects Access within FileSystem.Read, Network
+
+  fn read() -> String
+    fails Error
+    uses Access
+
+fn load[S: Source](_ source: S) -> String
+  fails S.Error
+  uses S.Access
+
+  try do source.read()
+```
+
+An implementation explicitly binds `Access` to a subset of its ceiling. A generic body may propagate that set. Knowing `S.Access` is a subset of `Network` would not establish that it contains `Network`. Reject an independent network call without sufficient permission. Check generic markers against local contracts, independent of later optimization. Concrete syntax for explicitly empty associated sets remains open.
+
+## Entry points and reporting
+
+**Requirements may propagate. Authority must be explicit.** **Authority is scoped. Requirements are transitive.** An entry may declare `uses Payment, Console`. Keep `Payment` intact when checking calls. Separately derive the host requirements, such as `Network` through `Stripe.charge` and `Console` directly. With unresolved dispatch use a reliable published upper bound. Unknown requirements cannot establish an empty set.
+
+No second permission list belongs in `Panda.toml`. A dependency can change its underlying requirements without changing a caller's business contract. Preserve provenance and compare both the per-capability paths and the resulting primitive sets. A policy that rejects new requirements needs a trusted comparison baseline. A lockfile alone records dependency identity.
+
+The [0.4 checker](../compiler/contracts.md) supports transparent effect sets and a fixed set of names. Its implicit script entry allows Console. The [current tools](../tooling/verification.md#inspecting-effects) inspect call requirements and compare public effects. Capability interfaces, entry-level expansion and platform binding are targets. Host policy controls precise files and endpoints. A capability category alone cannot guarantee business intent.

@@ -1,95 +1,89 @@
 # Values, bindings and calls
 
-## Value semantics and mutation · Accepted
+**Accepted design.** Examples use the target language. For the current executable subset see [0.4](../compiler/projects.md) and the [migration table](core-scope.md#migration-from-04).
 
-Panda uses static types and local inference. An ordinary binding is immutable by default. Binding a value to another name creates a logically independent value. The implementation can share storage.
+## Bindings and value semantics
 
 ```panda
-original = [3, 1, 2]
+let original = [3, 1, 2]
 mut sorted = original
 sorted.sort!()
 ```
 
-The values after the call are `[3, 1, 2]` and `[1, 2, 3]`. An immutable binding cannot be reassigned, have its fields changed or grant mutable access to a callee. `mut` grants permission. A compiler may suggest removing unused permissions. See [memory](memory.md) for physical copies.
+The two values are independent. The compiler may borrow, share storage, move a last use or copy on write. `original` still denotes `[3, 1, 2]`. See [storage and ownership](memory.md).
 
-## Data and behavior · Accepted
+- `let` introduces an immutable binding. `mut` introduces a mutable one. Reserve `const` for compile-time constants. There is no `var`, `let mut` or declaration suffix `!`.
+- Bare assignment must resolve to an existing writable location. Reject a misspelling such as `totla = amount`. Do not silently redirect it to a similar name.
+- No local declaration, parameter or pattern can shadow a still-visible binding. Sibling scopes whose bindings are disjoint can reuse a spelling. See [name resolution](namespaces.md).
+- **Mutation requires permission at every level.** Require a mutable root and writable fields along a modified path. Replacing a mutable binding as a whole does not grant access to change immutable fields.
 
-`type` declares data, `extend` attaches behavior and `fn` defines an operation. Type bodies contain no methods. Extensions add no storage. This example shows the contract of a rectangle with checked lengths.
+## Data and behavior
 
 ```panda
 type Rectangle
-  width: Int
-  height: Int
+  mut width: Int
+  mut height: Int
 
 extend Rectangle
   fn area() -> Int
     fails Overflow
+
     try (@width * @height)
 
-  fn square?() -> Bool
-    @width == @height
+  fn square?() => @width == @height
 
   fn scale!(factor: Int)
     fails Overflow
-    w = try (@width * factor)
-    h = try (@height * factor)
+
+    let w = try (@width * factor)
+    let h = try (@height * factor)
     @width = w
     @height = h
 ```
 
-`@` is the current receiver. Use `@width` for a field, `@area()` for a method and `measure(@)` to pass the receiver. Bare names never fall back to receiver fields. There is no `self` or `this` alias. `rect.width` reads a field without computation. `rect.area()` performs a call. There is no computed property syntax.
-
-In a propagating context, the following produces areas 12 and 48.
+`type` defines data. `extend` defines instance behavior and adds no storage. `extend type` defines [type-level behavior](interfaces.md). `@` denotes the current instance. Write `@width`, `@area()` or `measure(@)`. A bare name never falls back to a field. There is no `self` instance alias or `prop` declaration. Field access never invokes a computed getter. Use `name.length()` for computation.
 
 ```panda
-mut rect = Rectangle(3, 4)
-before = try rect.area()
-try rect.scale!(2)
-after = try rect.area()
+mut rect = Rectangle(width: 3, height: 4)
+let before = try rect.area()
+try rect.scale!(factor: 2)
+let after = try rect.area()
 ```
 
-## Call permissions · Accepted
+In a propagating context the results are 12 and 48. Either multiplication can fail before either field changes. Removing `mut` from `rect` or from a field invalidates the corresponding write.
 
-All calls require parentheses, including zero-argument predicates and mutable methods. A free function uses function syntax. A method uses receiver syntax. There is no general uniform function call syntax that converts between them.
+## Signatures and calls
 
-| Declaration | Call | Access |
+**The declaration defines the call. Labels describe the call. Names describe the implementation.** All functions and methods require parentheses. A free function uses function syntax. An instance method uses a receiver. There is no general UFCS rewrite between the two.
+
+| Declaration fragment | Call | Rule |
 | --- | --- | --- |
-| `fn length(text: String) -> Int` | `length(text)` | Read the value |
-| `fn swap(mut a: Int, mut b: Int)` | `swap(mut x, mut y)` | Update both arguments |
-| `fn square?() -> Bool` | `rect.square?()` | Inspect the receiver |
-| `fn scale!(factor: Int)` | `rect.scale!(2)` | Update the receiver |
-| `fn transfer!(mut target: Account, amount: Money)` | `alice.transfer!(mut bob, amount)` | Update the receiver and a named argument |
+| `fn resize(width: Int, height: Int)` | `resize(width: 2, height: 3)` | Parameter names supply the default labels. |
+| `fn copy(from source: Path, to target: Path)` | `copy(from: a, to: b)` | External labels are public API. Internal names are local. |
+| `fn min(_ a: Int, _ b: Int) -> Int` | `min(x, y)` | A separate `_` suppresses a label. `_a` is one identifier. |
+| `fn swap(mut a: Int, mut b: Int)` | `swap(a: mut x, b: mut y)` | Both mutable loans are explicit. |
+| `fn scale!(factor: Int)` | `rect.scale!(factor: 2)` | `!` is the receiver's `mut`. |
+| `fn square?()` | `rect.square?()` | A successful predicate returns `Bool`. |
 
-These calls illustrate permissions. A fallible signature also requires failure handling. **`!` grants the receiver's write permission.** Ordinary mutable parameters require `mut` at the declaration and call. Assignment already expresses a write.
+Labels, their order and access modes form part of the contract. Evaluate explicit arguments left to right in declaration order. Omitted defaults preserve the relative order of supplied arguments. An interface implementation preserves external labels. Renaming its internal parameters is local. See [construction rules](namespaces.md#construction).
+
+Public and private named functions declare their success type. An omitted result means `Unit`, except that `?` supplies `Bool`. A predicate can still fail or require effects. A Boolean result alone does not force a question mark. A mutating method that reports a Boolean uses `!` with `-> Bool`. Combining `!` and `?` is invalid.
+
+## Expressions, closures and pipelines
 
 ```panda
-fn swap(mut a: Int, mut b: Int)
-  previous = a
-  a = b
-  b = previous
+fn positive?(_ n: Int) => n > 0
+fn identity(_ n: Int) -> Int => n
 
-mut x = 1
-mut y = 2
-swap(mut x, mut y)
+let eligible = fn(n: Int) => n > minimum
+let result = raw |> normalize($) |> parse(text: $)
 ```
 
-Reject removing `mut` from the binding of `x` or calling `swap(x, y)`. Reject writes to `@width` and calls to `@scale!(2)` in a read-only method. Reject `area(rect)` unless a separate free function named `area` exists.
+- A single-expression body uses `=>` for named or anonymous `fn`. A block yields its final expression. [Control flow](control-flow.md) defines branch joins and loop exits.
+- Anonymous functions name their parameters explicitly. Infer parameter and return types locally from the expression and contextual function type. Capture values by default. A later reassignment of `minimum` cannot change an existing capture. Other capture modes remain open.
+- Each pipeline stage specifies its input with `$` exactly once, as an argument or receiver. Evaluate the input once. Keep labels, `try`, `do` and mutation markers visible. Neither a pipeline nor a closure implicitly inserts an argument. `_` has no pipeline or implicit closure parameter meaning.
+- Consume every non-`Unit` result by returning, binding, passing, matching or explicitly discarding it. `discard try do send(message: text)` discards a successful payload and propagates failure. `discard` neither catches a failure nor supplies permission. A bare `_` assignment is not a discard form. See [results as values](errors.md).
 
 ## Operators · Accepted constraints, draft syntax
 
-An overloaded operator must be a pure computation over its operands. It may construct a new value. It cannot grant write access, introduce an external effect or alter control flow. Purity allows a failure contract.
-
-```panda
-type Vector2
-  x: Int
-  y: Int
-
-extend Vector2
-  fn +(other: Vector2) -> Vector2
-    fails Overflow
-    Vector2(try (@x + other.x), try (@y + other.y))
-```
-
-The language fixes precedence and the overloadable set. The declaration reuses parameter and return checks. Calls use infix syntax. Compound assignment reuses the operator, evaluates the target location once and checks the write-back. Derive `!=` from `==`. Assignment, short circuiting and control flow are reserved. Operator ownership must be unique and imported extensions must resolve without conflicts.
-
-Long-term questions include scope and shadowing, method references, default arguments, visibility, extension conflicts, indexing and the overloadable set. See the [0.1 core](../compiler/wasm-mvp.md) for local binding rules and [0.2 contracts](../compiler/contracts.md) for mutable parameters and receivers.
+Overloaded operators are pure computations. They can return a fresh value and declare recoverable failure. They cannot grant write access, introduce external effects, change precedence or redefine control flow. Assignment and short circuiting stay reserved. Compound assignment evaluates its target once and checks write-back. The exact operator set, declaration syntax and ownership rules remain open.
