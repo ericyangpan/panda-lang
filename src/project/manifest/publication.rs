@@ -3,7 +3,7 @@ use super::Inputs;
 use crate::project::{
     Problem, Project, Result,
     files::{self, Batch, Change, Revision},
-    install::Guards,
+    install::{Guards, Snapshot},
     names, paths,
 };
 use std::{
@@ -23,12 +23,16 @@ pub enum Lock {
 
 impl Project {
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
-        let project = Self::resolve(root, None)?;
+        let mut project = Self::resolve(root, None)?;
         if policy != Lock::Read {
             let plan = project.publication(policy)?;
-            // Validation of a current lock is complete after reading it.
             if plan.changes() {
                 plan.refresh()?;
+            } else if policy == Lock::Locked
+                && let LockPlan::Current(snapshot) = plan.lock
+            {
+                // Further outputs, including documentation, use this exact lock.
+                project.locked = Some(snapshot);
             }
         }
         Ok(project)
@@ -43,30 +47,32 @@ impl Project {
         })
     }
 
-    fn plan_lock(&self, policy: Lock) -> Result<Option<LockPlan>> {
-        if policy == Lock::Read {
-            return Ok(None);
+    fn plan_lock(&self, policy: Lock) -> Result<LockPlan> {
+        if policy == Lock::Read && self.locked.is_none() {
+            return Ok(LockPlan::Ignore);
         }
         let path = self.root.join(names::LOCKFILE);
         // A refresh belongs to the installing build until it accepts the artifact.
         let _reader = Guards::acquire([], Some(&self.root))?;
-        let original = Revision::read(&path)?;
+        if let Some(locked) = &self.locked {
+            locked.verify(&path)?;
+            return Ok(LockPlan::Current(Arc::clone(locked)));
+        }
         let text = self.lock_text()?;
-        if policy == Lock::Locked
-            && original
-                .as_ref()
-                .is_none_or(|revision| revision.text != text)
-        {
-            return Err(Problem::input(
+        match Revision::read(&path)? {
+            Some(revision) if revision.text == text => {
+                Ok(LockPlan::Current(Arc::new(revision.snapshot)))
+            }
+            _ if policy == Lock::Locked => Err(Problem::input(
                 &path,
                 "missing or stale lockfile, run 'panda pkg lock' to review a new resolution",
-            ));
+            )),
+            original => Ok(LockPlan::Refresh(Box::new(Refresh {
+                path,
+                original,
+                text,
+            }))),
         }
-        Ok(Some(LockPlan {
-            path,
-            original,
-            text,
-        }))
     }
 
     /// Refresh the lock only if this resolution still describes the project.
@@ -82,12 +88,18 @@ impl Project {
 
 pub(in crate::project) struct Publication {
     inputs: Arc<Inputs>,
-    lock: Option<LockPlan>,
+    lock: LockPlan,
+}
+
+enum LockPlan {
+    Ignore,
+    Current(Arc<Snapshot>),
+    Refresh(Box<Refresh>),
 }
 
 impl Publication {
     fn changes(&self) -> bool {
-        self.lock.as_ref().is_some_and(LockPlan::changes)
+        matches!(self.lock, LockPlan::Refresh(_))
     }
 
     // Coordinate even a current lock with pending refreshes. A visible
@@ -95,7 +107,10 @@ impl Publication {
     fn guards(&self, output: Option<&Path>) -> Result<Guards> {
         let root = self.inputs.root.as_path();
         let writes = output.into_iter().chain(self.changes().then_some(root));
-        Guards::acquire(writes, self.lock.as_ref().map(|_| root))
+        Guards::acquire(
+            writes,
+            (!matches!(self.lock, LockPlan::Ignore)).then_some(root),
+        )
     }
 
     fn refresh(&self) -> Result<()> {
@@ -105,10 +120,11 @@ impl Publication {
     // Validate the resolved graph and its lock together just before publication.
     fn verify_current(&self) -> Result<()> {
         self.inputs.verify(None)?;
-        if let Some(lock) = &self.lock {
-            lock.verify_current(&self.inputs)?;
+        match &self.lock {
+            LockPlan::Ignore => Ok(()),
+            LockPlan::Current(snapshot) => snapshot.verify(&self.inputs.root.join(names::LOCKFILE)),
+            LockPlan::Refresh(refresh) => refresh.verify_current(&self.inputs),
         }
-        Ok(())
     }
 
     pub fn publish(
@@ -130,29 +146,20 @@ impl Publication {
 
     fn apply_then(&self, guards: &Guards, finish: impl FnOnce() -> Result<()>) -> Result<()> {
         match &self.lock {
-            Some(plan) if plan.changes() => plan.apply_then(&self.inputs, guards, finish),
-            _ => finish(),
+            LockPlan::Refresh(refresh) => refresh.apply_then(&self.inputs, guards, finish),
+            LockPlan::Ignore | LockPlan::Current(_) => finish(),
         }
     }
 }
 
-struct LockPlan {
+struct Refresh {
     path: PathBuf,
     original: Option<Revision>,
     text: String,
 }
 
-impl LockPlan {
-    fn changes(&self) -> bool {
-        self.original.as_ref().is_none_or(|r| r.text != self.text)
-    }
-
+impl Refresh {
     fn verify_current(&self, inputs: &Inputs) -> Result<()> {
-        if let Some(original) = &self.original
-            && original.text == self.text
-        {
-            return original.snapshot.verify(&self.path);
-        }
         if !self.already_resolved(inputs)? {
             return Err(Problem::input(
                 &self.path,
@@ -190,7 +197,7 @@ impl LockPlan {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.
-            Err(_) if self.changes() && self.already_resolved(inputs)? => {
+            Err(_) if self.already_resolved(inputs)? => {
                 inputs.verify(None)?;
                 return finish();
             }

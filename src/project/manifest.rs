@@ -292,6 +292,7 @@ impl Project {
         let mut project = Self {
             root: root.to_owned(),
             inputs: None,
+            locked: None,
             name: String::new(),
             packages: BTreeMap::new(),
             sources: vec![],

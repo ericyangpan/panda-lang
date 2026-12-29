@@ -335,6 +335,44 @@ fn publication_rechecks_manifests_sources_and_module_membership() {
 }
 
 #[test]
+fn a_locked_project_pins_the_lock_for_every_output_including_documentation() {
+    for action in ["remove", "replace", "edit"] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let lock = app.join("Panda.lock");
+        let locked = Project::open(&app, Lock::Locked).unwrap();
+        let dest = temp.0.join("report");
+        fs::write(&dest, "previous").unwrap();
+        let report = locked.output(&dest).unwrap();
+        let wasm = Artifact::Package(&locked).output(None, false).unwrap();
+        match action {
+            "remove" => fs::remove_file(&lock).unwrap(),
+            "replace" => {
+                let new = app.join("other");
+                fs::copy(&lock, &new).unwrap();
+                fs::rename(new, &lock).unwrap();
+            }
+            "edit" => fs::write(&lock, "changed").unwrap(),
+            _ => unreachable!(),
+        }
+        let before = snapshot(&temp.0);
+        assert!(locked.output(&dest).is_err());
+        report.write(b"new").unwrap_err();
+        wasm.write(b"new").unwrap_err();
+        assert_eq!(snapshot(&temp.0), before);
+
+        // An ordinary doc command can still read an unlocked package.
+        panda(&app, &["doc", "-o", "../report"], 0);
+        assert_ne!(fs::read(&dest).unwrap(), b"previous");
+        if action != "replace" {
+            let saved = snapshot(&temp.0);
+            panda(&app, &["doc", "--locked", "-o", "../report"], 1);
+            assert_eq!(snapshot(&temp.0), saved);
+        }
+    }
+}
+
+#[test]
 fn unrelated_files_do_not_invalidate_a_build() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

@@ -72,6 +72,7 @@ struct Source {
 pub struct Project {
     root: PathBuf,
     inputs: Option<std::sync::Arc<manifest::Inputs>>,
+    locked: Option<std::sync::Arc<install::Snapshot>>,
     name: String,
     packages: BTreeMap<String, manifest::Package>,
     sources: Vec<Source>,
@@ -150,6 +151,7 @@ fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> 
     Ok(Project {
         root: path.to_owned(),
         inputs: None,
+        locked: None,
         name: String::new(),
         packages: BTreeMap::new(),
         sources: vec![Source {
