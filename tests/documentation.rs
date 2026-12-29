@@ -79,3 +79,25 @@ fn ownership_examples_enforce_the_described_commit_boundary() {
         panda_lang::Code::ATOMICITY
     );
 }
+
+#[test]
+fn program_and_import_examples_use_the_documented_standard_library() {
+    let guide = include_str!("../docs/language/programs.md");
+    let mut programs = snippets(guide, "panda");
+    let mut output = vec![];
+    execute(&compile(programs.next().unwrap()).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"Hello, Panda!\n");
+    let codec = compile(programs.next().unwrap()).unwrap();
+    output.clear();
+    panda_lang::execute_with_input(&codec, br#"{"host":"local"}"#.as_slice(), &mut output).unwrap();
+    assert_eq!(output, b"{\"host\":\"local\",\"port\":8080}\n");
+    assert!(programs.next().is_none());
+    let grouped = snippets(include_str!("../docs/language/namespaces.md"), "panda")
+        .next()
+        .unwrap();
+    check(grouped).unwrap();
+    for module in ["std.process", "std.time", "std.fs.remove", "std.json.parse"] {
+        let invalid = format!("use {module}\nfn main() => ()");
+        assert_eq!(check(&invalid).unwrap_err().code, panda_lang::Code::IMPORT);
+    }
+}

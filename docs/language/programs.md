@@ -1,10 +1,10 @@
 # Programs, standard library and JSON
 
-The [0.5 project guide](../compiler/projects.md) describes the executable compiler. This page defines the target for implementation and distinguishes working defaults from confirmed rules. Examples use post-migration syntax.
+The [project guide](../compiler/projects.md) covers layout, dependencies and builds. This page defines the entry and library surface for Panda 1.0.
 
 ## Entry and scripts
 
-**Accepted design.** Use one explicit `fn main()` for executable source. A single file needs no manifest. A package uses its root module, conventionally `src/main.pnd`. The 0.5 package entry lives in `src/main.pnd`. In the 0.6 directory model the root module owns the declaration, so moving it between sibling source files preserves its identity. An imported module cannot supply an implicit entry.
+Use one explicit `fn main()` for executable source. A single file needs no manifest. In a package, the root module owns the entry, conventionally in `src/main.pnd`. Moving it between direct sibling files preserves its identity. An imported module cannot supply an implicit entry.
 
 ```panda
 fn main()
@@ -16,24 +16,36 @@ fn main()
 - The entry returns `Unit` on success and can declare `fails` and `uses`. The 1.0 implementation profile uses a private, zero-argument, non-generic function. A program needs exactly one entry. Reject unsupported signatures, duplicate roots, executable statements outside functions and runtime global `let` or `mut` bindings. Permit imports, declarations and compile-time `const` values at module level.
 - A library can be checked, documented, tested and consumed without an entry. Trying to run a library must diagnose a missing entry. Checking, importing, deriving, generating documentation and running tests never start the application. A test entry is selected only by the test runner.
 - Apply the same `fails`, `uses`, `forbids`, `try` and `do` rules as for ordinary functions. [Entry requirements](effects.md#entry-points-and-reporting) are explicit. There is no `within` on `main` and no permission list in `Panda.toml`. A visible name grants no authority.
-- The 0.5 CLI returns zero on success and nonzero on an escaping declared failure. Keep application stdout intact. Report a safe error identity on stderr without automatically printing payloads. A handled failure can end normally. Host reports distinguish an escaping error, a denied operation and a runtime trap. A backend must never silently convert them into a successful empty run.
-- The [0.5 reference program](../compiler/first-programs.md) handles its own input failures. Other entries can propagate declared failures. Migrate earlier scripts, templates and generated source with the removal of top-level execution.
+- The CLI returns zero on success and 1 on an escaping declared failure. Keep application stdout intact. Report a safe error identity on stderr without automatically printing payloads. A handled failure can end normally. Host reports distinguish an escaping error, a denied operation and a runtime trap. A backend must never silently convert them into a successful empty run.
+- The [0.5 reference program](../compiler/first-programs.md) handles its own input failures. Other entries can propagate declared failures. See the [migration table](core-scope.md#migration-from-04) for older scripts.
 
 ## Standard library
 
-**Working defaults.** Resolve `std` through the toolchain using the ordinary [module and import rules](namespaces.md). The initial implementation can supply intrinsics through checked platform interfaces. Keep package-specific additions explicit. No project can redefine the prelude or shadow a preloaded binding.
+The prelude is fixed for every package and script. It supplies the following names without a `use` declaration. A visible name does not grant permission to perform an operation.
 
-| Surface | Target responsibility |
+| Prelude | Supported names and operations |
 | --- | --- |
-| `std.core`, `std.collections` | Value types, `Option`, `Result`, collection types and common failures |
-| `std.text`, `std.math` | Explicit text views, normalization and numeric helpers |
-| `std.io`, `std.fs`, `std.path` | Standard streams, file access and pure path operations |
-| `std.process`, `std.time` | Host arguments, environment and clock through explicit capabilities |
-| `std.json` | Pure typed codecs and a candidate dynamic value model |
-| `std.testing` | Assertions, properties and replay support |
-| `std.effects`, `std.restrictions` | Trusted primitive identities and resource restrictions |
+| Values | `Unit`, `Bool`, `true`, `false`, `String`, `Int`, `Float`, `Decimal`, `Int.min` and `Int.max` |
+| Numbers | [Conversions](numeric-conversions.md) via `Int(…)`, `Float(…)` and `Decimal(…)`. Explicit rounding uses `HalfEven`. [Decimal division](arithmetic.md) supports `divide(…, scale: …, rounding: HalfEven)`. |
+| Absence and errors | `Option`, `Some`, `None`, `require` on an option, `Result`, `Ok`, `Err` and `Invalid[T]` for a refinement |
+| Failure identities | `Bounds`, `InputError`, `Overflow`, `DivisionByZero`, `InexactDivision`, `PrecisionLoss`, `NonFinite` |
+| Storage | `Array`, `Map`, `Buffer`, `View` and the byte element marker `Byte`. The [collection table](types.md#collections-and-text) gives the supported combinations. The [storage guide](../compiler/ownership.md) covers integer initialization, `fill!` and explicit transfer. |
+| Text | `contains?`, `bytes`, `scalars`, `graphemes` and `words`. See [counting and iteration](types.md#collections-and-text). |
+| Contracts | `Console`, `FileSystem.Read`, `FileSystem.Write`, `Network`, `Clock` and the cost `HeapAlloc`. `Clock` is a contract identity only. |
+| Console | `do print(value)` prints one `Int`, `Float`, `Decimal` or `String` and a newline. `do read_stdin()` returns a UTF-8 `String` or fails with `InputError`. Both require `uses Console`. |
+| Tests | [`assert(condition)`](../tooling/testing.md) is available in test contexts. It records an assertion and reports a broken assumption separately from `fails`. |
 
-Start with core types and variants, common collection types, `Overflow`, `Bounds`, `Console` and `print` in the prelude. Make `assert` available in test contexts. Use explicit imports for additional modules and capabilities. The 0.5 example's `read_stdin()` is a provisional API. Expose one canonical spelling per operation at stabilization. Agree on an exact tested export list before marking the prelude stable. Module names do not imply a complete library in 1.0.
+### Importable modules
+
+The toolchain reserves `std`. These are the complete importable modules and members in this profile. Module imports and grouped member imports are [file-local](namespaces.md#name-resolution).
+
+| Module | Members |
+| --- | --- |
+| `std.fs` | `FileError`, `create`, `read` |
+| `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
+| `std.net` | `NetworkError`, `request` |
+
+No import supplies a live network transport, clock reading, environment lookup or process arguments. The [zlib adapter](../compiler/module-interfaces.md#native-zlib) is a separately declared dependency.
 
 ### Host-backed standard modules
 
@@ -53,24 +65,37 @@ The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable
 
 ## JSON
 
-**Accepted direction.** Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).
+Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).
 
-**Accepted derivation boundary.** Both directions require records with all fields declared `pub`, even inside the defining module. Derived decoding also requires `pub init`. Reject the whole derivation if any field is unsupported. Use a dedicated transfer type or a manual implementation for special mappings. A manual decoder must still respect the type’s construction and validation rules.
+Both directions require records with all fields declared `pub`, even inside the defining module. Derived decoding also requires `pub init`. Reject the whole derivation if any field is unsupported. Use a dedicated transfer type or a manual implementation for special mappings. A manual decoder must still respect the type’s construction and validation rules.
 
 `json.decode[T](text)` checks the type-level decoding contract and returns `T` on success. `json.encode(value)` checks the instance encoding contract and returns UTF-8 text on success. Handle `json.DecodeError` or `json.EncodeError` respectively. In an `Err(e)` arm, `e.path()` returns the location as text. An unhandled entry failure reports the same path, for example `main failed: std.json.DecodeError at $.server.port`. A stored result retains its own error identity and path.
 
 ```panda
 use std.json
 
-fn read_config(_ text: String) -> Config
-  fails json.DecodeError
+type Config
+  pub init
+  pub host: String
+  pub port: Int = 8080
 
-  try json.decode[Config](text)
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let config = try json.decode[Config](try do read_stdin())
+  do print(try json.encode(config))
 ```
 
 The [Config declaration](derivation.md) and the [three-host matrix](../../tests/console.rs) use the following wire contract.
 
-| Input or change | Expected behavior under the working defaults |
+| Input or change | Panda 1.0 behavior |
 | --- | --- |
 | `{"host":"local"}` | Construct `Config(host: "local", port: 8080)`. |
 | `{"port":9000,"host":"local"}` | Decode by key, then construct in field declaration order. |

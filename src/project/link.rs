@@ -1235,3 +1235,44 @@ impl Project {
         Ok(checked)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::standard;
+
+    #[test]
+    fn standard_inventory_matches_the_program_guide() {
+        let guide = include_str!("../../docs/language/programs.md");
+        let prelude = guide.split_once("## Standard library\n").unwrap().1;
+        let (implicit, imports) = prelude.split_once("### Importable modules\n").unwrap();
+        for name in crate::effects::CAPABILITIES.iter().copied().chain(
+            crate::records::BUILTIN_ERRORS
+                .iter()
+                .map(|(name, _)| *name)
+                .filter(|n| !n.contains('.')),
+        ) {
+            assert!(
+                implicit.contains(&format!("`{name}`")),
+                "missing prelude name {name}"
+            );
+        }
+
+        let expected: Vec<_> = standard()
+            .into_iter()
+            .map(|(name, members)| {
+                let list = members
+                    .keys()
+                    .map(|m| format!("`{m}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("| `{name}` | {list} |")
+            })
+            .collect();
+        let actual: Vec<_> = imports
+            .lines()
+            .take_while(|line| !line.starts_with("### "))
+            .filter(|line| line.starts_with("| `std."))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
