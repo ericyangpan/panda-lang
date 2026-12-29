@@ -1,6 +1,6 @@
 //! Local packages, reproducible resolution and multi-file source locations.
 mod edit;
-pub use edit::{Edit, EditMode, edit};
+pub use edit::{Edit, EditMode, edit, edit_json};
 mod files;
 mod index;
 mod link;
@@ -71,7 +71,20 @@ pub struct Project {
     sources: Vec<Source>,
 }
 
-fn input(path: &Path, policy: Lock) -> Result<Project> {
+/// Read a standalone source for analysis. Project sources and edits use the
+/// stricter regular-file checks in files::required.
+pub fn read_source(input: &Path) -> Result<String> {
+    let bytes = std::fs::read(input).map_err(|e| Problem::input(input, e))?;
+    String::from_utf8(bytes).map_err(|e| {
+        let error = Diagnostic::input(e.utf8_error().valid_up_to(), "expected UTF-8 source");
+        Problem {
+            rendered: format!("{}: {}", input.display(), error.message),
+            diagnostic: error.json(&input.to_string_lossy()),
+        }
+    })
+}
+
+fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> Result<Project> {
     if path.is_dir() {
         return Project::open(path, policy);
     }
@@ -81,7 +94,7 @@ fn input(path: &Path, policy: Lock) -> Result<Project> {
         packages: BTreeMap::new(),
         sources: vec![Source {
             path: path.to_owned(),
-            text: files::required(path)?,
+            text: read_file(path)?,
             package: String::new(),
             module: String::new(),
             base: 0,

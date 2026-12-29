@@ -63,7 +63,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 
 ## Lint errors
 
-Run `panda lint` in a package or pass a project directory or standalone file. Lint reports convention violations in the selected file or root package. It leaves sources and lockfiles unchanged. Each violation has severity `error`.
+Run `panda lint` in a package or pass a project directory or standalone file. Lint reports convention violations in the selected file or root package. It leaves sources and lockfiles unchanged. Each violation has severity `error`. For standalone sources, `lint` and `check` follow symbolic links and use the same UTF-8 validation. Project source files and sources selected for editing must be regular files.
 
 Package and module names can be checked as soon as the project loads. Each parseable root file also gets declaration naming and layout checks. Unused imports and unnecessary capabilities require a successful check of the program and its dependencies. If that check fails, lint retains the independent findings and marks the run `blocked`. Run `panda check` for the language diagnostic or [`panda verify`](verification.md#aggregate-verification) for a combined project report.
 
@@ -147,7 +147,7 @@ A successful query or diff sets `ok` to true. `checked` reports whether the curr
 
 [`panda fix`](verification.md#safe-edits) applies layout, removes proven-unused imports and removes redundant `do` markers on pure calls. It preserves comments on removed imports. The repair pass tolerates redundant markers during planning, then checks the edited program in strict mode and compares resolved references, contracts and generated Wasm. Any other compiler error prevents installation of the edit set. Permissions, ownership, recovery and naming decisions remain with the author.
 
-Both commands accept `--dry-run` for a read-only preview. Successful previews exit with status 0 even when edits are pending. `--json` includes the file, SHA-256 of the original UTF-8 bytes and `replacements` with original byte ranges and replacement text. A formatter replacement covers the full file. Apply ranges from high to low. The CLI verifies the source revisions and stages replacements before installation. Each file is replaced by a same-directory rename. A multi-file operation has best-effort rollback on a write failure and no crash-atomic guarantee across files.
+Both commands accept `--dry-run` for a read-only preview. Successful previews exit with status 0 even when edits are pending. `--json` includes the file, SHA-256 of the original UTF-8 bytes and `replacements` with original byte ranges and replacement text. A formatter replacement covers the full file. Apply ranges from high to low. The CLI prepares the JSON report before writing. An edit path that cannot be encoded as UTF-8 produces an input error and leaves all files unchanged. The CLI verifies the source revisions and stages replacements before installation. Each file is replaced by a same-directory rename. A multi-file operation has best-effort rollback on a write failure and no crash-atomic guarantee across files.
 
 ## Storage evidence
 

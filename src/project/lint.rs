@@ -20,7 +20,7 @@ pub fn lint(path: &Path, policy: Lock) -> Result<(bool, Answer)> {
     } else {
         Lock::Read
     };
-    input(path, policy)?.lint()
+    input(path, policy, super::read_source)?.lint()
 }
 
 #[derive(Clone, Copy)]
@@ -52,7 +52,7 @@ impl Case {
                 !stem.contains('_') && !stem.starts_with(char::is_lowercase),
             ),
         };
-        if valid && !stem.ends_with(['!', '?']) {
+        if valid && !stem.is_empty() && !stem.ends_with(['!', '?']) {
             return None;
         }
         Some(

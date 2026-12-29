@@ -99,14 +99,7 @@ impl Input {
         if input.is_dir() {
             return Ok(Self::Project(Project::open(input, policy)?));
         }
-        let bytes = fs::read(input).map_err(|e| Problem::input(input, e))?;
-        let text = String::from_utf8(bytes).map_err(|e| {
-            let error = Diagnostic::input(e.utf8_error().valid_up_to(), "expected UTF-8 source");
-            Problem {
-                rendered: format!("{}: {}", input.display(), error.message),
-                diagnostic: error.json(&input.to_string_lossy()),
-            }
-        })?;
+        let text = project::read_source(input)?;
         Ok(Self::File(input.to_owned(), text))
     }
 
@@ -304,13 +297,10 @@ fn perform(request: Request) -> Result<bool> {
             }
         }
         Action::Edit { mode, preview } => {
-            let edits = project::edit(&input, mode, preview)?;
             if json {
-                print_line(
-                    json!({"version":1,"ok":true,"preview":preview,"edits":edits,"diagnostics":[]}),
-                )?;
+                print_line(project::edit_json(&input, mode, preview)?)?;
             } else {
-                for edit in edits {
+                for edit in project::edit(&input, mode, preview)? {
                     print_line(edit.file.display())?;
                 }
             }

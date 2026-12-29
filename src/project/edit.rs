@@ -6,6 +6,7 @@ use super::{
 };
 use crate::{emit_checked, format, parser};
 use serde::Serialize;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -116,7 +117,29 @@ impl Project {
 /// With preview enabled this returns the complete edit set without writing
 /// files. Positions refer to the original revision. Apply in reverse order.
 pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
-    let mut project = input(path, Lock::Read)?;
+    edit_with(path, mode, preview, Ok)
+}
+
+/// Convert the complete plan before installing any changes. A native path may
+/// not be representable as a JSON string.
+pub fn edit_json(path: &Path, mode: EditMode, preview: bool) -> Result<Value> {
+    edit_with(path, mode, preview, |edits| {
+        encode_edits(path, preview, edits)
+    })
+}
+
+fn encode_edits(path: &Path, preview: bool, edits: Vec<Edit>) -> Result<Value> {
+    let edits = serde_json::to_value(edits).map_err(|e| Problem::input(path, e))?;
+    Ok(json!({"version":1,"ok":true,"preview":preview,"edits":edits,"diagnostics":[]}))
+}
+
+fn edit_with<T>(
+    path: &Path,
+    mode: EditMode,
+    preview: bool,
+    prepare: impl FnOnce(Vec<Edit>) -> Result<T>,
+) -> Result<T> {
+    let mut project = input(path, Lock::Read, files::required)?;
     let mut planned = BTreeMap::new();
     let before = if mode == EditMode::Safe {
         Some(project.repairs(&mut planned)?)
@@ -165,7 +188,7 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
         originals.insert(index, std::mem::replace(&mut file.text, text));
     }
     if edits.is_empty() {
-        return Ok(edits);
+        return prepare(edits);
     }
     if let Some(before) = before {
         project.rebase();
@@ -177,10 +200,11 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
             ));
         }
     }
+    let output = prepare(edits)?;
     if !preview {
         // An unchanged module may define the contract that justified a fix.
         // Check membership, resolution and all original input bytes again.
-        let fresh = input(path, Lock::Read)?;
+        let fresh = input(path, Lock::Read, files::required)?;
         if fresh.packages != project.packages || !fresh.files().eq(project.files()) {
             return Err(Problem::input(
                 path,
@@ -199,5 +223,31 @@ pub fn edit(path: &Path, mode: EditMode, preview: bool) -> Result<Vec<Edit>> {
             .collect::<Vec<_>>();
         files::apply(&changes)?;
     }
-    Ok(edits)
+    Ok(output)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::{ffi::OsString, fs, os::unix::ffi::OsStringExt};
+
+    #[test]
+    fn json_encoding_failure_precedes_installation() {
+        // Even on filesystems requiring Unicode filenames we can inject the
+        // native path at the boundary between planning and serialization.
+        let path =
+            std::env::temp_dir().join(format!("panda-edit-json-{}.panda", std::process::id()));
+        let source = "do   print(1)";
+        fs::write(&path, source).unwrap();
+        for mode in [EditMode::Format, EditMode::Safe] {
+            let error = edit_with(&path, mode, false, |mut edits| {
+                edits[0].file = OsString::from_vec(vec![0xff]).into();
+                encode_edits(&path, false, edits)
+            })
+            .unwrap_err();
+            assert_eq!(error.diagnostic["code"], "E0001");
+            assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        }
+        fs::remove_file(path).unwrap();
+    }
 }

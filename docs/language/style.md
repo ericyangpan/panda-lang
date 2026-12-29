@@ -55,7 +55,7 @@ Names are case-sensitive and support Unicode. A name starts with an underscore o
 | Method with a writable receiver | A verb ending in `!` | `rect.scale!(2)` |
 | Test entry | `test_` followed by the behavior | `test_rollback` |
 
-[Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. In `UpperCamelCase`, capitalize the first letter and omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
+[Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. The stem must contain a name after removing the leading underscore and suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. In `UpperCamelCase`, capitalize the first letter and omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
 
 The suffixes affect the function contract. A predicate must return `Bool` on success. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
 

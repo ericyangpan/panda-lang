@@ -296,3 +296,34 @@ fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() 
     assert_eq!(verify["diagnostics"][0]["code"], "E0100");
     assert_eq!(&verify["diagnostics"].as_array().unwrap()[1..], errors);
 }
+
+#[cfg(unix)]
+#[test]
+fn single_file_readers_follow_links_but_edits_refuse_them() {
+    let temp = Temp::new();
+    let source = temp.0.join("source.panda");
+    fs::write(&source, "do print(7)\n").unwrap();
+    std::os::unix::fs::symlink(&source, temp.0.join("alias.panda")).unwrap();
+    for cmd in ["check", "lint"] {
+        panda(&temp.0, &[cmd, "alias.panda"], 0);
+    }
+    for cmd in ["fmt", "fix"] {
+        panda(&temp.0, &[cmd, "alias.panda"], 1);
+    }
+    fs::write(&source, b"#x\n\xff").unwrap();
+    let check = json_output(&temp.0, &["check", "alias.panda", "--json"], 1);
+    assert_eq!(check["diagnostics"][0]["primary"]["startByte"], 3);
+    assert_eq!(
+        json_output(&temp.0, &["lint", "alias.panda", "--json"], 1),
+        check
+    );
+}
+
+#[test]
+fn naming_requires_a_stem_even_with_an_allowed_suffix() {
+    let temp = Temp::new();
+    fs::write(temp.0.join("example.panda"), "fn _?() -> Bool\n  true\n").unwrap();
+    let report = json_output(&temp.0, &["lint", "example.panda", "--json"], 1);
+    assert_eq!(report["diagnostics"][0]["code"], "E0901");
+    assert_eq!(report["diagnostics"][0]["name"], "_?");
+}
