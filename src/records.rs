@@ -9,7 +9,9 @@ use crate::{
 use std::collections::HashMap;
 
 mod choices;
+mod domains;
 pub(crate) use choices::Choice;
+pub(crate) use domains::Domain;
 
 pub(crate) const OPTION: usize = 0;
 pub(crate) const BOUNDS_TAG: i32 = 2;
@@ -42,6 +44,7 @@ pub(crate) struct Types<'a> {
     pub variants: HashMap<String, (usize, i32)>,
     pub error_sets: Vec<Vec<usize>>,
     groups: crate::sets::Sets,
+    pub domains: Vec<Domain>,
     pub choices: HashMap<usize, Choice>,
     pub constructors: HashMap<String, (usize, usize)>,
     pub templates: Vec<ast::Enum>,
@@ -137,6 +140,7 @@ impl<'a> Types<'a> {
         }
         let mut types = Self {
             source: module,
+            domains: vec![],
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
             defaults: HashMap::new(),
@@ -164,6 +168,7 @@ impl<'a> Types<'a> {
             variants,
             error_sets: (0..BUILTIN_ERRORS.len()).map(|id| vec![id]).collect(),
         };
+        types.declare_domains()?;
         for (group, members) in &module.errors {
             if types.ids.contains_key(&group.text)
                 || types.generic_ids.contains_key(&group.text)
@@ -201,6 +206,17 @@ impl<'a> Types<'a> {
                     ));
                 }
                 let ty = types.resolve(ty)?;
+                if ty.view() || ty.exclusive() {
+                    return Err(name.span.issue(
+                        Code::ESCAPE,
+                        "a view or exclusive buffer cannot be stored in a record",
+                    ));
+                }
+                if matches!(ty, Type::Outcome(_)) {
+                    return Err(name
+                        .span
+                        .issue(Code::TYPE, "Result fields are not supported in records"));
+                }
                 if let Some(expr) = &field.default {
                     let mut value = crate::constant::evaluate(expr, &|n| {
                         types.constants.get(&n.text).map(|(_, v)| v.clone())
@@ -227,7 +243,21 @@ impl<'a> Types<'a> {
                         );
                     }
                     let actual = value.literal(expr.span).ty;
-                    if actual != crate::ir::Ty::Value(ty) {
+                    let mut proven = false;
+                    if let Some(d) = types.domain(ty)
+                        && !d.nominal
+                        && let Some((min, max)) = d.bounds
+                        && let crate::constant::Constant::Int(n) = value
+                    {
+                        if n < min || n > max {
+                            return Err(expr.span.issue(
+                                Code::LITERAL,
+                                format!("{n} is outside {}[{min}..={max}]", d.name),
+                            ));
+                        }
+                        proven = true;
+                    }
+                    if !proven && actual != crate::ir::Ty::Value(ty) {
                         return Err(expr
                             .span
                             .issue(
@@ -352,6 +382,7 @@ impl<'a> Types<'a> {
             ast::Type::Infer(span) => {
                 return Err(span.issue(Code::TYPE, "expected a type annotation"));
             }
+            ast::Type::Interval(at, lo, hi) => self.interval(*at, *lo, *hi, None)?,
             ast::Type::Int => Type::Int,
             ast::Type::Float => Type::Float,
             ast::Type::Decimal => Type::Decimal,
@@ -425,6 +456,7 @@ impl<'a> Types<'a> {
 
     pub fn label(&self, ty: Type) -> &str {
         match ty {
+            Type::Domain { id, .. } => &self.domains[id].name,
             Type::Parameter(i) => &self.parameters[i],
             Type::Int => "Int",
             Type::Float => "Float",

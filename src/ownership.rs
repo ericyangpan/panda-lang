@@ -13,7 +13,10 @@ type Id = usize;
 
 #[derive(Clone, Copy)]
 enum Event {
-    Load(ir::Place),
+    // Several generated loads can share a span. Identity is used only
+    // between analysis and the in-place rewrite of this unchanged tree.
+    // These addresses are never dereferenced or emitted.
+    Load(ir::Place, *const Expr),
     Read(usize),
     Write(usize),
     Fail,
@@ -26,7 +29,7 @@ enum Event {
 impl Event {
     fn access(self) -> Option<usize> {
         match self {
-            Self::Load(p) => Some(p.slot),
+            Self::Load(p, _) => Some(p.slot),
             Self::Read(s) | Self::Move(s) | Self::Write(s) => Some(s),
             _ => None,
         }
@@ -79,7 +82,7 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
             for expr in &mut function.body {
                 expr.visit_mut(&mut |item| {
                     if let Kind::Get(place) = item.kind
-                        && moves.contains(&(place.slot, item.span.start))
+                        && moves.contains(&std::ptr::from_ref(item))
                     {
                         item.kind = Kind::Move(place);
                     }
@@ -143,7 +146,7 @@ impl Flow<'_> {
         match &expr.kind {
             Kind::Get(p) => {
                 let tail = self.hold_source(expr, next);
-                self.add(Event::Load(*p), span, vec![tail])
+                self.add(Event::Load(*p, std::ptr::from_ref(expr)), span, vec![tail])
             }
             Kind::Borrow(p) => self.add(Event::Read(p.slot), span, vec![next]),
             Kind::Move(p) => self.add(Event::Move(p.slot), span, vec![next]),
@@ -328,7 +331,7 @@ impl Flow<'_> {
                 prev[next].push(id);
             }
             let slot = match node.event {
-                Event::Load(p) => p.slot,
+                Event::Load(p, _) => p.slot,
                 Event::Read(s) => s,
                 _ => continue,
             };
@@ -408,7 +411,7 @@ impl Flow<'_> {
         Ok(())
     }
 
-    fn moves(&self, optimize: bool) -> Result<BTreeSet<(usize, usize)>> {
+    fn moves(&self, optimize: bool) -> Result<BTreeSet<*const Expr>> {
         // Most final reads have no lower-numbered successor reading the
         // same slot. Exclude this fast path if any back edge can reach it.
         let mut first = vec![usize::MAX; self.function.locals.len()];
@@ -433,14 +436,14 @@ impl Flow<'_> {
                         .span
                         .issue(Code::BORROW, "cannot replace or move a borrowed buffer"));
                 }
-                Event::Load(p) if self.module.scalars(&p.ty).iter().any(|t| t.exclusive()) => {
+                Event::Load(p, _) if self.module.scalars(&p.ty).iter().any(|t| t.exclusive()) => {
                     return Err(node.span.issue(
                         Code::TAKE,
                         "an exclusive buffer cannot be copied, use take to transfer it",
                     ));
                 }
                 Event::Move(slot) => (slot, true),
-                Event::Load(p)
+                Event::Load(p, _)
                     if optimize && self.module.scalars(&p.ty).iter().any(|t| t.managed()) =>
                 {
                     (p.slot, false)
@@ -483,7 +486,10 @@ impl Flow<'_> {
                 pending.extend(later.next.iter().copied());
             }
             if !explicit && last {
-                moves.insert((slot, node.span.start));
+                let Event::Load(_, expression) = node.event else {
+                    unreachable!()
+                };
+                moves.insert(expression);
             }
         }
         Ok(moves)

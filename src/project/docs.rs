@@ -79,6 +79,9 @@ impl Project {
         for (name, _) in module.effects.iter().chain(&module.errors) {
             add(name.text.clone(), name.span);
         }
+        for d in &module.domains {
+            add(d.name.text.clone(), d.name.span);
+        }
         for f in &module.functions {
             add(check::key(f), f.name.span);
         }

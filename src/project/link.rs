@@ -64,6 +64,9 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     for (name, _) in &unit.module.constants {
         declare(name, &[], Declaration::Constant)?;
     }
+    for d in &unit.module.domains {
+        declare(&d.name, &[], Declaration::Type)?;
+    }
     for record in &unit.module.records {
         declare(&record.name, &[], Declaration::Type)?;
     }
@@ -242,6 +245,15 @@ impl<'a> Scope<'a> {
     }
 
     fn type_name(&self, name: &mut Name, public: Visibility) -> Result<()> {
+        if let Some(arg) = name.invalid_target() {
+            let mut target = Name {
+                text: arg.into(),
+                span: name.span,
+            };
+            self.type_name(&mut target, public)?;
+            name.text = format!("Invalid[{}]", target.text);
+            return Ok(());
+        }
         let symbol = if let Some((prefix, item)) = name.text.split_once('.') {
             Some(self.member(prefix, item, name.span)?)
         } else {
@@ -319,6 +331,18 @@ impl<'a> Scope<'a> {
             self.caller.clone_from(&name.text);
             self.expr(expr)?;
             self.caller.clear();
+        }
+        for decl in &mut ast.domains {
+            self.qualify(&mut decl.name);
+            let scope = ast
+                .access
+                .get(&decl.name.span.start)
+                .copied()
+                .unwrap_or_default();
+            self.ty(&mut decl.base, scope)?;
+            if let Some(predicate) = &mut decl.validator {
+                self.type_name(predicate, Visibility::Private)?;
+            }
         }
         for record in &mut ast.records {
             self.qualify(&mut record.name);
@@ -419,6 +443,9 @@ impl<'a> Scope<'a> {
     }
 
     fn pattern(&mut self, p: &mut ast::Pattern) -> Result<()> {
+        if p.name.invalid_target().is_some() {
+            self.type_name(&mut p.name, Visibility::Private)?;
+        }
         self.variant(&mut p.name);
         for (_, child) in &mut p.fields {
             if child.binding() && !self.variants.contains_key(&child.name.text) {
@@ -751,6 +778,7 @@ impl Project {
             module.deep |= unit.module.deep;
             module.constants.append(&mut unit.module.constants);
             module.records.append(&mut unit.module.records);
+            module.domains.append(&mut unit.module.domains);
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);
             module.errors.append(&mut unit.module.errors);

@@ -105,7 +105,11 @@ impl Checker<'_, '_> {
                             e
                         }
                     })?,
-                Input::Default(default) => default.literal(name.span),
+                Input::Default(default) => {
+                    let mut expr = default.literal(name.span);
+                    expr.ty = Value(sig.params[values.len()].0);
+                    expr
+                }
             };
             values.push(value);
         }

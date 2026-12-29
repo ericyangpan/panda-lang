@@ -58,12 +58,14 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
         .filter_map(|t| match t {
             Type::Int
             | Type::Float
+            | Type::Domain { text: false, .. }
             | Type::ViewInt
             | Type::ViewByte
             | Type::Scalars
             | Type::Graphemes => Some(I64),
             Type::Bool
             | Type::Text
+            | Type::Domain { text: true, .. }
             | Type::Map { .. }
             | Type::ArrayText
             | Type::ArrayInt
@@ -100,6 +102,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(
             Type::Int
             | Type::Float
+            | Type::Domain { text: false, .. }
             | Type::ViewInt
             | Type::ViewByte
             | Type::Scalars
@@ -108,6 +111,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(
             Type::Bool
             | Type::Text
+            | Type::Domain { text: true, .. }
             | Type::Map { .. }
             | Type::ArrayText
             | Type::ArrayInt

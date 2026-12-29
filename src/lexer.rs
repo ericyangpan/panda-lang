@@ -224,6 +224,9 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                                 | ('<' | '>', '=')
                         )
                     });
+                    if ch == '.' && code[i..].starts_with("..=") {
+                        chars.next();
+                    }
                     Symbol(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 _ => {

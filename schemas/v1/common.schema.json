@@ -120,6 +120,16 @@
         },
         {
           "type": "object",
+          "required": ["kind", "nominal", "base", "validator"],
+          "properties": {
+            "kind": {"const": "domain"},
+            "nominal": {"type": "boolean"},
+            "base": {"type": "string", "minLength": 1},
+            "validator": {"type": ["string", "null"], "minLength": 1}
+          }
+        },
+        {
+          "type": "object",
           "required": ["kind", "fails"],
           "properties": {
             "kind": {"const": "errors"},

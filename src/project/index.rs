@@ -47,6 +47,11 @@ pub(super) enum Contract {
         fails: BTreeSet<String>,
         effects: Option<Effects>,
     },
+    Domain {
+        nominal: bool,
+        base: String,
+        validator: Option<String>,
+    },
     Errors {
         fails: BTreeSet<String>,
     },
@@ -97,10 +102,11 @@ fn names(items: &[Name]) -> BTreeSet<String> {
 }
 
 fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static str) {
-    if name.text.contains('.') {
+    let target = name.invalid_target().unwrap_or(&name.text);
+    if target.contains('.') {
         refs.push(Reference {
             from: from.to_owned(),
-            to: name.text.clone(),
+            to: target.into(),
             kind,
             span: name.span,
         });
@@ -110,6 +116,7 @@ fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static 
 fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>, sets: &crate::sets::Sets) -> String {
     match ty {
         Type::Infer(_) => "_".into(),
+        Type::Interval(_, lo, hi) => format!("Int[{lo}..={hi}]"),
         Type::Int => "Int".into(),
         Type::Float => "Float".into(),
         Type::Decimal => "Decimal".into(),
@@ -205,6 +212,21 @@ fn contracts(
             name.span,
             Contract::Effects {
                 effects: aliases.expand(std::slice::from_ref(name)).ok(),
+            },
+        );
+    }
+    for d in &ast.domains {
+        let base = ty(&d.base, &d.name.text, refs, &sets);
+        if let Some(predicate) = &d.validator {
+            reference(refs, &d.name.text, predicate, "call");
+        }
+        add(
+            d.name.text.clone(),
+            d.name.span,
+            Contract::Domain {
+                nominal: d.nominal,
+                base,
+                validator: d.validator.as_ref().map(|n| n.text.clone()),
             },
         );
     }
@@ -446,7 +468,12 @@ impl Project {
             let Some(target) = symbols.get(&r.to) else {
                 continue;
             };
-            if r.kind == "call" && matches!(target.contract, Contract::Record { .. }) {
+            if r.kind == "call"
+                && matches!(
+                    target.contract,
+                    Contract::Record { .. } | Contract::Domain { .. }
+                )
+            {
                 r.kind = "constructor";
             }
             incoming.entry(r.to.clone()).or_default().push(r);

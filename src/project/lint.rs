@@ -227,6 +227,9 @@ impl Project {
                 check(UpperCamel, "variant", variant.span);
             }
         }
+        for d in &module.domains {
+            check(UpperCamel, "type", d.name.span);
+        }
         for (alias, _) in &module.errors {
             check(UpperCamel, "error group", alias.span);
         }

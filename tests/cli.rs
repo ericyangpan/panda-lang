@@ -684,11 +684,11 @@ fn main()
 fn result_error_sets_are_canonical_and_status_is_per_call() {
     all_targets(
         "type Domain
-  Invalid
+  Corrupt
 fn attempt(_ n: Int) -> Int
   fails Overflow, Domain
   if n < 0
-    fail Invalid
+    fail Corrupt
   try (n + 1)
 fn saved(mut _ x: Int) -> Result[Int, Domain | Overflow]
   x = 9
@@ -698,7 +698,7 @@ fn consume(_ result: Result[Int, Overflow | Domain]) -> Int
     Ok(n) -> n
     Err(e) ->
       match e
-        Invalid -> -1
+        Corrupt -> -1
         Overflow -> -2
 fn main()
   uses Console
@@ -1194,9 +1194,9 @@ fn main()
   let eligible = fn(n: Int) => n > minimum
   let before = fn(_ count) => count == items.length()
   let read = fn() => text
-  let alias = eligible
+  let predicate = eligible
   let indirect = fn(value x: Int)
-    if alias(n: x)
+    if predicate(n: x)
       read()
     else
       "no"
@@ -1865,5 +1865,57 @@ fn main()
   do print(Decimal(Int.max))
   do print(try Decimal(1.0e-100, rounding: HalfEven))"#,
         "0.5\nprecision\nprecision\n9007199254740994\nprecision\n0.5\noverflow\nnonfinite\nprecision\n3\nprecision\noverflow\n-9223372036854775808\n-2\n-4\n0.1000000000000000055511151231257827\n0.1\n-9223372036854775808\n9223372036854775807\n0\n",
+    );
+}
+
+#[test]
+fn refined_values_validate_explicitly_and_preserve_nominal_identity() {
+    all_targets(
+        r#"alias Pixel = Int[0..=255]
+alias Shade = Pixel
+type Channel = Pixel
+type Email = String where valid_email?(@)
+alias ContactEmail = Email
+type LoginName = String where valid_email?(@)
+errors ParseError = Invalid[Pixel], Invalid[Email]
+
+fn valid_email?(_ raw: String) => raw.contains?("@")
+fn as_contact(_ raw: String) -> Email
+  fails Invalid[Email]
+  try ContactEmail(raw)
+fn invert(_ p: Pixel) -> Pixel => 255 - p
+fn normalize(_ p: Pixel) -> Float => p / 255.0
+fn brighten(_ a: Pixel, _ b: Pixel) -> Pixel
+  fails Invalid[Pixel]
+  try Shade(a + b)
+fn validate(_ raw: Int) -> Pixel
+  fails ParseError
+
+  try Shade(raw)
+fn main()
+  uses Console
+
+  let p: Pixel = 255
+  do print(invert(p))
+  do print(normalize(p))
+  let channel = Channel(p)
+  if channel == Channel(255)
+    do print(1)
+  match brighten(p, 1)
+    Ok(v) -> do print(v)
+    Err(_) -> do print("overflowing pixel")
+  match validate(128)
+    Ok(v) -> do print(v)
+    Err(_) -> do print("invalid")
+  match validate(256)
+    Ok(v) -> do print(v)
+    Err(_) -> do print("outside")
+  match as_contact("panda")
+    Ok(_) -> do print(-1)
+    Err(_) -> do print("bad email")
+  match as_contact("bear@panda")
+    Ok(_) -> do print("valid")
+    Err(_) -> do print(-1)"#,
+        "0\n1\n1\noverflowing pixel\n128\noutside\nbad email\nvalid\n",
     );
 }

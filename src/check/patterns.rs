@@ -317,7 +317,11 @@ impl Checker<'_, '_> {
         let (init, subject, cases) = self.cases(value, span)?;
         let mut groups = BTreeMap::<String, Vec<Row>>::new();
         for (p, mut row) in arms {
-            let Some(case) = cases.iter().find(|c| c.name == p.name.text) else {
+            let name = match self.types.named(&p.name.text) {
+                Some(Enum(id)) if p.name.invalid_target().is_some() => &self.types.enums[id].name,
+                _ => &p.name.text,
+            };
+            let Some(case) = cases.iter().find(|c| c.name == *name) else {
                 return Err(duplicate(p.name.span, &p.name.text));
             };
             if case.fields.len() != p.fields.len() {

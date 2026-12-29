@@ -355,3 +355,42 @@ fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     }
     assert_eq!(panda(&root, &["run", "--locked"], 0).stdout, b"4\n");
 }
+
+#[test]
+fn public_domains_have_distinct_contracts_and_cross_module_validation() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let definition = module_path(&root, "identity");
+    fs::write(&definition,"pub alias Pixel = Int[0..=255]\n\npub type Email = String where valid?(@)\n\nfn valid?(_ text: String) => text.contains?(\"@\")\n").unwrap();
+    fs::write(
+        root.join("src/main.pnd"),
+        r#"use identity
+
+fn parse(_ raw: String) -> identity.Email
+  fails Invalid[identity.Email]
+
+  try identity.Email(raw)
+
+fn main()
+  uses Console
+
+  let value: identity.Pixel = 255
+  match parse("invalid")
+    Ok(_) -> do print(0)
+    Err(Invalid[identity.Email]) -> do print(value)
+"#,
+    )
+    .unwrap();
+    assert_eq!(panda(&root, &["run", "--locked"], 0).stdout, b"255\n");
+    let email = json_output(&root, &["inspect", "Email", "--json"], 0);
+    let contract = &email["symbol"]["contract"];
+    assert_eq!(contract["validator"], "demo.identity.valid?");
+    assert_eq!(contract["nominal"], true);
+    let pixel = json_output(&root, &["inspect", "Pixel", "--json"], 0);
+    assert_eq!(pixel["symbol"]["contract"]["base"], "Int[0..=255]");
+    let parse = json_output(&root, &["inspect", "parse", "--json"], 0);
+    assert_eq!(
+        parse["symbol"]["contract"]["fails"][0],
+        "Invalid[demo.identity.Email]"
+    );
+}

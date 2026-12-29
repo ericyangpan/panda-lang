@@ -53,6 +53,7 @@ pub struct Module {
     pub(crate) deep: bool,
     pub constants: Vec<(Name, Expr)>,
     pub records: Vec<Record>,
+    pub domains: Vec<Domain>,
     pub enums: Vec<Enum>,
     pub effects: Vec<(Name, Vec<Name>)>,
     pub errors: Vec<(Name, Vec<Name>)>,
@@ -68,6 +69,14 @@ pub struct Enum {
     pub variants: Vec<Name>,
     /// Parameter lists in declaration order. Empty variants have no parentheses.
     pub payloads: Vec<Vec<Parameter>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Domain {
+    pub name: Name,
+    pub nominal: bool,
+    pub base: Type,
+    pub validator: Option<Name>,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +128,7 @@ impl Function {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
     Infer(Span),
+    Interval(Span, i64, i64),
     Result(Span, Box<Type>, Vec<Name>),
     Named(Name),
     Applied(Name, Vec<Type>),
@@ -141,6 +151,14 @@ pub enum Type {
 pub struct Name {
     pub text: String,
     pub span: Span,
+}
+
+impl Name {
+    /// Only the built-in generic error constructor uses an applied name
+    /// in a failure set. The target remains fully module-qualified.
+    pub(crate) fn invalid_target(&self) -> Option<&str> {
+        self.text.strip_prefix("Invalid[")?.strip_suffix(']')
+    }
 }
 
 #[derive(Debug, Clone)]

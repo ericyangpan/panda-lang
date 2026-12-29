@@ -70,10 +70,12 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
 
 fn rust_type(module: &ir::Module, ty: Type) -> String {
     match ty {
-        Type::Int => "i64".into(),
+        Type::Int | Type::Domain { text: false, .. } => "i64".into(),
         Type::Float => "f64".into(),
         Type::Decimal => "decimal::Decimal".into(),
-        Type::Text | Type::Scalars | Type::Graphemes => "Text".into(),
+        Type::Domain { text: true, .. } | Type::Text | Type::Scalars | Type::Graphemes => {
+            "Text".into()
+        }
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Rc<Vec<Text>>".into(),
@@ -193,6 +195,20 @@ impl<'a> Body<'a> {
         if let Target::Collection(op) = target {
             return self.collection(ty, op, args, writes);
         }
+        if let Target::Retype = target {
+            return self.expr(&args[0]);
+        }
+        if let Target::Proven { op, .. } = target {
+            let method = match op {
+                Op::Add => "wrapping_add",
+                Op::Sub => "wrapping_sub",
+                Op::Mul => "wrapping_mul",
+                _ => unreachable!(),
+            };
+            let a = self.expr(&args[0]);
+            let b = self.expr(&args[1]);
+            return format!("({a}).{method}({b})");
+        }
         if let Target::Require = target {
             let receiver = self.expr(&args[0]);
             let error = self.expr(&args[1]);
@@ -287,7 +303,9 @@ impl<'a> Body<'a> {
             Target::Failure(t) => {
                 return format!("Err::<{},i32>({args})", rust_type(self.module, t));
             }
-            Target::Require | Target::Variant { .. } => unreachable!(),
+            Target::Retype | Target::Proven { .. } | Target::Require | Target::Variant { .. } => {
+                unreachable!()
+            }
             Target::Function(i) => i,
             Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };

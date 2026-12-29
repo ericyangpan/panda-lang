@@ -23,8 +23,8 @@ fn space(left: Option<Kind<'_>>, right: Kind<'_>, unary: bool) -> bool {
         return false;
     }
     match (left.unwrap(), right) {
-        (Symbol("(" | "[" | "." | ".." | "@"), _)
-        | (_, Symbol(")" | "]" | ":" | "," | "." | "..")) => false,
+        (Symbol("(" | "[" | "." | ".." | "..=" | "@"), _)
+        | (_, Symbol(")" | "]" | ":" | "," | "." | ".." | "..=")) => false,
         (Word(_), Symbol("[")) => !ends_operand(left),
         (_, Symbol("(")) => !ends_operand(left),
         _ => true,

@@ -112,6 +112,14 @@ pub enum Target {
     Assert,
     Host(Host),
     Numeric(Numeric),
+    /// A static domain conversion with unchanged physical representation.
+    Retype,
+    /// The checker proved every mathematical result fits the Int domain.
+    Proven {
+        op: Op,
+        lower: i64,
+        upper: i64,
+    },
     TextCompare {
         exact: bool,
     },
@@ -212,6 +220,10 @@ pub enum Type {
     Int,
     Float,
     Decimal,
+    Domain {
+        id: usize,
+        text: bool,
+    },
     Text,
     Bool,
     Unit,
@@ -295,6 +307,7 @@ impl Type {
                 | Type::BufferInt
                 | Type::BufferByte
                 | Type::Text
+                | Type::Domain { text: true, .. }
         )
     }
 }

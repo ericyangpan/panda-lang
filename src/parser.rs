@@ -53,6 +53,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
     let mut effects = vec![];
     let mut enums = vec![];
     let mut records = vec![];
+    let mut domains = vec![];
     let mut functions = vec![];
     let mut entry = None;
     while parser.peek() != Eof {
@@ -88,9 +89,11 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         if project && let Some((span, visibility)) = parser.visibility() {
             if !matches!(
                 parser.peek(),
-                Word("fn" | "type" | "effects" | "errors" | "const")
+                Word("fn" | "type" | "alias" | "effects" | "errors" | "const")
             ) {
-                return Err(span.error("visibility requires fn, type, effects, errors or const"));
+                return Err(
+                    span.error("visibility requires fn, type, alias, effects, errors or const")
+                );
             }
             access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
@@ -121,8 +124,16 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             let name = parser.name()?;
             parser.expect(Symbol("="))?;
             effects.push((name, parser.effect_list()?));
+        } else if parser.eat(Word("alias")).is_some() {
+            let name = parser.name()?;
+            parser.expect(Symbol("="))?;
+            domains.push(parser.domain(name, false)?);
         } else if parser.eat(Word("type")).is_some() {
             let name = parser.name()?;
+            if parser.eat(Symbol("=")).is_some() {
+                domains.push(parser.domain(name, true)?);
+                continue;
+            }
             let generics = parser.generics()?;
             parser.expect(Newline)?;
             parser.expect(Indent)?;
@@ -205,6 +216,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             effects,
             enums,
             records,
+            domains,
             functions,
             entry,
         },
@@ -300,6 +312,9 @@ impl<'s> Parser<'s> {
                 | "try"
                 | "effects"
                 | "errors"
+                | "alias"
+                | "where"
+                | "Invalid"
                 | "uses"
                 | "fails"
                 | "fail"
@@ -421,7 +436,50 @@ impl<'s> Parser<'s> {
         Ok(args)
     }
 
+    fn domain(&mut self, name: Name, nominal: bool) -> Result<Domain> {
+        let base = self.ty()?;
+        let validator = if self.eat(Word("where")).is_some() {
+            let predicate = self.type_name()?;
+            self.expect(Symbol("("))?;
+            self.expect(Symbol("@"))?;
+            self.expect(Symbol(")"))?;
+            Some(predicate)
+        } else {
+            None
+        };
+        self.expect(Newline)?;
+        Ok(Domain {
+            name,
+            nominal,
+            base,
+            validator,
+        })
+    }
+
+    fn endpoint(&mut self) -> Result<i64> {
+        let sign = self.eat(Symbol("-"));
+        let at = self.current().span;
+        let expr = match self.peek() {
+            Number(_) => self.number(sign)?,
+            Word("Int") if sign.is_none() => self.int_limit(at)?,
+            _ => return Err(at.error("expected an integer interval endpoint")),
+        };
+        match expr.kind {
+            Kind::Int(n) | Kind::IntLimit(n) => Ok(n),
+            _ => Err(at.error("expected an integer interval endpoint")),
+        }
+    }
+
     fn ty(&mut self) -> Result<Type> {
+        if self.peek() == Word("Int") && self.tokens[self.pos + 1].kind == Symbol("[") {
+            let start = self.current().span;
+            self.pos += 2;
+            let lower = self.endpoint()?;
+            self.expect(Symbol("..="))?;
+            let upper = self.endpoint()?;
+            let end = self.expect(Symbol("]"))?;
+            return Ok(Type::Interval(start.through(end), lower, upper));
+        }
         if let Some(span) = self.eat(Word("Map")) {
             return Ok(Type::Applied(
                 Name {
@@ -501,6 +559,15 @@ impl<'s> Parser<'s> {
     }
 
     fn failure_name(&mut self) -> Result<Name> {
+        if let Some(start) = self.eat(Word("Invalid")) {
+            self.expect(Symbol("["))?;
+            let target = self.type_name()?;
+            let end = self.expect(Symbol("]"))?;
+            return Ok(Name {
+                text: format!("Invalid[{}]", target.text),
+                span: start.through(end),
+            });
+        }
         if let Some(span) = self.eat(Word("Console")) {
             return Ok(Name {
                 text: "Console".into(),
@@ -990,6 +1057,7 @@ impl<'s> Parser<'s> {
                     span,
                 }
             }
+            Word("Invalid") => self.failure_name()?,
             _ => self.binding_name()?,
         };
         let mut fields = vec![];

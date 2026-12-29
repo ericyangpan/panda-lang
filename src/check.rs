@@ -1,5 +1,6 @@
 mod closure;
 mod construct;
+mod domains;
 mod generics;
 mod numeric;
 mod patterns;
@@ -439,6 +440,13 @@ fn lower_inner(
     let mut substitutions = vec![];
     for (index, f) in module.functions.iter().enumerate() {
         if let Some(owner) = &f.owner
+            && types.is_alias(&owner.text)
+        {
+            return Err(owner
+                .span
+                .issue(Code::TYPE, "a transparent alias cannot own methods"));
+        }
+        if let Some(owner) = &f.owner
             && types.named(&owner.text).is_none()
         {
             return Err(owner
@@ -477,6 +485,7 @@ fn lower_inner(
             });
         }
     }
+    domains::validators(&types, &signatures)?;
     for (name, (span, _)) in &types.constants {
         if signatures.contains_key(name) {
             return Err(span.issue(
@@ -1390,10 +1399,25 @@ impl<'a, 'm> Checker<'a, 'm> {
             && matches!(type_args.as_slice(), [ast::Type::Byte(_)]);
         let key = if bytes {
             "Buffer[Byte]".to_owned()
+        } else if receiver.is_none()
+            && let Some(Record(id)) = self.types.named(&name.text)
+        {
+            self.types.records[id].name.clone()
         } else {
             self.call_key(receiver, name, args, site, &mut values)?
         };
         let type_args = if bytes { &[][..] } else { type_args.as_slice() };
+        if receiver.is_none()
+            && let Some(ty @ Domain { .. }) = self.types.named(name.text.as_str())
+        {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "domain construction is pure"));
+            }
+            if !type_args.is_empty() {
+                return Err(site.issue(Code::ARITY, "a domain constructor takes no type arguments"));
+            }
+            return self.construct_domain(name, ty, args);
+        }
         if key == "Decimal.divide" {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "Decimal.divide is pure"));
@@ -1472,6 +1496,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.argument_access(arg, access, i).map_err(parameter)?;
             if matches!(target, Target::Host(Host::PrintInt)) {
                 let value = self.value(&arg.value)?;
+                let value = self.base_value(value);
                 target = match value.ty {
                     Value(Int) => Target::Host(Host::PrintInt),
                     Value(Float) => Target::Host(Host::PrintFloat),
@@ -1768,8 +1793,34 @@ impl<'a, 'm> Checker<'a, 'm> {
     fn binary(&mut self, span: Span, op: Op, left: &ast::Expr, right: &ast::Expr) -> Result<Expr> {
         let source = left;
         let mut left = self.value(source)?;
+        let right_source = right;
+        let right = self.expr_hint(right, (left.ty == Value(Float)).then_some(Float))?;
+        self.require_handled(right.ty, right.span)?;
+        if let Some(target) = self.proven(op, source, right_source, &left, &right) {
+            return Ok(Expr::new(
+                span,
+                Value(Int),
+                Kind::Call {
+                    target,
+                    args: vec![left, right],
+                    writes: vec![],
+                },
+            ));
+        }
+        if right.ty == Value(Float) {
+            left = self.compatible(source, left, Float)?;
+        }
+        let (left, right) = if op == Op::Equal {
+            self.equality(left, right)
+        } else {
+            (left, right)
+        };
+        let mut left = self.base_value(left);
+        let right = self.base_value(right);
         if op == Op::Equal && left.ty == Value(Text) {
-            let right = self.expect(right, Text)?;
+            if right.ty != Value(Text) {
+                return Err(self.mismatch(right.span, Text, right.ty));
+            }
             return Ok(Expr::new(
                 span,
                 Value(Bool),
@@ -1780,8 +1831,6 @@ impl<'a, 'm> Checker<'a, 'm> {
                 },
             ));
         }
-        let right = self.expr_hint(right, (left.ty == Value(Float)).then_some(Float))?;
-        self.require_handled(right.ty, right.span)?;
         if left.ty == Value(Decimal) || right.ty == Value(Decimal) {
             return self.decimal_binary(span, op, left, right);
         }
@@ -1962,8 +2011,8 @@ impl<'a, 'm> Checker<'a, 'm> {
 
     fn expr_hint(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
         let value = self.expression(source, hint)?;
-        if hint == Some(Decimal) && value.ty == Value(Int) {
-            self.decimal_operand(value)
+        if let Some(ty) = hint {
+            self.compatible(source, value, ty)
         } else {
             Ok(value)
         }

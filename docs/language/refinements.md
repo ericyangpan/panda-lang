@@ -10,7 +10,7 @@ alias Percent = Int[0..=100]
 alias Side = Int[1..=16384]
 ```
 
-Start with nonempty closed intervals and integer constant bounds. A refinement limits the domain while retaining the base type's storage and arithmetic rules. `Pixel` promises neither eight-bit storage nor wrapping. The examples use [transparent aliases](type-identity.md). Two independent concepts can instead have nominal types. A refinement grants no additional write permission.
+The checker supports nonempty closed intervals with integer literal bounds, `Int.min` or `Int.max`. A refinement limits the domain while retaining the base type's storage and arithmetic rules. `Pixel` promises neither eight-bit storage nor wrapping. The examples use [transparent aliases](type-identity.md). Two independent concepts can instead have nominal types. A refinement grants no additional write permission.
 
 | Case | Proposed behavior |
 | --- | --- |
@@ -21,21 +21,23 @@ Start with nonempty closed intervals and integer constant bounds. A refinement l
 | Pass `mut Pixel` to `mut Int` | Reject a potential write of 256 |
 | Pass `let n: Int = 42` to `Float` | Apply [whole-domain conversion rules](numeric-conversions.md) even if the optimizer knows the current value |
 
-An explicit constructor must preserve the ability to handle a failure even if failure on that path is statically known.
+A literal outside its declared range is a compile error, including as a constructor argument. A constructor on an ordinary `Int` retains the runtime failure even if its current value is known. A narrower input interval contained by the required interval proves construction safe. The constructor then returns a value directly. `try` requires a fallible expression.
+
+A computation involving a declared interval carries its derived bounds through the current expression. An ordinary `Int` binding preserves its full declared range. Integer operations on ordinary values keep the checked arithmetic contract.
 
 ## Propagation
 
 ```panda
-fn invert(p: Pixel) -> Pixel
+fn invert(_ p: Pixel) -> Pixel
   255 - p
 
-fn normalize(p: Pixel) -> Float
+fn normalize(_ p: Pixel) -> Float
   p / 255.0
 
-fn rgba_size(width: Side, height: Side) -> Int
+fn rgba_size(_ width: Side, _ height: Side) -> Int
   width * height * 4
 
-fn brighten(p: Pixel, delta: Pixel) -> Pixel
+fn brighten(_ p: Pixel, _ delta: Pixel) -> Pixel
   fails Invalid[Pixel]
 
   try Pixel(p + delta)
@@ -64,4 +66,4 @@ Panda defers `requires` and `ensures`. Types carry reusable value constraints, a
 
 ## Open questions
 
-Open questions include type and value parameter syntax, combining intervals with `Result` and redundant `try` after excluding the last failure. See [constructor errors](validation-errors.md).
+Open questions include general value parameters and more precise proofs across loops. See [constructor errors](validation-errors.md).

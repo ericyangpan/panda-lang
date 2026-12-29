@@ -149,7 +149,17 @@ impl Body<'_> {
                 }
                 return;
             }
-            Target::Constructor | Target::Failure(_) => return,
+            Target::Constructor | Target::Failure(_) | Target::Retype => return,
+            Target::Proven { op, .. } => {
+                use crate::ast::Op;
+                match op {
+                    Op::Add => self.w.i64_add(),
+                    Op::Sub => self.w.i64_sub(),
+                    Op::Mul => self.w.i64_mul(),
+                    _ => unreachable!(),
+                };
+                return;
+            }
             Target::Require => {
                 // Both arguments have run. Convert the 0/1 Option tag into
                 // success or the exact user-supplied failure tag.

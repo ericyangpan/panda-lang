@@ -290,26 +290,26 @@ fn record_and_receiver_constraints() {
 #[test]
 fn enum_exhaustiveness_and_failure_sets() {
     let source =
-        "type Problem\n  Missing\n  Invalid\nfn lookup() -> Int\n  fails Problem\n  fail Invalid\n";
+        "type Problem\n  Missing\n  Corrupt\nfn lookup() -> Int\n  fails Problem\n  fail Corrupt\n";
     for (suffix, message) in [
         (
             "fn main()\n  match Missing\n    Missing -> 0",
-            "missing Invalid",
+            "missing Corrupt",
         ),
         (
-            "fn main()\n  match Invalid\n    Invalid -> 1\n    Invalid -> 2",
+            "fn main()\n  match Corrupt\n    Corrupt -> 1\n    Corrupt -> 2",
             "duplicate pattern",
         ),
         (
-            "fn main()\n  match Invalid\n    Invalid -> 1\n    Missing -> true",
+            "fn main()\n  match Corrupt\n    Corrupt -> 1\n    Missing -> true",
             "incompatible branch",
         ),
         (
-            "fn main()\n  match Invalid\n    _ -> 1\n    Missing -> 2",
+            "fn main()\n  match Corrupt\n    _ -> 1\n    Missing -> 2",
             "no wildcard",
         ),
         (
-            "fn main()\n  match Invalid\n    Overflow -> 1",
+            "fn main()\n  match Corrupt\n    Overflow -> 1",
             "unexpected or duplicate pattern",
         ),
         (
@@ -927,4 +927,88 @@ fn convert(_ x: Int, _ y: Int) -> Float
     rejected("errors A = Console", "error enum");
     rejected("errors Overflow = Bounds", "duplicate");
     rejected("errors E = Bounds\nerrors E = Overflow", "duplicate");
+}
+
+#[test]
+fn aliases_preserve_nominal_identity_and_range_guarantees() {
+    let defs = "alias IdNumber = Int[1..=1000000]\ntype UserId = IdNumber\ntype OrderId = IdNumber\nalias CustomerId = UserId\nalias Ids = Array[Int]\n";
+    check(&format!("{defs}fn same?(_ user: UserId, _ other: CustomerId) => user == other\nfn convert(_ id: IdNumber) -> CustomerId => UserId(id)\nfn list() -> Ids => [1, 2]")).unwrap();
+    for (body, reason) in [
+        (
+            "fn bad(_ x: OrderId) -> UserId => x",
+            "UserId, found OrderId",
+        ),
+        ("fn bad() -> UserId => 42", "UserId, found Int"),
+        (
+            "fn bad(_ user: UserId) -> Int => user + 1",
+            "expected Int operand",
+        ),
+        (
+            "fn bad(_ order: OrderId) -> UserId => UserId(order)",
+            "expected Int",
+        ),
+        ("fn bad() -> IdNumber => 0", "outside"),
+        ("fn bad() -> CustomerId => CustomerId(0)", "outside"),
+        (
+            "fn bad(_ raw: Int) -> IdNumber => raw",
+            "IdNumber, found Int",
+        ),
+        ("extend CustomerId\n  fn test() => ()", "alias"),
+    ] {
+        rejected(&format!("{defs}{body}"), reason);
+    }
+    rejected("alias A = B\nalias B = A", "cyclic type");
+    rejected("alias Empty = Int[10..=9]", "empty interval");
+    rejected(
+        "alias Pixel = Int[0..=255]\nfn add(_ x: Pixel, _ y: Pixel) -> Pixel => x + y",
+        "cannot prove 0..=510 lies in 0..=255",
+    );
+    check("alias Item = Sample\ntype Sample\n  x: Int\nfn demo() -> Sample => Item(x: 2)").unwrap();
+    rejected("fn main()\n  let alias = 3", "reserved");
+}
+
+#[test]
+fn validation_rejects_effects_mutation_fallibility_and_nominal_confusion() {
+    for validator in [
+        "fn valid?(mut _ s: String) => true",
+        "fn valid?(s: String) => true",
+        "fn valid?(_ s: String)\n  uses Console\n  do print(s)\n  true",
+        "fn valid?(_ s: String)\n  fails Overflow\n  true",
+        "fn valid?(_ s: Int) => true",
+    ] {
+        rejected(
+            &format!("type Email = String where valid?(@)\n{validator}"),
+            "validator must be a pure",
+        );
+    }
+    let defs = "fn valid?(_ s: String) => s.contains?(\"@\")\ntype Email = String where valid?(@)\ntype Login = String where valid?(@)\nalias Contact = Email\n";
+    rejected(
+        &format!("{defs}fn wrong(_ s: String) -> Login\n  fails Invalid[Contact]\n  try Login(s)"),
+        "Invalid[Login]",
+    );
+    rejected(
+        &format!("{defs}fn bypass(_ s: String) -> Contact => s"),
+        "Email, found String",
+    );
+    rejected(
+        "alias Pixel = Int[0..=255]\nfn set(mut _ n: Int)\n  n = 256\nfn go()\n  mut p: Pixel = 10\n  set(mut p)",
+        "writable binding",
+    );
+    rejected(
+        "alias Pixel = Int[0..=255]\nfn go()\n  mut p: Pixel = 10\n  p = 256",
+        "outside",
+    );
+    rejected(
+        "alias Pixel = Int[0..=255]\ntype Point\n  x: Pixel = 256",
+        "outside",
+    );
+    rejected(
+        "alias Size = Int[1..=9223372036854775807]\nfn large(_ x: Size) -> Int => x * 2",
+        "unhandled",
+    );
+    rejected(
+        "alias Large = Int[1..=9223372036854775807]\nfn large(_ x: Large) -> Float => x",
+        "must return",
+    );
+    check("alias Side = Int[1..=16384]\nfn buffer_size(_ w: Side, _ h: Side) -> Int => w * h * 4\nfn count(_ x: Int[-20..=20]) -> Int[-60..=60] => x * -3").unwrap();
 }

@@ -130,6 +130,17 @@ impl Contract {
             Self::Enum { generics, variants } => {
                 format!("type {} = {}", name(generics), variants.join(" | "))
             }
+            Self::Domain {
+                nominal,
+                base,
+                validator,
+            } => {
+                let keyword = if *nominal { "type" } else { "alias" };
+                let check = validator
+                    .as_ref()
+                    .map_or_else(String::new, |p| format!(" where {p}(@)"));
+                format!("{keyword} {id} = {base}{check}")
+            }
             Self::Errors { fails } => format!("errors {id} = {}", list(fails)),
             Self::Effects { effects } => format!(
                 "effects {id} = {}",

@@ -699,3 +699,37 @@ fn main()
         check_sites(source, &report);
     }
 }
+
+#[test]
+fn checked_dynamic_text_keeps_the_candidate_alive_until_validation_finishes() {
+    let source = r#"fn valid?(_ s: String) => s.contains?("@")
+type Email = String where valid?(@)
+alias Contact = Email
+
+fn main()
+  fails InputError
+  uses Console
+
+  match Contact(try do read_stdin())
+    Ok(v) ->
+      match Email("a@b")
+        Ok(expected) ->
+          if v == expected
+            do print(1)
+          else
+            do print(2)
+        Err(_) -> do print(-1)
+    Err(Invalid[Contact]) -> do print(0)"#;
+    for optimize in [false, true] {
+        for (input, expected) in [("a@b", "1\n"), ("熊猫@🐼", "2\n"), ("bad", "0\n")] {
+            let mut out = vec![];
+            let report = panda_lang::trace(source, "memory.pnd", optimize)
+                .unwrap()
+                .execute_with_input(input.as_bytes(), &mut out)
+                .unwrap();
+            assert_eq!(out, expected.as_bytes());
+            assert_eq!(report["memory"]["liveBlocks"], 0);
+            assert_eq!(report["memory"]["liveBytes"], 0);
+        }
+    }
+}

@@ -8,11 +8,13 @@
 type Email = String where valid_email?(@)
 alias ContactEmail = Email
 
-fn parse_contact(raw: String) -> Email
+fn parse_contact(_ raw: String) -> Email
   fails Invalid[Email]
 
   try Email(raw)
 ```
+
+The failure type names a declared domain. Match `Err(Invalid[Email])` to distinguish a specific target, or `Err(_)` to handle every failure of the operation together. An alias and its target match the same error. `panda inspect` exposes the base type, identity policy and validator for each domain.
 
 `where` takes a pure boolean predicate that cannot modify its input or propagate failure. A predicate can combine multiple conditions. False indicates construction failure. The standard error stores no raw input, predicate source or user-facing text.
 
@@ -40,7 +42,7 @@ type ContactError
 fn parse_email(_ raw: String) -> Email
   fails ContactError
 
-  if raw.empty?()
+  if raw == ""
     fail Empty
 
   match Email(raw)
