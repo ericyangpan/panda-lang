@@ -68,7 +68,7 @@ Node.js is needed for the independent host and the full test suite. The host con
 
 After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.
 
-Additional volumes run the shared Rust tests for names, paths, interrupted copies, concurrent builds and rollback. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
+On each filesystem, separate CLI processes build three outputs and run `pkg lock` concurrently with missing, stale and current lockfiles. Additional volumes run the shared Rust tests for names, paths, interrupted copies, concurrent builds and rollback. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm

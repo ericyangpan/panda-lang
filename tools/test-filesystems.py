@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 MAC_VOLUMES = ("Case-sensitive APFS", "HFS+", "ExFAT", "MS-DOS FAT32")
@@ -138,6 +139,39 @@ def check_spelling(panda, mount, decomposes):
     assert (app / "Kä").read_bytes() == b"keep"
 
 
+def check_parallel_builds(panda, app, default):
+    # Exercise OS-level coordination between independent processes. One
+    # output shares its parent with the lock, the other two do not.
+    lock = app / "Panda.lock"
+    expected = lock.read_bytes()
+    wasm = default.read_bytes()
+    local = app / "local.wasm"
+    external = app.parent / "external.wasm"
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for initial in (None, b"stale", expected):
+            if initial is None:
+                lock.unlink()
+            else:
+                lock.write_bytes(initial)
+            default.unlink()
+            local.write_bytes(b"old")
+            external.unlink(missing_ok=True)
+            flags = ("--locked",) if initial == expected else ()
+            jobs = [
+                pool.submit(panda, app, "build", *flags),
+                pool.submit(panda, app, "build", *flags, "-o", local.name),
+                pool.submit(panda, app, "build", *flags, "-o", "../external.wasm"),
+                pool.submit(panda, app, "pkg", "lock"),
+            ]
+            for job in jobs:
+                job.result()
+            assert lock.read_bytes() == expected
+            for output in (default, local, external):
+                assert output.read_bytes() == wasm
+                assert not list(output.parent.glob(".panda-stage-*"))
+    panda(app, "verify")
+
+
 def exercise(compiler, root, mount, filesystem):
     def panda(cwd, *args, expect=0):
         result = subprocess.run([compiler, *args], cwd=cwd, capture_output=True)
@@ -185,6 +219,7 @@ def exercise(compiler, root, mount, filesystem):
     wasm = app / "target/wasm/气象站.wasm"
     original = wasm.read_bytes()
     assert original.startswith(b"\0asm")
+    check_parallel_builds(panda, app, wasm)
     panda(app, "doc", "-o", "TARGET/wasm/气象站.wasm", expect=1)
     assert wasm.read_bytes() == original
     main.write_text("do print(43)\n", encoding="utf-8")
