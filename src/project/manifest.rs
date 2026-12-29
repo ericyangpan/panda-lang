@@ -17,21 +17,19 @@ use toml_edit::{DocumentMut, InlineTable, Table, value};
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
-// Check directory entries, since an exact lookup can also find a case alias.
 fn check_project_filenames(root: &Path) -> Result<()> {
-    for entry in fs::read_dir(root).map_err(|e| Problem::input(root, e))? {
-        let entry = entry.map_err(|e| Problem::input(root, e))?;
-        let name = entry.file_name();
-        if let Some(expected) = super::project_filename(&name)
-            && name != expected
-        {
-            return Err(Problem::input(
-                &entry.path(),
-                format!("expected the exact filename '{expected}'"),
-            ));
+    super::names::check_layout(root, &["Panda.toml", "Panda.lock", "src", "target"])
+}
+
+fn dependency_path(root: &Path, relative: &str) -> Result<PathBuf> {
+    let mut path = root.to_owned();
+    for component in Path::new(relative).components() {
+        path.push(component);
+        if matches!(component, std::path::Component::Normal(_)) {
+            super::names::exact_entry(&path)?;
         }
     }
-    Ok(())
+    Ok(path)
 }
 
 #[derive(Deserialize)]
@@ -258,13 +256,17 @@ impl Project {
         stack.push(name.clone());
         let mut height = 1;
         for (dep, spec) in &manifest.dependencies {
-            if spec.path.is_empty() || !Path::new(&spec.path).is_relative() || !identifier(dep) {
+            if spec.path.is_empty()
+                || spec.path.starts_with('/')
+                || spec.path.contains(['\\', ':'])
+                || !identifier(dep)
+            {
                 return Err(fail(format!(
-                    "expected a portable ASCII package name and a relative path for '{dep}'"
+                    "expected a portable ASCII package name and a relative path using '/' without a drive prefix for '{dep}'"
                 )));
             }
             let child_height = self.visit(
-                &path.join(&spec.path),
+                &dependency_path(path, &spec.path)?,
                 None,
                 Some((dep, &spec.version)),
                 stack,
@@ -382,6 +384,8 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
             return Err(fail(format!("dependency '{name}' already exists")));
         }
         let mut spec = InlineTable::new();
+        #[cfg(windows)]
+        let path = path.replace('\\', "/");
         spec.insert("path", path.into());
         spec.insert("version", version.into());
         deps.insert(name, value(spec));

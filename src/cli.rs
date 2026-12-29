@@ -127,6 +127,20 @@ fn text(s: OsString) -> Result<String, String> {
         .map_err(|_| "expected a UTF-8 option or name".into())
 }
 
+// Recognize a mis-cased manifest so project validation can diagnose it
+// consistently, including on a case-sensitive filesystem.
+fn has_manifest() -> bool {
+    Path::new("Panda.toml").is_file()
+        || std::fs::read_dir(".").is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                entry
+                    .file_name()
+                    .eq_ignore_ascii_case(std::ffi::OsStr::new("Panda.toml"))
+                    && entry.path().is_file()
+            })
+        })
+}
+
 pub fn parse_args() -> Result<Option<Request>, String> {
     let mut args = env::args_os().skip(1);
     let mut command = text(args.next().ok_or("missing command")?)?;
@@ -319,7 +333,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         Action::Add { .. } | Action::Remove => input.ok_or("missing package name")?,
         _ => match input {
             Some(path) => path,
-            None if Path::new("Panda.toml").is_file() => PathBuf::from("."),
+            None if has_manifest() => PathBuf::from("."),
             None => return Err("missing source file or project directory".into()),
         },
     };

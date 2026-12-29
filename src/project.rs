@@ -10,7 +10,7 @@ mod query;
 pub use query::{Answer, Query};
 mod manifest;
 mod names;
-use names::{has_source_extension, project_filename, reserved_output};
+use names::{has_source_extension, reserved_output};
 mod test;
 mod verify;
 pub use test::Test;
@@ -73,6 +73,25 @@ pub struct Project {
     sources: Vec<Source>,
 }
 
+/// Validate the reserved spelling before creating or reusing the build directory.
+pub fn build_directory(root: &Path) -> Result<PathBuf> {
+    names::check_layout(root, &["target"])?;
+    let dir = root.join("target");
+    match std::fs::create_dir(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(Problem::input(&dir, e)),
+    }
+    if !dir
+        .symlink_metadata()
+        .map_err(|e| Problem::input(&dir, e))?
+        .is_dir()
+    {
+        return Err(Problem::input(&dir, "expected a build directory"));
+    }
+    Ok(dir)
+}
+
 /// Keep build artifacts and generated documentation out of Panda input paths,
 /// even for standalone builds that have no package graph.
 pub fn validate_output_path(output: &Path) -> Result<()> {
@@ -105,6 +124,34 @@ pub fn validate_output_path(output: &Path) -> Result<()> {
             "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
         ));
     }
+    if resolved.is_some() {
+        names::exact_entry(output)?;
+        let parent = output.parent().unwrap();
+        protect_inputs(output, names::PROJECT_FILES.map(|name| parent.join(name)))?;
+    }
+    Ok(())
+}
+
+fn protect_inputs(output: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<()> {
+    use same_file::Handle;
+    if !output.is_file() {
+        return Ok(());
+    }
+    let dest = Handle::from_path(output).map_err(|e| Problem::input(output, e))?;
+    for path in inputs {
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_file() => (),
+            Ok(_) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(Problem::input(&path, e)),
+        }
+        if Handle::from_path(&path).map_err(|e| Problem::input(&path, e))? == dest {
+            return Err(Problem::input(
+                output,
+                format!("output must be distinct from '{}'", path.display()),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -120,15 +167,16 @@ fn require_source_path(path: &Path) -> Result<&Path> {
     if !has_source_extension(&resolved) {
         return Err(invalid());
     }
+    names::exact_entry(path)?;
     for file in [path, resolved.as_path()] {
         if !file
             .file_stem()
             .and_then(|n| n.to_str())
-            .is_some_and(|stem| stem.is_ascii() && names::portable_filename(stem))
+            .is_some_and(|stem| stem.is_ascii() && names::artifact_stem(stem))
         {
             return Err(Problem::input(
                 path,
-                "expected a portable ASCII source filename",
+                "expected a portable ASCII source filename with a stem of at most 250 bytes distinct from .pnd sources, Panda.toml and Panda.lock",
             ));
         }
     }
@@ -183,9 +231,14 @@ impl Project {
         self.sources.iter().map(|s| s.path.as_path())
     }
 
-    /// Apply the same output protections as a standalone build.
+    /// Protect all inputs in the resolved graph, including hard-linked aliases.
     pub fn validate_output(&self, output: &Path) -> Result<()> {
-        validate_output_path(output)
+        validate_output_path(output)?;
+        let manifests = self
+            .packages
+            .values()
+            .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
+        protect_inputs(output, self.files().map(Path::to_owned).chain(manifests))
     }
 }
 

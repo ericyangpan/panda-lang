@@ -45,7 +45,7 @@ name = "DemoApp"
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml` or `Panda.lock` in any ASCII case.
 - `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
-Portable filenames exclude control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. These restrictions apply on every host to sources, package and module names, application names and output filenames. Parent directories follow the host filesystem rules.
+Portable filenames must contain at least one visible, non-whitespace character. They exclude Unicode bidirectional controls, other control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. These restrictions apply on every host to sources, package and module names, application names and output filenames. Parent directories follow the host filesystem rules. Within a package, spell `Panda.toml`, `Panda.lock`, `src` and `target` exactly. Case variants and canonically equivalent aliases such as `Panda.locK` are reserved, even on a case-sensitive volume.
 
 `panda init 气象站 --name weather_station` creates the directory `气象站/` with `package.name = "weather_station"` and `app.name = "气象站"`. Its default WebAssembly artifact is `气象站/target/气象站.wasm`. The command `panda init 气象站` alone exits with code 1 and leaves the filesystem untouched. Package name inference never translates or transliterates words.
 
@@ -119,7 +119,7 @@ panda pkg remove numbers
 panda check --locked
 ```
 
-`pkg add` defaults to the requirement `*`. The dependency must exist before the command runs. Both commands validate the proposed graph before replacing the manifest and lockfile. They preserve unrelated manifest comments. Remove any imports that referred to a removed package before checking the source again.
+`pkg add` defaults to the requirement `*`. The dependency must exist before the command runs. Use relative paths with `/` separators in manifests. Colons and backslashes are invalid. On Windows, `pkg add` converts native separators to `/`. Spell each directory component exactly as stored on disk, including Unicode spelling and case. For example, use `../Sensors` for a directory called `Sensors`, even if the package name is `sensors`. The components `.` and `..` are allowed. Both commands validate the proposed graph before replacing the manifest and lockfile. They preserve unrelated manifest comments. Remove any imports that referred to a removed package before checking the source again.
 
 ## Reproducible builds
 

@@ -2,25 +2,92 @@
 use super::{Problem, Result};
 use icu_properties::{
     CodePointSetData,
-    props::{DefaultIgnorableCodePoint, VariationSelector},
+    props::{BidiControl, DefaultIgnorableCodePoint, VariationSelector},
 };
-use std::path::Path;
+use std::{fs, path::Path};
 use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthChar;
 
 pub(super) fn has_source_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "pnd")
 }
 
-pub(super) fn project_filename(name: &std::ffi::OsStr) -> Option<&'static str> {
-    ["Panda.toml", "Panda.lock"]
-        .into_iter()
-        .find(|file| name.eq_ignore_ascii_case(std::ffi::OsStr::new(file)))
-}
+pub(super) const PROJECT_FILES: [&str; 2] = ["Panda.toml", "Panda.lock"];
 
 pub(super) fn reserved_output(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("pnd")))
-        || path.file_name().and_then(project_filename).is_some()
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let name = crate::nfc(name);
+    name.as_bytes()
+        .last_chunk::<4>()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(b".pnd"))
+        || PROJECT_FILES
+            .iter()
+            .any(|file| name.eq_ignore_ascii_case(file))
+}
+
+fn entries(dir: &Path) -> Result<impl Iterator<Item = Result<std::ffi::OsString>> + '_> {
+    let root = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let files = fs::read_dir(root).map_err(|e| Problem::input(root, e))?;
+    Ok(files.map(move |entry| {
+        entry
+            .map(|entry| entry.file_name())
+            .map_err(|e| Problem::input(root, e))
+    }))
+}
+
+// Host lookups may ignore case, normalize Unicode or expand short names.
+// Compare directory entries directly without following the final symlink.
+pub(super) fn exact_entry(path: &Path) -> Result<()> {
+    let Some(name) = path.file_name() else {
+        return Err(Problem::input(path, "expected a filename"));
+    };
+    for entry in entries(path.parent().unwrap())? {
+        if entry? == name {
+            return Ok(());
+        }
+    }
+    Err(Problem::input(
+        path,
+        "missing entry or spelling does not match the exact filename on disk",
+    ))
+}
+
+pub(super) fn check_layout(root: &Path, reserved: &[&str]) -> Result<()> {
+    let mut missing = reserved.to_vec();
+    for entry in entries(root)? {
+        let name = entry?;
+        let Some(text) = name.to_str() else { continue };
+        let normalized = crate::nfc(text);
+        if let Some(&expected) = reserved.iter().find(|s| normalized.eq_ignore_ascii_case(s)) {
+            if text != expected {
+                return Err(Problem::input(
+                    &root.join(name),
+                    format!("expected the exact filename '{expected}'"),
+                ));
+            }
+            missing.retain(|&s| s != expected);
+        }
+    }
+    for expected in missing {
+        let path = root.join(expected);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(Problem::input(&path, e)),
+            Ok(_) => {
+                return Err(Problem::input(
+                    &path,
+                    format!("expected the exact filename '{expected}'"),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 // Windows reserves device names even before an extension, on every drive.
@@ -48,7 +115,11 @@ fn device_name(name: &str) -> bool {
 }
 
 pub(super) fn portable_filename(name: &str) -> bool {
-    !name.trim().is_empty()
+    let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    let bidi = CodePointSetData::new::<BidiControl>();
+    name.chars()
+        .any(|c| !c.is_whitespace() && !ignored.contains(c) && c.width().unwrap_or_default() > 0)
+        && !name.chars().any(|c| bidi.contains(c))
         && !name.ends_with([' ', '.'])
         && !name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])
         && !name.contains(char::is_control)

@@ -244,3 +244,147 @@ fn invisible_identifier_characters_fail_at_the_exact_scalar() {
     fs::write(file, "# 👩‍💻\ndo print(42)\n").unwrap();
     panda(&app, &["check"], 0);
 }
+
+#[test]
+fn reserved_directories_must_have_the_exact_spelling_before_writes() {
+    for name in ["SRC", "TARGET"] {
+        let temp = Temp::new();
+        let dir = temp.0.join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("keep"), "safe").unwrap();
+        panda(&temp.0, &["init", "--name", "demo"], 1);
+        assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        let app = temp.package("demo", false);
+        if name == "SRC" {
+            fs::rename(app.join("src"), app.join(name)).unwrap();
+        } else {
+            fs::create_dir(app.join(name)).unwrap();
+            fs::write(app.join("TARGET/demo.wasm"), "safe").unwrap();
+            fs::write(app.join("demo.pnd"), "do print(7)\n").unwrap();
+            panda(&app, &["build", "demo.pnd"], 1);
+        }
+        let lock = fs::read(app.join("Panda.lock")).unwrap();
+        for cmd in ["verify", "check", "build", "fmt", "fix"] {
+            panda(&app, &[cmd], 1);
+        }
+        assert_eq!(fs::read(app.join("Panda.lock")).unwrap(), lock);
+        if name == "TARGET" {
+            assert_eq!(fs::read(app.join("TARGET/demo.wasm")).unwrap(), b"safe");
+        }
+    }
+}
+
+#[test]
+fn dependencies_validate_each_component_before_persisting_the_graph() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::create_dir(temp.0.join("Libs")).unwrap();
+    temp.package("Libs/Sensors", true);
+    let manifest = app.join("Panda.toml");
+    let lock = app.join("Panda.lock");
+    let text = fs::read_to_string(&manifest).unwrap();
+    let before = fs::read(&lock).unwrap();
+    for wrong in [
+        "../libs/Sensors",
+        "../Libs/sensors",
+        "../Libs/sensors/../Sensors",
+    ] {
+        panda(&app, &["pkg", "add", "sensors", "--path", wrong], 1);
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), text);
+        fs::write(
+            &manifest,
+            format!("{text}\nsensors = {{ path = '{wrong}', version = '*' }}\n"),
+        )
+        .unwrap();
+        panda(&app, &["pkg", "lock"], 1);
+        fs::write(&manifest, &text).unwrap();
+        assert_eq!(fs::read(&lock).unwrap(), before);
+    }
+    let path = if cfg!(windows) {
+        r"..\Libs\.\Sensors"
+    } else {
+        "../Libs/./Sensors"
+    };
+    panda(&app, &["pkg", "add", "sensors", "--path", path], 0);
+    assert!(
+        fs::read_to_string(manifest)
+            .unwrap()
+            .contains("../Libs/./Sensors")
+    );
+    panda(&app, &["verify"], 0);
+}
+
+#[test]
+fn standalone_inputs_share_exact_spelling_and_artifact_limits() {
+    let temp = Temp::new();
+    let root = &temp.0;
+    let source = "do  print(1)";
+    for (actual, argument) in [
+        ("ReadData.pnd", "readdata.pnd"),
+        ("demo.pnd.pnd", "demo.pnd.pnd"),
+        ("Panda.lock.pnd", "Panda.lock.pnd"),
+        ("Panda.toml.pnd", "Panda.toml.pnd"),
+    ] {
+        fs::write(root.join(actual), source).unwrap();
+        for cmd in ["check", "lint", "fmt", "fix", "run", "build"] {
+            panda(root, &[cmd, argument], 1);
+        }
+        panda(root, &["build", argument, "--target", "native"], 1);
+        assert_eq!(fs::read_to_string(root.join(actual)).unwrap(), source);
+    }
+    assert!(!root.join("target").exists());
+    for n in [251, 250] {
+        let filename = format!("{}.pnd", "a".repeat(n));
+        fs::write(root.join(&filename), "do print(7)\n").unwrap();
+        let code = i32::from(n > 250);
+        for cmd in ["check", "lint", "build"] {
+            panda(root, &[cmd, &filename], code);
+        }
+        if code != 0 {
+            panda(root, &["build", &filename, "--target", "native"], 1);
+            assert!(!root.join("target").exists());
+        }
+    }
+}
+
+#[test]
+fn output_aliases_and_invisible_names_cannot_replace_inputs() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dep = temp.package("numbers", true);
+    edit_dependency(&app, "numbers", Some(("../numbers", "*"))).unwrap();
+    for input in [
+        app.join("Panda.lock"),
+        app.join("Panda.toml"),
+        app.join("src/math.pnd"),
+        dep.join("src/math.pnd"),
+    ] {
+        let alias = app.join("alias");
+        fs::hard_link(&input, &alias).unwrap();
+        for cmd in ["doc", "build"] {
+            panda(&app, &[cmd, "-o", "alias"], 1);
+            assert!(same_file::is_same_file(&alias, &input).unwrap());
+        }
+        if input == app.join("src/math.pnd") {
+            panda(&app, &["build", "src/math.pnd", "-o", "alias"], 1);
+        }
+        fs::remove_file(alias).unwrap();
+    }
+    for name in [
+        ".pnd",
+        ".PND",
+        "\u{200d}",
+        "\u{3164}",
+        " \u{301}",
+        "safe\u{202e}txt",
+        "\u{2067}demo",
+    ] {
+        for cmd in ["build", "doc"] {
+            panda(&app, &[cmd, "-o", name], 1);
+            assert!(!app.join(name).exists());
+        }
+    }
+    panda(&app, &["build", "-o", "气象站👩‍💻.wasm"], 0);
+}

@@ -19,7 +19,7 @@ use serde_json::json;
 // existing module on a failed write and avoid truncating hard-linked files.
 fn validate_output(input: &Path, output: &Path) -> io::Result<()> {
     if let Ok(meta) = output.symlink_metadata()
-        && (!meta.is_file() || output.canonicalize()? == input.canonicalize()?)
+        && (!meta.is_file() || input.is_file() && same_file::is_same_file(input, output)?)
     {
         return Err(io::Error::other(
             "output must be a regular file distinct from the source",
@@ -153,22 +153,12 @@ impl Input {
             } else {
                 ".wasm"
             });
-            let dir = root.join("target");
-            match fs::create_dir(&dir) {
-                Ok(()) => {}
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(Problem::input(&dir, e)),
-            }
-            if !dir
-                .symlink_metadata()
-                .map_err(|e| Problem::input(&dir, e))?
-                .is_dir()
-            {
-                return Err(Problem::input(&dir, "expected a build directory"));
-            }
-            dir.join(filename)
+            project::build_directory(root)?.join(filename)
         };
-        project::validate_output_path(&output)?;
+        match self {
+            Self::File(..) => project::validate_output_path(&output)?,
+            Self::Project(project) => project.validate_output(&output)?,
+        }
         Ok(output)
     }
 }

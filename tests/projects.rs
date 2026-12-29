@@ -102,6 +102,8 @@ fn dependencies_are_transactional_and_check_every_requirement() {
         ("fake", "../numbers", "*", "expected package"),
         ("numbers", "../numbers", "xx", "invalid version"),
         ("numbers", "/unrelated", "*", "relative path"),
+        ("numbers", "C:unrelated", "*", "relative path"),
+        ("numbers", "C:/unrelated", "*", "relative path"),
         ("missing", "../missing", "*", "missing"),
         ("app", ".", "*", "cycle"),
     ] {
@@ -194,7 +196,11 @@ fn dependency_depth_includes_the_tail_of_a_shared_package() {
 
 #[test]
 fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected() {
-    for (original, alias) in [("Panda.toml", "panda.toml"), ("Panda.lock", "PANDA.LOCK")] {
+    for (original, alias) in [
+        ("Panda.toml", "panda.toml"),
+        ("Panda.lock", "PANDA.LOCK"),
+        ("Panda.lock", "Panda.locK"),
+    ] {
         let temp = Temp::new();
         let app = temp.package("demo", false);
         let before = fs::read(app.join(original)).unwrap();
@@ -987,6 +993,13 @@ fn artifact_names_are_portable_before_any_project_files_are_written() {
         "a\\b",
         "Demo.pnd",
         "Demo.PND",
+        ".pnd",
+        ".PND",
+        "\u{200d}",
+        "\u{3164}",
+        " \u{301}",
+        "demo\u{202e}txt",
+        "Panda.locK",
         "Panda.lock",
         "PANDA.toml",
     ] {
@@ -1006,6 +1019,7 @@ fn artifact_names_are_portable_before_any_project_files_are_written() {
         ("气".repeat(84), false),
         ("com10".into(), true),
         ("Nulled.App".into(), true),
+        ("气象站👩‍💻".into(), true),
     ] {
         fs::write(
             &manifest,
