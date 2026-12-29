@@ -772,3 +772,38 @@ fn main()
     panda(&app, &["fix"], 0);
     json_output(&app, &["verify", "--json"], 0);
 }
+
+#[test]
+fn type_only_imports_in_function_bodies_keep_precise_references() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "tools"),
+        "pub type Token\n  pub value: Int\n\npub fn make() -> Token => Token(value: 5)\n",
+    )
+    .unwrap();
+    let file = app.join("src/main.pnd");
+    for body in [
+        "let result = identity[Token](make())",
+        "let result: Token = make()",
+        "let read = fn(_ arg: Token) => arg\n  let result = read(make())",
+    ] {
+        let source = format!(
+            "use tools\n  Token\n  make\n\nfn identity[T](_ item: T) -> T => item\n\nfn main()\n  uses Console\n\n  {body}\n  do print(result.value)\n"
+        );
+        fs::write(&file, &source).unwrap();
+        panda(&app, &["verify"], 0);
+        let info = json_output(&app, &["inspect", "tools.Token", "--refs", "--json"], 0);
+        assert!(
+            info["references"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["kind"] == "type"
+                    && r["location"]["startByte"] == source.rfind("Token").unwrap()),
+            "{info}"
+        );
+        panda(&app, &["fix"], 0);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+    }
+}

@@ -151,7 +151,7 @@ fn names(items: &[Name]) -> BTreeSet<String> {
     items.iter().map(|n| n.text.clone()).collect()
 }
 
-fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static str) {
+pub(super) fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static str) {
     let target = name.invalid_target().unwrap_or(&name.text);
     if target.contains('.') {
         refs.push(Reference {

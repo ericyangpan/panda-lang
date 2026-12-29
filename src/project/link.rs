@@ -697,6 +697,36 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
+    // Function signatures are indexed from their contracts. Local type
+    // annotations, explicit type arguments and closure parameters only occur
+    // in the body and must count as uses in this file.
+    fn local_type(&mut self, t: &mut Type) -> Result<()> {
+        fn record(t: &Type, refs: &mut Vec<Reference>, caller: &str) {
+            use super::index::reference;
+            match t {
+                Type::Named(n) => reference(refs, caller, n, "type"),
+                Type::Applied(n, params) => {
+                    reference(refs, caller, n, "type");
+                    for p in params {
+                        record(p, refs, caller);
+                    }
+                }
+                Type::Result(_, inner, errors) => {
+                    record(inner, refs, caller);
+                    for error in errors {
+                        reference(refs, caller, error, "type");
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.ty(t, Visibility::Private)?;
+        if let Some(refs) = &mut self.refs {
+            record(t, refs, &self.caller);
+        }
+        Ok(())
+    }
+
     fn expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
         match &mut expr.kind {
             Kind::As(value, view) => {
@@ -743,7 +773,7 @@ impl<'a> Scope<'a> {
                     self.binding(&p.name)?;
                     self.value_name(&mut p.name);
                     // Local parameter types are never exposed by this declaration.
-                    self.ty(&mut p.ty, Visibility::Private)?;
+                    self.local_type(&mut p.ty)?;
                 }
                 self.block(body)?;
             }
@@ -757,7 +787,7 @@ impl<'a> Scope<'a> {
                 ..
             } => {
                 for t in type_args {
-                    self.ty(t, Visibility::Private)?;
+                    self.local_type(t)?;
                 }
                 if let Some(r) = receiver.as_ref()
                     && let Kind::Name(n) = &r.kind
@@ -820,7 +850,7 @@ impl<'a> Scope<'a> {
                     unreachable!()
                 };
                 if let Some(t) = annotation {
-                    self.ty(t, Visibility::Private)?;
+                    self.local_type(t)?;
                 }
                 if let Kind::Name(n) = &target.kind {
                     self.binding(n)?;
