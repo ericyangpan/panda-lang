@@ -20,6 +20,7 @@ mod ownership;
 mod parser;
 pub mod project;
 mod records;
+mod sets;
 mod stack;
 mod unicode;
 mod wasm;

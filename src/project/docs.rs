@@ -76,7 +76,7 @@ impl Project {
         for (name, _) in &module.constants {
             add(name.text.clone(), name.span);
         }
-        for (name, _) in &module.effects {
+        for (name, _) in module.effects.iter().chain(&module.errors) {
             add(name.text.clone(), name.span);
         }
         for f in &module.functions {

@@ -41,6 +41,7 @@ pub(crate) struct Types<'a> {
     pub outcomes: Vec<Outcome>,
     pub variants: HashMap<String, (usize, i32)>,
     pub error_sets: Vec<Vec<usize>>,
+    groups: crate::sets::Sets,
     pub choices: HashMap<usize, Choice>,
     pub constructors: HashMap<String, (usize, usize)>,
     pub templates: Vec<ast::Enum>,
@@ -136,6 +137,7 @@ impl<'a> Types<'a> {
         }
         let mut types = Self {
             source: module,
+            groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
             defaults: HashMap::new(),
             constants,
@@ -162,6 +164,20 @@ impl<'a> Types<'a> {
             variants,
             error_sets: (0..BUILTIN_ERRORS.len()).map(|id| vec![id]).collect(),
         };
+        for (group, members) in &module.errors {
+            if types.ids.contains_key(&group.text)
+                || types.generic_ids.contains_key(&group.text)
+                || module.effects.iter().any(|(n, _)| n.text == group.text)
+                || types.constants.contains_key(&group.text)
+                || module
+                    .functions
+                    .iter()
+                    .any(|f| f.owner.is_none() && f.name.text == group.text)
+            {
+                return Err(group.span.issue(Code::DUPLICATE, "duplicate error group"));
+            }
+            types.errors(members)?;
+        }
         for (i, decl) in module.records.iter().enumerate() {
             let mut names = HashMap::new();
             let mut fields = vec![];
@@ -438,7 +454,7 @@ impl<'a> Types<'a> {
             return Ok(None);
         }
         let mut set = vec![];
-        for name in names {
+        for name in self.groups.expand(names) {
             let Some(Type::Enum(id)) = self.ids.get(&name.text) else {
                 return Err(name.span.issue(
                     Code::TYPE,

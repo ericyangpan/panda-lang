@@ -905,3 +905,26 @@ fn decimal_domains_and_rounding_are_checked_before_lowering() {
     rejected("const third = 1d / 3", "inexact division");
     check("const boundary = 1e-34d\nconst whole = 10000000000000000000000000000000000e-1d\nfn f() -> Decimal => Int.max").unwrap();
 }
+
+#[test]
+fn named_error_sets_expand_transitively_without_adding_identity() {
+    let source = r#"errors All = Division, PrecisionLoss, Overflow
+errors Division = DivisionByZero, InexactDivision, Overflow
+fn quotient(_ x: Int, _ y: Int) -> Int
+  fails Division
+  try (x / y)
+fn saved() -> Result[Int, Division] => quotient(2, 3)
+fn convert(_ x: Int, _ y: Int) -> Float
+  fails All
+  let result = try saved()
+  try Float(try quotient(result, y))"#;
+    check(source).unwrap();
+    rejected(
+        &source.replace("fails All", "fails Division"),
+        "PrecisionLoss",
+    );
+    rejected("errors A = B\nerrors B = Overflow, A", "cyclic error");
+    rejected("errors A = Console", "error enum");
+    rejected("errors Overflow = Bounds", "duplicate");
+    rejected("errors E = Bounds\nerrors E = Overflow", "duplicate");
+}

@@ -3,6 +3,8 @@ type ExpressionError
   InvalidInteger
   UnknownOperator
 
+errors Calculation = DivisionByZero, InexactDivision, Overflow
+
 type Operator
   Add
   Subtract
@@ -67,7 +69,7 @@ fn operator(_ symbol: String) -> Operator
     fail UnknownOperator
 
 fn main()
-  fails InputError, ExpressionError, Overflow, DivisionByZero, InexactDivision
+  fails InputError, ExpressionError, Calculation
   uses Console
 
   let input = try do read_stdin()

@@ -336,3 +336,22 @@ fn main()
     .unwrap();
     check_error(&root, "E0206");
 }
+
+#[test]
+fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    fs::write(module_path(&root,"math"),"pub errors Division = InexactDivision, Overflow, DivisionByZero\n\npub fn quotient(_ n: Int) -> Int\n  fails Division\n\n  try (n / 2)\n").unwrap();
+    fs::write(root.join("src/main.pnd"),"use math\n\npub errors All = math.Division, PrecisionLoss, Overflow\n\npub fn half(_ x: Int) -> Float\n  fails All\n\n  try Float(try math.quotient(x))\n\nfn main()\n  fails All\n  uses Console\n\n  do print(try half(8))\n").unwrap();
+    let expected = serde_json::json!([
+        "DivisionByZero",
+        "InexactDivision",
+        "Overflow",
+        "PrecisionLoss"
+    ]);
+    for name in ["All", "half", "main"] {
+        let view = json_output(&root, &["inspect", name, "--json"], 0);
+        assert_eq!(view["symbol"]["contract"]["fails"], expected);
+    }
+    assert_eq!(panda(&root, &["run", "--locked"], 0).stdout, b"4\n");
+}

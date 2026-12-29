@@ -55,6 +55,7 @@ pub struct Module {
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
     pub effects: Vec<(Name, Vec<Name>)>,
+    pub errors: Vec<(Name, Vec<Name>)>,
     pub functions: Vec<Function>,
     /// Index of the root application entry, absent for libraries.
     pub entry: Option<usize>,

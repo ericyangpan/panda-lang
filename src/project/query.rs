@@ -130,6 +130,7 @@ impl Contract {
             Self::Enum { generics, variants } => {
                 format!("type {} = {}", name(generics), variants.join(" | "))
             }
+            Self::Errors { fails } => format!("errors {id} = {}", list(fails)),
             Self::Effects { effects } => format!(
                 "effects {id} = {}",
                 effects

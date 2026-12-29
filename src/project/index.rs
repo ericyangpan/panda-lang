@@ -47,6 +47,9 @@ pub(super) enum Contract {
         fails: BTreeSet<String>,
         effects: Option<Effects>,
     },
+    Errors {
+        fails: BTreeSet<String>,
+    },
     Effects {
         effects: Option<Effects>,
     },
@@ -104,7 +107,7 @@ fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static 
     }
 }
 
-fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
+fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>, sets: &crate::sets::Sets) -> String {
     match ty {
         Type::Infer(_) => "_".into(),
         Type::Int => "Int".into(),
@@ -128,7 +131,7 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
             reference(refs, from, name, "type");
             let items = args
                 .iter()
-                .map(|a| self::ty(a, from, refs))
+                .map(|a| self::ty(a, from, refs, sets))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{}[{items}]", name.text)
@@ -137,10 +140,13 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
             for n in errors {
                 reference(refs, from, n, "type");
             }
-            let inner = self::ty(inner, from, refs);
+            let inner = self::ty(inner, from, refs, sets);
             format!(
                 "Result[{inner}, {}]",
-                names(errors).into_iter().collect::<Vec<_>>().join(" | ")
+                names(&sets.expand(errors))
+                    .into_iter()
+                    .collect::<Vec<_>>()
+                    .join(" | ")
             )
         }
     }
@@ -154,6 +160,7 @@ fn contracts(
     // Invalidated aliases have unknown sets while a caller is being
     // migrated. Strict lowering below still emits the original diagnostic.
     let mut aliases = Aliases::definitions(ast)?;
+    let sets = crate::sets::Sets::collect("error", &ast.errors)?;
     let mut symbols = BTreeMap::new();
     let mut add = |name: String, span: Span, contract: Contract| {
         symbols.insert(
@@ -174,6 +181,18 @@ fn contracts(
             Contract::Constant {
                 ty: ty.into(),
                 value,
+            },
+        );
+    }
+    for (name, members) in &ast.errors {
+        for n in members {
+            reference(refs, &name.text, n, "type");
+        }
+        add(
+            name.text.clone(),
+            name.span,
+            Contract::Errors {
+                fails: names(&sets.expand(members)),
             },
         );
     }
@@ -207,7 +226,7 @@ fn contracts(
                 Ok(Field {
                     parameter: Parameter {
                         name: field.name.text.clone(),
-                        ty: ty(&field.ty, &r.name.text, refs),
+                        ty: ty(&field.ty, &r.name.text, refs, &sets),
                         access: if field.mutable { "mut" } else { "value" },
                     },
                     visibility: field.visibility,
@@ -238,7 +257,7 @@ fn contracts(
                     .iter()
                     .map(|p| {
                         let label = p.label.as_ref().map_or("_", |n| n.text.as_str());
-                        format!("{label}: {}", ty(&p.ty, &e.name.text, refs))
+                        format!("{label}: {}", ty(&p.ty, &e.name.text, refs, &sets))
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
@@ -272,10 +291,10 @@ fn contracts(
                     Access::Mut => "mut",
                     Access::Take => "take",
                 },
-                ty: ty(&p.ty, &id, refs),
+                ty: ty(&p.ty, &id, refs, &sets),
             })
             .collect();
-        let returns = ty(&f.result, &id, refs);
+        let returns = ty(&f.result, &id, refs, &sets);
         for n in &f.fails {
             reference(refs, &id, n, "type");
         }
@@ -289,7 +308,7 @@ fn contracts(
                 generics: f.generics.iter().map(|p| p.text.clone()).collect(),
                 parameters,
                 returns,
-                fails: names(&f.fails),
+                fails: names(&sets.expand(&f.fails)),
                 effects: aliases.expand(&f.effects).ok(),
             },
         );

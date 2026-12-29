@@ -21,6 +21,7 @@ enum Declaration {
     Constant,
     Type,
     Effects,
+    Errors,
     Function,
 }
 
@@ -68,6 +69,9 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     }
     for decl in &unit.module.enums {
         declare(&decl.name, &decl.variants, Declaration::Type)?;
+    }
+    for (name, _) in &unit.module.errors {
+        declare(name, &[], Declaration::Errors)?;
     }
     for (name, _) in &unit.module.effects {
         declare(name, &[], Declaration::Effects)?;
@@ -347,6 +351,17 @@ impl<'a> Scope<'a> {
             }
             for variant in &mut decl.variants {
                 self.variant(variant);
+            }
+        }
+        for (name, members) in &mut ast.errors {
+            self.qualify(name);
+            let scope = ast
+                .access
+                .get(&name.span.start)
+                .copied()
+                .unwrap_or_default();
+            for member in members {
+                self.type_name(member, scope)?;
             }
         }
         for (name, members) in &mut ast.effects {
@@ -738,6 +753,7 @@ impl Project {
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);
+            module.errors.append(&mut unit.module.errors);
             if source.package == self.name
                 && let Some(index) = unit.module.entry
             {

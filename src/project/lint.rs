@@ -227,6 +227,9 @@ impl Project {
                 check(UpperCamel, "variant", variant.span);
             }
         }
+        for (alias, _) in &module.errors {
+            check(UpperCamel, "error group", alias.span);
+        }
         for (alias, _) in &module.effects {
             check(UpperCamel, "effect alias", alias.span);
         }

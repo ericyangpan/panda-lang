@@ -49,6 +49,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         pipe: None,
     };
     let mut constants = vec![];
+    let mut errors = vec![];
     let mut effects = vec![];
     let mut enums = vec![];
     let mut records = vec![];
@@ -85,8 +86,11 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             continue;
         }
         if project && let Some((span, visibility)) = parser.visibility() {
-            if !matches!(parser.peek(), Word("fn" | "type" | "effects" | "const")) {
-                return Err(span.error("visibility requires fn, type, effects or const"));
+            if !matches!(
+                parser.peek(),
+                Word("fn" | "type" | "effects" | "errors" | "const")
+            ) {
+                return Err(span.error("visibility requires fn, type, effects, errors or const"));
             }
             access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
@@ -109,6 +113,10 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Symbol("="))?;
             constants.push((name, parser.expr(0, 0)?));
             parser.expect(Newline)?;
+        } else if parser.eat(Word("errors")).is_some() {
+            let name = parser.name()?;
+            parser.expect(Symbol("="))?;
+            errors.push((name, parser.error_list()?));
         } else if parser.eat(Word("effects")).is_some() {
             let name = parser.name()?;
             parser.expect(Symbol("="))?;
@@ -193,6 +201,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             origins: Default::default(),
             deep,
             constants,
+            errors,
             effects,
             enums,
             records,
@@ -290,6 +299,7 @@ impl<'s> Parser<'s> {
                 | "do"
                 | "try"
                 | "effects"
+                | "errors"
                 | "uses"
                 | "fails"
                 | "fail"
@@ -434,9 +444,9 @@ impl<'s> Parser<'s> {
             self.expect(Symbol("["))?;
             let success = self.ty()?;
             self.expect(Symbol(","))?;
-            let mut errors = vec![self.type_name()?];
+            let mut errors = vec![self.failure_name()?];
             while self.eat(Symbol("|")).is_some() {
-                errors.push(self.type_name()?);
+                errors.push(self.failure_name()?);
             }
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
@@ -488,6 +498,25 @@ impl<'s> Parser<'s> {
         };
         self.pos += 1;
         Ok(ty)
+    }
+
+    fn failure_name(&mut self) -> Result<Name> {
+        if let Some(span) = self.eat(Word("Console")) {
+            return Ok(Name {
+                text: "Console".into(),
+                span,
+            });
+        }
+        self.type_name()
+    }
+
+    fn error_list(&mut self) -> Result<Vec<Name>> {
+        let mut list = vec![self.failure_name()?];
+        while self.eat(Symbol(",")).is_some() {
+            list.push(self.failure_name()?);
+        }
+        self.expect(Newline)?;
+        Ok(list)
     }
 
     fn effect_list(&mut self) -> Result<Vec<Name>> {
@@ -643,16 +672,11 @@ impl<'s> Parser<'s> {
         }
         self.expect(Newline)?;
         self.expect(Indent)?;
-        let mut fails = vec![];
-        if self.eat(Word("fails")).is_some() {
-            loop {
-                fails.push(self.type_name()?);
-                if self.eat(Symbol(",")).is_none() {
-                    break;
-                }
-            }
-            self.expect(Newline)?;
-        }
+        let fails = if self.eat(Word("fails")).is_some() {
+            self.error_list()?
+        } else {
+            vec![]
+        };
         let effects = if self.eat(Word("uses")).is_some() {
             self.effect_list()?
         } else {
