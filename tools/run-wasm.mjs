@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { readSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
+import { decimalText, math } from "./decimal.mjs";
 
 const inputLimit = 16 * 1024 * 1024;
 let pending;
@@ -46,7 +47,11 @@ if (!WebAssembly.validate(bytes)) throw new Error("Invalid WebAssembly module");
 
 const module = await WebAssembly.compile(bytes);
 const instance = await WebAssembly.instantiate(module, {
+  "panda.math": math,
   panda: {
+    print_decimal(lo, hi) {
+      process.stdout.write(decimalText(lo, hi) + "\n");
+    },
     stdin_size() {
       pending = readStdin();
       return pending?.length ?? -1;

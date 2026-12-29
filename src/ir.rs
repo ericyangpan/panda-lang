@@ -72,14 +72,39 @@ impl Expr {
 pub enum Host {
     PrintInt,
     PrintFloat,
+    PrintDecimal,
     PrintText,
     ReadStdin,
+    DecimalArithmetic,
+    DecimalCompare,
+    DecimalToFloat,
+    DecimalToInt,
+    FloatToDecimal,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub enum Numeric {
     FloatToInt { round: bool },
     IntToFloat { round: bool },
+    IntToDecimal,
+    FloatToDecimal { round: bool },
+    DecimalToInt { round: bool },
+    DecimalToFloat { round: bool },
+    DecimalArithmetic { operation: i32, scale: u32 },
+    DecimalCompare(Op),
+}
+
+impl Numeric {
+    pub(crate) fn host(self) -> Option<Host> {
+        Some(match self {
+            Self::DecimalArithmetic { .. } => Host::DecimalArithmetic,
+            Self::DecimalCompare(_) => Host::DecimalCompare,
+            Self::DecimalToInt { .. } => Host::DecimalToInt,
+            Self::DecimalToFloat { .. } => Host::DecimalToFloat,
+            Self::FloatToDecimal { .. } => Host::FloatToDecimal,
+            _ => return None,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -129,6 +154,7 @@ pub enum Kind {
     Sequence(Block),
     Int(i64),
     Float(u64),
+    Decimal(u128),
     Text(String),
     Bool(bool),
     Array(Vec<i64>),
@@ -185,6 +211,7 @@ pub enum Loop {
 pub enum Type {
     Int,
     Float,
+    Decimal,
     Text,
     Bool,
     Unit,
@@ -287,6 +314,7 @@ impl Module {
             Type::Record(id) | Type::Choice(id) => &self.records[id].scalars,
             Type::Outcome(id) => &self.outcomes[id].scalars,
             Type::Unit => &[],
+            Type::Decimal => &[Type::Int, Type::Int],
             _ => std::slice::from_ref(ty),
         }
     }
@@ -351,6 +379,7 @@ impl Expr {
             }
             Kind::Int(_)
             | Kind::Float(_)
+            | Kind::Decimal(_)
             | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Array(_)

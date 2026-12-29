@@ -5,6 +5,7 @@ pub mod ast;
 mod bindings;
 mod check;
 mod constant;
+mod decimal;
 mod diagnostic;
 mod effects;
 mod format;

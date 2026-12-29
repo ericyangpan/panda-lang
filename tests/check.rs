@@ -64,7 +64,7 @@ fn names_and_types() {
         ),
         (
             "fn main()\n  uses Console\n\n  do print(false)",
-            "expected Int, Float or String, found Bool",
+            "expected Int, Float, Decimal or String, found Bool",
         ),
         ("fn main()\n  while 1\n    ()", "expected Bool"),
         ("fn main()\n  if true\n    2", "requires else"),
@@ -862,4 +862,46 @@ fn binary64_context_never_rounds_an_implicit_conversion() {
         rejected(&format!("fn compute() -> Float\n  {body}"), problem);
     }
     check("fn x() -> Float => 9007199254740994").unwrap();
+}
+
+#[test]
+fn decimal_domains_and_rounding_are_checked_before_lowering() {
+    for (expr, reason) in [
+        ("1e34d", "34 significant digits"),
+        ("1e-35d", "34 significant digits"),
+        (
+            "12345678901234567890123456789012345d",
+            "34 significant digits",
+        ),
+        ("1.0d + 0.25", "expected Decimal, found Float"),
+        ("0.25 < 1.0d", "expected Decimal, found Float"),
+        (
+            "1d.divide(2, scale: -1, rounding: HalfEven)",
+            "from 0 through 34",
+        ),
+        (
+            "1d.divide(2, scale: 35, rounding: HalfEven)",
+            "from 0 through 34",
+        ),
+        ("1d.divide(3, scale: 2)", "rounding: HalfEven"),
+        ("Int(2d, rounding: Other)", "rounding: HalfEven"),
+        ("Float(3, HalfEven)", "rounding: HalfEven"),
+        ("Decimal(3, rounding: HalfEven)", "unsupported conversion"),
+    ] {
+        rejected(&format!("fn main()\n  discard {expr}"), reason);
+    }
+    rejected(
+        "fn f() -> Decimal => 19.99",
+        "must return Decimal, found Float",
+    );
+    rejected(
+        "fn f(_ a: Decimal) -> Int\n  fails Overflow, DivisionByZero, InexactDivision\n  try Int(a)",
+        "PrecisionLoss",
+    );
+    rejected(
+        "fn f(_ a: Decimal) -> Decimal\n  fails PrecisionLoss, DivisionByZero, Overflow\n  try (a / 3)",
+        "InexactDivision",
+    );
+    rejected("const third = 1d / 3", "inexact division");
+    check("const boundary = 1e-34d\nconst whole = 10000000000000000000000000000000000e-1d\nfn f() -> Decimal => Int.max").unwrap();
 }

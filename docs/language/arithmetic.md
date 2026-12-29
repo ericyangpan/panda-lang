@@ -77,7 +77,13 @@ errors ArithmeticError = DivisionError, PrecisionLoss
 
 These [transparent sets](contracts.md#aliases) illustrate grouping. A function declaring only `fails DivisionError` cannot propagate `PrecisionLoss` from a newly added conversion. It must handle that error locally or change its public contract. A caller handling an inexact quotient can keep that recovery specific to division.
 
-**Open.** The exact spelling of a rounded division call remains undecided. Binary64 arithmetic uses IEEE 754 operations. Floating-point division produces a value without adding a recoverable failure.
+`a.divide(b, scale: 2, rounding: HalfEven)` requests a rounded quotient for a `Decimal` receiver and a `Decimal` or `Int` divisor. The scale must be an integer literal from 0 through 34. Round once at the requested scale. `1d.divide(8, scale: 2, rounding: HalfEven)` gives `0.12d` and `3d.divide(8, scale: 2, rounding: HalfEven)` gives `0.38d`.
+
+A zero divisor gives `DivisionByZero` and an out-of-range rounded value gives `Overflow`. A positive scale can still yield `InexactDivision` if the rounded value needs more than 34 significant digits. A scale of zero rules out this last case.
+
+The [independent reference check](../../tools/check-numbers.py) compares the embedded runner, Node and native output against exact fractions, including error names, ordering and trailing newlines. Run `python3 tools/check-numbers.py --panda target/release/panda` from the repository root.
+
+Binary64 arithmetic uses IEEE 754 operations. Floating-point division produces a value without adding a recoverable failure.
 
 | Expression | Behavior |
 | --- | --- |

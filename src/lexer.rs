@@ -200,6 +200,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                         }
                         while chars.next_if(|(_, c)| c.is_ascii_digit()).is_some() {}
                     }
+                    chars.next_if(|(_, c)| *c == 'd');
                     Number(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 c if c == '_' || is_xid_start(c) => {

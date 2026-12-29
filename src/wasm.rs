@@ -31,6 +31,16 @@ fn abi(host: Host) -> &'static [Import] {
     match host {
         Host::PrintInt => &[("print", &[I64], &[])],
         Host::PrintFloat => &[("print_float", &[I64], &[])],
+        Host::PrintDecimal => &[("print_decimal", &[I64, I64], &[])],
+        Host::DecimalArithmetic => &[(
+            "decimal_arithmetic",
+            &[I64, I64, I64, I64, I32, I32],
+            &[I64, I64, I32],
+        )],
+        Host::DecimalCompare => &[("decimal_compare", &[I64, I64, I64, I64], &[I32])],
+        Host::DecimalToInt => &[("decimal_to_int", &[I64, I64, I32], &[I64, I32])],
+        Host::DecimalToFloat => &[("decimal_to_float", &[I64, I64, I32], &[I64, I32])],
+        Host::FloatToDecimal => &[("float_to_decimal", &[I64, I32], &[I64, I64, I32])],
         Host::PrintText => &[("print_text", &[I32, I32], &[])],
         Host::ReadStdin => &[
             ("stdin_size", &[], &[I32]),
@@ -63,7 +73,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Enum(_)
             | Type::Errors(_) => Some(I32),
             Type::Unit => None,
-            Type::Record(_) | Type::Choice(_) | Type::Outcome(_) => {
+            Type::Decimal | Type::Record(_) | Type::Choice(_) | Type::Outcome(_) => {
                 unreachable!("record layout must be flat")
             }
         })
@@ -78,10 +88,12 @@ fn iteration_stride(ty: Ty) -> i32 {
     }
 }
 
-const FIRST_RECORD_TYPE: u32 = 1;
+const DECIMAL_TYPE: u32 = 1;
+const FIRST_RECORD_TYPE: u32 = 2;
 
 fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
+        Ty::Value(Type::Decimal) => BlockType::FunctionType(DECIMAL_TYPE),
         Ty::Value(Type::Record(id) | Type::Choice(id)) => {
             BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32)
         }
@@ -146,6 +158,8 @@ fn module(
         funcs.function(0);
         code.function(&arithmetic(op));
     }
+    debug_assert_eq!(types.len(), DECIMAL_TYPE);
+    types.ty().function([], [I64, I64]);
     debug_assert_eq!(types.len(), FIRST_RECORD_TYPE);
     let fields = |t| layout(t, program);
     for id in 0..program.records.len() {
@@ -154,12 +168,26 @@ fn module(
     for id in 0..program.outcomes.len() {
         types.ty().function([], fields(Type::Outcome(id)));
     }
-    for &(name, params, results) in program.hosts.iter().copied().flat_map(abi) {
-        let index = types.len();
-        types
-            .ty()
-            .function(params.iter().copied(), results.iter().copied());
-        imports.import("panda", name, EntityType::Function(index));
+    for &host in &program.hosts {
+        let namespace = match host {
+            Host::DecimalArithmetic
+            | Host::DecimalCompare
+            | Host::DecimalToInt
+            | Host::DecimalToFloat
+            | Host::FloatToDecimal => "panda.math",
+            Host::PrintInt
+            | Host::PrintText
+            | Host::PrintFloat
+            | Host::PrintDecimal
+            | Host::ReadStdin => "panda",
+        };
+        for &(name, params, results) in abi(host) {
+            let index = types.len();
+            types
+                .ty()
+                .function(params.iter().copied(), results.iter().copied());
+            imports.import(namespace, name, EntityType::Function(index));
+        }
     }
     if program.hosts.contains(&Host::PrintText) || program.hosts.contains(&Host::ReadStdin) {
         exports.export("memory", ExportKind::Memory, 0);
@@ -420,6 +448,15 @@ struct Body<'a> {
 }
 
 impl Body<'_> {
+    fn host_index(&self, host: Host) -> u32 {
+        debug_assert!(self.program.hosts.contains(&host));
+        self.program
+            .hosts
+            .range(..host)
+            .map(|&op| abi(op).len() as u32)
+            .sum()
+    }
+
     fn range(&self, place: Place) -> std::ops::Range<u32> {
         let start = self.slots[place.slot].start + place.offset as u32;
         start..start + layout(place.ty, self.program).len() as u32
@@ -633,6 +670,11 @@ impl Body<'_> {
 
     fn emit_expr(&mut self, e: &Expr) {
         match &e.kind {
+            Kind::Decimal(bits) => {
+                self.w
+                    .i64_const(*bits as i64)
+                    .i64_const((*bits >> 64) as i64);
+            }
             Kind::Float(bits) => {
                 self.w.i64_const(*bits as i64);
             }

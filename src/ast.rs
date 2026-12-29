@@ -130,6 +130,7 @@ pub enum Type {
     Byte(Span),
     Int,
     Float,
+    Decimal,
     Text,
     Bool,
     Unit,
@@ -174,6 +175,7 @@ pub enum Kind {
     },
     Int(i64),
     Float(u64),
+    Decimal(u128),
     IntLimit(i64),
     Text(String),
     Bool(bool),
@@ -342,8 +344,8 @@ impl Expr {
                     block(body, visit);
                 }
             }
-            Int(_) | Float(_) | IntLimit(_) | Text(_) | Bool(_) | Array(_) | Unit | Name(_)
-            | Continue | Break(None) => {}
+            Int(_) | Float(_) | Decimal(_) | IntLimit(_) | Text(_) | Bool(_) | Array(_) | Unit
+            | Name(_) | Continue | Break(None) => {}
         }
     }
 }

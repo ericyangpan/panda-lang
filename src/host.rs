@@ -1,5 +1,6 @@
 //! Minimal console host for Panda modules.
 
+mod decimal;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -100,6 +101,17 @@ pub(crate) fn linker<R: Read, W: Write>(
     engine: &Engine,
 ) -> Result<Linker<Option<Console<R, W>>>, Error> {
     let mut linker = Linker::new(engine);
+    decimal::link(&mut linker)?;
+    linker.func_wrap(
+        "panda",
+        "print_decimal",
+        |mut caller: Caller<'_, Option<Console<R, W>>>, lo: i64, hi: i64| {
+            let n = crate::decimal::Decimal::unpack(lo, hi)
+                .ok_or_else(|| Error::new("invalid Decimal lanes"))?;
+            writeln!(console(caller.data_mut())?.output, "{n}")
+                .map_err(|e| Error::new(format!("console output: {e}")))
+        },
+    )?;
     linker.func_wrap(
         "panda",
         "print",

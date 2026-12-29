@@ -31,14 +31,16 @@ impl Body<'_> {
     }
 
     pub(super) fn host_call(&mut self, host: Host, span: crate::Span) {
-        let id = self
-            .program
-            .hosts
-            .range(..host)
-            .map(|&op| super::abi(op).len() as u32)
-            .sum();
+        let id = self.host_index(host);
         match host {
-            Host::PrintInt | Host::PrintFloat => {
+            Host::PrintInt
+            | Host::PrintFloat
+            | Host::PrintDecimal
+            | Host::DecimalArithmetic
+            | Host::DecimalCompare
+            | Host::FloatToDecimal
+            | Host::DecimalToInt
+            | Host::DecimalToFloat => {
                 self.w.call(id);
             }
             Host::ReadStdin => self.read_stdin(id, span),

@@ -203,6 +203,13 @@ impl<'a> Types<'a> {
                                 .to_bits(),
                         );
                     }
+                    if ty == Type::Decimal
+                        && let crate::constant::Constant::Int(n) = value
+                    {
+                        value = crate::constant::Constant::Decimal(
+                            crate::decimal::Decimal::from_int(n).0,
+                        );
+                    }
                     let actual = value.literal(expr.span).ty;
                     if actual != crate::ir::Ty::Value(ty) {
                         return Err(expr
@@ -331,6 +338,7 @@ impl<'a> Types<'a> {
             }
             ast::Type::Int => Type::Int,
             ast::Type::Float => Type::Float,
+            ast::Type::Decimal => Type::Decimal,
             ast::Type::Text => Type::Text,
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
@@ -378,6 +386,7 @@ impl<'a> Types<'a> {
             Type::Record(id) | Type::Choice(id) => self.records[id].scalars.clone(),
             Type::Outcome(id) => self.outcomes[id].scalars.clone(),
             Type::Unit => vec![],
+            Type::Decimal => vec![Type::Int, Type::Int],
             ty => vec![ty],
         };
         scalars.push(Type::Errors(errors));
@@ -403,6 +412,7 @@ impl<'a> Types<'a> {
             Type::Parameter(i) => &self.parameters[i],
             Type::Int => "Int",
             Type::Float => "Float",
+            Type::Decimal => "Decimal",
             Type::Text => "String",
             Type::Bool => "Bool",
             Type::Unit => "Unit",
@@ -484,6 +494,7 @@ impl<'a> Types<'a> {
             Type::Record(id) | Type::Choice(id) => self.records[id].scalars.len(),
             Type::Outcome(id) => self.outcomes[id].scalars.len(),
             Type::Unit => 0,
+            Type::Decimal => 2,
             _ => 1,
         }
     }
@@ -515,6 +526,7 @@ impl<'a> Types<'a> {
                     scalars.extend_from_slice(&self.records[child].scalars);
                 }
                 Type::Unit => {}
+                Type::Decimal => scalars.extend([Type::Int, Type::Int]),
                 scalar => scalars.push(scalar),
             }
             if scalars.len() > 128 {

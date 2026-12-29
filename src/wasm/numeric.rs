@@ -10,10 +10,54 @@ const LIMIT: i64 = (9223372036854775808.0_f64).to_bits() as i64;
 
 impl Body<'_> {
     pub(super) fn numeric(&mut self, op: Numeric) {
+        if let Some(host) = op.host() {
+            match op {
+                Numeric::DecimalArithmetic { operation, scale } => {
+                    self.w.i32_const(operation).i32_const(scale as i32);
+                }
+                Numeric::DecimalCompare(_) => {}
+                Numeric::FloatToDecimal { round }
+                | Numeric::DecimalToFloat { round }
+                | Numeric::DecimalToInt { round } => {
+                    self.w.i32_const(i32::from(round));
+                }
+                _ => unreachable!(),
+            }
+            self.w.call(self.host_index(host));
+            if let Numeric::DecimalCompare(pred) = op {
+                use crate::ast::Op;
+                self.w.i32_const(0);
+                match pred {
+                    Op::Equal => self.w.i32_eq(),
+                    Op::Less => self.w.i32_lt_s(),
+                    Op::LessEqual => self.w.i32_le_s(),
+                    Op::Greater => self.w.i32_gt_s(),
+                    Op::GreaterEqual => self.w.i32_ge_s(),
+                    _ => unreachable!(),
+                };
+            } else if matches!(op, Numeric::DecimalToFloat { round: true }) {
+                self.w.drop();
+            }
+            return;
+        }
         let input = self.temp(I64);
         let result = self.temp(I64);
         let w = &mut self.w;
         match op {
+            Numeric::IntToDecimal => {
+                // Unsigned magnitude, including abs(Int.min), followed by the sign lane.
+                w.local_tee(input)
+                    .local_get(input)
+                    .i64_const(63)
+                    .i64_shr_s()
+                    .local_tee(result)
+                    .i64_xor()
+                    .local_get(result)
+                    .i64_sub()
+                    .local_get(input)
+                    .i64_const(i64::MIN)
+                    .i64_and();
+            }
             Numeric::IntToFloat { round } => {
                 w.local_tee(input).f64_convert_i64_s().i64_reinterpret_f64();
                 if !round {
@@ -65,6 +109,7 @@ impl Body<'_> {
                     .select();
                 w.end().end();
             }
+            _ => unreachable!(),
         }
     }
 }

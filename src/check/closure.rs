@@ -97,7 +97,7 @@ impl Checker<'_, '_> {
                             let ty = [left, right]
                                 .iter()
                                 .filter_map(|e| self.operand_type(e, &known))
-                                .find(|&t| t == Float)
+                                .find(|&t| matches!(t, Float | Decimal))
                                 .unwrap_or(Int);
                             constrain(left, ty, &mut known);
                             constrain(right, ty, &mut known);
@@ -153,6 +153,7 @@ impl Checker<'_, '_> {
         match &expr.kind {
             A::Int(_) | A::IntLimit(_) => Some(Int),
             A::Float(_) => Some(Float),
+            A::Decimal(_) => Some(Decimal),
             A::Text(_) => Some(Text),
             A::Bool(_) => Some(Bool),
             A::Field(base, name) => {

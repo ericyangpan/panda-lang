@@ -297,6 +297,7 @@ impl<'s> Parser<'s> {
                 | "false"
                 | "Int"
                 | "Float"
+                | "Decimal"
                 | "HalfEven"
                 | "String"
                 | "Bool"
@@ -466,6 +467,7 @@ impl<'s> Parser<'s> {
         let ty = match self.peek() {
             Word("Int") => Type::Int,
             Word("Float") => Type::Float,
+            Word("Decimal") => Type::Decimal,
             Word("Byte") => Type::Byte(self.current().span),
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
@@ -1225,7 +1227,10 @@ impl<'s> Parser<'s> {
             Word("Int") if self.tokens[self.pos + 1].kind == Symbol(".") => {
                 return self.int_limit(span);
             }
-            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err" | "Map" | "Int" | "Float")) => {
+            Word(
+                word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err" | "Map" | "Int" | "Float"
+                | "Decimal"),
+            ) => {
                 self.pos += 1;
                 self.call(
                     None,
@@ -1377,6 +1382,15 @@ impl<'s> Parser<'s> {
             unreachable!()
         };
         self.pos += 1;
+        if let Some(digits) = text.strip_suffix('d') {
+            let span = sign.map_or(span, |at| at.through(span));
+            let value = crate::decimal::Decimal::parse(digits,sign.is_some())
+                .map_err(|_| span.issue(crate::Code::LITERAL,"Decimal literal requires at most 34 significant digits and a scale of 0 through 34"))?;
+            return Ok(Expr {
+                span,
+                kind: Kind::Decimal(value.0),
+            });
+        }
         if text.contains(['.', 'e', 'E']) {
             let span = sign.map_or(span, |at| at.through(span));
             let value = text

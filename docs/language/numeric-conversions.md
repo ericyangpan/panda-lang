@@ -10,7 +10,7 @@
 6. Potentially failing exact conversions declare `fails` and can propagate with `try`.
 7. A permitted loss of precision requires explicit rounding intent.
 
-These rules describe the design beyond 0.1. Examples assume signed 64-bit `Int` and binary64 `Float`. The [128-bit Decimal](types.md#decimals) must exactly cover −9223372036854775808 through 9223372036854775807 at scale zero. Its bit layout remains open.
+The [128-bit Decimal](types.md#decimals) exactly covers −9223372036854775808 through 9223372036854775807 at scale zero.
 
 ## Typed values
 
@@ -25,7 +25,7 @@ An implicit conversion must be total and exact. No runtime check, rounding, trun
 | Decimal | Float | No | `0.1d` has no exact finite binary representation |
 | Float | Decimal | No | Exact expansion can exceed capacity. Nonfinite inputs need a policy. |
 
-## Compatibility and literals · Draft
+## Compatibility and literals
 
 Identical types need no conversion. `Int` and `Decimal` can share `Decimal`. Identical printed strings cannot establish compatibility between decimal and binary floats. Implicit conversion uses no multi-step search.
 
@@ -49,6 +49,15 @@ Constant folding, branch analysis and cross-function inlining do not grant liter
 ## Explicit conversions
 
 `Target(value)` requests an exact conversion. An in-range finite input that cannot be represented exactly produces [`PrecisionLoss`](arithmetic.md#numeric-error-identities). Out-of-range results produce `Overflow`. A `rounding` argument explicitly accepts rounding. Numeric conversion is pure. The supported rounding policy is `HalfEven`. Conversion of NaN or either infinity to a finite domain fails with `NonFinite`.
+
+| Conversion | Exact failures | With `rounding: HalfEven` |
+| --- | --- | --- |
+| `Int` to `Decimal` | None | Redundant rounding argument rejected |
+| `Int` or `Decimal` to `Float` | `PrecisionLoss` | Total |
+| `Decimal` to `Int` | `Overflow`, `PrecisionLoss` | `Overflow` |
+| `Float` to `Int` or `Decimal` | `Overflow`, `PrecisionLoss`, `NonFinite` | `Overflow`, `NonFinite` |
+
+Rounded conversion to `Decimal` uses the most fractional places available within the 34-digit limit. For example, `Decimal(0.1, rounding: HalfEven)` produces `0.1000000000000000055511151231257827d` from the actual binary64 value. Rounded integer conversion checks the range after rounding. Exact conversion checks the range before precision.
 
 ```panda
 fn scale(_ count: Int, _ factor: Float) -> Float

@@ -15,6 +15,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
     writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
+    writeln!(out, "\nmod decimal {{\n{}\n}}", include_str!("decimal.rs")).unwrap();
     if module.unicode {
         let table = crate::unicode::tables();
         writeln!(
@@ -71,6 +72,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
     match ty {
         Type::Int => "i64".into(),
         Type::Float => "f64".into(),
+        Type::Decimal => "decimal::Decimal".into(),
         Type::Text | Type::Scalars | Type::Graphemes => "Text".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
@@ -208,6 +210,24 @@ impl<'a> Body<'a> {
             write!(out, "{tag}i32)").unwrap();
             return out;
         }
+        if let Target::Numeric(ir::Numeric::DecimalArithmetic { operation, scale }) = target {
+            let a = self.expr(&args[0]);
+            let b = self.expr(&args[1]);
+            return format!("({a}).arithmetic({b},{operation},{scale})");
+        }
+        if let Target::Numeric(ir::Numeric::DecimalCompare(op)) = target {
+            let a = self.expr(&args[0]);
+            let b = self.expr(&args[1]);
+            let pred = match op {
+                Op::Less => "is_lt",
+                Op::LessEqual => "is_le",
+                Op::Equal => "is_eq",
+                Op::Greater => "is_gt",
+                Op::GreaterEqual => "is_ge",
+                _ => unreachable!(),
+            };
+            return format!("({a}).compare({b}).{pred}()");
+        }
         if let Target::TextCompare { exact } = target {
             let left = self.expr(&args[0]);
             let right = self.expr(&args[1]);
@@ -227,11 +247,20 @@ impl<'a> Body<'a> {
             Target::Numeric(op) => {
                 use ir::Numeric::*;
                 return match op {
+                    IntToDecimal => format!("decimal::Decimal::from_int({args})"),
+                    FloatToDecimal { round } => {
+                        format!("decimal::Decimal::from_float({args},{round})")
+                    }
+                    DecimalToInt { round } => format!("({args}).to_int({round})"),
+                    DecimalToFloat { round: false } => format!("({args}).to_float(false)"),
+                    DecimalToFloat { round: true } => format!("({args}).to_float(true).unwrap()"),
+                    DecimalArithmetic { .. } | DecimalCompare(_) => unreachable!(),
                     IntToFloat { round: true } => format!("(({args}) as f64)"),
                     IntToFloat { round: false } => format!("numbers::exact_float({args})"),
                     FloatToInt { round } => format!("float_to_int({args},{round})"),
                 };
             }
+            Target::Host(Host::PrintDecimal) => return format!("println!(\"{{}}\", {args})"),
             Target::Host(Host::PrintInt) => return format!("print({args})"),
             Target::Host(Host::PrintFloat) => {
                 return format!("println!(\"{{}}\", numbers::float_text({args}))");
@@ -244,6 +273,9 @@ impl<'a> Body<'a> {
             }
             Target::Host(Host::PrintText) => {
                 return format!("println!(\"{{}}\",({args}).as_str())");
+            }
+            Target::Host(_) => {
+                unreachable!("pure numeric services are lowered from numeric operations")
             }
             Target::Constructor => {
                 let Ty::Value(Type::Record(id)) = ty else {
@@ -465,6 +497,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
     fn expr(&mut self, expr: &Expr) -> String {
         match &expr.kind {
             Kind::Int(n) => format!("({n}i64)"),
+            Kind::Decimal(bits) => format!("decimal::Decimal({bits}u128)"),
             Kind::Float(bits) => format!("f64::from_bits({bits}u64)"),
             Kind::Text(text) => format!("Text::Literal({text:?})"),
             Kind::Bool(b) => b.to_string(),

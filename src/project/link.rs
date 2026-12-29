@@ -578,6 +578,7 @@ impl<'a> Scope<'a> {
             Kind::Int(_)
             | Kind::IntLimit(_)
             | Kind::Float(_)
+            | Kind::Decimal(_)
             | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Unit

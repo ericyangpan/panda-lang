@@ -15,6 +15,7 @@ use std::{
 pub(crate) enum Constant {
     Int(i64),
     Float(u64),
+    Decimal(u128),
     Bool(bool),
     Text(Arc<str>),
     Array(Arc<[i64]>),
@@ -29,6 +30,7 @@ impl Constant {
         let (ty, kind) = match self {
             Self::Int(n) => (Type::Int, K::Int(*n)),
             Self::Float(n) => (Type::Float, K::Float(*n)),
+            Self::Decimal(n) => (Type::Decimal, K::Decimal(*n)),
             Self::Bool(b) => (Type::Bool, K::Bool(*b)),
             Self::Text(t) => (Type::Text, K::Text(t.to_string())),
             Self::Array(a) => (Type::ArrayInt, K::Array(a.to_vec())),
@@ -41,6 +43,7 @@ impl Constant {
         match self {
             Self::Int(n) => ("Int", n.to_string()),
             Self::Float(n) => ("Float", format!("{:?}", f64::from_bits(*n))),
+            Self::Decimal(n) => ("Decimal", format!("{}d", crate::decimal::Decimal(*n))),
             Self::Bool(b) => ("Bool", b.to_string()),
             Self::Text(t) => ("String", format!("{t:?}")),
             Self::Array(a) => ("Array[Int]", format!("{a:?}")),
@@ -58,6 +61,7 @@ pub(crate) fn evaluate(
     Ok(match &expr.kind {
         Kind::Int(n) | Kind::IntLimit(n) => Int(*n),
         Kind::Float(n) => Float(*n),
+        Kind::Decimal(n) => Decimal(*n),
         Kind::Bool(b) => Bool(*b),
         Kind::Text(t) => Text(t.as_str().into()),
         Kind::Array(a) => Array(a.as_slice().into()),
@@ -71,6 +75,52 @@ pub(crate) fn evaluate(
         Kind::Binary { op, left, right } => {
             let a = evaluate(left, resolve)?;
             let b = evaluate(right, resolve)?;
+            if matches!(a, Decimal(_)) || matches!(b, Decimal(_)) {
+                use crate::decimal as d;
+                let decimal =
+                    |value| match value {
+                        Decimal(bits) => Ok(d::Decimal(bits)),
+                        Int(num) => Ok(d::Decimal::from_int(num)),
+                        _ => Err(span
+                            .issue(Code::TYPE, "expected Decimal or Int in constant expression")),
+                    };
+                let (a, b) = (decimal(a)?, decimal(b)?);
+                let operation = match op {
+                    Op::Add => d::ADD,
+                    Op::Sub => d::SUB,
+                    Op::Mul => d::MUL,
+                    Op::Div => d::DIV,
+                    Op::Equal => return Ok(Bool(a == b)),
+                    Op::Less => return Ok(Bool(a.compare(b).is_lt())),
+                    Op::LessEqual => return Ok(Bool(a.compare(b).is_le())),
+                    Op::Greater => return Ok(Bool(a.compare(b).is_gt())),
+                    Op::GreaterEqual => return Ok(Bool(a.compare(b).is_ge())),
+                    _ => {
+                        return Err(span
+                            .issue(Code::TYPE, "floor division and modulo require Int operands"));
+                    }
+                };
+                return a
+                    .arithmetic(b, operation, 0)
+                    .map(|d| Decimal(d.0))
+                    .map_err(|tag| {
+                        span.issue(
+                            Code::CONSTANT,
+                            match tag {
+                                crate::numbers::OVERFLOW => {
+                                    "decimal overflow in constant expression"
+                                }
+                                crate::numbers::DIVISION_BY_ZERO => {
+                                    "division by zero in constant expression"
+                                }
+                                crate::numbers::INEXACT_DIVISION => {
+                                    "inexact division in constant expression"
+                                }
+                                _ => "decimal precision loss in constant expression",
+                            },
+                        )
+                    });
+            }
             if matches!(a, Float(_)) || matches!(b, Float(_)) {
                 let as_float = |source: &Expr, v: Constant| match v {
                     Float(bits) => Ok(f64::from_bits(bits)),

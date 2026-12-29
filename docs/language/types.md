@@ -1,6 +1,6 @@
 # Basic types
 
-**Accepted design.** Panda uses strong static typing, local inference and ordinary value semantics. Functions may declare recoverable failures. Implicit numeric conversions must be lossless. `Decimal` and the `d` suffix are accepted language designs beyond the [0.2 implementation](../compiler/contracts.md).
+Panda uses strong static typing, local inference and ordinary value semantics. Functions may declare recoverable failures. Implicit numeric conversions must be lossless.
 
 ## Numeric defaults
 
@@ -18,19 +18,21 @@
 
 ## Decimals
 
-**Accepted target.** `Decimal` occupies 128 bits and supports 34 significant decimal digits. It covers every `Int` exactly. `19.99d` and `3d` denote decimal values directly. Preserve the source decimal value without first rounding through `Float`. Arithmetic returns an exact representable result or a recoverable failure. Any rounding requires an explicit request. See [exact division](arithmetic.md#exact-division--accepted-design) and [numeric conversions](numeric-conversions.md).
+`Decimal` occupies 128 bits and supports 34 significant decimal digits. It covers every `Int` exactly. `19.99d` and `3d` denote decimal values directly. Preserve the source decimal value without first rounding through `Float`. Arithmetic returns an exact representable result or a recoverable failure. Any rounding requires an explicit request. See [exact division](arithmetic.md#exact-division--accepted-design) and [numeric conversions](numeric-conversions.md).
 
-| Example | Candidate behavior |
+| Example | Behavior |
 | --- | --- |
 | `0.1 + 0.2` and `0.1d + 0.2d` | Binary floating-point arithmetic and an exact decimal result of `0.3d` respectively |
 | `9007199254740993.0d` | Construct from the digits and decimal exponent |
 | A `Decimal` price plus a `Float` rate | Reject implicit mixing. Select the target and rounding policy explicitly. |
 | `5d / 2` and `1d / 3` | Exact `2.5d` and [`InexactDivision`](arithmetic.md#numeric-error-identities) for the repeating quotient |
-| `1.0d` and `1.00d` | Evaluate numeric equality and consistent hashing separately from display and serialization |
+| `1.0d` and `1.00d` | Both compare equal and print as `1` |
 
-Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Mutable global settings cannot influence rounding. Units and settlement policies belong to domain types.
+Rounding each of three `0.005d` amounts to two places with ties to even gives a total of zero. Rounding their sum once gives `0.02d`. Mutable global settings cannot influence rounding. Units and settlement policies belong to domain types.
 
-**Draft representation.** A signed coefficient with up to 34 decimal digits and a scale from 0 through 34 is a candidate. Precision alone does not fix the scale range, bit layout or public ABI. The scale bounds and rounding modes remain open.
+A finite decimal represents a signed integer coefficient divided by 10 raised to an integer scale from 0 through 34. The magnitude of the coefficient is at most 10³⁴ − 1. Fractional trailing zeros are removed. There is a single zero. `1e-34d` and `9999999999999999999999999999999999d` are representable. `1e-35d` and `1e34d` are literal errors. Decimal output uses fixed notation.
+
+Addition, subtraction and multiplication fail with `Overflow` outside the range or `PrecisionLoss` when an in-range result needs more digits or places. Division has its [own failure types](arithmetic.md#numeric-error-identities). `HalfEven` is the supported explicit rounding policy. The 128-bit layout belongs to the compiler and its matching runtime. Public APIs and files should use typed values or decimal text.
 
 ## Collections and text
 

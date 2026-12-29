@@ -287,7 +287,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     );
     fs::write(&file, "fn main()\n  uses Console\n\n  do print(false)").unwrap();
     let d = &check(false)[0];
-    assert_eq!(d["expected"], "Int, Float or String");
+    assert_eq!(d["expected"], "Int, Float, Decimal or String");
     assert_eq!(d["actual"], "Bool");
     fs::write(&file, b"12\xff").unwrap();
     assert_eq!(check(false)[0]["primary"]["startByte"], 2);
@@ -1757,5 +1757,113 @@ fn main()
   do print(g)
   do print(1000000000000000.25)"#,
         "-0\n-inf\n0.0000000001\n-1000000000000000000000\n0.25\n0.25\n0.25\n1000000000000000.2\n",
+    );
+}
+
+#[test]
+fn decimal_arithmetic_remains_exact_in_records_branches_and_generic_payloads() {
+    all_targets(
+        r#"const total = 0.1d + 0.2d
+type Price
+  amount: Decimal
+  fee: Decimal = 0.05d
+fn get[T](_ item: T) -> T => item
+fn cost(_ price: Price, _ qty: Int) -> Decimal
+  fails Overflow, PrecisionLoss
+
+  let subtotal = try (price.amount * qty)
+  try (subtotal + price.fee)
+fn ratio(_ a: Decimal, _ b: Decimal)
+  uses Console
+
+  match a / b
+    Ok(n) -> do print(n)
+    Err(Overflow) -> do print("overflow")
+    Err(DivisionByZero) -> do print("zero")
+    Err(InexactDivision) -> do print("inexact")
+
+fn main()
+  fails Overflow, PrecisionLoss, DivisionByZero, InexactDivision
+  uses Console
+
+  do print(total)
+  let price = Price(amount: 19.99d)
+  let value: Option[Decimal] = Some(try cost(price, 3))
+  match get(value)
+    Some(n) -> do print(n)
+    None -> do print(-1)
+  let x = if true
+    Int.min
+  else
+    1d
+  do print(x)
+  do print(try (x - 1d))
+  do ratio(5d, 2)
+  do ratio(1, 3d)
+  do ratio(3d, 0d)
+  do ratio(1e-34d, 10d)
+  do ratio(1e33d, 0.01d)
+  do print(try 1d.divide(8, scale: 2, rounding: HalfEven))
+  do print(try (-3d).divide(8d, scale: 2, rounding: HalfEven))
+  if 1.00d == 1
+    do print(9999999999999999999999999999999999d)
+  else
+    do print(-1)"#,
+        "0.3\n60.02\n-9223372036854775808\n-9223372036854775809\n2.5\ninexact\nzero\ninexact\noverflow\n0.12\n-0.38\n9999999999999999999999999999999999\n",
+    );
+}
+
+#[test]
+fn decimal_conversion_uses_exact_binary_value_and_specific_error_tags() {
+    all_targets(
+        r#"fn binary(_ n: Decimal)
+  uses Console
+
+  match Float(n)
+    Ok(v) -> do print(v)
+    Err(PrecisionLoss) -> do print("precision")
+
+fn decimal(_ n: Float)
+  uses Console
+
+  match Decimal(n)
+    Ok(v) -> do print(v)
+    Err(Overflow) -> do print("overflow")
+    Err(PrecisionLoss) -> do print("precision")
+    Err(NonFinite) -> do print("nonfinite")
+
+fn integer(_ n: Decimal)
+  uses Console
+
+  match Int(n)
+    Ok(v) -> do print(v)
+    Err(Overflow) -> do print("overflow")
+    Err(PrecisionLoss) -> do print("precision")
+
+fn main()
+  fails Overflow, NonFinite
+  uses Console
+
+  do binary(0.5d)
+  do binary(0.1d)
+  do binary(9007199254740993d)
+  do binary(9007199254740994d)
+  do decimal(0.1)
+  do decimal(0.5)
+  do decimal(1.0e100)
+  do decimal(1.0 / 0.0)
+  do decimal(1.0e-100)
+  do integer(3.0d)
+  do integer(3.1d)
+  do integer(9223372036854775808d)
+  do integer(-9223372036854775808d)
+  do print(try Int(-2.5d, rounding: HalfEven))
+  do print(try Int(-3.5d, rounding: HalfEven))
+  do print(try Decimal(0.1, rounding: HalfEven))
+  do print(Float(0.1d, rounding: HalfEven))
+  do print(Decimal(Int.min))
+  do print(Decimal(Int.max))
+  do print(try Decimal(1.0e-100, rounding: HalfEven))"#,
+        "0.5\nprecision\nprecision\n9007199254740994\nprecision\n0.5\noverflow\nnonfinite\nprecision\n3\nprecision\noverflow\n-9223372036854775808\n-2\n-4\n0.1000000000000000055511151231257827\n0.1\n-9223372036854775808\n9223372036854775807\n0\n",
     );
 }

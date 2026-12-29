@@ -578,6 +578,13 @@ fn lower_inner(
                 } = expr.kind
                 {
                     hosts.insert(host);
+                } else if let Kind::Call {
+                    target: Target::Numeric(op),
+                    ..
+                } = expr.kind
+                    && let Some(host) = op.host()
+                {
+                    hosts.insert(host);
                 }
             });
         }
@@ -1387,6 +1394,15 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.call_key(receiver, name, args, site, &mut values)?
         };
         let type_args = if bytes { &[][..] } else { type_args.as_slice() };
+        if key == "Decimal.divide" {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "Decimal.divide is pure"));
+            }
+            if !type_args.is_empty() {
+                return Err(site.issue(Code::ARITY, "Decimal.divide accepts no type arguments"));
+            }
+            return self.divide(site, values.pop().unwrap(), args);
+        }
         if name.text == "require"
             && let Some(v) = values.first()
             && let Value(Choice(id)) = v.ty
@@ -1459,6 +1475,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 target = match value.ty {
                     Value(Int) => Target::Host(Host::PrintInt),
                     Value(Float) => Target::Host(Host::PrintFloat),
+                    Value(Decimal) => Target::Host(Host::PrintDecimal),
                     Value(Text) => Target::Host(Host::PrintText),
                     other => {
                         let actual = self.types.describe(other);
@@ -1467,9 +1484,11 @@ impl<'a, 'm> Checker<'a, 'm> {
                             .span
                             .issue(
                                 Code::TYPE,
-                                format!("expected Int, Float or String, found {actual}"),
+                                format!("expected Int, Float, Decimal or String, found {actual}"),
                             )
-                            .with(json!({"expected":"Int, Float or String","actual":actual})));
+                            .with(
+                                json!({"expected":"Int, Float, Decimal or String","actual":actual}),
+                            ));
                     }
                 };
                 values.push(value);
@@ -1763,6 +1782,9 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         let right = self.expr_hint(right, (left.ty == Value(Float)).then_some(Float))?;
         self.require_handled(right.ty, right.span)?;
+        if left.ty == Value(Decimal) || right.ty == Value(Decimal) {
+            return self.decimal_binary(span, op, left, right);
+        }
         if right.ty == Value(Float)
             && let ast::Kind::Int(n) = source.kind
         {
@@ -1939,6 +1961,15 @@ impl<'a, 'm> Checker<'a, 'm> {
     }
 
     fn expr_hint(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
+        let value = self.expression(source, hint)?;
+        if hint == Some(Decimal) && value.ty == Value(Int) {
+            self.decimal_operand(value)
+        } else {
+            Ok(value)
+        }
+    }
+
+    fn expression(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
         let (ty, kind) = match &source.kind {
@@ -1947,6 +1978,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Int(n) if hint == Some(Float) => return float_literal(span, *n),
             A::Int(n) | A::IntLimit(n) => (Value(Int), Kind::Int(*n)),
             A::Float(n) => (Value(Float), Kind::Float(*n)),
+            A::Decimal(n) => (Value(Decimal), Kind::Decimal(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
             A::Array(values) if values.is_empty() && hint == Some(ArrayText) => {
                 return self.text_array(span, &[]);
@@ -1976,7 +2008,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 end,
                 ..
             } => {
-                if receiver.is_none() && matches!(name.text.as_str(), "Int" | "Float") {
+                if receiver.is_none() && matches!(name.text.as_str(), "Int" | "Float" | "Decimal") {
                     if let Some(at) = marker {
                         return Err(at.issue(Code::PURE, "numeric conversion does not require do"));
                     }
