@@ -21,7 +21,7 @@ Use a new directory for `init`. The example prints `144`. To package a library a
 (cd examples/0.8/config && panda run --locked --allow-read config.json)
 ```
 
-The output is `{"host":"local","port":8080,"enabled":true}`. Removing the grant produces `main failed: std.fs.FileError` on stderr and exit status 1.
+The output is `{"host":"local","port":8080,"enabled":true}`. Running from the package root without the grant produces `.: main failed: std.fs.FileError` on stderr and exit status 1.
 
 ## Targets
 

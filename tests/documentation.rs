@@ -103,6 +103,35 @@ fn program_and_import_examples_use_the_documented_standard_library() {
 }
 
 #[test]
+fn language_examples_execute_capture_pipelines_failures_and_interface_views() {
+    for (guide, expected) in [
+        (
+            include_str!("../docs/language/core.md"),
+            &["5\n", "3\n"][..],
+        ),
+        (
+            include_str!("../docs/language/errors.md"),
+            &["🐼\n", "Unavailable\nOverflow\n42\n"][..],
+        ),
+        (
+            include_str!("../docs/language/interfaces.md"),
+            &["Ada\n"][..],
+        ),
+    ] {
+        let programs = snippets(guide, "panda")
+            .filter(|source| source.lines().any(|line| line == "fn main()"))
+            .collect::<Vec<_>>();
+        assert_eq!(programs.len(), expected.len());
+        for (source, output) in programs.into_iter().zip(expected) {
+            let mut actual = vec![];
+            panda_lang::execute_with_input(&compile(source).unwrap(), "🐼".as_bytes(), &mut actual)
+                .unwrap();
+            assert_eq!(actual, output.as_bytes(), "{source}");
+        }
+    }
+}
+
+#[test]
 fn supported_contracts_link_to_real_test_filters() {
     use std::{collections::HashMap, fs, path::Path};
 
