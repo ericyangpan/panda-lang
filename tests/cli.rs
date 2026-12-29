@@ -76,7 +76,7 @@ impl Drop for Project {
 fn check_and_build_never_execute_the_program() {
     let p = Project::new("do print(9007199254740993)");
     p.success(&["check", "program.pnd"], "");
-    assert!(!p.0.join("program.wasm").exists());
+    assert!(!p.0.join("target/program.wasm").exists());
     p.success(&["build", "program.pnd"], "");
     p.success(
         &[
@@ -91,7 +91,7 @@ fn check_and_build_never_execute_the_program() {
     );
     assert_eq!(
         fs::read(p.0.join("other.wasm")).unwrap(),
-        fs::read(p.0.join("program.wasm")).unwrap()
+        fs::read(p.0.join("target/program.wasm")).unwrap()
     );
     p.success(&["run", "program.pnd"], "9007199254740993\n");
     p.node("other.wasm", "9007199254740993\n");
@@ -100,7 +100,8 @@ fn check_and_build_never_execute_the_program() {
 #[test]
 fn invalid_source_preserves_output_and_has_no_side_effects() {
     let p = Project::new("do print(42)\nprint(7)");
-    let module = p.0.join("program.wasm");
+    let module = p.0.join("target/program.wasm");
+    fs::create_dir(p.0.join("target")).unwrap();
     fs::write(&module, b"previous").unwrap();
     for cmd in ["check", "run", "build"] {
         p.reject(&[cmd, "program.pnd"], "program.pnd:2:1: error:");
@@ -222,7 +223,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
                 "{error}"
             );
         }
-        assert!(!p.0.join("program.wasm").exists());
+        assert!(!p.0.join("target/program.wasm").exists());
     }
 }
 
@@ -697,6 +698,46 @@ fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
 }
 
 #[test]
+fn standalone_defaults_keep_sibling_files_intact() {
+    let p = Project::new("do print(1)\n");
+    let dir = p.0.join("scripts");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("README.md.pnd"), "do print(23)\n").unwrap();
+    for file in ["README.md", "README.md.exe", "README.md.wasm"] {
+        fs::write(dir.join(file), "keep").unwrap();
+    }
+    p.success(&["build", "scripts/README.md.pnd"], "");
+    p.node("scripts/target/README.md.wasm", "23\n");
+    p.success(
+        &["build", "scripts/README.md.pnd", "--target", "native"],
+        "",
+    );
+    p.native(
+        &format!("scripts/target/README.md{}", std::env::consts::EXE_SUFFIX),
+        "23\n",
+    );
+    for file in ["README.md", "README.md.exe", "README.md.wasm"] {
+        assert_eq!(fs::read(dir.join(file)).unwrap(), b"keep");
+    }
+    assert!(!p.0.join("target").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_defaults_refuse_linked_target_directories() {
+    let p = Project::new("do print(7)\n");
+    std::os::unix::fs::symlink(".", p.0.join("target")).unwrap();
+    for target in ["wasm", "native"] {
+        p.reject(
+            &["build", "program.pnd", "--target", target],
+            "build directory",
+        );
+    }
+    assert!(!p.0.join("program.wasm").exists());
+    assert!(!p.0.join("program").exists());
+}
+
+#[test]
 fn standalone_builds_preserve_panda_inputs() {
     let p = Project::new("do print(7)\n");
     for name in ["another.pnd", "Panda.toml", "Panda.lock"] {
@@ -758,7 +799,10 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     assert_eq!(fs::read_dir(&project.0).unwrap().count(), 2);
 
     project.success(&["build", "--target", "native", "program.pnd"], "");
-    project.native(&format!("program{}", std::env::consts::EXE_SUFFIX), "7\n");
+    project.native(
+        &format!("target/program{}", std::env::consts::EXE_SUFFIX),
+        "7\n",
+    );
 }
 
 #[test]

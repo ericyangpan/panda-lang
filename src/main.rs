@@ -138,43 +138,38 @@ impl Input {
     }
 
     fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<PathBuf> {
-        let ext = if native {
-            env::consts::EXE_EXTENSION
+        let output = if let Some(output) = requested {
+            output
         } else {
-            "wasm"
+            let (root, mut filename) = match self {
+                Self::File(path, _) => (
+                    path.parent().unwrap_or(Path::new(".")),
+                    path.file_stem().expect("validated source path").to_owned(),
+                ),
+                Self::Project(project) => (project.directory(), project.app_name().into()),
+            };
+            filename.push(if native {
+                env::consts::EXE_SUFFIX
+            } else {
+                ".wasm"
+            });
+            let dir = root.join("target");
+            match fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(Problem::input(&dir, e)),
+            }
+            if !dir
+                .symlink_metadata()
+                .map_err(|e| Problem::input(&dir, e))?
+                .is_dir()
+            {
+                return Err(Problem::input(&dir, "expected a build directory"));
+            }
+            dir.join(filename)
         };
-        match self {
-            Self::File(path, _) => {
-                let output = requested.unwrap_or_else(|| path.with_extension(ext));
-                project::validate_output_path(&output)?;
-                Ok(output)
-            }
-            Self::Project(project) => {
-                let output = if let Some(output) = requested {
-                    output
-                } else {
-                    let dir = project.directory().join("target");
-                    if !dir.try_exists().map_err(|e| Problem::input(&dir, e))? {
-                        fs::create_dir(&dir).map_err(|e| Problem::input(&dir, e))?;
-                    }
-                    if !dir
-                        .symlink_metadata()
-                        .map_err(|e| Problem::input(&dir, e))?
-                        .is_dir()
-                    {
-                        return Err(Problem::input(&dir, "expected a build directory"));
-                    }
-                    let mut filename = project.app_name().to_owned();
-                    if !ext.is_empty() {
-                        filename.push('.');
-                        filename.push_str(ext);
-                    }
-                    dir.join(filename)
-                };
-                project.validate_output(&output)?;
-                Ok(output)
-            }
-        }
+        project::validate_output_path(&output)?;
+        Ok(output)
     }
 }
 

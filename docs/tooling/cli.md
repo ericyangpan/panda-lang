@@ -28,6 +28,8 @@ Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require t
 
 Project files must be spelled exactly `Panda.toml` and `Panda.lock` on every filesystem. `build` and `doc` reserve both names and the `.pnd` extension as output destinations regardless of ASCII case. This applies to default paths, explicit paths and existing aliases.
 
+Without `-o`, `build` puts artifacts in a real `target/` directory beside a standalone source or under the project root. For example, `panda build scripts/demo.pnd` writes `scripts/target/demo.wasm`. A native build writes `scripts/target/demo` with the host executable suffix. An explicit `-o` is relative to the working directory unless absolute.
+
 ## Initialization and packages
 
 `panda init [directory] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.

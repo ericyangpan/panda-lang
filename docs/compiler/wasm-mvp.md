@@ -5,7 +5,7 @@
 | Command | Observable behavior |
 | --- | --- |
 | `panda check file.pnd` | Parse the entire file and check every function and the script without executing it. |
-| `panda build file.pnd [-o path] [--target wasm]` | Compile and validate the module. The default output replaces the source extension with `.wasm`. |
+| `panda build file.pnd [-o path] [--target wasm]` | Compile and validate the module. The default output is `target/file.wasm` relative to the source directory. |
 | `panda run file.pnd` | Compile and validate, then execute the entry point in the embedded Wasmi host. |
 
 The commands exit with 0 on success, 1 on a source, file or runtime error, and 2 on a usage error. Only `run` writes program output. Diagnostics go to standard error with a filename, one-based line and column, source excerpt and a related location where applicable. A compilation failure cannot execute any part of the script or replace an existing module.
