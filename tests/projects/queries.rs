@@ -931,3 +931,23 @@ fn main() => ()
         assert_eq!(fs::read_to_string(&main).unwrap().trim(), "fn main() => ()");
     }
 }
+
+#[test]
+fn variant_references_use_the_owner_in_scripts_and_modules() {
+    let temp = Temp::new();
+    let source = include_str!("../../examples/0.2/readings.pnd");
+    fs::write(temp.0.join("readings.pnd"), source).unwrap();
+    let lint = json_output(&temp.0, &["lint", "readings.pnd", "--json"], 0);
+    assert_eq!(lint["ok"], true);
+    let app = temp.package("readings", false);
+    fs::write(app.join("src/main.pnd"), source).unwrap();
+    let view = json_output(&app, &["inspect", "ReadingError", "--refs", "--json"], 0);
+    let users: Vec<_> = view["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "variant")
+        .map(|r| r["from"].as_str().unwrap())
+        .collect();
+    assert_eq!(users, ["readings.calibrate", "readings.report"]);
+}

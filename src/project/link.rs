@@ -303,6 +303,12 @@ fn visible(symbol: &Symbol, minimum: Visibility, at: Span) -> Result<()> {
     Ok(())
 }
 
+struct Variant {
+    id: String,
+    owner: String,
+    span: Span,
+}
+
 struct Scope<'a> {
     modules: BTreeMap<String, Namespace<'a>>,
     refs: Option<&'a mut Vec<Reference>>,
@@ -311,7 +317,7 @@ struct Scope<'a> {
     parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
     symbols: Symbols,
-    variants: BTreeMap<String, Name>,
+    variants: BTreeMap<String, Variant>,
 }
 
 impl<'a> Scope<'a> {
@@ -330,8 +336,9 @@ impl<'a> Scope<'a> {
                     return Err(duplicate(variant, module.name.span));
                 }
                 check_prelude_name(variant)?;
-                let canonical = Name {
-                    text: if sym.id.contains('.') {
+                let canonical = Variant {
+                    owner: sym.id.clone(),
+                    id: if sym.id.contains('.') {
                         format!("{}.{}", sym.id, variant.text)
                     } else {
                         variant.text.clone()
@@ -456,13 +463,13 @@ impl<'a> Scope<'a> {
             return;
         }
         if let Some(case) = self.variants.get(&name.text) {
-            name.text.clone_from(&case.text);
+            name.text.clone_from(&case.id);
             if let Some(refs) = &mut self.refs
                 && !self.caller.is_empty()
             {
                 refs.push(Reference {
                     from: self.caller.clone(),
-                    to: case.text.rsplit_once('.').unwrap().0.to_owned(),
+                    to: case.owner.clone(),
                     kind: "variant",
                     span: name.span,
                 });
