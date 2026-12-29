@@ -70,7 +70,7 @@ An option has the same meaning on every command that accepts it. Support depends
 
 | Option | Meaning |
 | --- | --- |
-| `--json` | Return structured output. Preserve the operation and its success criteria. |
+| `--json` | Return a [versioned JSON report](agent-interface.md#json-schemas). Preserve the operation and its success criteria. |
 | `--dry-run` | Preview the edits that `fmt` or `fix` would apply without writing. |
 | `--locked` | Require an exact lockfile and leave it unchanged. |
 | `--target` | Select the compilation target. |

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 runtime memory profile",
+  "type": "object",
+  "required": ["version", "lastUse", "memory", "sites"],
+  "properties": {
+    "version": {"const": 1},
+    "lastUse": {"type": "boolean"},
+    "memory": {
+      "type": "object",
+      "required": [
+        "allocations",
+        "poolHits",
+        "copiedBytes",
+        "inPlaceWrites",
+        "liveBlocks",
+        "liveBytes",
+        "peakLiveBytes",
+        "retains",
+        "releases"
+      ],
+      "properties": {
+        "allocations": {"type": "integer", "minimum": 0},
+        "poolHits": {"type": "integer", "minimum": 0},
+        "copiedBytes": {"type": "integer", "minimum": 0},
+        "inPlaceWrites": {"type": "integer", "minimum": 0},
+        "liveBlocks": {"type": "integer", "minimum": 0},
+        "liveBytes": {"type": "integer", "minimum": 0},
+        "peakLiveBytes": {"type": "integer", "minimum": 0},
+        "retains": {"type": "integer", "minimum": 0},
+        "releases": {"type": "integer", "minimum": 0}
+      }
+    },
+    "sites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["operation", "location", "executions", "allocations", "poolHits", "copiedBytes", "inPlaceWrites"],
+        "properties": {
+          "operation": {"enum": ["new", "thaw", "set!", "fill!"]},
+          "location": {"$ref": "common.schema.json#/$defs/location"},
+          "executions": {"type": "integer", "minimum": 0},
+          "allocations": {"type": "integer", "minimum": 0},
+          "poolHits": {"type": "integer", "minimum": 0},
+          "copiedBytes": {"type": "integer", "minimum": 0},
+          "inPlaceWrites": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  }
+}

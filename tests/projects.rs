@@ -435,10 +435,16 @@ fn panda(dir: &Path, args: &[&str], code: i32) -> Output {
     out
 }
 
+#[path = "projects/schemas.rs"]
+mod schemas;
+
 fn json_output(dir: &Path, args: &[&str], code: i32) -> Value {
     let out = panda(dir, args, code);
     assert!(out.stderr.is_empty(), "{out:?}");
-    serde_json::from_slice(&out.stdout).unwrap()
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    schemas::validate(args[0], &report);
+    assert_eq!(report["ok"], code == 0, "{args:?}: {report}");
+    report
 }
 
 #[test]

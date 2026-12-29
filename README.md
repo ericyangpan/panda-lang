@@ -33,7 +33,7 @@ panda build examples/0.1/square.panda -o target/square.wasm
 panda run --profile memory examples/0.3/exclusive.panda
 ```
 
-Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md). Without `-o`, `build` writes a sibling `.wasm` file for a single source and uses `target/` for a project. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
+Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). Without `-o`, `build` writes a sibling `.wasm` file for a single source and uses `target/` for a project. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
 
 ## Projects and agent tools
 

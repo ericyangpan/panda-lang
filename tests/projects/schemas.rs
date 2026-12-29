@@ -1,0 +1,130 @@
+//! Validate the same serialized responses that consumers read, with local refs only.
+use super::*;
+use jsonschema::{Resource, Validator};
+use std::{collections::BTreeMap, sync::LazyLock};
+
+static SCHEMAS: LazyLock<BTreeMap<String, Validator>> = LazyLock::new(|| {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("schemas/v1");
+    let mut resources = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let file = entry.unwrap().path();
+        let Some(name) = file
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .strip_suffix(".schema.json")
+        else {
+            continue;
+        };
+        let schema: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema"
+        );
+        jsonschema::meta::validate(&schema).unwrap();
+        resources.insert(name.to_owned(), schema);
+    }
+    let uri = |name: &str| format!("file:///schemas/v1/{name}.schema.json");
+    resources
+        .iter()
+        .map(|(name, schema)| {
+            let mut options = jsonschema::options().with_base_uri(uri(name));
+            for (other, value) in &resources {
+                if other != name {
+                    options =
+                        options.with_resource(uri(other), Resource::from_contents(value.clone()));
+                }
+            }
+            let validator = options
+                .build(schema)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (name.clone(), validator)
+        })
+        .collect()
+});
+
+pub(super) fn validate(command: &str, report: &Value) {
+    let name = match command {
+        "fmt" | "fix" => "edit",
+        other => other,
+    };
+    if let Err(error) = SCHEMAS[name].validate(report) {
+        panic!("{command}: {error} at {}\n{report}", error.instance_path());
+    }
+}
+
+#[test]
+fn schema_examples_and_runtime_profile_match_real_commands() {
+    let temp = Temp::new();
+    let guide = include_str!("../../docs/tooling/agent-interface.md");
+    let mut examples = guide
+        .split("```json")
+        .skip(1)
+        .map(|chunk| serde_json::from_str::<Value>(chunk.split("```").next().unwrap()).unwrap());
+    for (cmd, source) in [("check", "print(7)"), ("lint", "do print(unknown)\n")] {
+        fs::write(temp.0.join("sample.panda"), source).unwrap();
+        let report = json_output(&temp.0, &[cmd, "sample.panda", "--json"], 1);
+        assert_eq!(report, examples.next().unwrap());
+    }
+    fs::write(
+        temp.0.join("memory.panda"),
+        include_str!("../../examples/0.3/exclusive.panda"),
+    )
+    .unwrap();
+    let run = panda(&temp.0, &["run", "memory.panda", "--profile", "memory"], 0);
+    let report: Value = serde_json::from_slice(&run.stderr).unwrap();
+    validate("memory-profile", &report);
+    assert!(!report["sites"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn schemas_cover_input_errors_partial_queries_and_document_files() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for cmd in ["check", "lint", "fmt", "fix", "doc", "test", "verify"] {
+        json_output(&app, &[cmd, "missing", "--json"], 1);
+    }
+    json_output(&app, &["inspect", "missing", "--json"], 1);
+    json_output(&app, &["diff", "missing", "--json"], 1);
+    panda(&app, &["doc", "-o", "api.json", "--json"], 0);
+    validate(
+        "doc",
+        &serde_json::from_slice(&fs::read(app.join("api.json")).unwrap()).unwrap(),
+    );
+    fs::write(app.join("src/main.panda"), "do print(unknown)\n").unwrap();
+    let partial = json_output(&app, &["inspect", "square", "--json"], 0);
+    assert_eq!(partial["checked"], false);
+    assert_eq!(partial["diagnostics"][0]["code"], "E0201");
+}
+
+#[test]
+fn schemas_reject_invalid_versions_states_and_payloads() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let mut report = json_output(&app, &["verify", "--json"], 0);
+    report["optionalFutureField"] = json!({"value": 1});
+    assert!(SCHEMAS["verify"].is_valid(&report));
+    report["version"] = json!(2);
+    assert!(!SCHEMAS["verify"].is_valid(&report));
+    report["version"] = json!(1);
+    report["stages"]["lint"] = json!({"status":"blocked","prerequisite":"check"});
+    assert!(!SCHEMAS["verify"].is_valid(&report));
+    report["stages"]["lint"] = json!({"status":"passed"});
+    report["tests"][0]["error"] = json!("unexpected error on a passing test");
+    assert!(!SCHEMAS["verify"].is_valid(&report));
+    report["tests"][0]["passed"] = json!(false);
+    assert!(!SCHEMAS["verify"].is_valid(&report));
+    let blocked = json!({"version":1,"ok":false,"diagnostics":[],"status":"blocked"});
+    assert!(!SCHEMAS["lint"].is_valid(&blocked));
+    fs::write(app.join("src/main.panda"), "do   print(unknown)\n").unwrap();
+    let mut lint = json_output(&app, &["lint", "--json"], 1);
+    assert!(!SCHEMAS["check"].is_valid(&lint));
+    lint["diagnostics"][0]["kind"] = json!("unknown_name");
+    assert!(!SCHEMAS["lint"].is_valid(&lint));
+    lint["diagnostics"][0]["code"] = json!("E0201");
+    assert!(!SCHEMAS["lint"].is_valid(&lint));
+    let mut edit = json_output(&app, &["fmt", "--dry-run", "--json"], 0);
+    edit["edits"][0]["replacements"][0]["startByte"] = json!(-1);
+    assert!(!SCHEMAS["edit"].is_valid(&edit));
+}

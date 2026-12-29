@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 shared response definitions",
+  "$defs": {
+    "envelope": {
+      "type": "object",
+      "required": ["version", "ok", "diagnostics"],
+      "properties": {
+        "version": {"const": 1},
+        "ok": {"type": "boolean"},
+        "diagnostics": {"type": "array", "items": {"$ref": "diagnostic.schema.json"}}
+      }
+    },
+    "success": {"properties": {"ok": {"const": true}, "diagnostics": {"maxItems": 0}}},
+    "failure": {"properties": {"ok": {"const": false}, "diagnostics": {"minItems": 1}}},
+    "query": {
+      "required": ["checked"],
+      "properties": {"ok": {"const": true}},
+      "oneOf": [
+        {"properties": {"checked": {"const": true}, "diagnostics": {"maxItems": 0}}},
+        {"properties": {"checked": {"const": false}, "diagnostics": {"minItems": 1}}}
+      ]
+    },
+    "location": {
+      "type": "object",
+      "required": ["file", "startByte", "endByte"],
+      "properties": {
+        "file": {"type": "string"},
+        "startByte": {"type": "integer", "minimum": 0},
+        "endByte": {"type": "integer", "minimum": 0}
+      }
+    },
+    "reference": {
+      "type": "object",
+      "required": ["from", "to", "kind", "location"],
+      "properties": {
+        "from": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["call", "constructor", "type", "import", "effect", "variant"]},
+        "location": {"$ref": "#/$defs/location"},
+        "depth": {"type": "integer", "minimum": 1}
+      }
+    },
+    "parameter": {
+      "type": "object",
+      "required": ["name", "access", "type"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "access": {"enum": ["value", "mut", "take"]},
+        "type": {"type": "string", "minLength": 1}
+      }
+    },
+    "contract": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "parameters", "returns", "fails", "effects"],
+          "properties": {
+            "kind": {"const": "function"},
+            "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+            "returns": {"type": "string", "minLength": 1},
+            "fails": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+            "effects": {
+              "oneOf": [
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+                {"type": "null"}
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "fields"],
+          "properties": {"kind": {"const": "record"}, "fields": {"type": "array", "items": {"$ref": "#/$defs/parameter"}}}
+        },
+        {
+          "type": "object",
+          "required": ["kind", "variants"],
+          "properties": {
+            "kind": {"const": "enum"},
+            "variants": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "effects"],
+          "properties": {
+            "kind": {"const": "effects"},
+            "effects": {
+              "oneOf": [
+                {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+                {"type": "null"}
+              ]
+            }
+          }
+        },
+        {"type": "object", "required": ["kind"], "properties": {"kind": {"const": "script"}}}
+      ]
+    },
+    "symbol": {
+      "type": "object",
+      "required": ["name", "public", "location", "contract"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "public": {"type": "boolean"},
+        "location": {"$ref": "#/$defs/location"},
+        "contract": {"$ref": "#/$defs/contract"}
+      }
+    },
+    "test": {
+      "type": "object",
+      "required": ["name", "passed"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "passed": {"type": "boolean"},
+        "error": {"type": "string"}
+      },
+      "if": {"required": ["error"]},
+      "then": {"properties": {"passed": {"const": false}}}
+    },
+    "passedTests": {
+      "type": "array",
+      "items": {"allOf": [{"$ref": "#/$defs/test"}, {"properties": {"passed": {"const": true}}}]}
+    },
+    "failedTests": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/test"},
+      "contains": {"properties": {"passed": {"const": false}}}
+    }
+  }
+}

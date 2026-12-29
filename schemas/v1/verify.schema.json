@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 locked verification",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "required": ["stages", "tests"],
+  "properties": {
+    "stages": {
+      "type": "object",
+      "required": ["check", "lint", "test"],
+      "oneOf": [
+        {
+          "properties": {
+            "check": {"$ref": "#/$defs/failed"},
+            "lint": {"$ref": "#/$defs/blocked"},
+            "test": {"$ref": "#/$defs/blocked"}
+          }
+        },
+        {
+          "properties": {
+            "check": {"$ref": "#/$defs/passed"},
+            "lint": {"oneOf": [{"$ref": "#/$defs/passed"}, {"$ref": "#/$defs/failed"}]},
+            "test": {"oneOf": [{"$ref": "#/$defs/passed"}, {"$ref": "#/$defs/failed"}, {"$ref": "#/$defs/skipped"}]}
+          }
+        }
+      ]
+    },
+    "tests": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/test"}}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"stages": {"properties": {"check": {"$ref": "#/$defs/failed"}}}}},
+      "then": {
+        "properties": {
+          "diagnostics": {"contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}}},
+          "tests": {"maxItems": 0}
+        }
+      },
+      "else": {
+        "if": {"properties": {"stages": {"properties": {"lint": {"$ref": "#/$defs/failed"}}}}},
+        "then": {"properties": {"diagnostics": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}},
+        "else": {"properties": {"diagnostics": {"not": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}}}
+      }
+    },
+    {
+      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/skipped"}}}}},
+      "then": {"properties": {"tests": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/passed"}}}}},
+      "then": {"properties": {"tests": {"$ref": "common.schema.json#/$defs/passedTests", "minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}}}},
+      "then": {
+        "oneOf": [
+          {"properties": {"tests": {"$ref": "common.schema.json#/$defs/failedTests"}}},
+          {
+            "properties": {
+              "tests": {"maxItems": 0},
+              "diagnostics": {"contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}}}
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "stages": {
+            "properties": {
+              "check": {"$ref": "#/$defs/passed"},
+              "lint": {"$ref": "#/$defs/passed"},
+              "test": {"not": {"$ref": "#/$defs/failed"}}
+            }
+          }
+        }
+      },
+      "then": {"$ref": "common.schema.json#/$defs/success"},
+      "else": {"properties": {"ok": {"const": false}}}
+    }
+  ],
+  "$defs": {
+    "lintDiagnostic": {"properties": {"code": {"pattern": "^E09"}}},
+    "passed": {"type": "object", "required": ["status"], "properties": {"status": {"const": "passed"}}},
+    "failed": {"type": "object", "required": ["status"], "properties": {"status": {"const": "failed"}}},
+    "blocked": {
+      "type": "object",
+      "required": ["status", "prerequisite"],
+      "properties": {"status": {"const": "blocked"}, "prerequisite": {"const": "check"}}
+    },
+    "skipped": {
+      "type": "object",
+      "required": ["status", "reason"],
+      "properties": {"status": {"const": "skipped"}, "reason": {"type": "string", "minLength": 1}}
+    }
+  }
+}

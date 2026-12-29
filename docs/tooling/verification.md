@@ -66,7 +66,7 @@ Use `panda fmt --dry-run` or `panda fix --dry-run` to preview edits without writ
 
 All stages share one resolution and checked program. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged.
 
-`panda verify --json` writes a version 1 report to standard output. It contains the overall `ok` flag, `stages.check`, `stages.lint` and `stages.test` objects, a single list of [diagnostics](agent-interface.md#structured-diagnostics) and a `tests` array with individual results. Each stage has a `status`. A blocked stage names its `prerequisite`. A skipped stage includes a `reason`.
+`panda verify --json` writes a [version 1 report](../../schemas/v1/verify.schema.json) to standard output. The report contains the overall `ok` flag, `stages.check`, `stages.lint` and `stages.test` objects, a single list of [diagnostics](agent-interface.md#structured-diagnostics) and a `tests` array with individual results. Each stage has a `status`. A blocked stage names its `prerequisite`. A skipped stage includes a `reason`. See [JSON schemas](agent-interface.md#json-schemas) for validation and compatibility rules.
 
 | Stage status | Meaning |
 | --- | --- |

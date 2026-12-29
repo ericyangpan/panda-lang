@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 diagnostic",
+  "type": "object",
+  "required": ["code", "kind", "severity", "message", "primary"],
+  "properties": {
+    "code": {"type": "string", "pattern": "^E[0-9]{4}$"},
+    "kind": {"type": "string", "minLength": 1},
+    "severity": {"const": "error"},
+    "message": {"type": "string"},
+    "primary": {"$ref": "common.schema.json#/$defs/location"},
+    "related": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["location", "message"],
+        "properties": {"location": {"$ref": "common.schema.json#/$defs/location"}, "message": {"type": "string"}}
+      }
+    },
+    "enclosingFunction": {
+      "type": "object",
+      "required": ["name", "location"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "location": {"$ref": "common.schema.json#/$defs/location"}
+      }
+    },
+    "reviewImpact": {
+      "type": "array",
+      "items": {"allOf": [{"$ref": "common.schema.json#/$defs/reference"}, {"required": ["depth"]}]}
+    },
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["applicability", "edits"],
+        "properties": {
+          "applicability": {"const": "review"},
+          "edits": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {"$ref": "common.schema.json#/$defs/location"},
+                {"type": "object", "required": ["text"], "properties": {"text": {"type": "string"}}}
+              ]
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "reviewOptions": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "expected": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}]},
+    "actual": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}]},
+    "argument": {"type": "integer", "minimum": 0},
+    "limit": {"type": "integer", "minimum": 0},
+    "requiredAccess": {"enum": ["mut", "value"]},
+    "failureTypes": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "canPropagate": {"type": "boolean"},
+    "missingCases": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "missingFailures": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "declaredEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "requiredEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "unusedEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "callerEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "missingEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "callee": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "minLength": 1},
+    "declaration": {"type": "string", "minLength": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"code": {"const": "E0901"}}},
+      "then": {
+        "required": ["name", "declaration", "expected"],
+        "properties": {"kind": {"const": "non_snake_case"}, "expected": {"const": "snake_case"}}
+      }
+    },
+    {
+      "if": {"properties": {"code": {"const": "E0902"}}},
+      "then": {
+        "required": ["name", "declaration", "expected"],
+        "properties": {"kind": {"const": "non_upper_camel_case"}, "expected": {"const": "UpperCamelCase"}}
+      }
+    },
+    {
+      "if": {"properties": {"code": {"const": "E0903"}}},
+      "then": {"properties": {"kind": {"const": "unused_import"}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "E0904"}}},
+      "then": {
+        "required": ["declaredEffects", "requiredEffects", "unusedEffects"],
+        "properties": {"kind": {"const": "unused_effect"}}
+      }
+    },
+    {
+      "if": {"properties": {"code": {"const": "E0905"}}},
+      "then": {"properties": {"kind": {"const": "non_canonical_layout"}}}
+    }
+  ]
+}

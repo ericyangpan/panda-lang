@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 format and repair plan",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/success"},
+        {
+          "type": "object",
+          "required": ["preview", "edits"],
+          "properties": {"preview": {"type": "boolean"}, "edits": {"type": "array", "items": {"$ref": "#/$defs/edit"}}}
+        }
+      ]
+    },
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/failure"},
+        {"not": {"anyOf": [{"required": ["edits"]}, {"required": ["preview"]}]}}
+      ]
+    }
+  ],
+  "$defs": {
+    "edit": {
+      "type": "object",
+      "required": ["file", "sha256", "replacements"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "replacements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["startByte", "endByte", "text"],
+            "properties": {
+              "startByte": {"type": "integer", "minimum": 0},
+              "endByte": {"type": "integer", "minimum": 0},
+              "text": {"type": "string"}
+            }
+          },
+          "minItems": 1
+        }
+      }
+    }
+  }
+}

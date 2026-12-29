@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 source conventions",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "allOf": [
+        {"not": {"anyOf": [{"required": ["status"]}, {"required": ["prerequisite"]}]}},
+        {
+          "oneOf": [
+            {"$ref": "common.schema.json#/$defs/success"},
+            {
+              "allOf": [
+                {"$ref": "common.schema.json#/$defs/failure"},
+                {
+                  "properties": {"diagnostics": {"items": {"properties": {"code": {"pattern": "^E(09[0-9]{2}|0001)$"}}}}}
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "required": ["ok", "status", "prerequisite", "diagnostics"],
+      "properties": {
+        "ok": {"const": false},
+        "status": {"const": "blocked"},
+        "prerequisite": {"const": "check"},
+        "diagnostics": {"type": "array", "items": {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}}}
+      }
+    }
+  ]
+}

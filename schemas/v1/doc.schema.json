@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 public API",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/success"},
+        {
+          "type": "object",
+          "required": ["checked", "package", "symbols"],
+          "properties": {
+            "checked": {"const": true},
+            "package": {"type": "string", "minLength": 1},
+            "symbols": {
+              "type": "array",
+              "items": {
+                "allOf": [{"$ref": "common.schema.json#/$defs/symbol"}, {"properties": {"public": {"const": true}}}]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/failure"},
+        {
+          "not": {"anyOf": [{"required": ["symbols"]}, {"required": ["package"]}, {"required": ["checked"]}]}
+        }
+      ]
+    }
+  ]
+}

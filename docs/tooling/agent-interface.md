@@ -6,6 +6,28 @@ See the [CLI reference](cli.md) for [package management](cli.md#initialization-a
 
 All source positions use zero-based UTF-8 byte offsets with exclusive ends. Human diagnostics use one-based lines and Unicode scalar columns. A path is relative to the invocation directory when the input path is relative. Each related declaration and edit carries its own path.
 
+## JSON schemas
+
+The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the entry file by command and the report's integer `version`. Keep the directory together and give the validator the entry file's URI as its base. Relative `$ref` values resolve to local files, including the [common definitions](../../schemas/v1/common.schema.json) and [diagnostic](../../schemas/v1/diagnostic.schema.json).
+
+| Invocation | Schema | Report |
+| --- | --- | --- |
+| `check --json` | [check](../../schemas/v1/check.schema.json) | Language diagnostics |
+| `lint --json` | [lint](../../schemas/v1/lint.schema.json) | Convention violations and any blocked prerequisite |
+| `fmt --json`, `fix --json` | [edit](../../schemas/v1/edit.schema.json) | Applied or proposed replacements |
+| `test --json` | [test](../../schemas/v1/test.schema.json) | Test results or diagnostics |
+| `verify --json` | [verify](../../schemas/v1/verify.schema.json) | Locked stage outcomes, diagnostics and tests |
+| `inspect --json` | [inspect](../../schemas/v1/inspect.schema.json) | Symbol and selected analysis |
+| `diff --json` | [diff](../../schemas/v1/diff.schema.json) | Public contract changes |
+| `doc --json` | [doc](../../schemas/v1/doc.schema.json) | Public API of the root package |
+| `run --profile memory` | [memory profile](../../schemas/v1/memory-profile.schema.json) | Runtime counters on standard error |
+
+The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
+
+The report version is independent of the compiler version. Within v1, producers may add optional fields and readers should ignore unknown fields. Removing a field, adding a required field or changing a field's type or meaning requires a new report version and a corresponding schema directory.
+
+Run `cargo test --locked --test projects` to validate the schemas and real CLI responses. The [test harness](../../tests/projects/schemas.rs) shows how to register all references offline.
+
 ## Structured diagnostics
 
 For `print(7)` on the first line of `sample.panda`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.panda`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 test results",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/success"},
+        {
+          "type": "object",
+          "required": ["tests"],
+          "properties": {"tests": {"$ref": "common.schema.json#/$defs/passedTests"}}
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "required": ["ok", "diagnostics", "tests"],
+      "properties": {
+        "ok": {"const": false},
+        "diagnostics": {"maxItems": 0},
+        "tests": {"$ref": "common.schema.json#/$defs/failedTests"}
+      }
+    },
+    {
+      "allOf": [{"$ref": "common.schema.json#/$defs/failure"}, {"not": {"anyOf": [{"required": ["tests"]}]}}]
+    }
+  ]
+}

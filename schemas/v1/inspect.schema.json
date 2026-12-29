@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 symbol inspection",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/query"},
+        {
+          "type": "object",
+          "required": ["symbol"],
+          "properties": {
+            "symbol": {"$ref": "common.schema.json#/$defs/symbol"},
+            "references": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/reference"}},
+            "affected": {
+              "type": "array",
+              "items": {"allOf": [{"$ref": "common.schema.json#/$defs/reference"}, {"required": ["depth"]}]}
+            },
+            "bodyRequirements": {
+              "type": "object",
+              "required": ["effects", "calls"],
+              "properties": {
+                "effects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+                "calls": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "effects", "location"],
+                    "properties": {
+                      "name": {"type": "string", "minLength": 1},
+                      "effects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+                      "location": {"$ref": "common.schema.json#/$defs/location"}
+                    }
+                  }
+                }
+              }
+            },
+            "memory": {"$ref": "#/$defs/memory"}
+          },
+          "oneOf": [
+            {"required": ["references"]},
+            {"required": ["affected"]},
+            {"not": {"anyOf": [{"required": ["references"]}, {"required": ["affected"]}]}}
+          ],
+          "allOf": [
+            {
+              "if": {"anyOf": [{"required": ["references"]}, {"required": ["affected"]}]},
+              "then": {"not": {"anyOf": [{"required": ["bodyRequirements"]}, {"required": ["memory"]}]}}
+            },
+            {
+              "if": {"properties": {"checked": {"const": false}}},
+              "then": {"not": {"anyOf": [{"required": ["bodyRequirements"]}, {"required": ["memory"]}]}}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "allOf": [
+        {"$ref": "common.schema.json#/$defs/failure"},
+        {
+          "not": {
+            "anyOf": [
+              {"required": ["checked"]},
+              {"required": ["symbol"]},
+              {"required": ["references"]},
+              {"required": ["affected"]},
+              {"required": ["bodyRequirements"]},
+              {"required": ["memory"]}
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "memory": {
+      "type": "object",
+      "required": [
+        "measured",
+        "sites",
+        "counts",
+        "dropSlots",
+        "viewBindings",
+        "mutableParameters",
+        "runtimeAllocations",
+        "copiedBytes"
+      ],
+      "properties": {
+        "measured": {"const": false},
+        "sites": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["operation", "location"],
+            "properties": {
+              "operation": {
+                "enum": [
+                  "literal",
+                  "move",
+                  "borrow",
+                  "retain",
+                  "allocate",
+                  "view",
+                  "reuse",
+                  "possibleCopy",
+                  "exclusiveWrite",
+                  "possibleAllocation"
+                ]
+              },
+              "location": {"$ref": "common.schema.json#/$defs/location"}
+            }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "literal",
+              "move",
+              "borrow",
+              "retain",
+              "allocate",
+              "view",
+              "reuse",
+              "possibleCopy",
+              "exclusiveWrite",
+              "possibleAllocation"
+            ]
+          },
+          "additionalProperties": {"type": "integer", "minimum": 0}
+        },
+        "dropSlots": {"type": "integer", "minimum": 0},
+        "viewBindings": {"type": "integer", "minimum": 0},
+        "mutableParameters": {"type": "integer", "minimum": 0},
+        "runtimeAllocations": {"type": "null"},
+        "copiedBytes": {"type": "null"}
+      }
+    }
+  }
+}
