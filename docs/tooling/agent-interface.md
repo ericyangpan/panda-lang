@@ -24,6 +24,13 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 
 The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
 
+The command determines which diagnostics can appear together.
+
+- `check`, `fmt`, `fix`, `doc`, `inspect` and `diff` report at most one input or compiler error (`E00xx` through `E08xx`). This also applies to partial queries.
+- `test` stops at the first input, compiler or test setup error (`E1001` for an invalid test signature, `E1002` for runner setup). Once tests run, individual failures appear in `tests` with an empty `diagnostics` array.
+- `lint` reports a single input error (`E0001`) or a list of convention violations (`E09xx`). When blocked, it can report only naming and layout violations (`E0901`, `E0902`, `E0905`).
+- `verify` combines stage results. A failed check can accompany independent lint findings. After a successful check, lint findings can accompany a test setup error or individual test results.
+
 The report version is independent of the compiler version. Within v1, producers may add optional fields and readers should ignore unknown fields. Removing a field, adding a required field or changing a field's type or meaning requires a new report version and a corresponding schema directory.
 
 Run `cargo test --locked --test projects` to validate the schemas and real CLI responses. The [test harness](../../tests/projects/schemas.rs) shows how to register all references offline.

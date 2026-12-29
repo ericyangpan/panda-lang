@@ -44,12 +44,16 @@ static SCHEMAS: LazyLock<BTreeMap<String, Validator>> = LazyLock::new(|| {
         .collect()
 });
 
-pub(super) fn validate(command: &str, report: &Value) {
+fn command_schema(command: &str) -> &'static Validator {
     let name = match command {
         "fmt" | "fix" => "edit",
         other => other,
     };
-    if let Err(error) = SCHEMAS[name].validate(report) {
+    &SCHEMAS[name]
+}
+
+pub(super) fn validate(command: &str, report: &Value) {
+    if let Err(error) = command_schema(command).validate(report) {
         panic!("{command}: {error} at {}\n{report}", error.instance_path());
     }
 }
@@ -294,6 +298,14 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     assert!(!schema.is_valid(&setup)); // A lint error cannot explain missing tests.
 }
 
+fn test_setup_error() -> Value {
+    json!({
+        "code": "E1002", "kind": "test_setup_error", "severity": "error",
+        "message": "missing test export",
+        "primary": {"file": ".", "startByte": 0, "endByte": 0}
+    })
+}
+
 #[test]
 fn check_and_test_setup_diagnostics_cannot_change_stages() {
     let temp = Temp::new();
@@ -306,11 +318,6 @@ fn check_and_test_setup_diagnostics_cannot_change_stages() {
     assert_eq!(setup["diagnostics"], test["diagnostics"]);
     let signature = test["diagnostics"][0].clone();
     assert_eq!(signature["code"], "E1001");
-    let host = json!({
-        "code": "E1002", "kind": "test_setup_error", "severity": "error",
-        "message": "missing test export",
-        "primary": {"file": ".", "startByte": 0, "endByte": 0}
-    });
     fs::write(&main, "fn f() -> Int\n  true\n").unwrap();
     let mut failed_check = json_output(&app, &["verify", "--json"], 1);
     assert_eq!(failed_check["diagnostics"][0]["code"], "E0301");
@@ -322,7 +329,15 @@ fn check_and_test_setup_diagnostics_cannot_change_stages() {
     fs::write(app.join("Panda.lock"), "# stale\n").unwrap();
     let stale = json_output(&app, &["verify", "--json"], 1);
     assert_eq!(stale["diagnostics"][0]["code"], "E0001");
-    for diagnostic in [signature, host] {
+    for diagnostic in [signature, test_setup_error()] {
+        for pair in [
+            json!([type_error[0], diagnostic]),
+            json!([diagnostic, type_error[0]]),
+            json!([diagnostic, diagnostic]),
+        ] {
+            test["diagnostics"] = pair;
+            assert!(!SCHEMAS["test"].is_valid(&test));
+        }
         test["diagnostics"] = json!([diagnostic]);
         setup["diagnostics"] = test["diagnostics"].clone();
         failed_check["diagnostics"] = test["diagnostics"].clone();
@@ -336,6 +351,54 @@ fn check_and_test_setup_diagnostics_cannot_change_stages() {
     for diagnostics in [type_error, stale["diagnostics"].clone()] {
         setup["diagnostics"] = diagnostics;
         assert!(!SCHEMAS["verify"].is_valid(&setup));
+    }
+}
+
+#[test]
+fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    rename_package(&temp.package("old", false), "demo");
+    let main = app.join("src/main.panda");
+    fs::write(&main, "fn test_bad() -> Int\n  1\n").unwrap();
+    let signature = json_output(&app, &["test", "--json"], 1);
+    assert_eq!(signature["diagnostics"][0]["code"], "E1001");
+    fs::write(&main, "do   print(1)\n").unwrap();
+    let lint = json_output(&app, &["lint", "--json"], 1);
+    assert_eq!(lint["diagnostics"][0]["code"], "E0905");
+    let mut input = json_output(&app, &["lint", "missing", "--json"], 1);
+    input["diagnostics"]
+        .as_array_mut()
+        .unwrap()
+        .push(lint["diagnostics"][0].clone());
+    assert!(!SCHEMAS["lint"].is_valid(&input));
+
+    fs::write(&main, "do print(unknown)\n").unwrap();
+    for (command, argument, exit) in [
+        ("check", "missing", 1),
+        ("fmt", "missing", 1),
+        ("fix", "missing", 1),
+        ("doc", "missing", 1),
+        ("inspect", "missing", 1),
+        ("diff", "missing", 1),
+        ("inspect", "square", 0),
+        ("diff", "../old", 0),
+    ] {
+        let mut report = json_output(&app, &[command, argument, "--json"], exit);
+        if exit == 0 {
+            assert_eq!(report["checked"], false);
+        }
+        let schema = command_schema(command);
+        let original = report["diagnostics"][0].clone();
+        for invalid in [
+            json!([original, original]),
+            signature["diagnostics"].clone(),
+            json!([test_setup_error()]),
+            lint["diagnostics"].clone(),
+        ] {
+            report["diagnostics"] = invalid;
+            assert!(!schema.is_valid(&report), "{command} {argument}: {report}");
+        }
     }
 }
 

@@ -25,7 +25,7 @@
           "items": {
             "anyOf": [
               {"$ref": "common.schema.json#/$defs/checkDiagnostic"},
-              {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}}
+              {"$ref": "common.schema.json#/$defs/independentLintDiagnostic"}
             ]
           }
         },
@@ -56,19 +56,18 @@
     }
   ],
   "$defs": {
-    "lintDiagnostic": {"properties": {"code": {"pattern": "^E09"}}},
     "lintOutcome": {
       "oneOf": [
         {
           "properties": {
             "stages": {"properties": {"lint": {"$ref": "#/$defs/passed"}}},
-            "diagnostics": {"not": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}
+            "diagnostics": {"not": {"contains": {"$ref": "common.schema.json#/$defs/lintDiagnostic"}}}
           }
         },
         {
           "properties": {
             "stages": {"properties": {"lint": {"$ref": "#/$defs/failed"}}},
-            "diagnostics": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}
+            "diagnostics": {"contains": {"$ref": "common.schema.json#/$defs/lintDiagnostic"}}
           }
         }
       ]
@@ -81,7 +80,7 @@
             "stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}},
             "tests": {"maxItems": 0},
             "diagnostics": {
-              "items": {"anyOf": [{"$ref": "#/$defs/lintDiagnostic"}, {"$ref": "common.schema.json#/$defs/testDiagnostic"}]},
+              "items": {"anyOf": [{"$ref": "common.schema.json#/$defs/lintDiagnostic"}, {"$ref": "common.schema.json#/$defs/testDiagnostic"}]},
               "contains": {"$ref": "common.schema.json#/$defs/testDiagnostic"},
               "maxContains": 1
             }
@@ -89,7 +88,7 @@
         },
         {
           "description": "Individual test failures appear in tests. Only lint can contribute diagnostics.",
-          "properties": {"diagnostics": {"items": {"$ref": "#/$defs/lintDiagnostic"}}},
+          "properties": {"diagnostics": {"items": {"$ref": "common.schema.json#/$defs/lintDiagnostic"}}},
           "oneOf": [
             {
               "properties": {

@@ -10,12 +10,15 @@
           "oneOf": [
             {"$ref": "common.schema.json#/$defs/success"},
             {
-              "allOf": [
-                {"$ref": "common.schema.json#/$defs/failure"},
-                {
-                  "properties": {"diagnostics": {"items": {"properties": {"code": {"pattern": "^E(09[0-9]{2}|0001)$"}}}}}
+              "$ref": "common.schema.json#/$defs/failure",
+              "properties": {
+                "diagnostics": {
+                  "oneOf": [
+                    {"maxItems": 1, "items": {"properties": {"code": {"const": "E0001"}}}},
+                    {"items": {"$ref": "common.schema.json#/$defs/lintDiagnostic"}}
+                  ]
                 }
-              ]
+              }
             }
           ]
         }
@@ -28,7 +31,7 @@
         "ok": {"const": false},
         "status": {"const": "blocked"},
         "prerequisite": {"const": "check"},
-        "diagnostics": {"type": "array", "items": {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}}}
+        "diagnostics": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/independentLintDiagnostic"}}
       }
     }
   ]

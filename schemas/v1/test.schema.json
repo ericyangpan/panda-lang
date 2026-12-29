@@ -4,6 +4,7 @@
   "$ref": "common.schema.json#/$defs/envelope",
   "properties": {
     "diagnostics": {
+      "maxItems": 1,
       "items": {
         "oneOf": [
           {"$ref": "common.schema.json#/$defs/checkDiagnostic"},
