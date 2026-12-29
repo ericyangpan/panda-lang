@@ -79,7 +79,7 @@ pub struct Project {
 /// A malformed or aliased manifest still identifies a project. Let opening
 /// the project explain the invalid entry instead of reporting missing CLI input.
 pub fn has_manifest(root: &Path) -> bool {
-    !matches!(paths::entry(&root.join("Panda.toml")), Ok(None))
+    !matches!(paths::entry(&root.join(names::MANIFEST)), Ok(None))
 }
 
 mod artifact;

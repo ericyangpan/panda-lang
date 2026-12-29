@@ -148,7 +148,7 @@ pub(super) fn check_parents(path: &Path) -> Result<()> {
 pub(super) fn dependency(root: &Path, relative: &str) -> Result<PathBuf> {
     if relative.is_empty() || relative.starts_with('/') || relative.contains(['\\', ':']) {
         return Err(Problem::input(
-            &root.join("Panda.toml"),
+            &root.join(names::MANIFEST),
             "expected a relative path using '/' without a drive prefix",
         ));
     }

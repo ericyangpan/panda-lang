@@ -12,7 +12,9 @@ pub(super) fn has_source_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "pnd")
 }
 
-pub(super) const PROJECT_FILES: [&str; 2] = ["Panda.toml", "Panda.lock"];
+pub(super) const MANIFEST: &str = "Panda.toml";
+pub(super) const LOCKFILE: &str = "Panda.lock";
+pub(super) const PROJECT_FILES: [&str; 2] = [MANIFEST, LOCKFILE];
 
 pub(super) fn reserved_output(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {

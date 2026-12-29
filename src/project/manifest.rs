@@ -3,7 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Change, Revision},
-    names::{artifact_stem, identifier, initial_package},
+    names::{self, artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -187,7 +187,7 @@ impl Project {
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
         super::layout::check_layout(path)?;
-        let manifest_path = path.join("Panda.toml");
+        let manifest_path = path.join(names::MANIFEST);
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;
         let manifest: Manifest = toml_edit::de::from_str(match proposed {
@@ -341,7 +341,7 @@ impl Project {
             Lock::Read => (),
             Lock::Update => project.update_lock()?,
             Lock::Locked => {
-                let path = root.join("Panda.lock");
+                let path = root.join(names::LOCKFILE);
                 if files::read(&path)?.as_deref() != Some(project.lock_text()?.as_str()) {
                     return Err(Problem::input(
                         &path,
@@ -355,7 +355,7 @@ impl Project {
 
     /// Refresh the lock for this resolved graph after build preflight.
     pub fn update_lock(&self) -> Result<()> {
-        let path = self.root.join("Panda.lock");
+        let path = self.root.join(names::LOCKFILE);
         let original = Revision::read(&path)?;
         files::apply(&[Change {
             path: &path,
@@ -368,7 +368,7 @@ impl Project {
 /// Change a dependency only after resolving the proposed graph. Preserve
 /// comments and unrelated keys in the existing manifest.
 pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Result<()> {
-    let path = root.join("Panda.toml");
+    let path = root.join(names::MANIFEST);
     let fail = |msg: String| Problem::input(&path, msg);
     if !identifier(name) {
         return Err(fail(format!(
@@ -376,7 +376,7 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         )));
     }
     let original = Revision::required(&path)?;
-    let lock = root.join("Panda.lock");
+    let lock = root.join(names::LOCKFILE);
     let previous = Revision::read(&lock)?;
     let mut doc = original
         .text
@@ -445,7 +445,7 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
         root: name,
         package,
     })
-    .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
+    .map_err(|e| Problem::input(&root.join(names::LOCKFILE), e))
 }
 
 fn directory_name(dir: &Path) -> Result<&str> {
@@ -518,8 +518,9 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
         }],
     )?;
     let mut files = vec![];
+    let ignore = super::artifact::gitignore();
     for (file, text) in [
-        (".gitignore", "/target/\n"),
+        (".gitignore", ignore.as_str()),
         (
             ".gitattributes",
             "*.pnd text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
@@ -552,8 +553,8 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
         manifest.push_str(&format!("[app]\nname = {}\n\n", value(app)));
     }
     manifest.push_str("[dependencies]\n");
-    files.push((root.join("Panda.toml"), manifest.as_str()));
-    files.push((root.join("Panda.lock"), lock.as_str()));
+    files.push((root.join(names::MANIFEST), manifest.as_str()));
+    files.push((root.join(names::LOCKFILE), lock.as_str()));
     if sources.is_empty() {
         files.push((src.join("math.pnd"), MATH));
         if !library {

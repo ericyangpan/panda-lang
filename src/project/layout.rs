@@ -76,6 +76,15 @@ fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
             return Err(error());
         }
     }
+    // Reserve the slot in both directions. Adopting an outer directory must
+    // not turn an existing package into a source or build directory.
+    let manifest = path.join(names::MANIFEST);
+    if entry(&manifest)?.is_some() {
+        return Err(Problem::input(
+            &manifest,
+            "a package cannot occupy a reserved source or build directory",
+        ));
+    }
     Ok(())
 }
 

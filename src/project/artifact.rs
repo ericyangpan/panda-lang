@@ -7,8 +7,8 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub(super) struct Directory {
-    pub name: &'static str,
-    pub children: &'static [Directory],
+    name: &'static str,
+    children: &'static [Directory],
 }
 
 const WASM: Directory = Directory {
@@ -27,6 +27,10 @@ pub(super) const ROOT: Directory = Directory {
     name: "target",
     children: &[SINGLE, WASM, NATIVE],
 };
+
+pub(super) fn gitignore() -> String {
+    format!("/{}/\n**/{}/{}/\n", ROOT.name, ROOT.name, SINGLE.name)
+}
 
 impl Directory {
     pub fn check_tree(self, parent: &Path) -> Result<()> {

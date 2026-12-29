@@ -692,3 +692,45 @@ fn standalone_output_apis_validate_inputs_before_creating_directories() {
         assert!(!root.join("target").exists());
     }
 }
+
+#[test]
+fn adopting_a_parent_never_reclassifies_an_existing_package() {
+    for slot in [
+        "src",
+        "target",
+        "target/wasm",
+        "target/native",
+        "target/standalone",
+        "target/standalone/native",
+        "src/target",
+        "src/target/standalone/wasm",
+    ] {
+        let temp = Temp::new();
+        let parent = temp.0.join("parent");
+        let child = parent.join(slot);
+        fs::create_dir_all(&child).unwrap();
+        panda(&child, &["init", "--name", "child", "--lib"], 0);
+        rejected(&parent, &["init"]);
+        assert!(!parent.join("Panda.toml").exists());
+        panda(&child, &["verify"], 0);
+    }
+    let temp = Temp::new();
+    let parent = temp.0.join("parent");
+    fs::create_dir_all(parent.join("nested")).unwrap();
+    panda(&parent, &["init", "nested", "--lib"], 0);
+    panda(&parent, &["init"], 0);
+    panda(&parent, &["verify"], 0);
+    panda(&parent, &["verify", "nested"], 0);
+}
+
+#[test]
+fn generated_ignore_rules_include_nested_standalone_builds() {
+    let temp = Temp::new();
+    for (name, library) in [("app", false), ("library", true)] {
+        let app = temp.package(name, library);
+        assert_eq!(
+            fs::read_to_string(app.join(".gitignore")).unwrap(),
+            "/target/\n**/target/standalone/\n"
+        );
+    }
+}

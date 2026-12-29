@@ -162,6 +162,12 @@ def exercise(compiler, root, mount, filesystem):
     assert not (mount / marked).exists()
     panda(mount, "init", marked, "--name", "foo_bar")
     panda(mount / marked, "verify")
+    nested = mount / "parent/target/standalone/wasm"
+    nested.mkdir(parents=True)
+    panda(nested, "init", "--name", "inner", "--lib")
+    panda(mount, "init", "parent", expect=1)
+    assert not (mount / "parent/Panda.toml").exists()
+    panda(nested, "verify")
     panda(root, "init", "original")
     shutil.copytree(root / "original", mount / "copy")
     panda(mount / "copy", "verify")

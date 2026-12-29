@@ -171,7 +171,11 @@ impl Project {
                 path_name("source file", stem, &self.root);
             }
         } else {
-            path_name("package", &self.name, &self.root.join("Panda.toml"));
+            path_name(
+                "package",
+                &self.name,
+                &self.root.join(super::names::MANIFEST),
+            );
             for file in self.sources.iter().filter(|f| f.package == self.name) {
                 path_name("module", &file.module, &file.path);
             }
