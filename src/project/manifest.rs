@@ -21,6 +21,23 @@ use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
+// Check directory entries, since an exact lookup can also find a case alias.
+fn check_project_filenames(root: &Path) -> Result<()> {
+    for entry in fs::read_dir(root).map_err(|e| Problem::input(root, e))? {
+        let entry = entry.map_err(|e| Problem::input(root, e))?;
+        let name = entry.file_name();
+        if let Some(expected) = super::project_filename(&name)
+            && name != expected
+        {
+            return Err(Problem::input(
+                &entry.path(),
+                format!("expected the exact filename '{expected}'"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -174,6 +191,7 @@ impl Project {
         stack: &mut Vec<String>,
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
+        check_project_filenames(path)?;
         let manifest_path = path.join("Panda.toml");
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;
@@ -508,6 +526,7 @@ pub fn init(root: &Path, library: bool) -> Result<()> {
 }
 
 fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
+    check_project_filenames(root)?;
     for file in ["Panda.toml", "Panda.lock"] {
         let path = root.join(file);
         if files::read(&path)?.is_some() {

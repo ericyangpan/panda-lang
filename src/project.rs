@@ -75,15 +75,21 @@ fn has_source_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "pnd")
 }
 
+fn project_filename(name: &std::ffi::OsStr) -> Option<&'static str> {
+    ["Panda.toml", "Panda.lock"]
+        .into_iter()
+        .find(|file| name.eq_ignore_ascii_case(std::ffi::OsStr::new(file)))
+}
+
+fn reserved_output(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("pnd")))
+        || path.file_name().and_then(project_filename).is_some()
+}
+
 /// Keep build artifacts and generated documentation out of Panda input paths,
 /// even for standalone builds that have no package graph.
 pub fn validate_output_path(output: &Path) -> Result<()> {
-    fn reserved(path: &Path) -> bool {
-        has_source_extension(path)
-            || path
-                .file_name()
-                .is_some_and(|name| name == "Panda.toml" || name == "Panda.lock")
-    }
     if output.file_name().is_none() {
         return Err(Problem::input(output, "invalid output path"));
     }
@@ -100,7 +106,7 @@ pub fn validate_output_path(output: &Path) -> Result<()> {
         }
         Err(e) => return Err(Problem::input(output, e)),
     };
-    if reserved(output) || resolved.as_deref().is_some_and(reserved) {
+    if reserved_output(output) || resolved.as_deref().is_some_and(reserved_output) {
         return Err(Problem::input(
             output,
             "output must be distinct from .pnd sources, Panda.toml and Panda.lock",

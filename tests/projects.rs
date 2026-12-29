@@ -193,6 +193,37 @@ fn dependency_depth_includes_the_tail_of_a_shared_package() {
 }
 
 #[test]
+fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected() {
+    for (original, alias) in [("Panda.toml", "panda.toml"), ("Panda.lock", "PANDA.LOCK")] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let before = fs::read(app.join(original)).unwrap();
+        for cmd in ["build", "doc"] {
+            panda(&app, &[cmd, "-o", alias], 1);
+            assert_eq!(fs::read(app.join(original)).unwrap(), before);
+        }
+        fs::rename(app.join(original), app.join(alias)).unwrap();
+        for args in [
+            &["verify"][..],
+            &["build", "-o", alias],
+            &["doc", "-o", alias],
+            &["pkg", "lock"],
+        ] {
+            let result = panda(&app, args, 1);
+            assert!(String::from_utf8_lossy(&result.stderr).contains(original));
+            assert_eq!(fs::read(app.join(alias)).unwrap(), before);
+        }
+        panda(&app, &["build", "src/math.pnd", "-o", alias], 1);
+        assert_eq!(fs::read(app.join(alias)).unwrap(), before);
+        let empty = temp.0.join("empty");
+        fs::create_dir(&empty).unwrap();
+        fs::write(empty.join(alias), "keep").unwrap();
+        panda(&empty, &["init"], 1);
+        assert_eq!(fs::read_dir(&empty).unwrap().count(), 1);
+    }
+}
+
+#[test]
 fn rejects_unknown_manifest_fields_and_overwriting_sources() {
     let temp = Temp::new();
     let app = temp.package("app", false);
