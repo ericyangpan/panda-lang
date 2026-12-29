@@ -121,7 +121,7 @@ fn resolve_source_path(path: &Path) -> Result<PathBuf> {
 }
 
 /// Read a standalone source for analysis. Project sources and edits use the
-/// stricter regular-file checks in files::required.
+/// stricter regular-file checks in files::Revision::required.
 pub fn read_source(input: &Path) -> Result<String> {
     resolve_source_path(input)?;
     read_utf8(input)

@@ -291,12 +291,7 @@ impl Project {
     }
 
     fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
-        super::paths::check_directory(root)?;
-        let mut inputs = Inputs {
-            root: root.to_owned(),
-            directory: identity(root)?,
-            files: BTreeMap::new(),
-        };
+        let mut inputs = Inputs::new(root)?;
         let mut project = Self {
             root: root.to_owned(),
             inputs: None,
@@ -416,6 +411,15 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
+    fn new(root: &Path) -> Result<Self> {
+        super::paths::check_directory(root)?;
+        Ok(Self {
+            root: root.to_owned(),
+            directory: identity(root)?,
+            files: BTreeMap::new(),
+        })
+    }
+
     fn read(&mut self, path: &Path) -> Result<String> {
         let revision = Revision::required(path)?;
         if let Some(first) = self.files.get(path) {
@@ -705,21 +709,67 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
-    super::layout::check_destination(root)?;
-    super::layout::check_destination(&dir)?;
     let app = directory_name(&dir)?;
     let package = initial_package(root, app, name)?;
     scaffold(root, &package, app, library)
 }
 
-fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
-    super::layout::check_layout(root)?;
-    for file in super::names::PROJECT_FILES {
-        let path = root.join(file);
-        if files::read(&path)?.is_some() {
-            return Err(Problem::input(&path, "already exists"));
+// Initialization has no manifest to resolve yet. Bind the template choice
+// to the same directory and source revisions used for package resolution.
+#[derive(PartialEq, Eq)]
+struct InitialTree {
+    inputs: Inputs,
+    src: Option<same_file::Handle>,
+}
+
+impl InitialTree {
+    fn read(root: &Path, name: &str) -> Result<Self> {
+        let mut inputs = Inputs::new(root)?;
+        let resolved = root.canonicalize().map_err(|e| Problem::input(root, e))?;
+        super::layout::check_destination(root)?;
+        super::layout::check_destination(&resolved)?;
+        super::layout::check_layout(root)?;
+        for file in names::PROJECT_FILES {
+            let path = root.join(file);
+            if super::paths::entry(&path)?.is_some() {
+                return Err(Problem::input(&path, "already exists"));
+            }
         }
+        let src = root.join("src");
+        let src = if src.try_exists().map_err(|e| Problem::input(&src, e))? {
+            let directory = identity(&src)?;
+            load_sources(root, name, &mut |path| inputs.read(path))?;
+            Some(directory)
+        } else {
+            None
+        };
+        Ok(Self { inputs, src })
     }
+
+    fn install(&self, name: &str, changes: &[Change<'_>]) -> Result<()> {
+        let root = &self.inputs.root;
+        let src = root.join("src");
+        let writes = changes.iter().map(|change| change.path.parent().unwrap());
+        let guards = Guards::acquire(writes, Some(&src))?;
+        Batch {
+            changes,
+            inputs: Some(&self.inputs.files),
+        }
+        .install_under(Some(&guards), || {
+            if Self::read(root, name)? != *self {
+                return Err(Problem::input(
+                    root,
+                    "project inputs changed during initialization",
+                ));
+            }
+            Ok(())
+        })
+        .map(files::Installed::keep)
+    }
+}
+
+fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
+    let mut tree = InitialTree::read(root, name)?;
     const VERSION: &str = "0.1.0";
     let lock = encode_lock(
         root,
@@ -748,20 +798,16 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     }
 
     let src = root.join("src");
-    let created = !src.try_exists().map_err(|e| Problem::input(&src, e))?;
-    let sources = if created {
-        vec![]
-    } else {
-        load_sources(root, name, &mut files::required)?
-    };
+    let samples = tree.inputs.files.is_empty();
     let application =
-        !library && (sources.is_empty() || sources.iter().any(|s| s.module == "main"));
+        !library && (samples || tree.inputs.files.contains_key(&src.join("main.pnd")));
     if application {
         check_app_name(root, app)?;
     }
     let mut dirs = CreatedDirectories::default();
-    if created {
+    if tree.src.is_none() {
         dirs.create(&src).map_err(|e| Problem::input(&src, e))?;
+        tree.src = Some(identity(&src)?);
     }
     let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
     if application {
@@ -770,7 +816,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     manifest.push_str("[dependencies]\n");
     files.push((root.join(names::MANIFEST), manifest.as_str()));
     files.push((root.join(names::LOCKFILE), lock.as_str()));
-    if sources.is_empty() {
+    if samples {
         files.push((src.join("math.pnd"), MATH));
         if !library {
             files.push((src.join("main.pnd"), MAIN));
@@ -784,7 +830,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
             text,
         })
         .collect();
-    files::apply(&changes)?;
+    tree.install(name, &changes)?;
     dirs.keep();
     Ok(())
 }
@@ -792,6 +838,79 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
 #[cfg(test)]
 mod publication {
     use super::*;
+
+    #[test]
+    fn initialization_rechecks_the_adopted_tree_before_creating_files() {
+        for action in [
+            "add",
+            "remove",
+            "replace",
+            "edit",
+            "nested",
+            "reserved",
+            "swap_src",
+            "swap_root",
+            "notes",
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("demo");
+            let src = root.join("src");
+            fs::create_dir_all(&src).unwrap();
+            let source = src.join("custom.pnd");
+            if matches!(action, "remove" | "replace" | "edit") {
+                fs::write(&source, MATH).unwrap();
+            }
+            let tree = InitialTree::read(&root, "demo").unwrap();
+            let other = temp.path().join("other");
+            match action {
+                "add" => fs::write(&source, MATH).unwrap(),
+                "remove" => fs::remove_file(&source).unwrap(),
+                "replace" => {
+                    fs::copy(&source, &other).unwrap();
+                    fs::rename(&other, &source).unwrap();
+                }
+                "edit" => fs::write(&source, "changed").unwrap(),
+                "nested" => fs::write(src.join(names::MANIFEST), "other").unwrap(),
+                "reserved" => fs::write(root.join("target"), "other").unwrap(),
+                "swap_src" | "swap_root" => {
+                    let dir = if action == "swap_src" { &src } else { &root };
+                    fs::rename(dir, &other).unwrap();
+                    fs::create_dir_all(&src).unwrap();
+                }
+                "notes" => fs::write(src.join("notes.txt"), "ok").unwrap(),
+                _ => unreachable!(),
+            }
+            let manifest = root.join(names::MANIFEST);
+            let paths = [
+                root.join(".gitignore"),
+                manifest.clone(),
+                root.join(names::LOCKFILE),
+            ];
+            let changes = paths.each_ref().map(|path| Change {
+                path,
+                original: None,
+                text: "planned",
+            });
+            let result = tree.install("demo", &changes);
+            if action == "notes" {
+                result.unwrap();
+                assert_eq!(fs::read(src.join("notes.txt")).unwrap(), b"ok");
+                assert!(manifest.exists());
+            } else {
+                assert!(result.is_err(), "{action}");
+                assert!(paths.iter().all(|path| !path.exists()), "{action}");
+                assert!(!other.join(names::MANIFEST).exists());
+            }
+            for dir in [&root, &src] {
+                assert!(fs::read_dir(dir).unwrap().all(|e| {
+                    !e.unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".panda-stage-")
+                }));
+            }
+        }
+    }
 
     #[test]
     fn a_late_lock_change_cancels_publication_without_rolling_back_another_writer() {

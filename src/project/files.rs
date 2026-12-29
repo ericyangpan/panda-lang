@@ -37,10 +37,6 @@ pub(super) fn read(path: &Path) -> Result<Option<String>> {
         .transpose()
 }
 
-pub(super) fn required(path: &Path) -> Result<String> {
-    read(path)?.ok_or_else(|| Problem::input(path, "file not found"))
-}
-
 // The text and identity come from the same open file, even if its name is reused.
 pub(super) struct Revision {
     pub text: String,
@@ -170,15 +166,6 @@ impl<'a> Batch<'a> {
         self.check_aliases()?;
         install_with(self.changes, guards, validate, |_| {})
     }
-}
-
-pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
-    Batch {
-        changes,
-        inputs: None,
-    }
-    .install(|| Ok(()))
-    .map(Installed::keep)
 }
 
 // A caller can publish one last artifact before accepting the text changes.
@@ -352,9 +339,9 @@ mod tests {
                 } else if create {
                     assert!(!first.exists());
                 } else {
-                    assert_eq!(required(&first).unwrap(), "before");
+                    assert_eq!(fs::read_to_string(&first).unwrap(), "before");
                 }
-                assert_eq!(required(&second).unwrap(), "old");
+                assert_eq!(fs::read_to_string(&second).unwrap(), "old");
             }
         }
     }
@@ -382,7 +369,7 @@ mod tests {
         )
         .map(Installed::keep);
         assert!(result.unwrap_err().rendered.contains("conflicts"));
-        assert_eq!(required(&path).unwrap(), "before");
-        assert_eq!(required(&alias).unwrap(), "other");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "before");
+        assert_eq!(fs::read_to_string(&alias).unwrap(), "other");
     }
 }

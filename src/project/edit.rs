@@ -288,7 +288,7 @@ fn same_text_replacement_during_edit_planning_is_preserved() {
             })
             .unwrap_err();
             assert!(error.rendered.contains("changed"), "{error:?}");
-            assert_eq!(files::required(&source).unwrap(), "do   print(1)");
+            assert_eq!(std::fs::read_to_string(&source).unwrap(), "do   print(1)");
         }
     }
 }

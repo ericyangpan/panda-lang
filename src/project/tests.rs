@@ -101,6 +101,15 @@ fn project_nesting_stays_within_the_same_parser_limits_as_a_file() {
     }
 }
 
+fn apply_changes(changes: &[files::Change<'_>]) -> Result<()> {
+    files::Batch {
+        changes,
+        inputs: None,
+    }
+    .install(|| Ok(()))
+    .map(files::Installed::keep)
+}
+
 #[test]
 fn revisions_are_checked_before_a_batch_is_installed() {
     let temp = tempfile::tempdir().unwrap();
@@ -119,7 +128,7 @@ fn revisions_are_checked_before_a_batch_is_installed() {
     let b = files::Revision::required(&second).unwrap();
     std::fs::write(&second, "new").unwrap();
     let before = entries();
-    let result = files::apply(&[
+    let result = apply_changes(&[
         files::Change {
             path: &first,
             original: Some(a.original()),
@@ -132,8 +141,8 @@ fn revisions_are_checked_before_a_batch_is_installed() {
         },
     ]);
     assert!(result.unwrap_err().rendered.contains("changed"));
-    assert_eq!(files::required(&first).unwrap(), "old");
-    assert_eq!(files::required(&second).unwrap(), "new");
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "old");
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "new");
     assert_eq!(entries(), before);
 }
 
@@ -164,7 +173,7 @@ fn batch_name_checks_scan_each_parent_three_times_regardless_of_file_count() {
         })
         .collect::<Vec<_>>();
     paths::SCANS.set(0);
-    files::apply(&changes).unwrap();
+    apply_changes(&changes).unwrap();
     assert_eq!(paths::SCANS.get(), 6);
     assert!(
         files
