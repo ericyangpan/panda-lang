@@ -14,6 +14,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     let entry = module.require_entry()?;
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
+    writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
     if module.unicode {
         let table = crate::unicode::tables();
         writeln!(
@@ -420,6 +421,10 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
             Op::Add => "checked_add",
             Op::Sub => "checked_sub",
             Op::Mul => "checked_mul",
+            Op::Div | Op::Floor => {
+                return format!("numbers::quotient({left}, {right}, {})", op == Op::Floor);
+            }
+            Op::Mod => return format!("numbers::remainder({left}, {right})"),
             Op::Less => return format!("(({left})<({right}))"),
             Op::Greater => return format!("(({left})>({right}))"),
             Op::LessEqual => return format!("(({left})<=({right}))"),

@@ -1018,6 +1018,9 @@ impl<'s> Parser<'s> {
                 Symbol("+") => (Op::Add, 3),
                 Symbol("-") => (Op::Sub, 3),
                 Symbol("*") => (Op::Mul, 4),
+                Symbol("/") => (Op::Div, 4),
+                Symbol("//") => (Op::Floor, 4),
+                Symbol("%") => (Op::Mod, 4),
                 _ => break,
             };
             if precedence < minimum {

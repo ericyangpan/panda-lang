@@ -821,3 +821,29 @@ fn scanned_views_cannot_claim_constant_time_length() {
         "unknown method",
     );
 }
+
+#[test]
+fn integer_operators_have_distinct_contracts_and_constant_diagnostics() {
+    let code = |op: &str, errors: &str| {
+        format!("fn op(_ x: Int, _ y: Int) -> Int\n  fails {errors}\n  try (x {op} y)")
+    };
+    for (op, errors, missing) in [
+        ("/", "Overflow, DivisionByZero", "InexactDivision"),
+        ("//", "DivisionByZero", "Overflow"),
+        ("%", "Overflow", "DivisionByZero"),
+    ] {
+        rejected(&code(op, errors), missing);
+        check(&code(op, &format!("{errors}, {missing}"))).unwrap();
+    }
+    for (value, issue) in [
+        ("5 / 2", "inexact division"),
+        ("1 / 0", "division by zero"),
+        ("1 // 0", "division by zero"),
+        ("1 % 0", "division by zero"),
+        ("-9223372036854775808 / -1", "overflow"),
+        ("-9223372036854775808 // -1", "overflow"),
+    ] {
+        rejected(&format!("const bad = {value}"), issue);
+    }
+    check("const ok = -9223372036854775808 % -1").unwrap();
+}

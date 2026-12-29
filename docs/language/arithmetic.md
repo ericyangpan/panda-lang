@@ -7,10 +7,10 @@
 Ordinary `+`, `-`, `*` and negation of an expression each have a failure boundary. Evaluate operands left to right and check each mathematical result in order. Propagate with `try` inside a function declaring `fails Overflow` or handle the result with `match`. Neither operation adds an external effect.
 
 ```panda
-fn offset(x: Int, y: Int, z: Int) -> Int
+fn offset(_ x: Int, _ y: Int, _ z: Int) -> Int
   fails Overflow
 
-  product = try (x * y)
+  let product = try (x * y)
   try (product + z)
 ```
 
@@ -47,7 +47,9 @@ For nonzero `b`, `a // b` rounds the mathematical quotient toward negative infin
 | `-5, -2` | 2 | −1 |
 | `-6, 2` | −3 | 0 |
 
-These operators are outside the 0.4 implementation. See the [testing proposal](../tooling/testing.md) for boundary cases and a property that distinguishes floor division from truncation.
+Both operands must be `Int`. Integer `//` can fail with `DivisionByZero` or `Overflow`. Integer `%` can fail only with `DivisionByZero`. `/` adds `InexactDivision` to the quotient failures. All three have the same precedence as multiplication. A failing constant expression is a compile error.
+
+The [cross-target suite](../../tests/cli.rs) checks signed operands and the two ends of the integer range against a wider mathematical reference. See the [testing guide](../tooling/testing.md) for a property distinguishing floor division from truncation.
 
 ## Exact division · Accepted design
 

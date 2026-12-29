@@ -1597,3 +1597,61 @@ fn main()
     }
     all_targets(&source, &expected);
 }
+
+#[test]
+fn division_matches_mathematical_integers_without_backend_traps() {
+    use std::fmt::Write;
+    let mut source = String::from(
+        r#"const quotient = -5 // 2
+const remainder = 5 % -2
+const exact = -6 / 2
+fn show(_ x: Int, _ y: Int)
+  uses Console
+
+  match x / y
+    Ok(q) -> do print(q)
+    Err(InexactDivision) -> do print("fraction")
+    Err(DivisionByZero) -> do print("zero")
+    Err(Overflow) -> do print("overflow")
+  match x // y
+    Ok(q) -> do print(q)
+    Err(DivisionByZero) -> do print("zero")
+    Err(Overflow) -> do print("overflow")
+  match x % y
+    Ok(r) -> do print(r)
+    Err(DivisionByZero) -> do print("zero")
+
+fn main()
+  uses Console
+
+  do print(quotient)
+  do print(remainder)
+  do print(exact)
+"#,
+    );
+    let mut output = String::from("-3\n-1\n-3\n");
+    let edges = [i64::MIN, -7, -6, -2, -1, 0, 1, 2, 6, 7, i64::MAX];
+    for x in edges {
+        for y in edges {
+            writeln!(source, "  do show({x}, {y})").unwrap();
+            if y == 0 {
+                output.push_str("zero\nzero\nzero\n");
+                continue;
+            }
+            let (x, y) = (x as i128, y as i128);
+            let q = (x * y.signum()).div_euclid(y.abs());
+            let r = x - q * y;
+            if q > i64::MAX as i128 {
+                output.push_str("overflow\noverflow\n0\n");
+                continue;
+            }
+            if r == 0 {
+                writeln!(output, "{q}").unwrap();
+            } else {
+                output.push_str("fraction\n");
+            }
+            writeln!(output, "{q}\n{r}").unwrap();
+        }
+    }
+    all_targets(&source, &output);
+}

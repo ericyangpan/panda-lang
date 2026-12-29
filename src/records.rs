@@ -17,9 +17,12 @@ pub(crate) const BOUNDS_SET: usize = 1;
 pub(crate) const INPUT_TAG: i32 = 3;
 pub(crate) const INPUT_SET: usize = 2;
 const BUILTIN_ERRORS: &[(&str, i32)] = &[
-    ("Overflow", 1),
+    ("Overflow", crate::numbers::OVERFLOW),
     ("Bounds", BOUNDS_TAG),
     ("InputError", INPUT_TAG),
+    ("DivisionByZero", crate::numbers::DIVISION_BY_ZERO),
+    ("InexactDivision", crate::numbers::INEXACT_DIVISION),
+    ("PrecisionLoss", crate::numbers::PRECISION_LOSS),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {
@@ -418,6 +421,20 @@ impl<'a> Types<'a> {
             set.push(*id);
         }
         Ok(Some(self.intern_errors(set)))
+    }
+
+    /// Builtin tags start at one and follow the builtin enum order.
+    pub fn numeric_result(&mut self, success: Type, tags: &[i32]) -> Type {
+        let set = self.intern_errors(
+            tags.iter()
+                .map(|&tag| {
+                    let id = tag as usize - 1;
+                    debug_assert_eq!(BUILTIN_ERRORS[id].1, tag);
+                    id
+                })
+                .collect(),
+        );
+        self.outcome(success, set)
     }
 
     pub fn intern_errors(&mut self, mut set: Vec<usize>) -> usize {

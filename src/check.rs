@@ -1754,6 +1754,15 @@ impl<'a, 'm> Checker<'a, 'm> {
                 (Int, Value(Bool))
             }
             Op::Add | Op::Sub | Op::Mul => (Int, Value(Outcome(0))),
+            Op::Div | Op::Floor | Op::Mod => {
+                use crate::numbers::{DIVISION_BY_ZERO, INEXACT_DIVISION, OVERFLOW};
+                let errors: &[i32] = match op {
+                    Op::Div => &[OVERFLOW, DIVISION_BY_ZERO, INEXACT_DIVISION],
+                    Op::Floor => &[OVERFLOW, DIVISION_BY_ZERO],
+                    _ => &[DIVISION_BY_ZERO],
+                };
+                (Int, Value(self.types.numeric_result(Int, errors)))
+            }
         };
         if left.ty != Value(operand) {
             return Err(span.issue(

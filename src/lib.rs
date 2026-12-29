@@ -14,6 +14,7 @@ mod input;
 pub mod ir;
 mod lexer;
 pub mod native;
+mod numbers;
 mod ownership;
 mod parser;
 pub mod project;

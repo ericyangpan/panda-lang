@@ -76,6 +76,24 @@ pub(crate) fn evaluate(
                 (Op::Add, Int(a), Int(b)) => checked(a.checked_add(b))?,
                 (Op::Sub, Int(a), Int(b)) => checked(a.checked_sub(b))?,
                 (Op::Mul, Int(a), Int(b)) => checked(a.checked_mul(b))?,
+                (Op::Div | Op::Floor | Op::Mod, Int(a), Int(b)) => {
+                    use crate::numbers::*;
+                    let result = if *op == Op::Mod {
+                        remainder(a, b)
+                    } else {
+                        quotient(a, b, *op == Op::Floor)
+                    };
+                    Int(result.map_err(|tag| {
+                        span.issue(
+                            Code::CONSTANT,
+                            match tag {
+                                DIVISION_BY_ZERO => "division by zero in constant expression",
+                                INEXACT_DIVISION => "inexact division in constant expression",
+                                _ => "integer overflow in constant expression",
+                            },
+                        )
+                    })?)
+                }
                 (Op::Less, Int(a), Int(b)) => Bool(a < b),
                 (Op::LessEqual, Int(a), Int(b)) => Bool(a <= b),
                 (Op::Greater, Int(a), Int(b)) => Bool(a > b),

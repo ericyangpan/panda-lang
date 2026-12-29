@@ -22,7 +22,7 @@ use wasm_encoder::{
 
 // Only import the host operations used by the program. Private arithmetic
 // helpers immediately follow the imports, before user-defined functions.
-const ARITHMETIC: [Op; 3] = [Op::Add, Op::Sub, Op::Mul];
+const ARITHMETIC: [Op; 6] = [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Floor, Op::Mod];
 
 type Import = (&'static str, &'static [ValType], &'static [ValType]);
 
@@ -244,6 +244,9 @@ fn module(
 /// Compute the wrapped bits once. The tag prevents any overflowed bits from
 /// being observed as a successful Panda value.
 fn arithmetic(op: Op) -> Function {
+    if matches!(op, Op::Div | Op::Floor | Op::Mod) {
+        return division(op);
+    }
     let mut f = Function::new([(1, I64)]);
     let mut w = f.instructions();
     w.local_get(0).local_get(1);
@@ -285,6 +288,53 @@ fn arithmetic(op: Op) -> Function {
         _ => unreachable!(),
     }
     w.end();
+    f
+}
+
+fn division(op: Op) -> Function {
+    use crate::numbers::{DIVISION_BY_ZERO, INEXACT_DIVISION, OVERFLOW};
+    let mut f = Function::new([(1, I64)]);
+    let mut w = f.instructions();
+    w.local_get(1).i64_eqz().if_(BlockType::Empty);
+    w.i64_const(0).i32_const(DIVISION_BY_ZERO).return_().end();
+    // rem_s is defined for MIN % -1. Only div_s can overflow here.
+    if op != Op::Mod {
+        w.local_get(0).i64_const(i64::MIN).i64_eq();
+        w.local_get(1)
+            .i64_const(-1)
+            .i64_eq()
+            .i32_and()
+            .if_(BlockType::Empty);
+        w.i64_const(0).i32_const(OVERFLOW).return_().end();
+    }
+    w.local_get(0).local_get(1).i64_rem_s().local_set(2);
+    if op == Op::Div {
+        w.local_get(2).i64_const(0).i64_ne().if_(BlockType::Empty);
+        w.i64_const(0).i32_const(INEXACT_DIVISION).return_().end();
+        w.local_get(0).local_get(1).i64_div_s();
+    } else {
+        // A non-integral negative quotient truncates one above the floor.
+        w.local_get(2).i64_const(0).i64_ne();
+        w.local_get(0)
+            .local_get(1)
+            .i64_xor()
+            .i64_const(0)
+            .i64_lt_s()
+            .i32_and();
+        w.if_(BlockType::Result(I64));
+        if op == Op::Mod {
+            w.local_get(2).local_get(1).i64_add().else_().local_get(2);
+        } else {
+            w.local_get(0)
+                .local_get(1)
+                .i64_div_s()
+                .i64_const(1)
+                .i64_sub();
+            w.else_().local_get(0).local_get(1).i64_div_s();
+        }
+        w.end();
+    }
+    w.i32_const(0).end();
     f
 }
 
@@ -613,7 +663,7 @@ impl Body<'_> {
                 self.expr(left);
                 self.expr(right);
                 match op {
-                    Op::Add | Op::Sub | Op::Mul => {
+                    Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Floor | Op::Mod => {
                         let index = ARITHMETIC.iter().position(|item| item == op).unwrap();
                         self.w.call(self.storage.imports + index as u32)
                     }
