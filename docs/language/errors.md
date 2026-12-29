@@ -45,16 +45,18 @@ let config = match do load_config(path)
 
 ## Results as values · Implemented subset
 
-`Result[T, E]` holds a completed success or failure. The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.pnd) demonstrates recovery from two failure types. The following generic declarations are draft notation. `Option[T]` represents absence.
+**Absence is a value. Failure is a contract. Results are data.** A successful lookup may yield `None`. A failed lookup exits through its declared `fails` contract. A `Result[T, E]` retains a completed success or failure. The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.pnd) demonstrates recovery from two failure types.
+
+The target declarations illustrate the [single-payload label rule](control-flow.md#enum-patterns). The 0.4 compiler does not yet support user-defined variants with payloads.
 
 ```panda
 type Option[T]
-  Some(value: T)
+  Some(_ value: T)
   None
 
 type Result[T, E]
-  Ok(value: T)
-  Err(error: E)
+  Ok(_ value: T)
+  Err(_ error: E)
 ```
 
 For `parse_int` returning `Int` and declaring `fails ParseError`, `let r = parse_int(text)` would retain `Result[Int, ParseError]`. A later match could inspect it. `let n = try parse_int(text)` instead binds an `Int` or exits.
@@ -67,7 +69,7 @@ fn load_previous_result(id: JobId) -> Result[Report, JobError]
   try do database.read_result(id)
 ```
 
-Here `try` handles the current read. A stored job result remains a separate value. Two layers of failure must remain distinguishable.
+Here `try` handles the current read. A stored job result remains a separate value. Two layers of failure must remain distinguishable. A normal return carrying `Err(job_error)` commits ordinary mutable arguments. An escaping `DatabaseError` prevents that commit. Applying `try` later to a stored result cannot undo an earlier completed call.
 
 ## Composition and diagnostics
 

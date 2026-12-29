@@ -23,7 +23,22 @@ let label = match status
   Failed  -> "Failed"
 ```
 
-Adding `Cancelled` would expose a missing branch. A catch-all is appropriate when all remaining cases really share one behavior.
+Adding `Cancelled` exposes a missing branch.
+
+## Enum patterns
+
+**Accepted target.** A variant with one payload can suppress its external label with `_` before the internal name, as in `Some(_ value: T)`. Construct it with `Some(user)` and match it with `Some(value)`. Multiple payloads require explicit labels in declaration order. See [Option and Result](errors.md#results-as-values--implemented-subset).
+
+For a closed enum, name every outer variant. Reject a top-level `_` fallback even when all remaining variants would share a branch. A payload wildcard such as `Err(_)` ignores the payload of a named variant. The [0.4 subset](../compiler/contracts.md#handling-results) still permits a final wildcard for ordinary enums.
+
+```panda
+let label = match outcome
+  Ok(Some(user)) -> user.name
+  Ok(None) -> "Missing"
+  Err(_) -> "Unavailable"
+```
+
+For `Result[Option[User], DatabaseError]`, omitting the second arm leaves `Ok(None)` uncovered. A diagnostic should identify the missing pattern without choosing its business behavior.
 
 ## Loop results · Accepted design
 

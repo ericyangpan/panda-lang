@@ -30,7 +30,7 @@
 
 Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Pure code must specify rounding in the operation or a fixed contract. Mutable global settings cannot influence it. Storage capacity, failure behavior and parity between constant evaluation and runtime remain open. Units and settlement policies belong to domain types.
 
-## Text and absence · Open
+## Text and absence
 
 The initial UTF-8 subset leaves text indexing open. Identifier normalization in the [style guide](style.md) does not decide string equality.
 
@@ -48,6 +48,6 @@ fn lookup(id: UserId) -> Option[User]
   uses Database.Read
 ```
 
-The caller should distinguish a user, a successful miss and a failed query. `Option[T]` is a candidate. The treatment of `null`, shorthand syntax and foreign null pointers remains open. `?` already marks predicates.
+The successful value is `Some(user)` or `None`. Database failure is separate. See [results as values](errors.md#results-as-values--implemented-subset) and [enum patterns](control-flow.md#enum-patterns). The mapping of foreign null pointers remains open. `?` already marks predicates.
 
 [Interval refinements](refinements.md) could discharge arithmetic failures and affect [failure atomicity](memory.md). Conditions require `Bool`. Branch typing must distinguish `Unit`, paths that never return and failure unions.
