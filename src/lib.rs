@@ -9,6 +9,7 @@ mod effects;
 mod format;
 mod host;
 mod identifier;
+mod input;
 pub mod ir;
 mod lexer;
 pub mod native;
@@ -19,7 +20,8 @@ mod records;
 mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};
-pub use host::{MemoryTrace, execute, execute_profiled};
+pub use host::{MemoryTrace, execute, execute_profiled, execute_with_input};
+pub use input::INPUT_LIMIT;
 pub use parser::parse;
 
 fn nfc(text: &str) -> std::borrow::Cow<'_, str> {

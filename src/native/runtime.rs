@@ -10,7 +10,7 @@ use std::rc::Rc;
 #[derive(Clone)]
 enum Text {
     Literal(&'static str),
-    Owned(Rc<str>),
+    Owned(Rc<String>),
 }
 
 impl Text {

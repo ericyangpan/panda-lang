@@ -24,6 +24,19 @@ use wasm_encoder::{
 // helpers immediately follow the imports, before user-defined functions.
 const ARITHMETIC: [Op; 3] = [Op::Add, Op::Sub, Op::Mul];
 
+type Import = (&'static str, &'static [ValType], &'static [ValType]);
+
+fn abi(host: Host) -> &'static [Import] {
+    match host {
+        Host::PrintInt => &[("print", &[I64], &[])],
+        Host::PrintText => &[("print_text", &[I32, I32], &[])],
+        Host::ReadStdin => &[
+            ("stdin_size", &[], &[I32]),
+            ("stdin_copy", &[I32, I32], &[]),
+        ],
+    }
+}
+
 // Record constructors concatenate the fields on the operand stack. Locals,
 // call parameters and multiple results use the same declaration order.
 fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
@@ -107,16 +120,14 @@ fn module(
     for id in 0..program.outcomes.len() {
         types.ty().function([], fields(Type::Outcome(id)));
     }
-    for host in &program.hosts {
+    for &(name, params, results) in program.hosts.iter().copied().flat_map(abi) {
         let index = types.len();
-        let (name, params): (&str, &[ValType]) = match host {
-            Host::PrintInt => ("print", &[I64]),
-            Host::PrintText => ("print_text", &[I32, I32]),
-        };
-        types.ty().function(params.iter().copied(), []);
+        types
+            .ty()
+            .function(params.iter().copied(), results.iter().copied());
         imports.import("panda", name, EntityType::Function(index));
     }
-    if program.hosts.contains(&Host::PrintText) {
+    if program.hosts.contains(&Host::PrintText) || program.hosts.contains(&Host::ReadStdin) {
         exports.export("memory", ExportKind::Memory, 0);
     }
     let first_user = imports.len() + ARITHMETIC.len() as u32;

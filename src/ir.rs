@@ -67,6 +67,7 @@ impl Expr {
 pub enum Host {
     PrintInt,
     PrintText,
+    ReadStdin,
 }
 
 #[derive(Debug, Clone, Copy)]

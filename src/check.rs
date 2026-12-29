@@ -197,6 +197,19 @@ fn lower_inner(
         },
     );
     signatures.insert(
+        "read_stdin".into(),
+        Signature {
+            target: Target::Host(Host::ReadStdin),
+            params: vec![],
+            result: types.outcome(Text, crate::records::INPUT_SET),
+            success: Text,
+            failures: Some(crate::records::INPUT_SET),
+            effects: effects::console(),
+            span: None,
+            param_spans: vec![],
+        },
+    );
+    signatures.insert(
         "String.contains?".into(),
         Signature {
             target: Target::TextCompare { exact: false },
@@ -212,8 +225,8 @@ fn lower_inner(
     collections(&mut types, &mut signatures);
     for (index, record) in types.records.iter().enumerate() {
         let span = module.records[index].name.span;
-        if record.name == "print" {
-            return Err(span.issue(Code::DUPLICATE, "print is reserved"));
+        if signatures.contains_key(&record.name) {
+            return Err(span.issue(Code::DUPLICATE, format!("{} is reserved", record.name)));
         }
         signatures.insert(
             record.name.clone(),
@@ -274,10 +287,10 @@ fn lower_inner(
             );
             return Err(match previous.span {
                 Some(first) => error.note(first, "first declared here"),
-                None => f
-                    .name
-                    .span
-                    .issue(Code::DUPLICATE, "'print' is a built-in function"),
+                None => f.name.span.issue(
+                    Code::DUPLICATE,
+                    format!("'{}' is a built-in function", f.name.text),
+                ),
             });
         }
     }

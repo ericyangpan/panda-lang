@@ -4,7 +4,7 @@ use super::{Problem, Project, Result};
 use crate::{Code, Span, ast, ir, wasm};
 use serde::Serialize;
 use std::path::Path;
-use wasmi::{Engine, Error, Linker, Module, Store};
+use wasmi::{Engine, Error, Module, Store};
 
 #[derive(Serialize)]
 pub struct Test {
@@ -66,28 +66,10 @@ fn run_tests(root: &Path, bytes: &[u8], tests: &[(usize, &str)]) -> Result<Vec<T
     };
     let engine = Engine::default();
     let module = Module::new(&engine, bytes).map_err(fail)?;
-    let mut linker = Linker::<()>::new(&engine);
-    linker
-        .func_wrap(
-            "panda",
-            "print",
-            |_: i64| -> std::result::Result<(), Error> {
-                Err(Error::new("unexpected Console effect in a pure test"))
-            },
-        )
-        .map_err(|e| fail(e.into()))?;
-    linker
-        .func_wrap(
-            "panda",
-            "print_text",
-            |_: i32, _: i32| -> std::result::Result<(), Error> {
-                Err(Error::new("unexpected Console effect in a pure test"))
-            },
-        )
-        .map_err(|e| fail(e.into()))?;
+    let linker = crate::host::linker::<std::io::Empty, std::io::Sink>(&engine).map_err(fail)?;
     let mut results = vec![];
     for &(_, name) in tests {
-        let mut store = Store::new(&engine, ());
+        let mut store = Store::new(&engine, None);
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(fail)?

@@ -10,6 +10,17 @@ use std::collections::HashMap;
 
 pub(crate) const BOUNDS_TAG: i32 = 2;
 pub(crate) const BOUNDS_SET: usize = 1;
+pub(crate) const INPUT_TAG: i32 = 3;
+pub(crate) const INPUT_SET: usize = 2;
+const BUILTIN_ERRORS: &[(&str, i32)] = &[
+    ("Overflow", 1),
+    ("Bounds", BOUNDS_TAG),
+    ("InputError", INPUT_TAG),
+];
+
+pub(crate) fn builtin_error(name: &str) -> bool {
+    BUILTIN_ERRORS.iter().any(|(error, _)| *error == name)
+}
 
 pub(crate) struct Types {
     ids: HashMap<String, Type>,
@@ -25,7 +36,7 @@ impl Types {
         let mut ids = HashMap::new();
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
-            if matches!(name.text.as_str(), "Overflow" | "Bounds")
+            if builtin_error(&name.text)
                 || ids.insert(name.text.clone(), Type::Record(index)).is_some()
             {
                 return Err(name
@@ -36,7 +47,7 @@ impl Types {
         // Tag 0 means success. The arithmetic helpers return tag 1 on overflow.
         let mut enums = vec![];
         let mut variants = HashMap::new();
-        for (name, tag) in [("Overflow", 1), ("Bounds", BOUNDS_TAG)] {
+        for &(name, tag) in BUILTIN_ERRORS {
             let id = enums.len();
             ids.insert(name.into(), Type::Enum(id));
             enums.push(Enum {
@@ -72,7 +83,7 @@ impl Types {
             enums,
             outcomes: vec![],
             variants,
-            error_sets: vec![vec![0], vec![1]],
+            error_sets: (0..BUILTIN_ERRORS.len()).map(|id| vec![id]).collect(),
         };
         for decl in &module.records {
             let mut names = HashMap::new();

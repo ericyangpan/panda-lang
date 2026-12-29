@@ -1,18 +1,27 @@
 //! Minimal console host for Panda modules.
 
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, io::Write};
+use std::{
+    collections::BTreeMap,
+    io::{self, Read, Write},
+};
 use wasmi::{Caller, Engine, Error, Linker, Module, Store};
 
 /// Validate and run a trusted Panda module. Resource use is unbounded,
 /// including the number of output lines.
 pub fn execute<W: Write>(bytes: &[u8], output: W) -> Result<(), Error> {
-    run(bytes, output, false, &mut []).map(|_| ())
+    execute_with_input(bytes, io::empty(), output)
+}
+
+/// Run with a caller-supplied byte stream. The host reads lazily, only
+/// when the program invokes read_stdin.
+pub fn execute_with_input(bytes: &[u8], input: impl Read, output: impl Write) -> Result<(), Error> {
+    run(bytes, input, output, false, &mut []).map(|_| ())
 }
 
 /// Run an instrumented module, returning the collection counters after exit.
 pub fn execute_profiled<W: Write>(bytes: &[u8], output: W) -> Result<BTreeMap<String, u64>, Error> {
-    run(bytes, output, true, &mut [])
+    run(bytes, io::empty(), output, true, &mut [])
 }
 
 /// Validated Wasm and its source map. A trace is consumed by one run.
@@ -41,46 +50,115 @@ impl MemoryTrace {
         })
     }
 
-    pub fn execute<W: Write>(mut self, output: W) -> Result<Value, Error> {
-        let totals = run(&self.bytes, output, true, &mut self.sites)?;
+    pub fn execute<W: Write>(self, output: W) -> Result<Value, Error> {
+        self.execute_with_input(io::empty(), output)
+    }
+
+    pub fn execute_with_input(
+        mut self,
+        input: impl Read,
+        output: impl Write,
+    ) -> Result<Value, Error> {
+        let totals = run(&self.bytes, input, output, true, &mut self.sites)?;
         Ok(json!({"version":1,"lastUse":self.last_use,"memory":totals,"sites":self.sites}))
     }
 }
 
-fn run<W: Write>(
-    bytes: &[u8],
+pub(crate) struct Console<R, W> {
+    input: R,
     output: W,
-    profile: bool,
-    sites: &mut [Value],
-) -> Result<BTreeMap<String, u64>, Error> {
-    let engine = Engine::default();
-    let module = Module::new(&engine, bytes)?;
-    let mut store = Store::new(&engine, output);
-    let mut linker = Linker::new(&engine);
-    linker.func_wrap("panda", "print", |mut caller: Caller<'_, W>, value: i64| {
-        writeln!(caller.data_mut(), "{value}")
-            .map_err(|e| Error::new(format!("console output: {e}")))
-    })?;
+    pending: Option<String>,
+}
+
+fn console<R, W>(state: &mut Option<Console<R, W>>) -> Result<&mut Console<R, W>, Error> {
+    state
+        .as_mut()
+        .ok_or_else(|| Error::new("unexpected Console effect in a pure test"))
+}
+
+fn memory<T>(caller: &Caller<'_, T>) -> Result<wasmi::Memory, Error> {
+    caller
+        .get_export("memory")
+        .and_then(|e| e.into_memory())
+        .ok_or_else(|| Error::new("missing Panda memory"))
+}
+
+pub(crate) fn linker<R: Read, W: Write>(
+    engine: &Engine,
+) -> Result<Linker<Option<Console<R, W>>>, Error> {
+    let mut linker = Linker::new(engine);
+    linker.func_wrap(
+        "panda",
+        "print",
+        |mut caller: Caller<'_, Option<Console<R, W>>>, value: i64| {
+            writeln!(console(caller.data_mut())?.output, "{value}")
+                .map_err(|e| Error::new(format!("console output: {e}")))
+        },
+    )?;
     linker.func_wrap(
         "panda",
         "print_text",
-        |mut caller: Caller<'_, W>, offset: i32, length: i32| {
-            let memory = caller
-                .get_export("memory")
-                .and_then(|e| e.into_memory())
-                .ok_or_else(|| Error::new("missing Panda memory"))?;
-            let (data, output) = memory.data_and_store_mut(&mut caller);
+        |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
+            let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
             let text = data
                 .get(offset as u32 as usize..)
                 .and_then(|s| s.get(..length as u32 as usize))
                 .ok_or_else(|| Error::new("text outside Panda memory"))?;
             std::str::from_utf8(text).map_err(|_| Error::new("invalid UTF-8 from Panda"))?;
+            let output = &mut console(state)?.output;
             output
                 .write_all(text)
                 .and_then(|()| output.write_all(b"\n"))
                 .map_err(|e| Error::new(format!("console output: {e}")))
         },
     )?;
+    linker.func_wrap(
+        "panda",
+        "stdin_size",
+        |mut caller: Caller<'_, Option<Console<R, W>>>| {
+            let state = console(caller.data_mut())?;
+            state.pending = crate::input::read_text(&mut state.input);
+            Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
+        },
+    )?;
+    linker.func_wrap(
+        "panda",
+        "stdin_copy",
+        |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
+            let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
+            let text = console(state)?
+                .pending
+                .take()
+                .filter(|text| text.len() == length as u32 as usize)
+                .ok_or_else(|| Error::new("no matching stdin read"))?;
+            data.get_mut(offset as u32 as usize..)
+                .and_then(|s| s.get_mut(..text.len()))
+                .ok_or_else(|| Error::new("stdin destination outside Panda memory"))?
+                .copy_from_slice(text.as_bytes());
+            Ok::<_, Error>(())
+        },
+    )?;
+    Ok(linker)
+}
+
+fn run<R: Read, W: Write>(
+    bytes: &[u8],
+    input: R,
+    output: W,
+    profile: bool,
+    sites: &mut [Value],
+) -> Result<BTreeMap<String, u64>, Error> {
+    let engine = Engine::default();
+    let module = Module::new(&engine, bytes)?;
+    let mut store = Store::new(
+        &engine,
+        Some(Console {
+            input,
+            output,
+            pending: None,
+        }),
+    );
+    let linker = linker(&engine)?;
     let instance = linker
         .instantiate(&mut store, &module)?
         .ensure_no_start(&mut store)?;

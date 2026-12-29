@@ -298,6 +298,7 @@ impl Project {
                             if let ir::Kind::Call{target,..}=e.kind {
                                 let callee=match target {
                                     ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintText)=>Some(("print",&console)),
+                                    ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
                                     ir::Target::Function(i)=>match &symbols[&ids[i]].contract {
                                         Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((ids[i].as_str(),effects)),
                                         _=>None,

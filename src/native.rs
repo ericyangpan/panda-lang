@@ -12,6 +12,7 @@ use std::fmt::Write;
 /// Translate a checked single-file program for compilation by rustc.
 pub fn emit(module: &ir::Module) -> String {
     let mut out = include_str!("native/runtime.rs").to_owned();
+    out.push_str(include_str!("input.rs"));
     writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
     for (id, r) in module.records.iter().enumerate() {
         write!(out, "#[derive(Clone)] struct R{id}(").unwrap();
@@ -153,6 +154,12 @@ impl<'a> Body<'a> {
             .join(",");
         let index = match target {
             Target::Host(Host::PrintInt) => return format!("print({args})"),
+            Target::Host(Host::ReadStdin) => {
+                return format!(
+                    "read_text(std::io::stdin().lock()).map(|s|Text::Owned(Rc::new(s))).ok_or({}i32)",
+                    crate::records::INPUT_TAG
+                );
+            }
             Target::Host(Host::PrintText) => {
                 return format!("println!(\"{{}}\",({args}).as_str())");
             }

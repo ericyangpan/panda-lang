@@ -34,13 +34,14 @@ impl Body<'_> {
         let id = self
             .program
             .hosts
-            .iter()
-            .position(|op| *op == host)
-            .unwrap() as u32;
+            .range(..host)
+            .map(|&op| super::abi(op).len() as u32)
+            .sum();
         match host {
             Host::PrintInt => {
                 self.w.call(id);
             }
+            Host::ReadStdin => self.read_stdin(id),
             Host::PrintText => {
                 let text = self.temp(I32);
                 self.w.local_tee(text).i32_const(HEADER).i32_add();
@@ -48,6 +49,42 @@ impl Body<'_> {
                 self.release_local(text);
             }
         }
+    }
+
+    // Query the byte count before allocating. The host retains the validated
+    // bytes until the copy and cannot grow the module's heap itself.
+    fn read_stdin(&mut self, id: u32) {
+        let size = self.temp(I32);
+        let handle = self.temp(I32);
+        self.w
+            .call(id)
+            .local_tee(size)
+            .i32_const(crate::INPUT_LIMIT as i32)
+            .i32_gt_u()
+            .if_(Empty);
+        // A negative status (read or encoding error) also exceeds the
+        // unsigned cap. Clear the handle if its scratch register was reused.
+        self.w.i32_const(0).local_set(handle);
+        self.w
+            .i32_const(crate::records::INPUT_TAG)
+            .local_set(self.status);
+        self.w.else_();
+        self.w
+            .local_get(size)
+            .i32_const(7)
+            .i32_add()
+            .i32_const(3)
+            .i32_shr_u();
+        self.heap(HeapOp::Alloc);
+        self.w.local_tee(handle).local_get(size).i32_store(BYTES);
+        self.w
+            .local_get(handle)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_get(size)
+            .call(id + 1);
+        self.w.i32_const(0).local_set(self.status).end();
+        self.w.local_get(handle).local_get(self.status);
     }
 }
 

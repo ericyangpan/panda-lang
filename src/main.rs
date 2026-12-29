@@ -183,11 +183,16 @@ fn perform(request: Request) -> Result<bool> {
             if profile {
                 let report = program
                     .trace(last_use)?
-                    .execute(io::stdout().lock())
+                    .execute_with_input(io::stdin().lock(), io::stdout().lock())
                     .map_err(fail)?;
                 writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
             } else {
-                panda_lang::execute(&program.compile()?, io::stdout().lock()).map_err(fail)?;
+                panda_lang::execute_with_input(
+                    &program.compile()?,
+                    io::stdin().lock(),
+                    io::stdout().lock(),
+                )
+                .map_err(fail)?;
             }
         }
         Action::Lint | Action::Verify => {

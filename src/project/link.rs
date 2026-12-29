@@ -31,8 +31,9 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     let mut declare = |name: &Name, variants: &[Name]| -> Result<()> {
         if matches!(
             name.text.as_str(),
-            "print" | "Overflow" | "Bounds" | "Clock" | "Network" | "pub" | "use"
-        ) {
+            "print" | "read_stdin" | "Clock" | "Network" | "pub" | "use"
+        ) || crate::records::builtin_error(&name.text)
+        {
             return Err(name.span.issue(
                 Code::DUPLICATE,
                 format!("'{}' is reserved in a project", name.text),
@@ -96,7 +97,7 @@ impl<'a> Scope<'a> {
         let mut variants = BTreeMap::new();
         for sym in symbols.values() {
             for variant in &sym.variants {
-                if matches!(variant.text.as_str(), "Overflow" | "Bounds") {
+                if crate::records::builtin_error(&variant.text) {
                     return Err(variant
                         .span
                         .issue(Code::DUPLICATE, "built-in error variant is reserved"));
