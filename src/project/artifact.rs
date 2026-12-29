@@ -104,36 +104,23 @@ impl Artifact<'_> {
         native: bool,
         policy: super::Lock,
     ) -> Result<Output> {
-        let output = self.output(requested, native)?;
-        match self {
-            Self::Package(project) => Ok(output.with_lock(project.plan_lock(policy)?)),
-            Self::Standalone(_) => Ok(output),
-        }
-    }
-
-    // Planning can run before compilation: it only observes the filesystem.
-    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
-        let source = match self {
-            Self::Package(_) => None,
-            Self::Standalone(source) => Some(super::resolve_source_path(source)?),
-        };
-        let path = match requested {
-            Some(path) => path,
+        let (path, missing_below) = match requested {
+            Some(path) => (path, None),
             None => {
                 let (root, path) = self.default_path(native)?;
                 super::output::check_filename(&path)?;
                 let parent = path.parent().unwrap();
                 let anchor = existing_prefix(root, parent)?;
-                if anchor != parent {
-                    return Output::missing(path, anchor);
-                }
-                path
+                let missing = (anchor != parent).then_some(anchor);
+                (path, missing)
             }
         };
-        match self {
-            Self::Package(project) => project.output(&path),
-            Self::Standalone(_) => Output::prepare(&path, source),
-        }
+        Output::prepare(self, path, missing_below, policy)
+    }
+
+    // Planning can run before compilation: it only observes the filesystem.
+    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
+        self.plan(requested, native, super::Lock::Read)
     }
 }
 

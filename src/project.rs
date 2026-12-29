@@ -71,6 +71,7 @@ struct Source {
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
+    inputs: Option<std::sync::Arc<manifest::Inputs>>,
     name: String,
     packages: BTreeMap<String, manifest::Package>,
     sources: Vec<Source>,
@@ -148,6 +149,7 @@ fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> 
     resolve_source_path(path)?;
     Ok(Project {
         root: path.to_owned(),
+        inputs: None,
         name: String::new(),
         packages: BTreeMap::new(),
         sources: vec![Source {

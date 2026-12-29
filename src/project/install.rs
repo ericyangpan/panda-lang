@@ -46,7 +46,7 @@ impl Drop for CreatedDirectories {
 
 // Unix batches must work even when the file count exceeds the descriptor limit.
 // On Windows keep the native handle for a stable volume and file index.
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) struct Snapshot {
     #[cfg(unix)]
     id: (u64, u64),

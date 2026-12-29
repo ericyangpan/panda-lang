@@ -263,3 +263,119 @@ fn a_different_resolution_or_spelling_never_satisfies_a_pending_refresh() {
         }
     }
 }
+
+#[test]
+fn a_project_opened_before_a_directory_swap_cannot_write_to_its_replacement() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let project = Project::open(&app, Lock::Read).unwrap();
+    fs::rename(&app, temp.0.join("previous")).unwrap();
+    temp.package("demo", false);
+    fs::write(app.join("Panda.lock"), "unrelated lock").unwrap();
+    let before = snapshot(&temp.0);
+    project.update_lock().unwrap_err();
+    assert!(project.output(&temp.0.join("docs")).is_err());
+    assert!(
+        Artifact::Package(&project)
+            .plan(None, false, Lock::Update)
+            .is_err()
+    );
+    assert_eq!(snapshot(&temp.0), before);
+}
+
+#[test]
+fn publication_rechecks_manifests_sources_and_module_membership() {
+    for change in [
+        "manifest",
+        "dependency",
+        "root source",
+        "dependency source",
+        "added",
+        "removed",
+    ] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let dep = temp.package("other", true);
+        edit_dependency(&app, "other", Some(("../other", "*"))).unwrap();
+        let lock = app.join("Panda.lock");
+        fs::write(&lock, "stale").unwrap();
+        let project = Project::open(&app, Lock::Read).unwrap();
+        let build = Artifact::Package(&project)
+            .plan(None, false, Lock::Update)
+            .unwrap();
+        let report = temp.0.join("report");
+        fs::write(&report, "existing").unwrap();
+        let docs = project.output(&report).unwrap();
+
+        build
+            .write_with(|stage| {
+                fs::write(stage, "new")?;
+                match change {
+                    "manifest" | "dependency" => {
+                        let root = if change == "manifest" { &app } else { &dep };
+                        let path = root.join("Panda.toml");
+                        let other = root.join("replacement");
+                        fs::copy(&path, &other)?;
+                        fs::rename(other, path)
+                    }
+                    "root source" => fs::write(app.join("src/main.pnd"), "do print(2)"),
+                    "dependency source" => fs::write(dep.join("src/math.pnd"), "# changed"),
+                    "added" => fs::write(dep.join("src/extra.pnd"), "# added"),
+                    "removed" => fs::remove_file(app.join("src/main.pnd")),
+                    _ => unreachable!(),
+                }
+            })
+            .unwrap_err();
+        docs.write(b"new").unwrap_err();
+        project.update_lock().unwrap_err();
+        assert_eq!(fs::read(&lock).unwrap(), b"stale", "{change}");
+        assert_eq!(fs::read(&report).unwrap(), b"existing", "{change}");
+        assert!(!app.join("target").exists(), "{change}");
+    }
+}
+
+#[test]
+fn unrelated_files_do_not_invalidate_a_build() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let project = Project::open(&app, Lock::Read).unwrap();
+    let build = Artifact::Package(&project)
+        .plan(None, false, Lock::Update)
+        .unwrap();
+    build
+        .write_with(|stage| {
+            fs::write(app.join("src/notes.txt"), "notes")?;
+            fs::write(stage, "generated")
+        })
+        .unwrap();
+    assert_eq!(
+        fs::read(app.join("target/wasm/demo.wasm")).unwrap(),
+        b"generated"
+    );
+}
+
+#[test]
+fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
+    for explicit in [false, true] {
+        let temp = Temp::new();
+        let source = temp.0.join("sample.pnd");
+        let external = temp.0.join("bundle");
+        fs::write(&source, "do print(7)").unwrap();
+        fs::write(&external, "original").unwrap();
+        let planned = if explicit {
+            panda_lang::project::Output::standalone(&source, &external).unwrap()
+        } else {
+            Artifact::Standalone(&source).output(None, false).unwrap()
+        };
+        planned
+            .write_with(|stage| {
+                fs::write(stage, "staged")?;
+                let replacement = temp.0.join("replacement");
+                fs::copy(&source, &replacement)?;
+                fs::rename(replacement, &source)
+            })
+            .unwrap_err();
+        assert_eq!(fs::read(&external).unwrap(), b"original");
+        assert!(!temp.0.join("target").exists());
+    }
+}

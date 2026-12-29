@@ -3,7 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Change, Revision},
-    install::CreatedDirectories,
+    install::{CreatedDirectories, Snapshot, identity},
     names::{self, artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
@@ -13,6 +13,7 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use toml_edit::{DocumentMut, InlineTable, Table, value};
 
@@ -194,7 +195,7 @@ impl Project {
         let manifest: Manifest = toml_edit::de::from_str(match proposed {
             Some(s) => s,
             None => {
-                text = files::required(&manifest_path)?;
+                text = read(&manifest_path)?;
                 &text
             }
         })
@@ -289,19 +290,24 @@ impl Project {
         Ok(height)
     }
 
-    pub(super) fn resolve(
-        root: &Path,
-        proposed: Option<&str>,
-        read: &mut dyn FnMut(&Path) -> Result<String>,
-    ) -> Result<Self> {
+    fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
         super::paths::check_directory(root)?;
+        let mut inputs = Inputs {
+            root: root.to_owned(),
+            directory: identity(root)?,
+            files: BTreeMap::new(),
+        };
         let mut project = Self {
             root: root.to_owned(),
+            inputs: None,
             name: String::new(),
             packages: BTreeMap::new(),
             sources: vec![],
         };
-        project.visit(root, proposed, None, &mut vec![], read)?;
+        project.visit(root, proposed, None, &mut vec![], &mut |path| {
+            inputs.read(path)
+        })?;
+        project.inputs = Some(Arc::new(inputs));
         project
             .sources
             .sort_by(|a, b| (&a.package, &a.module).cmp(&(&b.package, &b.module)));
@@ -337,17 +343,37 @@ impl Project {
     }
 
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
-        let project = Self::resolve(root, None, &mut files::required)?;
-        project.apply_lock(policy)?;
+        let project = Self::resolve(root, None)?;
+        if policy != Lock::Read {
+            let plan = project.publication(policy)?;
+            // Validation of a current lock is complete after reading it.
+            if plan.changes() {
+                plan.apply_then(|| Ok(()))?;
+            }
+        }
         Ok(project)
     }
 
-    pub(super) fn plan_lock(&self, policy: Lock) -> Result<Option<LockPlan>> {
+    fn project_inputs(&self) -> Result<&Arc<Inputs>> {
+        self.inputs
+            .as_ref()
+            .ok_or_else(|| Problem::input(&self.root, "expected a project"))
+    }
+
+    pub(super) fn publication(&self, policy: Lock) -> Result<Publication> {
+        let inputs = self.project_inputs()?;
+        inputs.check_directory()?;
+        Ok(Publication {
+            inputs: Arc::clone(inputs),
+            lock: self.plan_lock(policy)?,
+        })
+    }
+
+    fn plan_lock(&self, policy: Lock) -> Result<Option<LockPlan>> {
         if policy == Lock::Read {
             return Ok(None);
         }
         let path = self.root.join(names::LOCKFILE);
-        let directory = super::install::identity(&self.root)?;
         let original = Revision::read(&path)?;
         let text = self.lock_text()?;
         if policy == Lock::Locked
@@ -361,28 +387,83 @@ impl Project {
             ));
         }
         Ok(Some(LockPlan {
-            directory,
             path,
             original,
             text,
         }))
     }
 
-    fn apply_lock(&self, policy: Lock) -> Result<()> {
-        match self.plan_lock(policy)? {
-            Some(lock) => lock.apply_then(|| Ok(())),
-            None => Ok(()),
-        }
-    }
-
-    /// Refresh the lock for this resolved graph.
+    /// Refresh the lock only if this resolution still describes the project.
     pub fn update_lock(&self) -> Result<()> {
-        self.apply_lock(Lock::Update)
+        self.publication(Lock::Update)?.apply_then(|| Ok(()))
     }
 }
 
-pub(super) struct LockPlan {
+// Keep the files actually read, including every manifest and dependency.
+// Re-resolving also catches new modules and changed directory roles.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Inputs {
+    root: PathBuf,
     directory: same_file::Handle,
+    pub files: BTreeMap<PathBuf, Snapshot>,
+}
+
+impl Inputs {
+    fn read(&mut self, path: &Path) -> Result<String> {
+        let revision = Revision::required(path)?;
+        if let Some(first) = self.files.get(path) {
+            if first != &revision.snapshot {
+                return Err(Problem::input(path, "file changed during resolution"));
+            }
+        } else {
+            self.files.insert(path.to_owned(), revision.snapshot);
+        }
+        Ok(revision.text)
+    }
+
+    fn check_directory(&self) -> Result<()> {
+        super::paths::check_directory(&self.root)?;
+        if identity(&self.root)? != self.directory {
+            return Err(Problem::input(
+                &self.root,
+                "project directory changed during resolution",
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn verify(&self, proposed: Option<&str>) -> Result<()> {
+        let current = Project::resolve(&self.root, proposed)?;
+        if current.inputs.as_deref() != Some(self) {
+            return Err(Problem::input(
+                &self.root,
+                "project inputs changed since resolution",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Publication {
+    inputs: Arc<Inputs>,
+    lock: Option<LockPlan>,
+}
+
+impl Publication {
+    pub fn changes(&self) -> bool {
+        self.lock.as_ref().is_some_and(LockPlan::changes)
+    }
+
+    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.inputs.verify(None)?;
+        match &self.lock {
+            Some(plan) => plan.apply_then(&self.inputs, finish),
+            None => finish(),
+        }
+    }
+}
+
+struct LockPlan {
     path: PathBuf,
     original: Option<Revision>,
     text: String,
@@ -393,28 +474,16 @@ impl LockPlan {
         self.original.as_ref().is_none_or(|r| r.text != self.text)
     }
 
-    fn check_directory(&self) -> Result<()> {
-        let parent = super::paths::directory(self.path.parent().unwrap());
-        super::paths::check_directory(parent)?;
-        if super::install::identity(parent)? != self.directory {
-            return Err(Problem::input(
-                &self.path,
-                "project directory changed during resolution",
-            ));
-        }
-        Ok(())
-    }
-
-    fn already_resolved(&self) -> Result<bool> {
-        self.check_directory()?;
+    fn already_resolved(&self, inputs: &Inputs) -> Result<bool> {
+        inputs.check_directory()?;
         if !super::paths::entry(&self.path)?.is_some_and(|kind| kind.is_file()) {
             return Ok(false);
         }
         Ok(files::read(&self.path)?.as_deref() == Some(&self.text))
     }
 
-    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
-        self.check_directory()?;
+    fn apply_then(&self, inputs: &Inputs, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+        inputs.check_directory()?;
         let changes = [Change {
             path: &self.path,
             original: self.original.as_ref().map(Revision::original),
@@ -424,7 +493,7 @@ impl LockPlan {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.
-            Err(_) if self.changes() && self.already_resolved()? => return finish(),
+            Err(_) if self.changes() && self.already_resolved(inputs)? => return finish(),
             Err(error) => return Err(error),
         };
         finish()?;
@@ -469,7 +538,9 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         return Err(fail(format!("unknown dependency '{name}'")));
     }
     let text = doc.to_string();
-    let project = Project::resolve(root, Some(&text), &mut files::required)?;
+    let project = Project::resolve(root, Some(&text))?;
+    let resolution = project.lock_text()?;
+    project.project_inputs()?.verify(Some(&text))?;
     files::apply(&[
         Change {
             path: &path,
@@ -479,7 +550,7 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         Change {
             path: &lock,
             original: previous.as_ref().map(Revision::original),
-            text: &project.lock_text()?,
+            text: &resolution,
         },
     ])
 }

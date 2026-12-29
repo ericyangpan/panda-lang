@@ -1,7 +1,7 @@
 //! One installation path for all artifacts. Validate before staging, then
 //! recheck the spelling and file identity after the producer finishes.
 use super::install::{Snapshot, Staging, identity};
-use super::{Problem, Project, Result, names, paths};
+use super::{Artifact, Lock, Problem, Project, Result, names, paths};
 use same_file::Handle;
 use std::{
     fs,
@@ -59,32 +59,9 @@ impl Destination {
             file,
         })
     }
-}
 
-/// A destination checked against its inputs. Producers receive only a temporary path.
-pub struct Output {
-    path: PathBuf,
-    original: Destination,
-    lock: Option<super::manifest::LockPlan>,
-}
-
-impl Output {
-    pub(super) fn missing(path: PathBuf, anchor: PathBuf) -> Result<Self> {
-        let directory = identity(&anchor)?;
-        Ok(Self {
-            path,
-            original: Destination {
-                anchor,
-                directory,
-                file: None,
-            },
-            lock: None,
-        })
-    }
-
-    pub(super) fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
-        let original = Destination::inspect(path)?;
-        if let Some(dest) = &original.file {
+    fn check_inputs(&self, path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<()> {
+        if let Some(dest) = &self.file {
             let local = names::PROJECT_FILES.map(|f| path.with_file_name(f));
             for input in inputs.into_iter().chain(local) {
                 match input.symlink_metadata() {
@@ -101,20 +78,71 @@ impl Output {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+enum Origin {
+    Package(super::manifest::Publication),
+    Standalone { source: PathBuf, revision: Snapshot },
+}
+
+/// A destination checked against its inputs. Producers receive only a temporary path.
+pub struct Output {
+    path: PathBuf,
+    original: Destination,
+    origin: Origin,
+}
+
+impl Output {
+    pub(super) fn prepare(
+        artifact: Artifact<'_>,
+        path: PathBuf,
+        missing_below: Option<PathBuf>,
+        policy: Lock,
+    ) -> Result<Self> {
+        let original = match missing_below {
+            Some(anchor) => Destination {
+                directory: identity(&anchor)?,
+                anchor,
+                file: None,
+            },
+            None => Destination::inspect(&path)?,
+        };
+        let origin = match artifact {
+            Artifact::Package(project) => {
+                let manifests = project
+                    .packages
+                    .values()
+                    .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
+                original
+                    .check_inputs(&path, project.files().map(Path::to_owned).chain(manifests))?;
+                Origin::Package(project.publication(policy)?)
+            }
+            Artifact::Standalone(source) => {
+                let resolved = super::resolve_source_path(source)?;
+                let revision = Snapshot::read(&resolved)?;
+                original.check_inputs(&path, [resolved])?;
+                Origin::Standalone {
+                    source: source.to_owned(),
+                    revision,
+                }
+            }
+        };
         Ok(Self {
-            path: path.to_owned(),
+            path,
             original,
-            lock: None,
+            origin,
         })
     }
 
     pub fn standalone(source: &Path, path: &Path) -> Result<Self> {
-        Self::prepare(path, [super::resolve_source_path(source)?])
-    }
-
-    pub(super) fn with_lock(mut self, lock: Option<super::manifest::LockPlan>) -> Self {
-        self.lock = lock;
-        self
+        Self::prepare(
+            Artifact::Standalone(source),
+            path.to_owned(),
+            None,
+            Lock::Read,
+        )
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {
@@ -161,17 +189,21 @@ impl Output {
                 .publish(&stage, &self.path, self.original.file.as_ref())
                 .map(drop)
         };
-        if let Some(lock) = self.lock {
-            // A known output conflict must leave even the original lock identity intact.
-            if lock.changes() {
-                check()?;
-                if let Some(original) = &self.original.file {
-                    original.verify(&self.path)?;
-                }
+        match self.origin {
+            Origin::Standalone { source, revision } => {
+                revision.verify(&super::resolve_source_path(&source)?)?;
+                publish()?;
             }
-            lock.apply_then(publish)?;
-        } else {
-            publish()?;
+            Origin::Package(plan) => {
+                // A known output conflict must leave even the original lock identity intact.
+                if plan.changes() {
+                    check()?;
+                    if let Some(original) = &self.original.file {
+                        original.verify(&self.path)?;
+                    }
+                }
+                plan.apply_then(publish)?;
+            }
         }
         dirs.keep();
         Ok(())
@@ -179,16 +211,12 @@ impl Output {
 }
 
 pub fn validate_output_path(output: &Path) -> Result<()> {
-    Output::prepare(output, []).map(drop)
+    Destination::inspect(output)?.check_inputs(output, [])
 }
 
 impl Project {
     pub fn output(&self, path: &Path) -> Result<Output> {
-        let manifests = self
-            .packages
-            .values()
-            .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-        Output::prepare(path, self.files().map(Path::to_owned).chain(manifests))
+        Output::prepare(Artifact::Package(self), path.to_owned(), None, Lock::Read)
     }
 
     pub fn validate_output(&self, output: &Path) -> Result<()> {

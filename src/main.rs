@@ -96,17 +96,21 @@ impl Input {
         }
     }
 
-    fn output(
-        &self,
+    fn plan_build(
+        input: &Path,
         requested: Option<PathBuf>,
         native: bool,
         policy: Lock,
-    ) -> Result<project::Output> {
-        match self {
-            Self::File(source, _) => project::Artifact::Standalone(source),
-            Self::Project(project) => project::Artifact::Package(project),
+    ) -> Result<(Self, project::Output)> {
+        if input.is_dir() {
+            let project = Project::open(input, Lock::Read)?;
+            let output = project::Artifact::Package(&project).plan(requested, native, policy)?;
+            Ok((Self::Project(project), output))
+        } else {
+            let output = project::Artifact::Standalone(input).plan(requested, native, policy)?;
+            let program = Self::File(input.to_owned(), project::read_source(input)?);
+            Ok((program, output))
         }
-        .plan(requested, native, policy)
     }
 }
 
@@ -165,8 +169,7 @@ fn perform(request: Request) -> Result<bool> {
         Action::Build { native, output } => {
             // Plan without side effects. Refresh a stale lock only when the
             // complete staged output can be published.
-            let program = Input::read(&input, Lock::Read)?;
-            let destination = program.output(output, native, policy)?;
+            let (program, destination) = Input::plan_build(&input, output, native, policy)?;
             if native {
                 let unit = panda_lang::native::emit(&program.check()?);
                 destination.write_with(|binary| compile_native(binary, &unit))?;

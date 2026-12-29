@@ -2,7 +2,6 @@
 use super::{
     Lock, Problem, Project, Result,
     files::{self, Change},
-    input,
 };
 use crate::{emit_checked, format, parser};
 use serde::Serialize;
@@ -139,16 +138,15 @@ fn edit_with<T>(
     preview: bool,
     prepare: impl FnOnce(Vec<Edit>) -> Result<T>,
 ) -> Result<T> {
-    let mut revisions = BTreeMap::new();
-    let mut read = |path: &Path| {
-        let revision = files::Revision::required(path)?;
-        revisions.insert(path.to_owned(), revision.snapshot);
-        Ok(revision.text)
-    };
+    let mut standalone = None;
     let mut project = if path.is_dir() {
-        Project::resolve(path, None, &mut read)?
+        Project::open(path, Lock::Read)?
     } else {
-        super::single_file(path, read)?
+        super::single_file(path, |path| {
+            let revision = files::Revision::required(path)?;
+            standalone = Some(revision.snapshot);
+            Ok(revision.text)
+        })?
     };
     let mut planned = BTreeMap::new();
     let before = if mode == EditMode::Safe {
@@ -219,7 +217,10 @@ fn edit_with<T>(
             path: &file.path,
             original: Some((
                 originals.get(&i).unwrap_or(&file.text),
-                &revisions[&file.path],
+                match &project.inputs {
+                    Some(inputs) => &inputs.files[&file.path],
+                    None => standalone.as_ref().unwrap(),
+                },
             )),
             text: &file.text,
         })
@@ -229,12 +230,10 @@ fn edit_with<T>(
     } else {
         // An unchanged module may define the contract that justified a fix.
         // Check membership, resolution and all original input bytes again.
-        let fresh = input(path, Lock::Read, files::required)?;
-        if fresh.packages != project.packages || !fresh.files().eq(project.files()) {
-            return Err(Problem::input(
-                path,
-                "project inputs changed during editing",
-            ));
+        if let Some(inputs) = &project.inputs {
+            inputs.verify(None)?;
+        } else {
+            super::resolve_source_path(path)?;
         }
         files::apply(&changes)?;
     }
