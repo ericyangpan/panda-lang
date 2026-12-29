@@ -230,6 +230,9 @@ impl Project {
         for d in &module.domains {
             check(UpperCamel, "type", d.name.span);
         }
+        for (alias, _) in &module.restrictions {
+            check(UpperCamel, "restriction group", alias.span);
+        }
         for (alias, _) in &module.errors {
             check(UpperCamel, "error group", alias.span);
         }

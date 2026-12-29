@@ -57,6 +57,7 @@ pub struct Module {
     pub enums: Vec<Enum>,
     pub effects: Vec<(Name, Vec<Name>)>,
     pub errors: Vec<(Name, Vec<Name>)>,
+    pub restrictions: Vec<(Name, Vec<Name>)>,
     pub functions: Vec<Function>,
     /// Index of the root application entry, absent for libraries.
     pub entry: Option<usize>,
@@ -105,6 +106,7 @@ pub struct Function {
     pub result_span: Option<Span>,
     pub fails: Vec<Name>,
     pub effects: Vec<Name>,
+    pub forbids: Vec<Name>,
     pub body: Block,
 }
 

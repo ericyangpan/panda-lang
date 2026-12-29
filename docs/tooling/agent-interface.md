@@ -113,6 +113,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |
 | `E0601`, `E0602` | Failure types, whether propagation is covered, missing failure declarations and review options |
 | `E0801` through `E0805` | [Ownership diagnostics](../compiler/ownership.md#acceptance) with previous moves, view uses or possible writes |
+| `E0806` and `E0807` | Possible allocation or missing guarantee, with `restriction`, `operation` and `callPath` |
 | `E1001` · `invalid_test_signature` | A root test declaration violates the [test entry requirements](../compiler/projects.md#tests-and-documentation). The primary range selects an incompatible result type, parameter or declaration name. |
 | `E1002` · `test_setup_error` | The runner could not prepare the Wasm module, instance or test export. The primary location is the project root at byte zero. |
 

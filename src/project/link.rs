@@ -22,6 +22,7 @@ enum Declaration {
     Type,
     Effects,
     Errors,
+    Restrictions,
     Function,
 }
 
@@ -41,7 +42,7 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     let mut declare = |name: &Name, variants: &[Name], kind| -> Result<()> {
         if matches!(
             name.text.as_str(),
-            "print" | "read_stdin" | "assert" | "Clock" | "Network" | "pub" | "use"
+            "print" | "read_stdin" | "assert" | "Clock" | "Network" | "HeapAlloc" | "pub" | "use"
         ) || crate::records::builtin_error(&name.text)
         {
             return Err(name.span.issue(
@@ -72,6 +73,9 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     }
     for decl in &unit.module.enums {
         declare(&decl.name, &decl.variants, Declaration::Type)?;
+    }
+    for (name, _) in &unit.module.restrictions {
+        declare(name, &[], Declaration::Restrictions)?;
     }
     for (name, _) in &unit.module.errors {
         declare(name, &[], Declaration::Errors)?;
@@ -377,6 +381,12 @@ impl<'a> Scope<'a> {
                 self.variant(variant);
             }
         }
+        for (name, members) in &mut ast.restrictions {
+            self.qualify(name);
+            for member in members {
+                self.type_name(member, Visibility::Private)?;
+            }
+        }
         for (name, members) in &mut ast.errors {
             self.qualify(name);
             let scope = ast
@@ -426,6 +436,9 @@ impl<'a> Scope<'a> {
                 self.type_name(name, public)?;
             }
             self.effects(&mut f.effects)?;
+            for bound in &mut f.forbids {
+                self.type_name(bound, Visibility::Private)?;
+            }
             if self.refs.is_some() {
                 self.caller = check::key(f);
             }
@@ -782,6 +795,7 @@ impl Project {
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);
             module.errors.append(&mut unit.module.errors);
+            module.restrictions.append(&mut unit.module.restrictions);
             if source.package == self.name
                 && let Some(index) = unit.module.entry
             {

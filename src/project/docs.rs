@@ -76,7 +76,12 @@ impl Project {
         for (name, _) in &module.constants {
             add(name.text.clone(), name.span);
         }
-        for (name, _) in module.effects.iter().chain(&module.errors) {
+        for (name, _) in module
+            .effects
+            .iter()
+            .chain(&module.errors)
+            .chain(&module.restrictions)
+        {
             add(name.text.clone(), name.span);
         }
         for d in &module.domains {

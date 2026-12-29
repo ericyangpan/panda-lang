@@ -28,16 +28,16 @@ An API that promises recovery must secure all required storage before committing
 
 Recoverable resource limits should be exercised with bounded pools and controlled allocation refusals. Check both sides of each limit, preserve existing values on refusal and exercise the fallback without requesting additional storage. Exercise host exhaustion separately in an isolated instance. Report a specific cause only when the runtime has evidence for it.
 
-## Storage cost contracts · Accepted direction
+## Storage cost contracts
 
-**Make semantics explicit. Make costs observable.** The [0.4 tools](../tooling/agent-interface.md) distinguish possible storage operations from measured allocation and copy counts. The proposed contract adds a compile-time obligation for selected functions. The syntax below is illustrative and unavailable in 0.4.
+**Make semantics explicit. Make costs observable.** The [toolchain](../tooling/agent-interface.md) distinguishes possible storage operations from measured allocation and copy counts. The compiler verifies an explicit allocation bound before optional optimization.
 
 ```panda
-fn write(mut samples: Buffer[Int], index: Int, value: Int)
+fn write(mut _ samples: Buffer[Int], _ index: Int, _ value: Int)
   fails Bounds
   forbids HeapAlloc
 
-  try samples.set!(index: index, value: value)
+  try samples.set!(index, value)
 ```
 
 Use a `forbids` clause after any `fails` and `uses` clauses, starting with `HeapAlloc`. Omitting the clause gives no cost guarantee. Calls retain the ordinary `try`, `do` and mutation rules. See the [function contract model](contracts.md) for composition and propagation.

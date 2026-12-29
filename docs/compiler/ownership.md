@@ -110,5 +110,11 @@ Run `cargo test --locked` and `cargo test --locked --release` with Rust and Node
 | `E0803` | A borrowed or exclusive value would escape its supported scope |
 | `E0804` | An in-place write can precede an escaping failure |
 | `E0805` | An operation lacks the required ownership transfer or requests an invalid one |
+| `E0806` | A reachable operation can allocate in a function declaring `forbids HeapAlloc` |
+| `E0807` | An external or published call lacks an allocation guarantee |
+
+The allocation check uses the typed instructions before last-use and storage optimization. It follows private functions, closures and concrete generic calls, including cycles. A published function must state its guarantee at the boundary. The compiler reports a path from the restricted function to the operation, with related source locations. A concrete violation takes precedence over an unverified call.
+
+Array construction, possible copy-on-write, map insertion, materializing a text segment for iteration and allocating conversion workspaces can all break a guarantee. Reads through a view and checked writes to an existing exclusive buffer preserve it. Counters include work outside a restricted region, such as the caller creating that buffer.
 
 The [agent interface](../tooling/agent-interface.md) gives the location and review rules for machine-readable diagnostics.

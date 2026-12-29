@@ -1,6 +1,6 @@
 # Function contract model
 
-**Accepted design.** Write optional clauses in order, `fails`, `uses`, `forbids`. The [0.4 compiler](../compiler/contracts.md) implements the first two. The first resource guarantee is [`forbids HeapAlloc`](memory.md). [`within`](effects.md#capability-boundaries) bounds implementations and associated effects. It is unavailable as a fourth function clause.
+**Accepted design.** Write optional clauses in order, `fails`, `uses`, `forbids`. The compiler checks all three. The first resource guarantee is [`forbids HeapAlloc`](memory.md). [`within`](effects.md#capability-boundaries) bounds implementations and associated effects. It is unavailable as a fourth function clause.
 
 ## Signature and implementation
 

@@ -49,6 +49,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         pipe: None,
     };
     let mut constants = vec![];
+    let mut restrictions = vec![];
     let mut errors = vec![];
     let mut effects = vec![];
     let mut enums = vec![];
@@ -89,11 +90,11 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         if project && let Some((span, visibility)) = parser.visibility() {
             if !matches!(
                 parser.peek(),
-                Word("fn" | "type" | "alias" | "effects" | "errors" | "const")
+                Word("fn" | "type" | "alias" | "effects" | "errors" | "restrictions" | "const")
             ) {
-                return Err(
-                    span.error("visibility requires fn, type, alias, effects, errors or const")
-                );
+                return Err(span.error(
+                    "visibility requires fn, type, alias, effects, errors, restrictions or const",
+                ));
             }
             access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
         }
@@ -116,6 +117,10 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Symbol("="))?;
             constants.push((name, parser.expr(0, 0)?));
             parser.expect(Newline)?;
+        } else if parser.eat(Word("restrictions")).is_some() {
+            let name = parser.name()?;
+            parser.expect(Symbol("="))?;
+            restrictions.push((name, parser.effect_list()?));
         } else if parser.eat(Word("errors")).is_some() {
             let name = parser.name()?;
             parser.expect(Symbol("="))?;
@@ -212,6 +217,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             origins: Default::default(),
             deep,
             constants,
+            restrictions,
             errors,
             effects,
             enums,
@@ -312,6 +318,8 @@ impl<'s> Parser<'s> {
                 | "try"
                 | "effects"
                 | "errors"
+                | "restrictions"
+                | "forbids"
                 | "alias"
                 | "where"
                 | "Invalid"
@@ -330,6 +338,7 @@ impl<'s> Parser<'s> {
                 | "Ok"
                 | "Err"
                 | "Console"
+                | "HeapAlloc"
                 | "_"
         ) {
             return Err(span.error(format!("'{word}' is reserved")));
@@ -594,6 +603,11 @@ impl<'s> Parser<'s> {
                     text: "Console".into(),
                     span,
                 }
+            } else if let Some(span) = self.eat(Word("HeapAlloc")) {
+                Name {
+                    text: "HeapAlloc".into(),
+                    span,
+                }
             } else {
                 self.name()?
             };
@@ -734,6 +748,7 @@ impl<'s> Parser<'s> {
                 result_span,
                 fails: vec![],
                 effects: vec![],
+                forbids: vec![],
                 body,
             });
         }
@@ -749,6 +764,11 @@ impl<'s> Parser<'s> {
         } else {
             vec![]
         };
+        let forbids = if self.eat(Word("forbids")).is_some() {
+            self.effect_list()?
+        } else {
+            vec![]
+        };
         let body = self.block()?;
         Ok(Function {
             generics,
@@ -759,6 +779,7 @@ impl<'s> Parser<'s> {
             result_span,
             fails,
             effects,
+            forbids,
             body,
         })
     }

@@ -733,3 +733,37 @@ fn main()
         }
     }
 }
+
+#[test]
+fn allocation_guarantees_hold_with_optimization_disabled() {
+    let source = r#"restrictions Realtime = HeapAlloc
+fn edit(mut _ data: Buffer[Int])
+  fails Bounds
+  forbids Realtime
+
+  try data.set!(0, 42)
+fn first(_ data: View[Int]) -> Int
+  fails Bounds
+  forbids HeapAlloc
+
+  try data.get(0).require(Bounds)
+fn main()
+  fails Bounds
+  uses Console
+
+  mut data = Buffer(1, 0)
+  try edit(mut data)
+  do print(try first(data.view()))"#;
+    for optimize in [true, false] {
+        let metrics = measure_with(source, "42\n", optimize);
+        assert_eq!(metrics["allocations"], 1);
+        assert_eq!(metrics["poolHits"], 0);
+        assert_eq!(metrics["copiedBytes"], 0);
+        assert_eq!(metrics["inPlaceWrites"], 1);
+        let cow = source
+            .replace("Buffer[Int]", "Array[Int]")
+            .replace("Buffer(1, 0)", "Array(1, 0)");
+        let error = compile_configured(&cow, true, optimize).unwrap_err();
+        assert_eq!(error.code, panda_lang::Code::ALLOCATION);
+    }
+}

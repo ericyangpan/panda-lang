@@ -1,5 +1,6 @@
 mod closure;
 mod construct;
+mod costs;
 mod domains;
 mod generics;
 mod numeric;
@@ -558,6 +559,7 @@ fn lower_inner(
             .map(|f| f.expect("specialization queue drained")),
     );
     test_access::check(module, &mut functions, &specializations)?;
+    costs::check(module, &mut functions, &specializations)?;
     let mut entry_errors = BTreeMap::new();
     if let Some(entry) = module.entry
         && let Some(set) = signatures[&key(&module.functions[entry])].failures

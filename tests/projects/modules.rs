@@ -394,3 +394,48 @@ fn main()
         "Invalid[demo.identity.Email]"
     );
 }
+
+#[test]
+fn restrictions_are_part_of_published_contracts_and_explain_unknown_calls() {
+    let t = Temp::new();
+    let root = t.package("demo", false);
+    let api = module_path(&root, "api");
+    let published = "pub restrictions Fast = HeapAlloc\n\npub fn size(_ input: String) -> Int\n  forbids Fast\n\n  input.bytes().length()\n";
+    fs::write(&api, published).unwrap();
+    fs::write(
+        root.join("src/main.pnd"),
+        r#"use api
+
+fn helper(_ text: String) -> Int => api.size(text)
+
+pub fn read(_ input: String) -> Int
+  forbids api.Fast
+
+  helper(input)
+
+fn main()
+  uses Console
+
+  do print(read("🐼"))
+"#,
+    )
+    .unwrap();
+    for n in ["Fast", "read", "size"] {
+        let view = json_output(&root, &["inspect", n, "--json"], 0);
+        assert_eq!(
+            view["symbol"]["contract"]["forbids"],
+            serde_json::json!(["HeapAlloc"])
+        );
+    }
+    assert_eq!(panda(&root, &["run", "--locked"], 0).stdout, b"4\n");
+    fs::write(&api, published.replace("  forbids Fast\n\n", "")).unwrap();
+    let e = check_error(&root, "E0807");
+    assert_eq!(
+        e["callPath"],
+        serde_json::json!(["demo.read", "demo.helper", "demo.api.size"])
+    );
+    assert_eq!(e["restriction"], "HeapAlloc");
+    fs::write(&api, published.replace("input.bytes()", "input.words()")).unwrap();
+    let e = check_error(&root, "E0806");
+    assert_eq!(e["operation"], "String.words");
+}

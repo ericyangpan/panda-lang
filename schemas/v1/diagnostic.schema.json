@@ -55,6 +55,9 @@
     "argument": {"type": "integer", "minimum": 0},
     "limit": {"type": "integer", "minimum": 0},
     "requiredAccess": {"enum": ["mut", "value"]},
+    "restriction": {"const": "HeapAlloc"},
+    "operation": {"type": "string", "minLength": 1},
+    "callPath": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
     "failureTypes": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "canPropagate": {"type": "boolean"},
     "missingCases": {"type": "array", "items": {"type": "string", "minLength": 1}},
@@ -98,6 +101,8 @@
     {"properties": {"code": {"const": "E0803"}, "kind": {"const": "invalid_escape"}}},
     {"properties": {"code": {"const": "E0804"}, "kind": {"const": "write_before_failure"}}},
     {"properties": {"code": {"const": "E0805"}, "kind": {"const": "invalid_transfer"}}},
+    {"required": ["restriction", "operation", "callPath"], "properties": {"code": {"const": "E0806"}, "kind": {"const": "forbidden_allocation"}}},
+    {"required": ["restriction", "operation", "callPath"], "properties": {"code": {"const": "E0807"}, "kind": {"const": "unproven_allocation_bound"}}},
     {
       "required": ["name", "declaration", "expected"],
       "properties": {"code": {"const": "E0901"}, "kind": {"const": "non_snake_case"}, "expected": {"const": "snake_case"}}

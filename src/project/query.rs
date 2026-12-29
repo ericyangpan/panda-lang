@@ -98,6 +98,7 @@ impl Contract {
                 returns,
                 fails,
                 effects,
+                forbids,
             } => {
                 let mut s = format!("fn {}({}) -> {returns}", name(generics), parameters(params));
                 if !fails.is_empty() {
@@ -107,6 +108,9 @@ impl Contract {
                     Some(set) if !set.is_empty() => write!(s, " uses {}", list(set)).unwrap(),
                     None => s.push_str(" uses <unresolved>"),
                     _ => {}
+                }
+                if !forbids.is_empty() {
+                    write!(s, " forbids {}", list(forbids)).unwrap();
                 }
                 s
             }
@@ -141,6 +145,7 @@ impl Contract {
                     .map_or_else(String::new, |p| format!(" where {p}(@)"));
                 format!("{keyword} {id} = {base}{check}")
             }
+            Self::Restrictions { forbids } => format!("restrictions {id} = {}", list(forbids)),
             Self::Errors { fails } => format!("errors {id} = {}", list(fails)),
             Self::Effects { effects } => format!(
                 "effects {id} = {}",

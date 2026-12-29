@@ -45,12 +45,17 @@ pub(super) enum Contract {
         parameters: Vec<Parameter>,
         returns: String,
         fails: BTreeSet<String>,
+        #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+        forbids: BTreeSet<String>,
         effects: Option<Effects>,
     },
     Domain {
         nominal: bool,
         base: String,
         validator: Option<String>,
+    },
+    Restrictions {
+        forbids: BTreeSet<String>,
     },
     Errors {
         fails: BTreeSet<String>,
@@ -168,6 +173,7 @@ fn contracts(
     // migrated. Strict lowering below still emits the original diagnostic.
     let mut aliases = Aliases::definitions(ast)?;
     let sets = crate::sets::Sets::collect("error", &ast.errors)?;
+    let bounds = crate::sets::Sets::collect("restriction", &ast.restrictions)?;
     let mut symbols = BTreeMap::new();
     let mut add = |name: String, span: Span, contract: Contract| {
         symbols.insert(
@@ -188,6 +194,18 @@ fn contracts(
             Contract::Constant {
                 ty: ty.into(),
                 value,
+            },
+        );
+    }
+    for (name, members) in &ast.restrictions {
+        for n in members {
+            reference(refs, &name.text, n, "restriction");
+        }
+        add(
+            name.text.clone(),
+            name.span,
+            Contract::Restrictions {
+                forbids: names(&bounds.expand(members)),
             },
         );
     }
@@ -320,6 +338,9 @@ fn contracts(
         for n in &f.fails {
             reference(refs, &id, n, "type");
         }
+        for n in &f.forbids {
+            reference(refs, &id, n, "restriction");
+        }
         for n in &f.effects {
             reference(refs, &id, n, "effect");
         }
@@ -331,6 +352,7 @@ fn contracts(
                 parameters,
                 returns,
                 fails: names(&sets.expand(&f.fails)),
+                forbids: names(&bounds.expand(&f.forbids)),
                 effects: aliases.expand(&f.effects).ok(),
             },
         );

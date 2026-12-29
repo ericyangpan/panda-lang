@@ -1012,3 +1012,84 @@ fn validation_rejects_effects_mutation_fallibility_and_nominal_confusion() {
     );
     check("alias Side = Int[1..=16384]\nfn buffer_size(_ w: Side, _ h: Side) -> Int => w * h * 4\nfn count(_ x: Int[-20..=20]) -> Int[-60..=60] => x * -3").unwrap();
 }
+
+#[test]
+fn allocation_contract_checks_all_paths_generated_work_and_unknown_bounds() {
+    use panda_lang::Code;
+    let valid = r#"restrictions Fast = HeapAlloc
+restrictions Realtime = Fast, HeapAlloc
+
+fn first(_ view: View[Int]) -> Int
+  fails Bounds
+  try view.get(0).require(Bounds)
+fn cycle(_ input: Bool) -> Bool
+  if input
+    cycle(false)
+  else
+    true
+fn read(_ view: View[Int]) -> Int
+  fails Bounds
+  forbids Realtime
+
+  if cycle(true)
+    try first(view)
+  else
+    0
+fn edit(mut _ values: Buffer[Int])
+  fails Bounds
+  forbids HeapAlloc
+
+  try values.set!(0, 1)
+fn count(_ text: String) -> Int
+  forbids HeapAlloc
+  text.graphemes().count()"#;
+    check(valid).unwrap();
+    for (body, code, site) in [
+        (
+            "fn update(mut _ a: Array[Int])\n  fails Bounds\n  forbids HeapAlloc\n  try a.set!(0, 4)",
+            Code::ALLOCATION,
+            "copy-on-write",
+        ),
+        (
+            "fn helper() -> Int\n  [2].length()\nfn f() -> Int\n  forbids HeapAlloc\n  helper()",
+            Code::ALLOCATION,
+            "array",
+        ),
+        (
+            "fn f(_ s: String)\n  forbids HeapAlloc\n  for c in s.scalars()\n    discard c.bytes().length()",
+            Code::ALLOCATION,
+            "segment",
+        ),
+        (
+            "fn f(_ s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s)",
+            Code::UNPROVEN,
+            "print",
+        ),
+        (
+            "fn f(_ s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s.words().length())",
+            Code::ALLOCATION,
+            "words",
+        ),
+        (
+            "fn f(_ n: Bool) -> Int\n  forbids HeapAlloc\n  if n\n    g(n)\n  else\n    0\nfn g(_ x: Bool) -> Int\n  if x\n    f(false)\n  else\n    Buffer(1, 0).length()",
+            Code::ALLOCATION,
+            "collection",
+        ),
+        (
+            "fn f(_ a: Int) -> Int\n  forbids HeapAlloc\n  let work = fn(x: Int) => Array(3, x).length()\n  work(x: a)",
+            Code::ALLOCATION,
+            "collection",
+        ),
+    ] {
+        let issue = check(body).unwrap_err();
+        assert_eq!(issue.code, code, "{issue:?}");
+        assert!(issue.message.contains(site), "{issue:?}");
+    }
+    rejected(
+        "restrictions A = B\nrestrictions B = A",
+        "cyclic restriction",
+    );
+    rejected("fn f()\n  forbids Blocking\n  ()", "unknown restriction");
+    rejected("restrictions HeapAlloc = HeapAlloc", "reserved");
+    rejected("fn f()\n  uses HeapAlloc\n  ()", "unknown effect");
+}

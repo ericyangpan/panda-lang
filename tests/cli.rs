@@ -1919,3 +1919,34 @@ fn main()
         "0\n1\n1\noverflowing pixel\n128\noutside\nbad email\nvalid\n",
     );
 }
+
+#[test]
+fn checked_no_allocation_calls_execute_on_all_backends() {
+    all_targets(
+        r#"restrictions Realtime = HeapAlloc
+
+fn edit(mut _ data: Buffer[Int], _ index: Int)
+  fails Bounds
+  forbids Realtime
+
+  try data.set!(index, 42)
+
+fn first(_ data: View[Int]) -> Int
+  forbids HeapAlloc
+
+  match data.get(0)
+    Some(n) -> n
+    None -> -1
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut data = Buffer(1, 0)
+  try edit(mut data, 0)
+  do print(first(data.view()))
+  let empty = Buffer(0, 0)
+  do print(first(empty.view()))"#,
+        "42\n-1\n",
+    );
+}

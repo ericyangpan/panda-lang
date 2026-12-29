@@ -47,6 +47,8 @@ diagnostic_codes! {
     ESCAPE => ("E0803", "invalid_escape"),
     ATOMICITY => ("E0804", "write_before_failure"),
     TAKE => ("E0805", "invalid_transfer"),
+    ALLOCATION=>("E0806","forbidden_allocation"),
+    UNPROVEN=>("E0807","unproven_allocation_bound"),
     NON_SNAKE_CASE => ("E0901", "non_snake_case"),
     NON_UPPER_CAMEL_CASE => ("E0902", "non_upper_camel_case"),
     UNUSED_IMPORT => ("E0903", "unused_import"),
