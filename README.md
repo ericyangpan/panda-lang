@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.5** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.6** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -42,6 +42,15 @@ panda run --profile memory examples/0.3/exclusive.pnd
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing integers and strings and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
 
 ## Projects and agent tools
+
+The [account library](examples/0.6/bank/src/accounts/account.pnd) uses directory modules and a type-level factory. The [statement app](examples/0.6/statement/src/application.pnd) checks its public API from another package. See the [migration table](docs/language/core-scope.md#migration-from-04) for bindings, labels, module identities, construction and tests.
+
+```sh
+panda verify examples/0.6/bank
+panda verify examples/0.6/statement
+panda doc examples/0.6/bank
+panda run examples/0.6/statement --locked
+```
 
 Try the [report project](examples/0.4/report/src/main.pnd) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
 
@@ -106,7 +115,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.5 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.6 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)

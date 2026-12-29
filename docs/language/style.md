@@ -1,6 +1,6 @@
 # Panda style guide
 
-**Accepted style for Panda 0.5.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
+**Accepted style for Panda 0.6.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
 [Countdown](../../examples/0.1/countdown.pnd) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
@@ -22,11 +22,11 @@ fn main()
     Err(_) -> do print(-1)
 ```
 
-## Target conventions beyond 0.5
+## Style and documentation
 
 **One language, one style.** The formatter has no project-specific style settings. The target uses two spaces, a 100-column layout target, trailing commas in multiline lists and one pipeline stage per continuation line. Preserve comments and evaluation order. Multiline grammar and wrapping are future work.
 
-`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Future declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.5.
+`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.6.
 
 ## Syntax rules
 
@@ -55,7 +55,7 @@ Indent **two spaces per level**. The parser accepts other consistent widths. Use
 
 Identifiers are case-sensitive. Compare them in Unicode NFC, including imported symbols and names passed to `inspect`. For example, `café` and `cafe` followed by U+0301 refer to the same name. Declaring both in one scope is a duplicate. Formatting preserves the original spelling and diagnostic byte ranges refer to the original UTF-8 bytes.
 
-A name starts with `_` or a Unicode `XID_Start` character and continues with `XID_Continue` characters. Unicode `Default_Ignorable_Code_Point` characters, including join controls and variation selectors, are forbidden in identifiers. Comments may contain them. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
+A name starts with `_` or a Unicode `XID_Start` character and continues with `XID_Continue` characters. Unicode `Default_Ignorable_Code_Point` characters, including join controls and variation selectors, are forbidden in identifiers. Comments may contain them. Use the casing below where the writing system has case. Names such as `温度` are valid. A lone `_` ignores a pattern binding or suppresses a parameter label. A pipeline uses `$`.
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
@@ -63,14 +63,14 @@ A name starts with `_` or a Unicode `XID_Start` character and continues with `XI
 | Type, enum variant and effect alias | `UpperCamelCase` | `ReadingError`, `NegativeReading`, `Report` |
 | Function, method, field, parameter and local | `snake_case` | `first_positive`, `after_debit`, `raw_value` |
 | Predicate | A question ending in `?` | `rect.square?()` |
-| Method with a writable receiver | A verb ending in `!` | `rect.scale!(2)` |
+| Method with a writable receiver | A verb ending in `!` | `rect.scale!(factor: 2)` |
 | Test entry | `test_` followed by the behavior | `test_rollback` |
 
 [Package and module names](../compiler/projects.md#package-and-application-names) and all source filenames must be portable ASCII. Parent directories and application names may contain Unicode. For example, `气象站/src/temperature.pnd` may define the type `温度` and the function `读数`. A non-ASCII source filename is an input error. A standalone file named `ReadData.pnd` can be checked, but lint requires a name such as `read_data.pnd`.
 
 [Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. The stem must contain a name after removing the leading underscore and suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. Uppercase and Unicode titlecase letters such as `ǅ` are invalid. In `UpperCamelCase`, the first character after an optional underscore must be an uppercase, titlecase or uncased identifier start. For example, `_温度` and `ǅata` are valid and `_1bad` is invalid. Omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
 
-The suffixes affect the function contract. A predicate must return `Bool` on success. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
+The suffixes affect the function contract. The `?` suffix declares `Bool` success. Omit the return annotation on a predicate. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
 
 ## Organization conventions
 

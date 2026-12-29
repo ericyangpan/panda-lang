@@ -1,8 +1,8 @@
-# Panda 0.5 · Projects
+# Panda 0.6 · Projects
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.pnd` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
-See the [CLI reference](../tooling/cli.md) for the complete command set. The planned [directory-based module model](../language/namespaces.md#packages-and-modules) changes the mapping in [0.6](../roadmap.md#06--source-contracts-and-modules).
+See the [CLI reference](../tooling/cli.md) for the complete command set. See [directory modules](../language/namespaces.md#packages-and-modules) and the [migration table](../language/core-scope.md#migration-from-04) when upgrading a package.
 
 ## Start a project
 

@@ -56,17 +56,22 @@ Panda is a statically typed, general-purpose language for people to read, agents
 
 ## Migration from 0.4
 
-| 0.4 behavior | Accepted target or planned change |
-| --- | --- |
-| A new name on the left of `=` introduces a binding. | Require `let` or `mut`. An unknown assignment target is an error. |
-| A predicate explicitly declares `-> Bool`. | The `?` suffix supplies the Boolean success contract. |
-| Functions and record construction take positional arguments. | Functions follow declared labels. Record construction always uses full labels in declaration order. |
-| Direct source files under `src/` are modules. | Each source directory is one module. Files share the module's private declarations. |
-| Public records expose their fields and construction. | Type, constructor and field visibility are independent. Fields also carry write permission. |
-| `data.get(i)` returns `Result[Int, Bounds]`. | Use `data.get(i)` for optional access and `try data.get(i).require(Bounds)` to preserve bounds propagation. See [collection access](types.md#collection-access). |
-| Top-level script code is the entry. | Require an explicit `fn main()` for scripts and applications. Declare any escaping failures and external requirements. |
-| Ordinary enum matches can end in `_`. | Name every outer variant of a closed enum. Payload wildcards remain legal. |
-| Tests return `Bool`. | Migrate the runner, templates and cases together to `Unit` and `assert`. |
-| The checker knows a fixed set of effect names. | Resolve platform identities and distinguish abstract calls from underlying requirements. |
+| Earlier program | Supported spelling | Since |
+| --- | --- | --- |
+| Top-level script statements | Move execution into `fn main()`. Declare escaping failures and capabilities. | 0.5 |
+| A new name on the left of `=` | Use `let n = 1`, `mut n = 1` or `const n = 1`. Bare assignment updates a writable binding. | 0.6 |
+| Same-name rebinding | Choose a new name while the earlier binding remains visible. | 0.6 |
+| Dropped non-Unit result | Consume the result or explicitly `discard` the value after handling failures. | 0.6 |
+| `fn ready?() -> Bool` | Write `fn ready?()`. Other omitted success types mean `Unit`. | 0.6 |
+| `fn scale(n: Int)` called as `scale(2)` | Call `scale(n: 2)`, or declare `fn scale(_ n: Int)` to keep the positional call. | 0.6 |
+| `fn store(mut target: Int)` with positional calls | Use `store(target: mut x)` or declare `mut _ target: Int` to keep `store(mut x)`. | 0.6 |
+| `Point(x, y)` | Spell `Point(x: x, y: y)` in declaration order. The formatter cannot infer fields or reorder calls. | 0.6 |
+| Public records expose all fields and construction | Add `pub init` only for direct construction. Mark readable fields `pub` and writable fields `mut` independently. Use `pkg` for same-package access. | 0.6 |
+| `src/math.pnd` defines the `math` module | Move it to `src/math/square.pnd` to preserve `use math.square`. All direct files in `src/` now share the root module. Imports remain file-local. | 0.6 |
+| `demo.main.main` in a tool query | The root entry is `demo.main` in any direct file under `src/`. Imported declarations have stable directory-qualified names. | 0.6 |
+| Final `_` in a closed enum match | Name every outer variant. Ignore individual payloads with `_`. | 0.6 |
+| Test functions return `Bool` | Return `Unit` and use `assert(condition)`. Check every branch. A case without an executed assertion fails. | 0.6 |
 
-When migrating a program, update its declarations, callers, fixtures, documentation examples and machine contracts together. Treat a change to an effect bound or evaluation order as a semantic change.
+Refresh dependency locks with `panda pkg lock` after moving source files. Run `panda verify` on the library and each consumer. Review any change to evaluation order, failure sets or capability requirements. See the [cross-package example](../../examples/README.md#06-projects).
+
+In 0.6, `data.get(i)` still returns `Result[Int, Bounds]`. The [collection design](types.md#collection-access) introduces optional lookup in 0.7. Platform capabilities remain fixed until the [interface stage](../roadmap.md#08--interfaces-and-capabilities).
