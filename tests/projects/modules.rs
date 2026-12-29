@@ -617,3 +617,109 @@ fn main()
         check_error(&app, "E0203");
     }
 }
+
+#[test]
+fn effect_projections_in_queries_and_concrete_calls() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "data"),
+        r#"pub interface Source
+  effects Access within Console, Network
+
+  fn read() -> Int
+    uses Access
+
+pub fn fetch[S: Source](_ source: S) -> Int
+  uses S.Access
+
+  do source.read()
+"#,
+    )
+    .unwrap();
+    let main = app.join("src/main.pnd");
+    let source = r#"use data
+  Source
+  fetch
+
+pub type Memory
+  value: Int
+
+extend Memory as Source
+  effects Access = ()
+
+  fn read() -> Int => @value
+
+pub type Remote
+  value: Int
+
+extend Remote as Source
+  effects Access = Console
+
+  fn read() -> Int
+    uses Access
+
+    do print(@value)
+    @value
+
+fn local() -> Int => fetch(Memory(value: 4))
+
+fn main()
+  uses Console
+
+  discard do fetch(Remote(value: local()))
+"#;
+    fs::write(&main, source).unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    let get = |name| json_output(&app, &["inspect", name, "--json"], 0);
+    assert_eq!(
+        get("fetch")["bodyRequirements"]["effects"],
+        json!(["S.Access"])
+    );
+    assert_eq!(
+        get("fetch")["symbol"]["contract"]["effects"],
+        json!(["S.Access"])
+    );
+    assert_eq!(
+        get("Source")["symbol"]["contract"]["associated"]["Access"]["within"],
+        json!(["Console", "Network"])
+    );
+    assert_eq!(
+        get("demo.Memory as demo.data.Source")["symbol"]["contract"]["associated"]["Access"]["effects"],
+        json!([])
+    );
+    assert_eq!(get("local")["bodyRequirements"]["effects"], json!([]));
+    assert_eq!(
+        get("main")["bodyRequirements"]["effects"],
+        json!(["Console"])
+    );
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"4\n");
+}
+
+#[test]
+fn capability_names_obey_the_module_boundary_even_through_aliases() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    let private = r#"interface Payment
+  within Network
+
+  fn pay()
+    uses Payment
+
+effects Billing = Payment
+
+fn main() => ()
+"#;
+    for extra in [
+        "pub fn pay()\n  uses Billing\n  ()",
+        "pub effects Public = Billing",
+    ] {
+        fs::write(&main, format!("{private}\n{extra}\n")).unwrap();
+        check_error(&app, "E0203");
+    }
+    fs::write(&main, private.replace("Payment", "Console")).unwrap();
+    check_error(&app, "E0100");
+    fs::write(&main, private.replace("Payment", "Clock")).unwrap();
+    check_error(&app, "E0202");
+}

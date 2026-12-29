@@ -34,9 +34,11 @@ pub(crate) fn builtin_error(name: &str) -> bool {
 
 pub(crate) struct Types<'a> {
     pub source: &'a ast::Module,
+    pub aliases: crate::effects::Aliases<'a>,
     pub parameters: Vec<String>,
     pub bounds: std::collections::BTreeMap<usize, String>,
     pub associated: HashMap<(Type, String), HashMap<String, Type>>,
+    pub associated_effects: HashMap<(Type, String), HashMap<String, crate::effects::Effects>>,
     pub defaults: HashMap<usize, crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
@@ -143,11 +145,13 @@ impl<'a> Types<'a> {
         }
         let mut types = Self {
             source: module,
+            aliases: crate::effects::Aliases::collect(module)?,
             domains: vec![],
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
             bounds: Default::default(),
             associated: Default::default(),
+            associated_effects: Default::default(),
             defaults: HashMap::new(),
             constants,
             ids,

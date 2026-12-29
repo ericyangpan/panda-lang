@@ -13,7 +13,7 @@ mod variants;
 
 use crate::{
     Code,
-    effects::{self, Aliases, Effects},
+    effects::{self, Effects},
 };
 use crate::{
     Span,
@@ -351,7 +351,6 @@ fn lower_inner(
 ) -> Result<ir::Module> {
     let mut types = Types::collect(module)?;
     associated::collect(&mut types)?;
-    let mut aliases = Aliases::collect(module)?;
     let mut signatures = Signatures::new();
     signatures.insert(
         "assert".into(),
@@ -445,6 +444,12 @@ fn lower_inner(
     let mut lifted = closure::Lifted::new(module.functions.len());
     let mut substitutions = vec![];
     for (index, f) in module.functions.iter().enumerate() {
+        if (f.requirement() || f.implementation.is_some()) && !f.generics.is_empty() {
+            return Err(f
+                .name
+                .span
+                .issue(Code::TYPE, "generic interface methods are unsupported"));
+        }
         if let Some(owner) = &f.owner
             && types.is_alias(&owner.text)
         {
@@ -502,8 +507,9 @@ fn lower_inner(
                 sub.insert("Self".into(), receiver);
             }
         }
-        let signature =
-            generics::signature(&mut types, f, index, &sub, aliases.expand(&f.effects)?)?;
+        let declared = associated::effects(&mut types, f, &sub)?;
+        effects::visible(module, &f.name, &declared)?;
+        let signature = generics::signature(&mut types, f, index, &sub, declared)?;
         if !f.generics.is_empty() {
             let key = (index, f.generics.iter().map(|p| sub[&p.text]).collect());
             lifted.instantiated.insert(key, signature.clone());
@@ -540,11 +546,18 @@ fn lower_inner(
         let failures = sig
             .failures
             .map_or_else(Vec::new, |id| types.error_sets[id].clone());
+        let allowed = if f.requirement() {
+            types
+                .aliases
+                .implementation_limit(&f.owner.as_ref().unwrap().text, &sig.effects)
+        } else {
+            sig.effects.clone()
+        };
         let mut checker = Checker::new(
             &mut types,
             &signatures,
             failures,
-            sig.effects.clone(),
+            allowed,
             &mut lifted,
             redundant.as_deref_mut(),
             sites.as_deref_mut().map(|s| (index, s)),
@@ -591,6 +604,7 @@ fn lower_inner(
             None,
         );
         checker.substitutions = work.sub;
+        checker.specializing = true;
         let checked = checker
             .function(f, sig)
             .map_err(|e| e.enclosing(key(f), f.name.span))?;
@@ -717,6 +731,7 @@ struct Local {
 
 struct Checker<'a, 'm> {
     substitutions: generics::Substitution,
+    specializing: bool,
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
@@ -749,6 +764,7 @@ impl<'a, 'm> Checker<'a, 'm> {
     ) -> Self {
         Self {
             substitutions: HashMap::new(),
+            specializing: false,
             lifted,
             closures: BTreeMap::new(),
             redundant,
@@ -814,6 +830,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .note(f.name.span, "function declared here"));
         }
         Ok(ir::Function {
+            effects: effects::display(&sig.effects),
             locals: self.locals,
             view_sources: self.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),
@@ -1237,9 +1254,12 @@ impl<'a, 'm> Checker<'a, 'm> {
             (true, None) => {
                 return Err(site
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
-                    .with(json!({"requiredEffects":sig.effects}))
+                    .with(json!({"requiredEffects":effects::display(&sig.effects)}))
                     .suggest_marker(chain_end));
             }
+            // A marker checked in the generic declaration stays valid
+            // when its associated effect set specializes to the empty set.
+            (false, Some(_)) if self.specializing => {}
             (false, Some(at)) if self.redundant.is_some() => {
                 self.redundant.as_mut().unwrap().push(at);
             }
@@ -1252,11 +1272,10 @@ impl<'a, 'm> Checker<'a, 'm> {
             _ => {}
         }
         if !sig.effects.is_subset(&self.effects) {
-            let missing = sig
-                .effects
-                .difference(&self.effects)
-                .cloned()
-                .collect::<Vec<_>>();
+            let missing =
+                effects::display(&sig.effects.difference(&self.effects).cloned().collect())
+                    .into_iter()
+                    .collect::<Vec<_>>();
             let mut issue = name
                 .span
                 .issue(
@@ -1267,7 +1286,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                         missing.join(", ")
                     ),
                 )
-                .with(json!({"requiredEffects":sig.effects,"missingEffects":missing,"callerEffects":self.effects,"callee":key,"reviewOptions":["reviewCall","reviewEffects"]}));
+                .with(json!({"requiredEffects":effects::display(&sig.effects),"missingEffects":missing,"callerEffects":effects::display(&self.effects),"callee":key,"reviewOptions":["reviewCall","reviewEffects"]}));
             if let Some(at) = sig.span {
                 issue = issue.note(at, "effectful function declared here");
             }
@@ -1558,7 +1577,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .with(json!({"expected":params.len(),"actual":args.len()})));
         }
         sig.check_labels(values.len(), args)?;
-        self.call_effects(sig, &key, name, site, marker, chain_end)?;
+        if generic.is_none() {
+            self.call_effects(sig, &key, name, site, marker, chain_end)?;
+        }
         let mut target = sig.target;
         let receiver_count = values.len();
         for (i, (arg, &(ty, access))) in args.iter().zip(params).enumerate() {
@@ -1620,7 +1641,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             values.push(value);
         }
         let result = if let Some(g) = generic {
-            let specialized = g.finish(self, sig, hint, site)?;
+            let specialized = g.finish(self, hint, site)?;
+            self.call_effects(&specialized, &key, name, site, marker, chain_end)?;
             target = specialized.target;
             specialized.result
         } else {

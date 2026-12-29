@@ -223,6 +223,11 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             let visibility = access.get(&name.span.start).copied().unwrap_or_default();
             parser.expect(Newline)?;
             parser.expect(Indent)?;
+            let within = if parser.eat(Word("within")).is_some() {
+                parser.effect_list()?
+            } else {
+                vec![]
+            };
             let associated = parser.associated(false)?;
             if parser.peek() == Dedent {
                 return Err(name.span.error("an interface requires a method"));
@@ -236,6 +241,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             interfaces.push(Interface {
                 name,
                 type_level,
+                within,
                 associated,
             });
         } else if parser.eat(Word("extend")).is_some() {
@@ -371,6 +377,7 @@ impl<'s> Parser<'s> {
                 | "extend"
                 | "interface"
                 | "Self"
+                | "within"
                 | "as"
                 | "if"
                 | "else"
@@ -789,7 +796,7 @@ impl<'s> Parser<'s> {
     fn associated(&mut self, binding: bool) -> Result<Vec<Associated>> {
         let mut members = vec![];
         let mut names = std::collections::BTreeMap::new();
-        while let Word(keyword @ ("alias" | "errors")) = self.peek() {
+        while let Word(keyword @ ("alias" | "errors" | "effects")) = self.peek() {
             self.pos += 1;
             let name = self.binding_name()?;
             if let Some(prev) = names.insert(name.text.clone(), name.span) {
@@ -801,7 +808,27 @@ impl<'s> Parser<'s> {
             if binding {
                 self.expect(Symbol("="))?;
             }
-            let kind = if keyword == "alias" {
+            let kind = if keyword == "effects" {
+                if binding {
+                    let members = if self.eat(Symbol("(")).is_some() {
+                        self.expect(Symbol(")"))?;
+                        self.expect(Newline)?;
+                        vec![]
+                    } else {
+                        self.effect_list()?
+                    };
+                    AssociatedKind::Effects {
+                        within: vec![],
+                        value: Some(members),
+                    }
+                } else {
+                    self.expect(Word("within"))?;
+                    AssociatedKind::Effects {
+                        within: self.effect_list()?,
+                        value: None,
+                    }
+                }
+            } else if keyword == "alias" {
                 let ty = if binding { Some(self.ty()?) } else { None };
                 self.expect(Newline)?;
                 AssociatedKind::Alias(ty)

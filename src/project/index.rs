@@ -34,6 +34,12 @@ pub(super) struct Field {
 #[derive(Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Associated {
+    Effects {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        within: Option<Effects>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effects: Option<Effects>,
+    },
     Alias {
         #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
         ty: Option<String>,
@@ -48,6 +54,8 @@ pub(super) enum Associated {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
     Interface {
+        #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+        within: Effects,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         associated: BTreeMap<String, Associated>,
         #[serde(rename = "typeLevel")]
@@ -218,12 +226,28 @@ fn contracts(
         );
     };
     let constants = crate::constant::collect(ast)?;
-    let associated = |members: &[crate::ast::Associated], id: &str, refs: &mut Vec<Reference>| {
+    let associated = |members: &[crate::ast::Associated],
+                      id: &str,
+                      refs: &mut Vec<Reference>,
+                      aliases: &mut Aliases| {
         members
             .iter()
             .map(|member| {
                 use crate::ast::AssociatedKind::*;
                 let data = match &member.kind {
+                    Effects { within, value } => {
+                        for n in within.iter().chain(value.iter().flatten()) {
+                            reference(refs, id, n, "effect");
+                        }
+                        Associated::Effects {
+                            within: value
+                                .is_none()
+                                .then(|| aliases.expand(within).unwrap_or_else(|_| names(within))),
+                            effects: value
+                                .as_ref()
+                                .map(|v| aliases.expand(v).unwrap_or_else(|_| names(v))),
+                        }
+                    }
                     Alias(t) => Associated::Alias {
                         ty: t.as_ref().map(|t| ty(t, id, refs, &sets)),
                     },
@@ -241,6 +265,9 @@ fn contracts(
             .collect::<BTreeMap<_, _>>()
     };
     for view in &ast.interfaces {
+        for n in &view.within {
+            reference(refs, &view.name.text, n, "effect");
+        }
         let methods = ast
             .functions
             .iter()
@@ -253,7 +280,10 @@ fn contracts(
             view.name.text.clone(),
             view.name.span,
             Contract::Interface {
-                associated: associated(&view.associated, &view.name.text, refs),
+                within: aliases
+                    .expand(&view.within)
+                    .unwrap_or_else(|_| names(&view.within)),
+                associated: associated(&view.associated, &view.name.text, refs, &mut aliases),
                 methods,
                 type_level: view.type_level,
             },
@@ -263,7 +293,7 @@ fn contracts(
         let id = format!("{} as {}", imp.owner.text, imp.interface.text);
         reference(refs, &id, &imp.owner, "type");
         reference(refs, &id, &imp.interface, "type");
-        let bindings = associated(&imp.associated, &id, refs);
+        let bindings = associated(&imp.associated, &id, refs, &mut aliases);
         add(
             id,
             imp.interface.span,
@@ -499,7 +529,7 @@ impl Project {
             }
             Err(e) => return Err(self.problem(e)),
         };
-        let symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
+        let mut symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
         let documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
@@ -517,6 +547,20 @@ impl Project {
         }
         let checked = match checked {
             Ok(mut program) => {
+                let declared: Vec<_> = program
+                    .functions
+                    .iter()
+                    .map(|f| f.effects.clone())
+                    .collect();
+                for (id, required) in ids.iter().zip(&declared) {
+                    if let Some(Symbol {
+                        contract: Contract::Function { effects, .. },
+                        ..
+                    }) = symbols.get_mut(id)
+                    {
+                        *effects = Some(required.clone());
+                    }
+                }
                 let console = crate::effects::console();
                 let managed = |ty: ir::Type| match ty {
                     ir::Type::Record(id) | ir::Type::Choice(id) => {
@@ -539,10 +583,7 @@ impl Project {
                                     ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
                                     ir::Target::Function(i)=>{
                                         let decl=program.specializations.get(&i).copied().unwrap_or(i);
-                                        ids.get(decl).and_then(|id| match &symbols[id].contract {
-                                            Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((id.as_str(),effects)),
-                                            _=>None,
-                                        })
+                                        ids.get(decl).filter(|_|!declared[i].is_empty()).map(|id|(id.as_str(),&declared[i]))
                                     },
                                     _=>None,
                                 };

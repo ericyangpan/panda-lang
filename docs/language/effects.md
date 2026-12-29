@@ -86,7 +86,7 @@ fn load[S: Source](_ source: S) -> String
   try do source.read()
 ```
 
-An implementation explicitly binds `Access` to a subset of its ceiling. A generic body may propagate that set. Knowing `S.Access` is a subset of `Network` would not establish that it contains `Network`. Reject an independent network call without sufficient permission. Check generic markers against local contracts, independent of later optimization. Concrete syntax for explicitly empty associated sets remains open.
+An implementation explicitly binds `Access` to a subset of its ceiling. A generic body may propagate that set. Knowing `S.Access` is a subset of `Network` would not establish that it contains `Network`. Reject an independent network call without sufficient permission. Check generic markers against local contracts, independent of later optimization. Use `effects Access = ()` to bind the empty set. Inside the generic function `do source.read()` is required even when one implementation is pure. A call to `load` on that concrete implementation omits `do`. Two parameters with the same bound keep distinct effect projections. A public contract can use a private transparent group if every expanded capability is public.
 
 ## Entry points and reporting
 

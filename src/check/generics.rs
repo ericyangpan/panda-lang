@@ -113,7 +113,6 @@ impl Application<'_> {
     pub(super) fn finish(
         mut self,
         checker: &mut Checker<'_, '_>,
-        sig: &Signature,
         hint: Option<Type>,
         site: Span,
     ) -> Result<Signature> {
@@ -153,7 +152,8 @@ impl Application<'_> {
             return Err(site.issue(Code::LIMIT, "generic specialization limit exceeded"));
         }
         let id = checker.lifted.base + checker.lifted.functions.len();
-        let specialized = signature(checker.types, self.decl, id, &self.sub, sig.effects.clone())?;
+        let declared = associated::effects(checker.types, self.decl, &self.sub)?;
+        let specialized = signature(checker.types, self.decl, id, &self.sub, declared)?;
         checker.lifted.instantiated.insert(key, specialized.clone());
         checker.lifted.functions.push(None);
         checker.lifted.queue.push_back(Instance {

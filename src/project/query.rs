@@ -102,12 +102,21 @@ impl Contract {
                     Associated::Alias { ty: Some(t) } => format!("alias {n} = {t}"),
                     Associated::Errors { fails } if fails.is_empty() => format!("errors {n}"),
                     Associated::Errors { fails } => format!("errors {n} = {}", list(fails)),
+                    Associated::Effects {
+                        within: Some(bound),
+                        ..
+                    } => format!("effects {n} within {}", list(bound)),
+                    Associated::Effects {
+                        effects: Some(e), ..
+                    } if !e.is_empty() => format!("effects {n} = {}", list(e)),
+                    Associated::Effects { .. } => format!("effects {n} = ()"),
                 })
                 .collect::<Vec<_>>();
             format!(" [{}]", members.join(", "))
         };
         match self {
             Self::Interface {
+                within,
                 methods,
                 associated,
                 type_level,
@@ -117,7 +126,16 @@ impl Contract {
                 } else {
                     "interface"
                 };
-                format!("{prefix} {id}{} ({})", bindings(associated), list(methods))
+                let ceiling = if within.is_empty() {
+                    String::new()
+                } else {
+                    format!(" within {}", list(within))
+                };
+                format!(
+                    "{prefix} {id}{ceiling}{} ({})",
+                    bindings(associated),
+                    list(methods)
+                )
             }
             Self::Implementation {
                 type_level,

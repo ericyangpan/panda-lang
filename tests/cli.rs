@@ -2209,3 +2209,101 @@ fn main()
         "blue\nempty\n",
     );
 }
+
+#[test]
+fn payment_view_separates_requirements_and_static_implementations() {
+    all_targets(
+        r#"interface Payment
+  within Network
+
+  fn name() -> String
+  fn charge(amount: Int) -> Int
+    uses Payment
+
+type Wallet
+  label: String
+
+extend Wallet as Payment
+  fn name() -> String => @label
+  fn charge(amount: Int) -> Int
+    uses Network
+
+    do process(amount)
+
+fn process(_ value: Int) -> Int
+  uses Network
+
+  value
+
+fn checkout(_ account: Payment) -> Int
+  uses Payment
+
+  do account.charge(amount: 7)
+
+fn generic[T: Payment](_ account: T) -> Int
+  uses Payment
+
+  do account.charge(amount: 8)
+
+fn main()
+  uses Payment, Console
+
+  let account = Wallet(label: "trial") as Payment
+  do print(account.name())
+  do print(do checkout(account))
+  do print(do generic(Wallet(label: "cash")))
+"#,
+        "trial\n7\n8\n",
+    );
+}
+
+#[test]
+fn bounded_associated_effects_specialize_empty_and_concrete_requirements() {
+    all_targets(
+        r#"interface Source
+  effects Access within Console, Network
+
+  fn read() -> Int
+    uses Access
+
+type Local
+  value: Int
+
+extend Local as Source
+  effects Access = ()
+
+  fn read() -> Int => @value
+
+type Remote
+  value: Int
+
+extend Remote as Source
+  effects Access = Console
+
+  fn read() -> Int
+    uses Access
+
+    do print("external")
+    @value
+
+fn fetch[S: Source](_ source: S) -> Int
+  uses S.Access
+
+  do source.read()
+
+fn nested[T: Source](_ source: T) -> Int
+  uses T.Access
+
+  do fetch(source)
+
+fn pure() -> Int => nested(Local(value: 7))
+
+fn main()
+  uses Console
+
+  do print(pure())
+  do print(do nested(Remote(value: 8)))
+"#,
+        "7\nexternal\n8\n",
+    );
+}

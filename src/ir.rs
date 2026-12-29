@@ -24,6 +24,8 @@ pub struct Module {
 
 #[derive(Debug)]
 pub struct Function {
+    /// Resolved contract after type and associated-effect substitution.
+    pub effects: crate::effects::Effects,
     /// Parameters occupy the first slots, followed by block-local bindings.
     pub locals: Vec<Type>,
     pub params: Vec<Access>,

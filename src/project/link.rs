@@ -331,6 +331,13 @@ impl<'a> Scope<'a> {
 
     fn effects(&self, names: &mut [Name]) -> Result<()> {
         for name in names {
+            if name
+                .text
+                .split_once('.')
+                .is_some_and(|(prefix, _)| self.projections.contains(prefix))
+            {
+                continue;
+            }
             if let Some((prefix, item)) = name.text.split_once('.')
                 && self.modules.contains_key(prefix)
             {
@@ -354,8 +361,12 @@ impl<'a> Scope<'a> {
         let ast = &mut unit.module;
         for interface in &mut ast.interfaces {
             self.qualify(&mut interface.name);
-            for member in &interface.associated {
+            self.effects(&mut interface.within)?;
+            for member in &mut interface.associated {
                 self.generic(&member.name)?;
+                if let ast::AssociatedKind::Effects { within, .. } = &mut member.kind {
+                    self.effects(within)?;
+                }
             }
         }
         for implementation in &mut ast.implementations {
@@ -381,7 +392,11 @@ impl<'a> Scope<'a> {
                             self.type_name(name, boundary)?;
                         }
                     }
-                    ast::AssociatedKind::Alias(None) => {}
+                    ast::AssociatedKind::Effects {
+                        value: Some(names), ..
+                    } => self.effects(names)?,
+                    ast::AssociatedKind::Alias(None)
+                    | ast::AssociatedKind::Effects { value: None, .. } => {}
                 }
             }
         }

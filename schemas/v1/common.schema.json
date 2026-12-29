@@ -65,12 +65,14 @@
         "type": {"type": "string", "minLength": 1}
       }
     },
+    "effectSet": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "associated": {
       "type": "object",
       "additionalProperties": {
         "type": "object",
         "required": ["kind"],
         "oneOf": [
+          {"properties": {"kind": {"const": "effects"}, "within": {"$ref": "#/$defs/effectSet"}, "effects": {"$ref": "#/$defs/effectSet"}}, "oneOf": [{"required": ["within"]}, {"required": ["effects"]}], "additionalProperties": false},
           {"properties": {"kind": {"const": "alias"}, "type": {"type": "string", "minLength": 1}}, "additionalProperties": false},
           {"properties": {"kind": {"const": "errors"}, "fails": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}, "additionalProperties": false}
         ]
@@ -83,6 +85,7 @@
           "required": ["kind", "typeLevel", "methods"],
           "properties": {
             "kind": {"const": "interface"},
+            "within": {"$ref": "#/$defs/effectSet"},
             "typeLevel": {"type": "boolean"},
             "associated": {"$ref": "#/$defs/associated"},
             "methods": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}

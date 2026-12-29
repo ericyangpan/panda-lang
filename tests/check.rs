@@ -1267,3 +1267,110 @@ fn first[C: Fetch](_ data: C) -> C.Item
     ))
     .unwrap();
 }
+
+#[test]
+fn authority_is_limited_to_approved_interface_operations() {
+    use panda_lang::Code;
+    let source = r#"effects Transport = Network
+interface Payment
+  within Transport
+
+  fn name() -> String
+  fn charge() -> Int
+    uses Payment
+
+type Local
+  label: String
+extend Local as Payment
+  fn name() -> String => @label
+  fn charge() -> Int
+    uses Network
+
+    do send()
+
+fn send() -> Int
+  uses Network
+  1
+fn pay(_ p: Payment) -> Int
+  uses Payment
+  do p.charge()
+"#;
+    check(source).unwrap();
+    for problem in [
+        source.replace("  do p.charge()", "  do send()"),
+        source.replace("  do p.charge()", "  p.charge()"),
+        source.replace(
+            "  uses Payment\n  do p.charge()",
+            "  uses Network\n  do p.charge()",
+        ),
+        source.replace(
+            "    uses Network\n\n",
+            "    uses FileSystem.Read, Network\n\n",
+        ),
+        source.replace(
+            "fn name() -> String => @label",
+            "fn name() -> String\n    uses Network\n    @label",
+        ),
+        source.replace("  within Transport", "  within Payment"),
+        source.replace("  within Transport\n", ""),
+        source.replace("  within Transport", "  within Unknown"),
+        format!("{source}fn main()\n  within Network\n  ()"),
+    ] {
+        assert!(check(&problem).is_err(), "accepted: {problem}");
+    }
+    let err = check(&source.replace("  do p.charge()", "  do send()")).unwrap_err();
+    assert_eq!(err.code, Code::EFFECT);
+    assert_eq!(
+        err.json("app.pnd")["missingEffects"],
+        serde_json::json!(["Network"])
+    );
+    check(&format!(
+        "{source}fn pure(_ p: Payment) -> String => p.name()"
+    ))
+    .unwrap();
+    check(&source.replace("    uses Network\n\n    do send()", "    0")).unwrap();
+}
+
+#[test]
+fn an_associated_ceiling_does_not_grant_its_primitives() {
+    use panda_lang::Code;
+    let base = r#"interface Source
+  effects Access within Network
+  fn read() -> Int
+    uses Access
+
+type Memory
+  value: Int
+extend Memory as Source
+  effects Access = ()
+  fn read() -> Int => @value
+
+fn raw() -> Int
+  uses Network
+  1
+
+fn fetch[S: Source](_ source: S) -> Int
+  uses S.Access
+  do source.read()
+"#;
+    check(base).unwrap();
+    let direct = base.replace("do source.read()", "do raw()");
+    assert_eq!(check(&direct).unwrap_err().code, Code::EFFECT);
+    for bad in [
+        base.replace("Access = ()", "Access = Clock"),
+        base.replace("Access = ()", "Access = Unknown"),
+        base.replace("Access = ()", "Access = Network")
+            .replace("=> @value", "\n    uses Console\n    @value"),
+        base.replace("effects Access within Network", "effects Access"),
+        base.replace("effects Access = ()", ""),
+        base.replace("uses S.Access", "uses Network"),
+        base.replace("uses S.Access", "uses S.Missing"),
+        base.replace("do source.read()", "source.read()"),
+        format!("{base}fn f() -> Int => do fetch(Memory(value: 1))"),
+        format!(
+            "{base}fn bad[S: Source,T: Source](_ s: S,_ t: T) -> Int\n  uses T.Access\n  do s.read()"
+        ),
+    ] {
+        assert!(check(&bad).is_err(), "accepted {bad}");
+    }
+}

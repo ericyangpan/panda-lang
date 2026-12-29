@@ -289,6 +289,7 @@ impl Checker<'_, '_> {
             self.sites.as_mut().map(|(i, sites)| (*i, &mut **sites)),
         );
         checker.substitutions.clone_from(&self.substitutions);
+        checker.specializing = self.specializing;
         let mut inputs = Vec::new();
         let mut labels = Vec::new();
         let mut spans = Vec::new();
@@ -333,6 +334,7 @@ impl Checker<'_, '_> {
                 .issue(Code::ESCAPE, "a borrowed view cannot escape its closure"));
         }
         let function = ir::Function {
+            effects: Effects::new(),
             locals: checker.locals,
             params: inputs.iter().map(|p| p.1).collect(),
             mutable_params,

@@ -146,8 +146,13 @@ fn compatible(
     {
         return Err(mismatch("declares failures outside the interface contract"));
     }
-    if !actual.effects.is_subset(&needed.effects) {
-        return Err(mismatch("requires effects outside the interface contract"));
+    let view = &required.owner.as_ref().unwrap().text;
+    let allowed = types.aliases.implementation_limit(view, &needed.effects);
+    if !actual.effects.is_subset(&allowed) {
+        let missing: Vec<_> = actual.effects.difference(&allowed).cloned().collect();
+        return Err(f.name.span.issue(Code::EFFECT,format!("implementation of '{}' exceeds the permitted effects with {}",f.name.text,missing.join(", ")))
+            .with(json!({"requiredEffects":actual.effects,"missingEffects":missing,"callerEffects":allowed}))
+            .note(required.name.span,"interface requirement"));
     }
     if !required.forbids.is_empty() && f.forbids.is_empty() {
         return Err(mismatch("does not preserve the allocation guarantee"));
@@ -167,12 +172,6 @@ pub(super) fn validate(
     }
     let bounded = types.bounds.clone();
     for (decl, f) in source.functions.iter().enumerate() {
-        if (f.requirement() || f.implementation.is_some()) && !f.generics.is_empty() {
-            return Err(f
-                .name
-                .span
-                .issue(Code::TYPE, "generic interface methods are unsupported"));
-        }
         if let Some(view) = &f.implementation {
             let required = format!("{}.{}", view.text, f.name.text);
             if !signatures.contains_key(&required) {
@@ -183,10 +182,9 @@ pub(super) fn validate(
             }
         } else if f.requirement() {
             let view = &f.owner.as_ref().unwrap().text;
-            let effects = signatures[&key(f)].effects.clone();
             for (&id, _) in bounded.iter().filter(|(_, v)| *v == view) {
                 let ty = Parameter(id);
-                let mut sig = requirement(types, f, decl, ty, effects.clone())?;
+                let mut sig = requirement(types, f, decl, ty)?;
                 bounds::abstract_method(&mut sig, lifted, decl)?;
                 signatures.insert(bounds::resolved_key(ty, types, view, &f.name.text), sig);
             }
@@ -209,7 +207,7 @@ pub(super) fn validate(
                         .span
                         .issue(Code::UNKNOWN, "unknown implementation type")
                 })?;
-                let mut needed = requirement(types, f, index, ty, effects.clone())?;
+                let mut needed = requirement(types, f, index, ty)?;
                 compatible(types, &needed, actual, &source.functions[index], f)?;
                 if needed.failures != actual.failures {
                     let target = lifted.base + lifted.functions.len();
@@ -357,14 +355,9 @@ fn call(at: Span, name: String, args: Vec<Argument>, effectful: bool) -> ast::Ex
     )
 }
 
-fn requirement(
-    types: &mut Types,
-    f: &Function,
-    index: usize,
-    receiver: Type,
-    effects: Effects,
-) -> Result<Signature> {
+fn requirement(types: &mut Types, f: &Function, index: usize, receiver: Type) -> Result<Signature> {
     let sub = associated::members(types, receiver, &f.owner.as_ref().unwrap().text);
+    let effects = associated::effects(types, f, &sub)?;
     let mut sig = generics::signature(types, f, index, &sub, effects)?;
     if !f.type_method() {
         sig.params[0].0 = receiver;

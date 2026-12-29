@@ -68,6 +68,7 @@ pub struct Module {
 #[derive(Debug, Clone)]
 pub struct Interface {
     pub name: Name,
+    pub within: Vec<Name>,
     pub associated: Vec<Associated>,
     pub type_level: bool,
 }
@@ -96,6 +97,10 @@ pub struct Associated {
 pub enum AssociatedKind {
     Alias(Option<Type>),
     Errors(Vec<Name>),
+    Effects {
+        within: Vec<Name>,
+        value: Option<Vec<Name>>,
+    },
 }
 
 #[derive(Debug, Clone)]
