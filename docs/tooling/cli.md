@@ -68,6 +68,8 @@ Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <
 
 An option has the same meaning on every command that accepts it. Support depends on the operation.
 
+An option that takes a value requires a nonempty argument that does not start with `-`. A missing value is a usage error (exit 2) and leaves files unchanged. For paths starting with a dash, use `panda build -o ./-demo.wasm` for an option value or `panda check -- -demo.panda` for a positional argument.
+
 | Option | Meaning |
 | --- | --- |
 | `--json` | Return a [versioned JSON report](agent-interface.md#json-schemas). Preserve the operation and its success criteria. |

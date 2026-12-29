@@ -32,7 +32,8 @@ Analysis
   diff       Compare public contracts with a baseline
 
 Use 'panda help <command>' for usage. Omit the input inside a project.
-Use -- before a filename that starts with a dash. Use --version for the compiler version.";
+Use -- before a positional filename starting with a dash. For option values, use ./-name.
+Use --version for the compiler version.";
 
 fn help(command: &str) -> Result<(), String> {
     let usage = match command {
@@ -168,19 +169,22 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         } else if options && (arg == "-h" || arg == "--help") {
             help(&command)?;
             return Ok(None);
-        } else if options && arg.to_string_lossy().starts_with('-') {
+        } else if options && arg.as_encoded_bytes().starts_with(b"-") {
             let key = text(arg)?;
             let duplicate = if matches!(
                 key.as_str(),
                 "-o" | "--target" | "--profile" | "--path" | "--version" | "--project"
             ) {
-                let value = args.next().ok_or_else(|| {
-                    if key == "-o" {
-                        "missing output path after -o".to_owned()
-                    } else {
-                        format!("missing value for {key}")
-                    }
-                })?;
+                let value = args
+                    .next()
+                    .filter(|v| !v.is_empty() && !v.as_encoded_bytes().starts_with(b"-"))
+                    .ok_or_else(|| {
+                        if key == "-o" {
+                            "missing output path after -o".to_owned()
+                        } else {
+                            format!("missing value for {key}")
+                        }
+                    })?;
                 values.insert(key.clone(), value).is_some()
             } else {
                 !flags.insert(key.clone())

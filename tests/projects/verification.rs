@@ -67,6 +67,41 @@ fn help_and_parser_share_the_documented_command_set() {
 }
 
 #[test]
+fn missing_option_values_never_consume_flags_or_write_files() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let lock = app.join("Panda.lock");
+    fs::write(&lock, "# stale\n").unwrap();
+    fs::write(app.join("--locked"), "keep").unwrap();
+    for args in [
+        &["build", "-o", "--locked"][..],
+        &["build", "-o", "--help"],
+        &["doc", "-o", "--json"],
+        &["doc", "-o", "--"],
+        &["doc", "-o", ""],
+        &["build", "--target", "-o", "out"],
+        &["run", "--profile", "--no-last-use"],
+        &["inspect", "square", "--project", "--locked"],
+        &["pkg", "add", "lib", "--path", "--version", "*"],
+        &["pkg", "add", "lib", "--version", "--path", "../lib"],
+    ] {
+        let output = panda(&app, args, 2);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("missing"),
+            "{args:?}"
+        );
+    }
+    assert_eq!(fs::read_to_string(lock).unwrap(), "# stale\n");
+    assert_eq!(fs::read_to_string(app.join("--locked")).unwrap(), "keep");
+    for name in ["--help", "--json", "--", "out", "target"] {
+        assert!(!app.join(name).exists(), "{name}");
+    }
+    panda(&app, &["doc", "--json", "-o", "./--json"], 0);
+    let doc: Value = serde_json::from_slice(&fs::read(app.join("--json")).unwrap()).unwrap();
+    assert_eq!(doc["package"], "demo");
+}
+
+#[test]
 fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
