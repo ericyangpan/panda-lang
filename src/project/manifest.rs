@@ -395,7 +395,12 @@ impl Project {
 
     /// Refresh the lock only if this resolution still describes the project.
     pub fn update_lock(&self) -> Result<()> {
-        self.publication(Lock::Update)?.apply_then(|| Ok(()))
+        let publication = self.publication(Lock::Update)?;
+        if publication.changes() {
+            publication.apply_then(|| Ok(()))
+        } else {
+            publication.verify_current()
+        }
     }
 }
 
@@ -454,17 +459,20 @@ impl Publication {
         self.lock.as_ref().is_some_and(LockPlan::changes)
     }
 
-    pub fn verify_inputs(&self) -> Result<()> {
-        self.inputs.verify(None)
+    // Publication may have waited for the output directory after refreshing
+    // the lock. Validate the resolved graph and its lock together at that point.
+    pub fn verify_current(&self) -> Result<()> {
+        self.inputs.verify(None)?;
+        if let Some(lock) = &self.lock {
+            lock.verify_current(&self.inputs)?;
+        }
+        Ok(())
     }
 
     pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
         match &self.lock {
-            Some(plan) => plan.apply_then(&self.inputs, finish),
-            None => {
-                self.verify_inputs()?;
-                finish()
-            }
+            Some(plan) if plan.changes() => plan.apply_then(&self.inputs, finish),
+            _ => finish(),
         }
     }
 }
@@ -478,6 +486,21 @@ struct LockPlan {
 impl LockPlan {
     pub fn changes(&self) -> bool {
         self.original.as_ref().is_none_or(|r| r.text != self.text)
+    }
+
+    fn verify_current(&self, inputs: &Inputs) -> Result<()> {
+        if let Some(original) = &self.original
+            && original.text == self.text
+        {
+            return original.snapshot.verify(&self.path);
+        }
+        if !self.already_resolved(inputs)? {
+            return Err(Problem::input(
+                &self.path,
+                "lockfile changed during publication",
+            ));
+        }
+        Ok(())
     }
 
     fn already_resolved(&self, inputs: &Inputs) -> Result<bool> {
@@ -729,4 +752,62 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     files::apply(&changes)?;
     dirs.keep();
     Ok(())
+}
+
+#[cfg(test)]
+mod publication {
+    use super::*;
+
+    #[test]
+    fn a_late_lock_change_cancels_publication_without_rolling_back_another_writer() {
+        for (policy, state) in [
+            (Lock::Locked, "current"),
+            (Lock::Update, "current"),
+            (Lock::Update, "stale"),
+            (Lock::Update, "missing"),
+        ] {
+            for action in ["replace", "remove", "edit"] {
+                let temp = tempfile::tempdir().unwrap();
+                let root = temp.path().join("demo");
+                create(&root, false).unwrap();
+                let lock = root.join(names::LOCKFILE);
+                let current = fs::read(&lock).unwrap();
+                match state {
+                    "stale" => fs::write(&lock, "stale").unwrap(),
+                    "missing" => fs::remove_file(&lock).unwrap(),
+                    _ => (),
+                }
+                let project = Project::open(&root, Lock::Read).unwrap();
+                let plan = project.publication(policy).unwrap();
+                let mut observed = None;
+                let result = plan.apply_then(|| {
+                    assert_eq!(fs::read(&lock).unwrap(), current);
+                    match action {
+                        "replace" => {
+                            let other = root.join("other");
+                            // Even the same contents cannot replace an initially current lock.
+                            let bytes = if state == "current" {
+                                current.as_slice()
+                            } else {
+                                b"other"
+                            };
+                            fs::write(&other, bytes).unwrap();
+                            fs::rename(other, &lock).unwrap();
+                        }
+                        "remove" => fs::remove_file(&lock).unwrap(),
+                        "edit" => fs::write(&lock, "edited").unwrap(),
+                        _ => unreachable!(),
+                    }
+                    observed = Some(Revision::read(&lock).unwrap());
+                    plan.verify_current()
+                });
+                assert!(result.is_err(), "{policy:?}, {state}, {action}");
+                if let Some(other) = observed.unwrap() {
+                    other.snapshot.verify(&lock).unwrap();
+                } else {
+                    assert!(!lock.exists());
+                }
+            }
+        }
+    }
 }

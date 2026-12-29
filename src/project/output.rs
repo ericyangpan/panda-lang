@@ -191,8 +191,7 @@ impl Output {
                 Origin::Standalone { source, revision } => {
                     revision.verify(&super::resolve_source_path(source)?)?;
                 }
-                Origin::Package(plan) if guard.waited() => plan.verify_inputs()?,
-                Origin::Package(_) => (),
+                Origin::Package(plan) => plan.verify_current()?,
             }
             guard
                 .publish(&stage, &self.path, self.original.file.as_ref())

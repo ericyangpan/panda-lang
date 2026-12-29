@@ -7,21 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) struct Guard {
-    _file: Option<File>,
-    pub waited: bool,
-}
-
-pub(super) fn acquire(parent: &Path) -> io::Result<Guard> {
-    let mut attempts = 0;
-    let file = wait_for(Duration::from_secs(2), || {
-        attempts += 1;
-        try_acquire(parent)
-    })?;
-    Ok(Guard {
-        _file: file,
-        waited: attempts > 1,
-    })
+pub(super) fn acquire(parent: &Path) -> io::Result<Option<File>> {
+    wait_for(Duration::from_secs(2), || try_acquire(parent))
 }
 
 fn wait_for(
@@ -119,7 +106,7 @@ mod tests {
         for dir in &dirs {
             std::fs::create_dir(dir).unwrap();
         }
-        let Some(probe) = acquire(&dirs[0]).unwrap()._file else {
+        let Some(probe) = acquire(&dirs[0]).unwrap() else {
             return;
         };
         drop(probe);
@@ -158,7 +145,7 @@ mod tests {
         let parent = temp.path();
         let child = parent.join("other");
         std::fs::create_dir(&child).unwrap();
-        let Some(held) = acquire(parent).unwrap()._file else {
+        let Some(held) = acquire(parent).unwrap() else {
             return;
         };
         assert_eq!(

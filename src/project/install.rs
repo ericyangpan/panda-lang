@@ -160,7 +160,7 @@ impl Staging {
         let guard = guard::acquire(parent).map_err(|e| Problem::input(parent, e))?;
         Ok(Guarded {
             staging: self,
-            guard,
+            _guard: guard,
         })
     }
 }
@@ -168,14 +168,10 @@ impl Staging {
 /// Only a guarded staging directory can modify a destination.
 pub(super) struct Guarded<'a> {
     staging: &'a Staging,
-    guard: guard::Guard,
+    _guard: Option<fs::File>,
 }
 
 impl Guarded<'_> {
-    pub fn waited(&self) -> bool {
-        self.guard.waited
-    }
-
     fn check_parent(&self, dest: &Path) -> Result<()> {
         if self.staging.parent != identity(paths::directory(dest.parent().unwrap()))? {
             return Err(Problem::input(dest, "destination directory changed"));
