@@ -21,6 +21,7 @@ struct Symbol {
     id: String,
     span: Span,
     public: bool,
+    constant: bool,
     variants: Vec<Name>,
 }
 
@@ -28,7 +29,7 @@ type Symbols = BTreeMap<String, Symbol>;
 
 fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
     let mut symbols = Symbols::new();
-    let mut declare = |name: &Name, variants: &[Name]| -> Result<()> {
+    let mut declare = |name: &Name, variants: &[Name], constant| -> Result<()> {
         if matches!(
             name.text.as_str(),
             "print" | "read_stdin" | "Clock" | "Network" | "pub" | "use"
@@ -43,6 +44,7 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
             id: format!("{}.{}.{}", source.package, source.module, name.text),
             span: name.span,
             public: unit.public.contains(&name.span.start),
+            constant,
             variants: variants.to_vec(),
         };
         if let Some(prev) = symbols.insert(name.text.clone(), symbol) {
@@ -50,18 +52,21 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
         }
         Ok(())
     };
+    for (name, _) in &unit.module.constants {
+        declare(name, &[], true)?;
+    }
     for record in &unit.module.records {
-        declare(&record.name, &[])?;
+        declare(&record.name, &[], false)?;
     }
     for decl in &unit.module.enums {
-        declare(&decl.name, &decl.variants)?;
+        declare(&decl.name, &decl.variants, false)?;
     }
     for (name, _) in &unit.module.effects {
-        declare(name, &[])?;
+        declare(name, &[], false)?;
     }
     for f in &unit.module.functions {
         if f.owner.is_none() {
-            declare(&f.name, &[])?;
+            declare(&f.name, &[], false)?;
         }
     }
     Ok(symbols)
@@ -122,6 +127,22 @@ impl<'a> Scope<'a> {
     fn qualify(&self, name: &mut Name) {
         if let Some(symbol) = self.symbols.get(&name.text) {
             name.text.clone_from(&symbol.id);
+        }
+    }
+
+    fn value_name(&mut self, name: &mut Name) {
+        if let Some(symbol) = self.symbols.get(&name.text).filter(|s| s.constant) {
+            name.text.clone_from(&symbol.id);
+            if let Some(refs) = &mut self.refs {
+                refs.push(Reference {
+                    from: self.caller.clone(),
+                    to: name.text.clone(),
+                    kind: "constant",
+                    span: name.span,
+                });
+            }
+        } else {
+            self.variant(name);
         }
     }
 
@@ -186,6 +207,12 @@ impl<'a> Scope<'a> {
 
     fn module(&mut self, source: &Source, unit: &mut Unit) -> Result<()> {
         let ast = &mut unit.module;
+        for (name, expr) in &mut ast.constants {
+            self.qualify(name);
+            self.caller.clone_from(&name.text);
+            self.expr(expr);
+            self.caller.clear();
+        }
         for record in &mut ast.records {
             self.qualify(&mut record.name);
             for (_, ty) in &mut record.fields {
@@ -219,7 +246,7 @@ impl<'a> Scope<'a> {
                 self.qualify(&mut f.name);
             }
             for p in &mut f.params {
-                self.variant(&mut p.name);
+                self.value_name(&mut p.name);
                 self.ty(&mut p.ty, public)?;
             }
             self.ty(&mut f.result, public)?;
@@ -244,7 +271,7 @@ impl<'a> Scope<'a> {
 
     fn expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.kind {
-            Kind::Name(n) => self.variant(n),
+            Kind::Name(n) => self.value_name(n),
             Kind::Call {
                 receiver,
                 name,
@@ -292,7 +319,7 @@ impl<'a> Scope<'a> {
             } => {
                 match control {
                     ast::Loop::For(name, x) => {
-                        self.variant(name);
+                        self.value_name(name);
                         self.expr(x);
                     }
                     ast::Loop::While(x) => self.expr(x),
@@ -326,10 +353,10 @@ impl<'a> Scope<'a> {
             } => {
                 self.expr(value);
                 if let Some(n) = binding {
-                    self.variant(n);
+                    self.value_name(n);
                 }
                 if let Some(n) = error {
-                    self.variant(n);
+                    self.value_name(n);
                 }
                 self.block(ok);
                 self.block(err);
@@ -427,6 +454,7 @@ impl Project {
             }
             Scope::new(scope, refs.as_deref_mut())?.module(source, &mut unit)?;
             public.append(&mut unit.public);
+            module.constants.append(&mut unit.module.constants);
             module.records.append(&mut unit.module.records);
             module.enums.append(&mut unit.module.enums);
             module.effects.append(&mut unit.module.effects);

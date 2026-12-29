@@ -46,7 +46,7 @@
       "properties": {
         "from": {"type": "string", "minLength": 1},
         "to": {"type": "string", "minLength": 1},
-        "kind": {"enum": ["call", "constructor", "type", "import", "effect", "variant"]},
+        "kind": {"enum": ["call", "constructor", "type", "import", "effect", "variant", "constant"]},
         "location": {"$ref": "#/$defs/location"},
         "depth": {"type": "integer", "minimum": 1}
       }
@@ -81,6 +81,15 @@
                 {"type": "null"}
               ]
             }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "type", "value"],
+          "properties": {
+            "kind": {"const": "constant"},
+            "type": {"type": "string", "minLength": 1},
+            "value": {"type": "string", "minLength": 1}
           }
         },
         {

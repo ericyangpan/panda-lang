@@ -644,3 +644,31 @@ fn lint_has_one_mode_and_is_silent_on_success() {
             .contains("--deny-warnings")
     );
 }
+
+#[test]
+fn constant_contracts_compare_values_and_track_references() {
+    let (temp, project) = program(&[
+        ("limits", "const base = 21\npub const limit = base * 2\n"),
+        (
+            "main",
+            "use limits.limit\nfn main()\n  uses Console\n  do print(limit)\n",
+        ),
+    ]);
+    let app = project.directory();
+    let inspect = json_output(app, &["inspect", "limit", "--json"], 0);
+    assert_eq!(
+        inspect["symbol"]["contract"],
+        json!({"kind":"constant","type":"Int","value":"42"})
+    );
+    let refs = json_output(app, &["inspect", "limit", "--refs", "--json"], 0);
+    assert_eq!(field(&refs["references"], "kind"), ["import", "constant"]);
+    snapshot(&temp, app);
+    let limits = app.join("src/limits.pnd");
+    fs::write(&limits, "pub const limit = 42\n").unwrap();
+    assert_eq!(change(app, false)["changes"], json!([]));
+    fs::write(&limits, "pub const limit = 43\n").unwrap();
+    assert_eq!(
+        field(&change(app, false)["changes"], "name"),
+        ["demo.limits.limit"]
+    );
+}

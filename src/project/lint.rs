@@ -194,6 +194,9 @@ impl Project {
                 errors.push((None, error));
             }
         };
+        for (name, _) in &module.constants {
+            check(Snake, "constant", name.span);
+        }
         for record in &module.records {
             check(UpperCamel, "type", record.name.span);
             for (field, _) in &record.fields {

@@ -4,6 +4,7 @@ use crate::Span;
 
 #[derive(Debug, Clone, Default)]
 pub struct Module {
+    pub constants: Vec<(Name, Expr)>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
     pub effects: Vec<(Name, Vec<Name>)>,
@@ -121,6 +122,7 @@ pub enum Kind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assignment {
+    Constant,
     Immutable,
     Plain,
     Mutable,

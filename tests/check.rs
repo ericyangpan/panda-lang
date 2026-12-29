@@ -501,3 +501,32 @@ fn predicates_and_single_expression_bodies_obey_their_contracts() {
         "no wildcard",
     );
 }
+
+#[test]
+fn constants_require_known_values_and_never_run_initializers() {
+    for (source, reason) in [
+        ("const x = y\nconst y = x", "cyclic"),
+        ("const x = Int.max + 1", "overflow"),
+        ("const x = true * 3", "invalid constant operands"),
+        ("const x = do read_stdin()", "constant"),
+        ("fn value() -> Int => 1\nconst x = value()", "constant"),
+        ("fn f(x: Int)\n  const a = x", "constant"),
+        ("fn f()\n  let x = 2\n  const a = x", "constant"),
+        ("const x = 1\nfn f()\n  let x = 2", "shadows"),
+        ("const x = 4\nconst x = 3", "duplicate constant"),
+        ("fn f()\n  const x = 1\n  x = 3", "immutable"),
+        ("const n = 1\nfn n() => ()", "conflicts"),
+    ] {
+        rejected(source, reason);
+    }
+    let mut source = String::from("const x0 = 1\n");
+    for i in 1..=4096 {
+        source.push_str(&format!("const x{i} = x{} + 1\n", i - 1));
+    }
+    source.push_str("fn answer() -> Int => x4096");
+    let checked = check(&source).unwrap();
+    assert!(matches!(
+        checked.functions[0].body[0].kind,
+        panda_lang::ir::Kind::Int(4097)
+    ));
+}

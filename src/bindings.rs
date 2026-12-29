@@ -37,7 +37,7 @@ impl<T: Copy> Scopes<T> {
             return None;
         };
         match mode {
-            Assignment::Immutable | Assignment::Mutable => Some(name),
+            Assignment::Immutable | Assignment::Mutable | Assignment::Constant => Some(name),
             Assignment::Plain | Assignment::Update => None,
         }
     }

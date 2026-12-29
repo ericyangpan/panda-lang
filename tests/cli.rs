@@ -1091,3 +1091,26 @@ fn main()
         "1\n2\n",
     );
 }
+
+#[test]
+fn constants_are_shared_by_both_backends_without_a_global_initializer() {
+    all_targets(
+        "const answer = base * 2
+const base = 21
+const text = \"🐼\"
+const values = [21, 42]
+
+fn main()
+  uses Console
+  const local = answer + 1
+  const ready = local == 43
+  if ready
+    do print(text)
+    do print(answer)
+  mut copy = values
+  copy.fill!(0)
+  for n in values
+    do print(n)",
+        "🐼\n42\n21\n42\n",
+    );
+}

@@ -294,6 +294,14 @@ fn lower_inner(
             });
         }
     }
+    for (name, (span, _)) in &types.constants {
+        if signatures.contains_key(name) {
+            return Err(span.issue(
+                Code::DUPLICATE,
+                format!("constant '{name}' conflicts with a function"),
+            ));
+        }
+    }
     let mut functions = Vec::new();
     let mut first_error = None;
     for (index, f) in module.functions.iter().enumerate() {
@@ -412,6 +420,7 @@ struct Checker<'a> {
     locals: Vec<Type>,
     scalar_slots: usize,
     scopes: Scopes<Local>,
+    constants: BTreeMap<usize, crate::constant::Constant>,
     loops: Vec<Option<(Ty, Span)>>,
     active_writes: Vec<(Place, Span)>,
     active_reads: Vec<(Place, Span)>,
@@ -438,6 +447,7 @@ impl<'a> Checker<'a> {
             locals: vec![],
             scalar_slots: 1, // Wasm status register
             scopes: Scopes::default(),
+            constants: BTreeMap::new(),
             loops: vec![],
             active_writes: vec![],
             active_reads: vec![],
@@ -515,6 +525,12 @@ impl<'a> Checker<'a> {
             return Err(name
                 .span
                 .issue(Code::BORROW, "borrowed views are immutable"));
+        }
+        if let Some((original, _)) = self.types.constants.get(&name.text) {
+            return Err(name
+                .span
+                .issue(Code::DUPLICATE, "binding shadows a constant")
+                .note(*original, "constant declared here"));
         }
         if self.types.variants.contains_key(&name.text) {
             return Err(name.span.issue(
@@ -1191,6 +1207,9 @@ impl<'a> Checker<'a> {
 
     fn binding(&mut self, name: &Name) -> Result<Expr> {
         let span = name.span;
+        if let Some((_, value)) = self.types.constants.get(&name.text) {
+            return Ok(value.literal(span));
+        }
         if let Some(&(id, tag)) = self.types.variants.get(&name.text) {
             return Ok(Expr {
                 span,
@@ -1257,11 +1276,28 @@ impl<'a> Checker<'a> {
     ) -> Result<Expr> {
         let mutable = mode == ast::Assignment::Mutable;
         let (place, rhs) = if let Some(name) = self.scopes.declaration(mode, target) {
-            let rhs = self.expr(value)?;
+            let constant = if mode == ast::Assignment::Constant {
+                Some(crate::constant::evaluate(value, &|n| {
+                    if let Some(local) = self.scopes.lookup(n) {
+                        self.constants.get(&local.slot).cloned()
+                    } else {
+                        self.types.constants.get(&n.text).map(|(_, c)| c.clone())
+                    }
+                })?)
+            } else {
+                None
+            };
+            let rhs = match &constant {
+                Some(c) => c.literal(value.span),
+                None => self.expr(value)?,
+            };
             let Value(ty) = rhs.ty else {
                 return Err(span.issue(Code::TYPE, "binding requires a value"));
             };
             let slot = self.declare(name, ty, mutable)?;
+            if let Some(c) = constant {
+                self.constants.insert(slot, c);
+            }
             if self.types.has_view(ty) {
                 self.view_sources.insert(slot, self.origin(&rhs)?);
             }

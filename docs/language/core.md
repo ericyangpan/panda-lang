@@ -17,6 +17,19 @@ The two values are independent. The compiler may borrow, share storage, move a l
 - No local declaration, parameter or pattern can shadow a still-visible binding. Sibling scopes whose bindings are disjoint can reuse a spelling. See [name resolution](namespaces.md).
 - **Mutation requires permission at every level.** Require a mutable root and writable fields along a modified path. Replacing a mutable binding as a whole does not grant access to change immutable fields.
 
+### Compile-time constants
+
+A module or local `const` can use integer, Boolean, string, unit and integer-array literals, another constant, or a checked integer operation or comparison on constant inputs. Module constants allow forward references. Local constants follow lexical scope. A dynamic binding, function call, cycle or arithmetic failure is rejected during checking, even for an unused declaration. Reading a module constant does not run an initializer.
+
+```panda
+const limit = base * 2
+const base = 21
+
+fn answer() -> Int
+  const result = limit - 1
+  result
+```
+
 ## Data and behavior
 
 ```panda

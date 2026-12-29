@@ -26,6 +26,11 @@ pub(super) struct Parameter {
 #[derive(Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
+    Constant {
+        #[serde(rename = "type")]
+        ty: String,
+        value: String,
+    },
     Function {
         parameters: Vec<Parameter>,
         returns: String,
@@ -129,6 +134,17 @@ fn contracts(
             },
         );
     };
+    for (name, (span, constant)) in crate::constant::collect(ast)? {
+        let (ty, value) = constant.contract();
+        add(
+            name,
+            span,
+            Contract::Constant {
+                ty: ty.into(),
+                value,
+            },
+        );
+    }
     for (name, members) in &ast.effects {
         for n in members {
             reference(refs, &name.text, n, "effect");

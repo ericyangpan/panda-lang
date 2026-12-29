@@ -33,6 +33,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
         tokens: &tokens,
         pos: 0,
     };
+    let mut constants = vec![];
     let mut effects = vec![];
     let mut enums = vec![];
     let mut records = vec![];
@@ -61,8 +62,8 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
             continue;
         }
         if project && let Some(span) = parser.eat(Word("pub")) {
-            if !matches!(parser.peek(), Word("fn" | "type" | "effects")) {
-                return Err(span.error("pub requires fn, type or effects"));
+            if !matches!(parser.peek(), Word("fn" | "type" | "effects" | "const")) {
+                return Err(span.error("pub requires fn, type, effects or const"));
             }
             public.insert(parser.tokens[parser.pos + 1].span.start);
         }
@@ -79,6 +80,11 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
                 entry = Some(functions.len());
             }
             functions.push(f);
+        } else if parser.eat(Word("const")).is_some() {
+            let name = parser.binding_name()?;
+            parser.expect(Symbol("="))?;
+            constants.push((name, parser.expr(0, 0)?));
+            parser.expect(Newline)?;
         } else if parser.eat(Word("effects")).is_some() {
             let name = parser.name()?;
             parser.expect(Symbol("="))?;
@@ -130,6 +136,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
         imports,
         public,
         module: Module {
+            constants,
             effects,
             enums,
             records,
@@ -235,6 +242,14 @@ impl<'s> Parser<'s> {
         })
     }
 
+    fn binding_name(&mut self) -> Result<Name> {
+        let name = self.name()?;
+        if name.text.ends_with(['!', '?']) {
+            return Err(name.span.error("a declaration requires a plain name"));
+        }
+        Ok(name)
+    }
+
     fn ty(&mut self) -> Result<Type> {
         if let Some(span) = self.eat(Word("Result")) {
             self.expect(Symbol("["))?;
@@ -331,7 +346,7 @@ impl<'s> Parser<'s> {
                 } else {
                     Access::Value
                 };
-                let param = self.name()?;
+                let param = self.binding_name()?;
                 self.expect(Symbol(":"))?;
                 params.push(Parameter {
                     name: param,
@@ -471,6 +486,8 @@ impl<'s> Parser<'s> {
             Assignment::Mutable
         } else if self.eat(Word("let")).is_some() {
             Assignment::Immutable
+        } else if self.eat(Word("const")).is_some() {
+            Assignment::Constant
         } else {
             Assignment::Plain
         };

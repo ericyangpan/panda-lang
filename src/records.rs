@@ -23,6 +23,7 @@ pub(crate) fn builtin_error(name: &str) -> bool {
 }
 
 pub(crate) struct Types {
+    pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
@@ -77,7 +78,20 @@ impl Types {
                 variants: cases,
             });
         }
+        let constants = crate::constant::collect(module)?;
+        for (name, (span, _)) in &constants {
+            if ids.contains_key(name)
+                || variants.contains_key(name)
+                || module.effects.iter().any(|(n, _)| &n.text == name)
+            {
+                return Err(span.issue(
+                    Code::DUPLICATE,
+                    format!("constant '{name}' conflicts with a declaration"),
+                ));
+            }
+        }
         let mut types = Self {
+            constants,
             ids,
             records: vec![],
             enums,

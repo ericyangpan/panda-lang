@@ -4,6 +4,7 @@
 pub mod ast;
 mod bindings;
 mod check;
+mod constant;
 mod diagnostic;
 mod effects;
 mod format;

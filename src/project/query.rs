@@ -84,6 +84,7 @@ impl Contract {
                 }
                 s
             }
+            Self::Constant { ty, value } => format!("const {id}: {ty} = {value}"),
             Self::Record { fields } => format!("type {id}({})", parameters(fields)),
             Self::Enum { variants } => format!("type {id} = {}", variants.join(" | ")),
             Self::Effects { effects } => format!(
