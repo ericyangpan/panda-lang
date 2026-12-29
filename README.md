@@ -17,6 +17,8 @@ match square(12)
 
 The program prints `144`. Multiplication is pure, but the square of a signed 64-bit integer can overflow. `try` propagates that failure. The caller chooses how to handle it. `do` marks the console interaction.
 
+**Next milestone** · [0.5 implementation brief and acceptance matrix](docs/compiler/first-programs.md) · [0.5–1.0 roadmap](docs/roadmap.md) · [Self-hosting plan](docs/compiler/bootstrap.md)
+
 ## Quick start
 
 Build with stable Rust and Cargo (Rust 1.88 or newer). Run the following commands from the repository root.
@@ -90,14 +92,18 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 | Value semantics | Updating one ordinary value preserves all other observable values. Storage may be shared or reused. |
 | Progressive control | Ordinary applications use automatic storage management. Performance-sensitive code can opt into stronger constraints as these become available. |
 | Tooling for agents | Diagnostics locate contract changes and distinguish mechanical edits from decisions that require review. |
+| Specify properties. Discover counterexamples. | State the behavior to preserve. The testing tools should search for violations and return inputs that reproduce them. |
+| Recover from expected failures. Expose broken assumptions. | Callers handle declared failures. Failed assertions identify a violated assumption at the check that detected it. |
+| Make semantics explicit. Make costs observable. | Storage choices preserve the declared behavior. Tools distinguish possible costs, measured costs and verified bounds. |
 
 ## Language and compiler guides
 
-The [roadmap](docs/roadmap.md) lists compiler capabilities and open language design areas. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.4 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines proposed release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
-- [Panda style guide](docs/language/style.md) · [Core and simplifications](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
+- [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
 - [Basic types](docs/language/types.md) · [Numeric conversions](docs/language/numeric-conversions.md) · [Arithmetic](docs/language/arithmetic.md)
-- [Type identity](docs/language/type-identity.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
-- [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)
-- [Wasm target](docs/compiler/wasm-mvp.md) · [Function contracts](docs/compiler/contracts.md) · [Ownership and native builds](docs/compiler/ownership.md) · [Memory measurements](docs/compiler/memory-report.md)
-- [CLI reference](docs/tooling/cli.md) · [Projects, imports and builds](docs/compiler/projects.md) · [Tooling and agent interface](docs/tooling/agent-interface.md)
+- [Type identity](docs/language/type-identity.md) · [Modules, names and visibility](docs/language/namespaces.md) · [Integer refinements](docs/language/refinements.md) · [Validation errors](docs/language/validation-errors.md)
+- [Function contracts](docs/language/contracts.md) · [Effects](docs/language/effects.md) · [Recoverable errors](docs/language/errors.md) · [Memory and failure atomicity](docs/language/memory.md)
+- [Interfaces and associated declarations](docs/language/interfaces.md) · [Module interfaces, FFI and execution contexts](docs/compiler/module-interfaces.md)
+- [Wasm target](docs/compiler/wasm-mvp.md) · [Implemented contract checks](docs/compiler/contracts.md) · [Ownership and native builds](docs/compiler/ownership.md) · [Memory measurements](docs/compiler/memory-report.md)
+- [CLI reference](docs/tooling/cli.md) · [Projects, imports and builds](docs/compiler/projects.md) · [Tooling and agent interface](docs/tooling/agent-interface.md) · [Test contracts, properties and documentation examples](docs/tooling/testing.md)

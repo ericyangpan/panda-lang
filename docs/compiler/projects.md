@@ -2,7 +2,7 @@
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each `.pnd` file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
-See the [CLI reference](../tooling/cli.md) for the complete command set.
+See the [CLI reference](../tooling/cli.md) for the complete command set. The planned [directory-based module model](../language/namespaces.md#packages-and-modules) changes the mapping in [0.6](../roadmap.md#06--source-contracts-and-modules).
 
 ## Start a project
 
@@ -143,6 +143,8 @@ Use `panda pkg lock` to regenerate the lock explicitly. Review the changes befor
 `panda test` checks the full program, then runs root-package free functions whose names start with `test_`. Each must take no parameters, return `Bool` and have no declared effects or escaping failures. A test may handle recoverable failures internally. Returning `true` passes. Returning `false` or trapping fails the test. Each test runs in a fresh Wasm instance. The application script and dependency test suites do not run. Run `panda test` separately on dependencies to exercise their suites.
 
 `panda test --json` returns the test names, pass flags and optional runtime errors. A failed test produces exit code 1. Missing checks, permissions and other compile errors use the [diagnostic envelope](../tooling/agent-interface.md). Test-only exports appear only in the in-memory test module.
+
+This is the 0.4 implementation. The [test entry contract](../tooling/testing.md#test-entry-contract) specifies the pre-release change to `Unit` with explicit assertions.
 
 `panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
 
