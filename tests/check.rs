@@ -1431,3 +1431,79 @@ fn main()
     let body = source.split_once("    match value").unwrap().0;
     rejected(&format!("{body}    Boxed(n: 0)"), "never used");
 }
+
+#[test]
+fn stored_results_must_reach_a_consumer_on_every_normal_path() {
+    let prefix = "fn check_path(_ ready: Bool, _ items: Array[Int])
+  let stored = Int.max + 1
+";
+    let handle = "match stored\n      Ok(_) -> ()\n      Err(_) -> ()";
+    for body in [
+        format!("if ready\n    {handle}"),
+        format!("while ready\n    {handle}"),
+        format!("for value in items\n    {handle}"),
+        format!("loop\n    if ready\n      break\n    {handle}\n    break"),
+    ] {
+        let program = format!("{prefix}  {body}");
+        let issue = check(&program).unwrap_err();
+        assert_eq!(issue.code, panda_lang::Code::UNHANDLED, "{issue:?}");
+        assert_eq!(&program[issue.span.start..issue.span.end], "stored");
+        assert!(issue.message.contains("path"));
+        let json = issue.json("check.pnd");
+        assert_eq!(json["failureTypes"], serde_json::json!(["Overflow"]));
+        assert_eq!(json["canPropagate"], false);
+    }
+    let param = "fn check_path(_ ready: Bool, _ stored: Result[Int, Overflow])
+  fails Overflow
+
+  if ready
+    discard try stored";
+    assert_eq!(
+        check(param).unwrap_err().json("check.pnd")["canPropagate"],
+        true
+    );
+    check(&format!(
+        "{prefix}  if ready\n    {handle}\n  else\n    {handle}"
+    ))
+    .unwrap();
+    check(&format!(
+        "{prefix}  while ready\n    {handle}\n    break\n  else\n    {handle}"
+    ))
+    .unwrap();
+    check(&format!("{param}\n  else\n    fail Overflow")).unwrap();
+}
+
+#[test]
+fn stored_results_do_not_carry_over_to_a_new_iteration() {
+    let source = "fn looped(_ ready: Bool)
+  loop
+    let stored = Int.max + 1
+    if ready
+      continue
+    match stored
+      Ok(_) -> break
+      Err(_) -> break";
+    rejected(source, "path");
+    check(&source.replace("    if ready\n      continue\n", "")).unwrap();
+}
+
+#[test]
+fn short_circuiting_can_skip_a_result_argument() {
+    let source = "fn success?(_ value: Result[Int, Overflow])
+  match value
+    Ok(_) -> true
+    Err(_) -> false
+
+fn check_path?(_ ready: Bool)
+  let stored = 1 + 2
+  ready and success?(stored)";
+    for op in ["and", "or"] {
+        let source = source.replace(" and ", &format!(" {op} "));
+        rejected(&source, "path");
+        check(&source.replace(
+            &format!("ready {op} success?(stored)"),
+            &format!("success?(stored) {op} ready"),
+        ))
+        .unwrap();
+    }
+}

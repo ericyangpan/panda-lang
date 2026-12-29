@@ -58,6 +58,7 @@ fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
     let mut cleanups = vec![];
     for function in &module.functions {
         let (flow, entry) = graph(module, function);
+        flow.check_results(entry)?;
         flow.check_views()?;
         flow.atomicity(entry)?;
         let moves = flow.moves(last_use)?;
@@ -109,6 +110,7 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
     for f in &module.functions {
         let (flow, entry) = graph(module, f);
         flow.definitions(entry)?;
+        flow.check_results(entry)?;
         flow.check_views()?;
         flow.atomicity(entry)?;
         flow.moves(false)?;
@@ -117,6 +119,7 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
 }
 
 mod definitions;
+mod results;
 
 fn borrowed_buffer(f: &Function, slot: usize) -> bool {
     f.locals[slot].exclusive() && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))

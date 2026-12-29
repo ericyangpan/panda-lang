@@ -76,6 +76,10 @@ pub struct Function {
     pub mutable_params: Vec<usize>,
     /// Slots that accept writes beyond the initial definition.
     pub(crate) writable: std::collections::BTreeSet<usize>,
+    /// Source obligations for Result parameters, local bindings and patterns.
+    /// Lowering temporaries are checked through their consuming expression.
+    #[serde(skip)]
+    pub(crate) result_bindings: std::collections::BTreeMap<usize, Span>,
     /// Managed scalar fields to release when the invocation ends.
     pub drops: Vec<Place>,
     /// Map borrowed views, including checked slices, to the owning binding.

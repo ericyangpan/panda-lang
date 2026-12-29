@@ -95,7 +95,7 @@ Here `try` in `forward` propagates only `ReadError`. The output is `Unavailable`
 
 A [transparent error set](contracts.md#aliases) such as `errors ConfigError = FileError, ParseError` names an error set. A subset can propagate directly. Translating between abstract error types requires an explicit mapping. Expanding a public contract should reveal affected callers and newly incomplete matches.
 
-Reject implicit discard of non-`Unit` values. `discard try parse_age(text)` propagates failure and drops the success value. An unhandled `Result` cannot be discarded. A result binding must be handled, passed on or returned. See [failure atomicity](memory.md) for mutable inputs and [checked array access](../compiler/ownership.md) for `Bounds`.
+Reject implicit discard of non-`Unit` values. `discard try parse_age(text)` propagates failure and drops the success value. An unhandled `Result` cannot be discarded. Handle, pass on or return each stored result on every path that completes normally. A use inside a conditional, the right operand of `and` or `or`, or a loop that may execute zero times cannot by itself discharge that obligation. A local result must be consumed before the next iteration binds it again. A failure that escapes the invocation ends the path. Interface signatures declare parameters, and the compiler checks usage in each implementation. See [failure atomicity](memory.md) for mutable inputs and [checked array access](../compiler/ownership.md) for `Bounds`.
 
 ## Runtime faults
 

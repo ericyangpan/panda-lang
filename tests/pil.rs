@@ -165,3 +165,15 @@ fn proof_snapshots_preserve_deep_control_flow_on_small_stacks() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn a_transformation_cannot_remove_the_only_result_consumer() {
+    let mut module =
+        check("fn main()\n  let stored = 1 + 2\n  match stored\n    Ok(_) -> ()\n    Err(_) -> ()")
+            .unwrap();
+    module.functions[0].body.pop();
+    reject(&module, "unhandled Result");
+    module.functions[0].body[0].kind = Kind::Unit;
+    module.functions[0].locals.clear();
+    reject(&module, "Result binding");
+}

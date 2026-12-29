@@ -79,6 +79,21 @@ impl Span {
         self.issue(Code::SYNTAX, message)
     }
 
+    pub(crate) fn unhandled_result(
+        self,
+        message: String,
+        errors: &[usize],
+        declared: &[usize],
+        enums: &[crate::ir::Enum],
+    ) -> Diagnostic {
+        let names: Vec<_> = errors.iter().map(|&id| &enums[id].name).collect();
+        let propagate = errors.iter().all(|id| declared.contains(id));
+        self.issue(Code::UNHANDLED, message).with(json!({
+            "failureTypes":names, "canPropagate":propagate,
+            "reviewOptions":["match","try","passResult"],
+        }))
+    }
+
     pub(crate) fn issue(self, code: Code, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
             code,

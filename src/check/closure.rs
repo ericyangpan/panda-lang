@@ -329,6 +329,7 @@ impl Checker<'_, '_> {
             effects: Effects::new(),
             locals: checker.locals,
             writable: checker.writable,
+            result_bindings: checker.result_bindings,
             params: inputs.iter().map(|p| p.1).collect(),
             mutable_params,
             drops: vec![],

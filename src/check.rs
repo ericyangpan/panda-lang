@@ -835,6 +835,7 @@ struct Checker<'a, 'm> {
     active_writes: Vec<(Place, Span)>,
     active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
+    result_bindings: BTreeMap<usize, Span>,
     view_sources: BTreeMap<usize, Place>,
 }
 
@@ -868,6 +869,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             active_writes: vec![],
             active_reads: vec![],
             pending: BTreeMap::new(),
+            result_bindings: BTreeMap::new(),
             view_sources: BTreeMap::new(),
         }
     }
@@ -924,6 +926,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             effects: sig.effects.clone(),
             locals: self.locals,
             writable: self.writable,
+            result_bindings: self.result_bindings,
             view_sources: self.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
@@ -1032,12 +1035,7 @@ impl<'a, 'm> Checker<'a, 'm> {
 
     fn unhandled(&self, id: usize, at: Span, message: String) -> crate::Diagnostic {
         let errors = &self.types.error_sets[self.types.outcomes[id].errors];
-        let names: Vec<_> = errors.iter().map(|&e| &self.types.enums[e].name).collect();
-        let propagate = errors.iter().all(|id| self.fails.contains(id));
-        at.issue(Code::UNHANDLED, message).with(json!({
-            "failureTypes":names, "canPropagate":propagate,
-            "reviewOptions":["match","try","passResult"],
-        }))
+        at.unhandled_result(message, errors, &self.fails, &self.types.enums)
     }
 
     fn finish(&self) -> Result<()> {
@@ -1833,7 +1831,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 "a local closure requires a call or an immutable binding",
             ));
         }
-        self.pending.remove(&local.slot);
+        if let Some(declaration) = self.pending.remove(&local.slot) {
+            self.result_bindings.insert(local.slot, declaration);
+        }
         let ty = self.locals[local.slot];
         Ok(Expr::new(
             span,

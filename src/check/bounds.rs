@@ -57,6 +57,7 @@ pub(super) fn abstract_method(
         locals: sig.params.iter().map(|p| p.0).collect(),
         params,
         writable: mutable_params.iter().copied().collect(),
+        result_bindings: BTreeMap::new(),
         mutable_params,
         drops: vec![],
         view_sources: BTreeMap::new(),

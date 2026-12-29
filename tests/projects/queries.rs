@@ -951,3 +951,38 @@ fn variant_references_use_the_owner_in_scripts_and_modules() {
         .collect();
     assert_eq!(users, ["readings.calibrate", "readings.report"]);
 }
+
+#[test]
+fn unhandled_result_paths_identify_the_binding_and_the_branch_without_a_repair() {
+    let source = "fn check_path(_ ready: Bool)
+  # 🐼
+  let stored = 1 + 2
+  if ready
+    match stored
+      Ok(_) -> ()
+      Err(_) -> ()";
+    let (_temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let issue = &json_output(app, &["check", "--json"], 1)["diagnostics"][0];
+    assert_eq!(issue["code"], "E0601");
+    let primary = &issue["primary"];
+    assert_eq!(primary["startByte"], source.find("stored").unwrap());
+    assert_eq!(
+        primary["endByte"],
+        source.find("stored").unwrap() + "stored".len()
+    );
+    let branch = &issue["related"][0]["location"];
+    assert_eq!(branch["file"], primary["file"]);
+    assert_eq!(branch["startByte"], source.find("if ready").unwrap());
+    assert_eq!(issue["failureTypes"], json!(["Overflow"]));
+    assert_eq!(
+        issue["reviewOptions"],
+        json!(["match", "try", "passResult"])
+    );
+    assert!(issue.get("suggestions").is_none());
+    panda(app, &["fix"], 1);
+    assert_eq!(
+        fs::read_to_string(app.join("src/main.pnd")).unwrap(),
+        source
+    );
+}
