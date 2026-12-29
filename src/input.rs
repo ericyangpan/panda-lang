@@ -16,6 +16,7 @@ pub(crate) fn read_text(reader: impl std::io::Read) -> Option<String> {
 #[derive(Default, Debug)]
 pub struct Grants {
     pub allow_read: Option<String>,
+    pub allow_create: Option<String>,
     pub mock_network: Option<String>,
 }
 
@@ -49,5 +50,49 @@ impl Grants {
             .as_ref()
             .filter(|s| s.len() <= INPUT_LIMIT)
             .cloned()
+    }
+
+    /// Publish a complete, new artifact without replacing an existing entry.
+    /// All three hosts require an explicit name in a trusted parent directory.
+    pub(crate) fn create_file(&self, requested: &str, bytes: &[u8]) -> Option<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::{fs, io::Write, path::Path};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        if self.allow_create.as_deref() != Some(requested) || bytes.len() > INPUT_LIMIT {
+            return None;
+        }
+        let target = Path::new(requested);
+        target.file_name()?;
+        if fs::symlink_metadata(target).is_ok() {
+            return None;
+        }
+        let mut options = fs::OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        for _ in 0..32 {
+            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+            let stage =
+                target.with_file_name(format!(".panda-create-{}-{seq}", std::process::id()));
+            if stage == target {
+                continue;
+            }
+            let mut file = match options.open(&stage) {
+                Ok(file) => file,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(_) => return None,
+            };
+            let ready = file.write_all(bytes).and_then(|_| file.sync_all());
+            drop(file);
+            // A link is an atomic create-if-absent operation. Fail closed
+            // on volumes without links, even when an earlier check was clear.
+            let published = ready.and_then(|_| fs::hard_link(&stage, target));
+            let _ = fs::remove_file(stage);
+            return published.ok();
+        }
+        None
     }
 }

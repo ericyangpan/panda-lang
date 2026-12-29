@@ -53,6 +53,7 @@ fn abi(host: Host) -> &'static [Import] {
         Host::DecimalToFloat => &[("decimal_to_float", &[I64, I64, I32], &[I64, I32])],
         Host::FloatToDecimal => &[("float_to_decimal", &[I64, I32], &[I64, I64, I32])],
         Host::PrintText => &[("print_text", &[I32, I32], &[])],
+        Host::CreateFile => &[("file_create", &[I32, I32, I32, I32], &[I32])],
         Host::ReadFile => &[
             ("file_read", &[I32, I32], &[I32]),
             ("text_copy", &[I32, I32], &[]),
@@ -204,6 +205,7 @@ fn module(
             | Host::PrintFloat
             | Host::PrintDecimal
             | Host::ReadFile
+            | Host::CreateFile
             | Host::NetworkRequest
             | Host::ReadStdin => "panda",
         };
@@ -218,7 +220,12 @@ fn module(
     if program.hosts.iter().any(|h| {
         matches!(
             h,
-            Host::Json | Host::PrintText | Host::ReadStdin | Host::ReadFile | Host::NetworkRequest
+            Host::Json
+                | Host::PrintText
+                | Host::ReadStdin
+                | Host::ReadFile
+                | Host::CreateFile
+                | Host::NetworkRequest
         )
     }) {
         exports.export("memory", ExportKind::Memory, 0);

@@ -426,6 +426,21 @@ fn lower_inner(
             },
         );
     }
+    let file_errors = crate::records::FILE_TAG as usize - 1;
+    signatures.insert(
+        "std.fs.create".into(),
+        Signature {
+            target: Target::Host(Host::CreateFile),
+            params: vec![(Text, Access::Value), (ViewByte, Access::Value)],
+            result: types.outcome(Unit, file_errors),
+            success: Unit,
+            failures: Some(file_errors),
+            effects: Effects::from(["FileSystem.Write".to_owned()]),
+            span: None,
+            labels: vec![None, Some("data".into())],
+            param_spans: vec![],
+        },
+    );
     signatures.insert(
         "String.contains?".into(),
         Signature {

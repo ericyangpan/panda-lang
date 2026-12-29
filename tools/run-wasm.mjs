@@ -1,6 +1,10 @@
 // Independent host. Run with node tools/run-wasm.mjs path/to/program.wasm
 import { readFile } from "node:fs/promises";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import {
+  closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, openSync,
+  readSync, unlinkSync, writeFileSync,
+} from "node:fs";
+import { dirname, sep } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { decimalText, floatText, math } from "./decimal.mjs";
 import { codec, errorClass } from "./json.mjs";
@@ -39,7 +43,7 @@ function readText(fd) {
 }
 
 function usage() {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--mock-network <response>]");
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>]");
   process.exit(2);
 }
 
@@ -47,7 +51,7 @@ if (process.argv.length < 3) usage();
 const grants = new Map();
 for (let i = 3; i < process.argv.length; i += 2) {
   const [key, value] = process.argv.slice(i, i + 2);
-  if (!["--allow-read", "--mock-network"].includes(key) || grants.has(key) ||
+  if (!["--allow-read", "--allow-create", "--mock-network"].includes(key) || grants.has(key) ||
       !value || value.startsWith("-")) usage();
   grants.set(key, value);
 }
@@ -68,6 +72,37 @@ function readFileGrant(requested) {
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
+}
+
+let stagedFiles = 0;
+function createFileGrant(requested, bytes) {
+  if (requested !== grants.get("--allow-create") || bytes.length > inputLimit) return 1;
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const stage = dirname(requested) + sep + `.panda-create-${process.pid}-${stagedFiles++}`;
+    if (stage === requested) continue;
+    let fd;
+    try {
+      fd = openSync(stage, "wx", 0o600);
+    } catch (e) {
+      if (e.code === "EEXIST") continue;
+      return 1;
+    }
+    try {
+      try {
+        writeFileSync(fd, bytes);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      linkSync(stage, requested);
+      return 0;
+    } catch {
+      return 1;
+    } finally {
+      try { unlinkSync(stage); } catch { /* The published entry owns its data. */ }
+    }
+  }
+  return 1;
 }
 
 function text(offset, length) {
@@ -100,6 +135,10 @@ const instance = await WebAssembly.instantiate(module, {
     },
     stdin_copy: copy,
     text_copy: copy,
+    file_create(path, size, offset, length) {
+      const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
+      return createFileGrant(text(path, size), bytes);
+    },
     file_read(offset, length) {
       pending = readFileGrant(text(offset, length));
       return pending?.length ?? -1;

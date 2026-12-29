@@ -45,6 +45,30 @@ impl Body<'_> {
                 self.w.call(id);
             }
             Host::ReadStdin => self.read_text(id, span, crate::records::INPUT_TAG, "read_stdin"),
+            Host::CreateFile => {
+                let view = self.temp(super::I64);
+                let path = self.temp(I32);
+                self.w
+                    .local_set(view)
+                    .local_tee(path)
+                    .i32_const(HEADER)
+                    .i32_add()
+                    .local_get(path)
+                    .i32_load(BYTES)
+                    .local_get(view)
+                    .i32_wrap_i64()
+                    .local_get(view)
+                    .i64_const(32)
+                    .i64_shr_u()
+                    .i32_wrap_i64()
+                    .call(id)
+                    .if_(wasm_encoder::BlockType::Result(I32))
+                    .i32_const(crate::records::FILE_TAG)
+                    .else_()
+                    .i32_const(0)
+                    .end();
+                self.release_local(path);
+            }
             Host::ReadFile | Host::NetworkRequest => {
                 let text = self.temp(I32);
                 self.w.local_tee(text).i32_const(HEADER).i32_add();

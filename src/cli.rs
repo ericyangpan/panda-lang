@@ -42,7 +42,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked]"
+            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked]"
         }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
@@ -194,6 +194,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 "-o" | "--name"
                     | "--target"
                     | "--allow-read"
+                    | "--allow-create"
                     | "--input"
                     | "--mock-network"
                     | "--profile"
@@ -347,6 +348,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             Action::Run {
                 grants: panda_lang::Grants {
                     allow_read: values.remove("--allow-read").map(text).transpose()?,
+                    allow_create: values.remove("--allow-create").map(text).transpose()?,
                     mock_network: values.remove("--mock-network").map(text).transpose()?,
                 },
                 profile,

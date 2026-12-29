@@ -202,6 +202,30 @@ pub(crate) fn linker<R: Read, W: Write>(
             Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
         },
     )?;
+    linker.func_wrap(
+        "panda",
+        "file_create",
+        |mut caller: Caller<'_, Option<Console<R, W>>>,
+         path: i32,
+         size: i32,
+         offset: i32,
+         length: i32| {
+            let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
+            let state = console(state)?;
+            if state.generation.is_some() {
+                return Err(Error::new("generator has no file creation access"));
+            }
+            let view = |ptr: i32, len: i32| {
+                data.get(ptr as u32 as usize..)
+                    .and_then(|s| s.get(..len as u32 as usize))
+                    .ok_or_else(|| Error::new("file argument outside Panda memory"))
+            };
+            let requested = std::str::from_utf8(view(path, size)?)
+                .map_err(|_| Error::new("invalid Panda file path"))?;
+            let result = state.grants.create_file(requested, view(offset, length)?);
+            Ok::<_, Error>(i32::from(result.is_none()))
+        },
+    )?;
     for (name, file) in [("file_read", true), ("network_request", false)] {
         linker.func_wrap(
             "panda",

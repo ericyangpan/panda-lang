@@ -129,6 +129,7 @@ pub enum Host {
     PrintText,
     ReadStdin,
     ReadFile,
+    CreateFile,
     NetworkRequest,
     Json,
     DecimalArithmetic,

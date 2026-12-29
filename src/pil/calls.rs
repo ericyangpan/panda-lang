@@ -73,6 +73,7 @@ impl Check<'_> {
                 let effect = match host {
                     PrintInt | PrintFloat | PrintText | PrintDecimal | ReadStdin => "Console",
                     ReadFile => "FileSystem.Read",
+                    CreateFile => "FileSystem.Write",
                     NetworkRequest => "Network",
                     _ => return Ok(false),
                 };
@@ -91,6 +92,10 @@ impl Check<'_> {
                     ReadStdin => {
                         args.is_empty()
                             && self.numeric_result(t, Text, &[crate::records::INPUT_TAG])
+                    }
+                    CreateFile => {
+                        signature(args, &[Text, ViewByte])
+                            && self.numeric_result(t, Unit, &[crate::records::FILE_TAG])
                     }
                     ReadFile => {
                         signature(args, &[Text])

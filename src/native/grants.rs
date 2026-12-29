@@ -6,7 +6,7 @@ fn grants() -> &'static Grants {
 
 fn configure() {
     fn usage() -> ! {
-        eprintln!("Usage: <program> [--allow-read <path>] [--mock-network <response>]");
+        eprintln!("Usage: <program> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>]");
         std::process::exit(2)
     }
     let mut grants = Grants::default();
@@ -14,6 +14,7 @@ fn configure() {
     while let Some(key) = args.next() {
         let slot = match key.to_str() {
             Some("--allow-read") => &mut grants.allow_read,
+            Some("--allow-create") => &mut grants.allow_create,
             Some("--mock-network") => &mut grants.mock_network,
             _ => usage(),
         };

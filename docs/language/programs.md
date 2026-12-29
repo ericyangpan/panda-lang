@@ -37,16 +37,19 @@ Start with core types and variants, common collection types, `Overflow`, `Bounds
 
 ### Host-backed standard modules
 
-Import `std.fs` or `std.net` in the source file that uses it. Grouped imports of individual members also work. A standalone file may import standard modules. The namespace `std` is reserved for the toolchain. Both operations require `do`, a covering `uses` declaration and ordinary failure handling.
+Import `std.fs` or `std.net` in the source file that uses it. Grouped imports of individual members also work. A standalone file may import standard modules. The namespace `std` is reserved for the toolchain. These operations require `do`, a covering `uses` declaration and ordinary failure handling.
 
 | Operation | Success | Failure | Requirement |
 | --- | --- | --- | --- |
 | `fs.read("config.json")` | Exact UTF-8 text | `fs.FileError` | `FileSystem.Read` |
+| `fs.create("artifact.bin", data: bytes.view())` | `Unit` | `fs.FileError` | `FileSystem.Write` |
 | `net.request("sample-order")` | Host-supplied text | `net.NetworkError` | `Network` |
 
-The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable accept the same two per-run options. With no grant, the operation fails. `--allow-read config.json` permits that exact spelling relative to the host working directory. `./config.json` is a different request. Supply one ordinary file. A final symlink, directory, invalid UTF-8, excess over 16 MiB or read error yields `FileError`. The host chooses the path. Use trusted input directories. This check does not isolate the executable from the operating system or protect against a hostile filesystem.
+The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable accept the same per-run options. With no grant, the operation fails. `--allow-read config.json` permits that exact spelling relative to the host working directory. `./config.json` is a different request. Supply one ordinary file. A final symlink, directory, invalid UTF-8, excess over 16 MiB or read error yields `FileError`. The host chooses the path. Use trusted input directories. This check does not isolate the executable from the operating system or protect against a hostile filesystem.
 
-`--mock-network receipt` supplies the same local response to every request for that invocation. The host has no live transport. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant neither resource.
+`--allow-create artifact.bin` authorizes one exact output spelling in an existing, trusted directory. `fs.create` accepts a read-only `View[Byte]` of at most 16 MiB. Pass `text.bytes()` to preserve the complete UTF-8 encoding. The host stages and flushes a sibling file before publishing with a hard link. Existing entries, including symlinks, fail unchanged. Concurrent creators have at most one winner. A missing grant or directory, unsupported link operation or I/O failure returns `FileError`. Creation grants no read access. The [generator](../compiler/module-interfaces.md#bounded-source-generation) has no creation grant. A later failure in the program cannot roll back an external file creation.
+
+`--mock-network receipt` supplies the same local response to every request for that invocation. The host has no live transport. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
 
 ## JSON
 

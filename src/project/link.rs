@@ -79,6 +79,7 @@ fn standard() -> BTreeMap<String, Symbols> {
     let mut table = BTreeMap::<String, Symbols>::new();
     for (path, kind) in [
         ("std.fs.read", Function),
+        ("std.fs.create", Function),
         ("std.fs.FileError", Type),
         ("std.net.request", Function),
         ("std.net.NetworkError", Type),

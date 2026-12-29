@@ -116,6 +116,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--target` | Select the compilation target. |
 | `--profile` | Collect runtime measurements. |
 | `--allow-read <path>` | Grant one exact file spelling for `run`. |
+| `--allow-create <path>` | Grant creation of a new file at one exact spelling for `run`. Existing files are protected. |
 | `--mock-network <response>` | Supply a local response for `run` without opening a connection. |
 | `-o` | Select an output path. |
 | `--help` | Show usage for the selected command. |

@@ -372,6 +372,14 @@ impl<'a> Body<'a> {
             };
             return format!("({a}).compare({b}).{pred}()");
         }
+        if target == Target::Host(Host::CreateFile) {
+            let path = self.expr(&args[0]);
+            let data = self.expr(&args[1]);
+            return format!(
+                "{{let path={path};({data}).with_bytes(|s|grants().create_file(path.as_str(),s)).ok_or({}i32)}}",
+                crate::records::FILE_TAG
+            );
+        }
         if let Target::TextCompare { exact } = target {
             let left = self.expr(&args[0]);
             let right = self.expr(&args[1]);

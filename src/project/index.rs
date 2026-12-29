@@ -692,7 +692,7 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
     Some(match &e.kind {
         K::Array(_) => "literal",
         K::Call {
-            target: Target::Json(_),
+            target: Target::Json(_) | Target::Host(ir::Host::CreateFile),
             ..
         } => "possibleAllocation",
         K::Call {

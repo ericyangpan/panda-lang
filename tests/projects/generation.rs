@@ -100,6 +100,10 @@ fn main()
     for (script, expected) in [
         (try_catch, "undeclared input"),
         (
+            "use std.fs\n\nfn main()\n  fails fs.FileError\n  uses FileSystem.Write\n\n  try do fs.create(\"output\", data: \"text\".bytes())",
+            "permits only",
+        ),
+        (
             "fn main()\n  fails InputError\n  uses Console\n\n  discard try do read_stdin()",
             "no stdin",
         ),
@@ -135,6 +139,14 @@ fn main()
             "secret.txt",
         ],
         &["pkg", "generate", "--input", "a", "-o", "src/main.pnd"],
+        &[
+            "pkg",
+            "generate",
+            "--input",
+            "a",
+            "--allow-create",
+            "output",
+        ],
     ] {
         panda(&dir, args, 2);
     }

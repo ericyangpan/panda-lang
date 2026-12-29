@@ -816,3 +816,160 @@ fn main()
         );
     }
 }
+
+const CREATE_BYTES: &str = r#"use std.fs
+
+fn main()
+  fails fs.FileError, Bounds
+  uses FileSystem.Write
+
+  mut bytes = Buffer[Byte](4, 255)
+  try bytes.set!(2, 0)
+  try do fs.create("artifact.bin", data: try bytes.view(1..4))
+"#;
+
+#[test]
+fn binary_artifacts_require_a_separate_exact_create_grant_and_never_replace_files() {
+    let program = Program::new(CREATE_BYTES);
+    let path = program.work.path().join("artifact.bin");
+    for args in [
+        &[][..],
+        &["--allow-read", "artifact.bin"],
+        &["--allow-create", "./artifact.bin"],
+        &["--allow-create", "other"],
+    ] {
+        program.granted(args, "", Some("main failed: std.fs.FileError"));
+        assert!(!path.exists());
+    }
+    let grant = ["--allow-create", "artifact.bin"];
+    let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
+    embedded
+        .arg("run")
+        .arg(&program.source)
+        .args(["--profile", "memory"]);
+    let mut node = Command::new("node");
+    node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+        .arg(&program.wasm);
+    let work = program.work.path();
+    for mut command in [embedded, node, Command::new(&program.native)] {
+        let before = fs::read_dir(work).unwrap().count();
+        let result = command.current_dir(work).args(grant).output().unwrap();
+        assert!(result.status.success(), "{command:?} {result:?}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), [255, 0, 255]);
+        fs::write(&path, b"secret").unwrap();
+        program.granted(&grant, "", Some("main failed: std.fs.FileError"));
+        assert_eq!(fs::read(&path).unwrap(), b"secret");
+        fs::remove_file(&path).unwrap();
+        assert_eq!(fs::read_dir(work).unwrap().count(), before);
+    }
+    #[cfg(unix)]
+    {
+        let prior = work.join("existing");
+        fs::write(&prior, "prior").unwrap();
+        std::os::unix::fs::symlink(&prior, &path).unwrap();
+        program.granted(&grant, "", Some("main failed: std.fs.FileError"));
+        assert!(path.is_symlink());
+        assert_eq!(fs::read(&prior).unwrap(), b"prior");
+    }
+}
+
+#[test]
+fn file_creation_keeps_authority_data_and_cost_contracts_explicit() {
+    check(CREATE_BYTES).unwrap();
+    for (from, to, expected) in [
+        ("FileSystem.Write", "FileSystem.Read", Code::EFFECT),
+        ("fs.FileError, ", "", Code::PROPAGATION),
+        ("data: ", "", Code::LABEL),
+        ("try bytes.view(1..4)", "\"text\"", Code::TYPE),
+    ] {
+        let error = check(&CREATE_BYTES.replace(from, to)).unwrap_err();
+        assert_eq!(error.code, expected, "{error:?}");
+    }
+    let app = "use std.fs\nfn main()\n  fails fs.FileError\n  uses FileSystem.Write\n  forbids HeapAlloc\n\n  try do fs.create(\"out\", data: \"\".bytes())";
+    let error = check(app).unwrap_err();
+    assert!(
+        matches!(error.code, Code::ALLOCATION | Code::UNPROVEN),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn racing_hosts_publish_exactly_one_complete_binary_artifact() {
+    use std::process::Stdio;
+    let program = Program::new(
+        r#"use std.fs
+
+fn main()
+  fails InputError, fs.FileError
+  uses Console, FileSystem.Write
+
+  let input = try do read_stdin()
+  try do fs.create("共享.bin", data: input.bytes())
+"#,
+    );
+    let work = program.work.path();
+    let mut inputs = Vec::new();
+    for i in 0..6 {
+        let path = work.join(format!("input{i}"));
+        let data = format!("winner {i}\n{}", "Panda 🐼\0".repeat(12_345));
+        fs::write(&path, data.as_bytes()).unwrap();
+        inputs.push((path, data));
+    }
+    let mut children = Vec::new();
+    for (i, (path, _)) in inputs.iter().enumerate() {
+        let mut command = match i % 3 {
+            0 => {
+                let mut c = Command::new(env!("CARGO_BIN_EXE_panda"));
+                c.arg("run").arg(&program.source);
+                c
+            }
+            1 => {
+                let mut c = Command::new("node");
+                c.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+                    .arg(&program.wasm);
+                c
+            }
+            _ => Command::new(&program.native),
+        };
+        children.push(
+            command
+                .current_dir(work)
+                .args(["--allow-create", "共享.bin"])
+                .stdin(fs::File::open(path).unwrap())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let results = children
+        .into_iter()
+        .map(|p| p.wait_with_output().unwrap())
+        .collect::<Vec<_>>();
+    let mut winners = 0;
+    for (i, out) in results.iter().enumerate() {
+        assert!(out.stdout.is_empty(), "{out:?}");
+        if out.status.success() {
+            assert!(out.stderr.is_empty(), "{out:?}");
+            winners += 1;
+            assert_eq!(
+                fs::read(work.join("共享.bin")).unwrap(),
+                inputs[i].1.as_bytes()
+            );
+        } else {
+            assert_eq!(out.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("main failed: std.fs.FileError"),
+                "{out:?}"
+            );
+        }
+    }
+    assert_eq!(winners, 1);
+    assert!(!fs::read_dir(work).unwrap().any(|p| {
+        p.unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".panda-create-")
+    }));
+}

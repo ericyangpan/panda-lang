@@ -33,6 +33,7 @@ fn execute(path: &Path, script: &str, name: &str, data: &str) -> Result<String> 
         return Err(Problem::input(path, "generator has no stdin"));
     }
     if program.hosts.contains(&Host::NetworkRequest)
+        || program.hosts.contains(&Host::CreateFile)
         || program.functions[entry]
             .effects
             .iter()
