@@ -169,12 +169,12 @@ impl<'a> Types<'a> {
                         .issue(Code::DUPLICATE, format!("duplicate field '{}'", name.text))
                         .note(prev, "first field here"));
                 }
-                if matches!(ty, ast::Type::ViewInt) {
+                if matches!(ty, ast::Type::ViewInt | ast::Type::ViewByte) {
                     return Err(name
                         .span
                         .issue(Code::ESCAPE, "a borrowed view cannot be stored in a record"));
                 }
-                if matches!(ty, ast::Type::BufferInt) {
+                if matches!(ty, ast::Type::BufferInt | ast::Type::BufferByte) {
                     return Err(name.span.issue(
                         Code::ESCAPE,
                         "an exclusive Buffer cannot be stored in a record",
@@ -319,6 +319,11 @@ impl<'a> Types<'a> {
             ast::Type::ArrayText => Type::ArrayText,
             ast::Type::BufferInt => Type::BufferInt,
             ast::Type::ViewInt => Type::ViewInt,
+            ast::Type::ViewByte => Type::ViewByte,
+            ast::Type::BufferByte => Type::BufferByte,
+            ast::Type::Byte(span) => {
+                return Err(span.issue(Code::TYPE, "Byte identifies the unit of a Buffer or View"));
+            }
             ast::Type::Named(name) => *self.ids.get(&name.text).ok_or_else(|| {
                 name.span
                     .issue(Code::UNKNOWN, format!("unknown type '{}'", name.text))
@@ -369,9 +374,8 @@ impl<'a> Types<'a> {
 
     pub fn has_view(&self, ty: Type) -> bool {
         match ty {
-            Type::ViewInt => true,
-            Type::Outcome(id) => self.outcomes[id].scalars.contains(&Type::ViewInt),
-            _ => false,
+            Type::Outcome(id) => self.outcomes[id].scalars.iter().any(|t| t.view()),
+            _ => ty.view(),
         }
     }
 
@@ -388,6 +392,8 @@ impl<'a> Types<'a> {
             Type::Map { optional: true } => "Map[String, Option[Int]]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
+            Type::BufferByte => "Buffer[Byte]",
+            Type::ViewByte => "View[Byte]",
             Type::Record(id) | Type::Choice(id) => &self.records[id].name,
             Type::Enum(id) => &self.enums[id].name,
             Type::Errors(_) => "error union",

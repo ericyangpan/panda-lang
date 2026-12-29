@@ -130,3 +130,79 @@ impl Table {
         self.slots.get(key.as_str()).copied()
     }
 }
+
+#[derive(Clone)]
+struct Bytes(Rc<RefCell<Vec<u8>>>);
+
+#[derive(Clone)]
+enum ByteSource {
+    Buffer(Bytes),
+    String(Text),
+}
+
+#[derive(Clone)]
+struct ByteWindow {
+    source: ByteSource,
+    offset: usize,
+    count: usize,
+}
+
+impl Bytes {
+    fn new(length: i64, initial: i64) -> Self {
+        Self(Rc::new(RefCell::new(vec![initial as u8; length as usize])))
+    }
+
+    fn view(&self) -> ByteWindow {
+        ByteWindow {
+            source: ByteSource::Buffer(self.clone()),
+            offset: 0,
+            count: self.0.borrow().len(),
+        }
+    }
+
+    fn write(&mut self, index: i64, value: i64, _exclusive: bool) -> Result<(), i32> {
+        let i = usize::try_from(index).map_err(|_| BOUNDS)?;
+        let byte = u8::try_from(value).map_err(|_| BOUNDS)?;
+        *self.0.borrow_mut().get_mut(i).ok_or(BOUNDS)? = byte;
+        Ok(())
+    }
+}
+
+impl Text {
+    fn view(&self) -> ByteWindow {
+        ByteWindow {
+            source: ByteSource::String(self.clone()),
+            offset: 0,
+            count: self.as_str().len(),
+        }
+    }
+}
+
+impl ByteWindow {
+    fn view(&self) -> Self {
+        self.clone()
+    }
+    fn slice(&self, lo: i64, hi: i64) -> Result<Self, i32> {
+        let start = usize::try_from(lo).map_err(|_| BOUNDS)?;
+        let end = usize::try_from(hi).map_err(|_| BOUNDS)?;
+        if start > end || end > self.count {
+            return Err(BOUNDS);
+        }
+        Ok(Self {
+            source: self.source.clone(),
+            offset: self.offset + start,
+            count: end - start,
+        })
+    }
+    fn with_bytes<T>(&self, f: impl FnOnce(&[u8]) -> T) -> T {
+        let range = self.offset..self.offset + self.count;
+        match &self.source {
+            ByteSource::Buffer(data) => f(&data.0.borrow()[range]),
+            ByteSource::String(text) => f(&text.as_str().as_bytes()[range]),
+        }
+    }
+    fn read(&self, index: i64) -> Option<i64> {
+        let i = usize::try_from(index).ok()?;
+        self.with_bytes(|bytes| bytes.get(i).map(|b| i64::from(*b)))
+    }
+}

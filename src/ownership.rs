@@ -5,7 +5,7 @@ use crate::{
     Code, Span,
     ast::Access,
     diagnostic::Result,
-    ir::{self, Collection, Expr, Function, Kind, Loop, Target, Type},
+    ir::{self, Collection, Expr, Function, Kind, Loop, Target},
 };
 use std::collections::BTreeSet;
 
@@ -91,8 +91,7 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
 }
 
 fn borrowed_buffer(f: &Function, slot: usize) -> bool {
-    f.locals[slot] == Type::BufferInt
-        && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))
+    f.locals[slot].exclusive() && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))
 }
 
 impl Flow<'_> {
@@ -376,7 +375,7 @@ impl Flow<'_> {
                 .function
                 .mutable_params
                 .iter()
-                .any(|&slot| self.function.locals[slot] == Type::BufferInt)
+                .any(|&slot| self.function.locals[slot].exclusive())
         {
             return Ok(());
         }
@@ -432,7 +431,7 @@ impl Flow<'_> {
                         .span
                         .issue(Code::BORROW, "cannot replace or move a borrowed buffer"));
                 }
-                Event::Load(p) if self.module.scalars(&p.ty).contains(&Type::BufferInt) => {
+                Event::Load(p) if self.module.scalars(&p.ty).iter().any(|t| t.exclusive()) => {
                     return Err(node.span.issue(
                         Code::TAKE,
                         "an exclusive buffer cannot be copied, use take to transfer it",

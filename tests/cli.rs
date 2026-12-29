@@ -1492,3 +1492,41 @@ fn maps_rehash_without_reordering_keys_or_changing_snapshots() {
     expected.push_str("16\n220\n");
     all_targets(&source, &expected);
 }
+
+#[test]
+fn byte_windows_use_raw_utf8_and_checked_exclusive_storage() {
+    all_targets(
+        r#"fn show(_ bytes: View[Byte])
+  uses Console
+
+  do print(bytes.length())
+  for byte in bytes
+    do print(byte)
+
+fn consume(take _ data: Buffer[Byte])
+  uses Console
+
+  do show(data.view())
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let sample = "é\0"
+  do show(sample.bytes())
+  do print("熊猫🐼".bytes().length())
+  do print(try sample.bytes().get(1).require(Bounds))
+  mut bytes = Buffer[Byte](3, 255)
+  try bytes.set!(0, 65)
+  try bytes.set!(1, 0)
+  match bytes.set!(2, 256)
+    Ok(_) -> do print(-1)
+    Err(Bounds) -> do print(1)
+  match bytes.get(-1)
+    Some(_) -> do print(-1)
+    None -> do print(2)
+  do show(try bytes.view(1..3))
+  do consume(take bytes)"#,
+        "3\n195\n169\n0\n10\n169\n1\n2\n2\n0\n255\n3\n65\n0\n255\n",
+    );
+}

@@ -188,7 +188,7 @@ impl Body<'_> {
         }
         for &place in writes.iter().rev() {
             for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
-                if scalar.managed() && *scalar != Type::BufferInt {
+                if scalar.managed() && !scalar.exclusive() {
                     if conditional {
                         self.w
                             .local_get(self.status)
@@ -247,6 +247,18 @@ impl Body<'_> {
             self.w.local_get(root);
             return;
         }
+        let view = matches!(args[0].ty,Ty::Value(t) if t.view());
+        let bytes = matches!(args[0].ty,Ty::Value(t) if t.byte_storage()||t==Type::Text);
+        let length = if bytes || matches!(args[0].ty, Ty::Value(Type::Map { .. })) {
+            storage::COUNT
+        } else {
+            storage::ELEMENT
+        };
+        let read = if bytes {
+            HeapOp::ReadByte
+        } else {
+            HeapOp::Read
+        };
         self.expr(&args[0]);
         match op {
             Collection::TextArray | Collection::MapNew => unreachable!(),
@@ -276,11 +288,11 @@ impl Body<'_> {
                 self.release_local(root);
             }
             Collection::View | Collection::Slice => {
-                if args[0].ty != Ty::Value(Type::ViewInt) {
+                if !view {
                     let owner = self.temp(I32);
                     self.w
                         .local_tee(owner)
-                        .i32_load(storage::ELEMENT)
+                        .i32_load(length)
                         .i64_extend_i32_u()
                         .i64_const(32)
                         .i64_shl();
@@ -294,7 +306,11 @@ impl Body<'_> {
                 if op == Collection::Slice {
                     self.expr(&args[1]);
                     self.expr(&args[2]);
-                    self.heap(HeapOp::Slice);
+                    self.heap(if bytes {
+                        HeapOp::SliceBytes
+                    } else {
+                        HeapOp::Slice
+                    });
                 }
             }
             Collection::Freeze => {}
@@ -302,14 +318,18 @@ impl Body<'_> {
                 self.w.i32_const(1);
                 self.storage_call(span, "thaw", HeapOp::Unique);
             }
+            Collection::NewBytes => {
+                self.expr(&args[1]);
+                self.storage_call(span, "new", HeapOp::NewBytes);
+            }
             Collection::New => {
                 self.expr(&args[1]);
                 self.storage_call(span, "new", HeapOp::New);
             }
-            Collection::Length if args[0].ty == Ty::Value(Type::ViewInt) => {
+            Collection::Length if view => {
                 self.w.i64_const(32).i64_shr_u();
             }
-            Collection::Read if args[0].ty == Ty::Value(Type::ViewInt) => {
+            Collection::Read if view => {
                 let view = self.temp(super::I64);
                 self.w
                     .local_tee(view)
@@ -319,7 +339,7 @@ impl Body<'_> {
                     .i64_shr_u()
                     .i32_wrap_i64();
                 self.expr(&args[1]);
-                self.heap(HeapOp::Read);
+                self.heap(read);
             }
             Collection::Read | Collection::Length => {
                 let root = self.temp(I32);
@@ -330,21 +350,16 @@ impl Body<'_> {
                 }
                 if op == Collection::Read {
                     self.w.local_get(root).i32_const(HEADER).i32_add();
-                    self.w.local_get(root).i32_load(storage::ELEMENT);
+                    self.w.local_get(root).i32_load(length);
                     self.expr(&args[1]);
-                    self.heap(HeapOp::Read);
+                    self.heap(read);
                     if args[0].ty == Ty::Value(Type::ArrayText) {
                         self.w.local_set(self.status).i32_wrap_i64();
                         self.heap(HeapOp::Retain);
                         self.w.local_get(self.status);
                     }
                 } else {
-                    let meta = if matches!(args[0].ty, Ty::Value(Type::Map { .. })) {
-                        storage::COUNT
-                    } else {
-                        storage::ELEMENT
-                    };
-                    self.w.local_get(root).i32_load(meta).i64_extend_i32_u();
+                    self.w.local_get(root).i32_load(length).i64_extend_i32_u();
                 }
                 if owned {
                     self.pending.pop();
@@ -360,7 +375,15 @@ impl Body<'_> {
                     if args[0].ty == Ty::Value(Type::ArrayText) {
                         self.w.i64_extend_i32_u();
                     }
-                    self.storage_call(span, "set!", HeapOp::Write);
+                    self.storage_call(
+                        span,
+                        "set!",
+                        if bytes {
+                            HeapOp::WriteByte
+                        } else {
+                            HeapOp::Write
+                        },
+                    );
                     self.w
                         .local_set(self.status)
                         .local_set(dst)

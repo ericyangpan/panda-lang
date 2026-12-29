@@ -177,7 +177,7 @@ impl Checker<'_, '_> {
     fn snapshot(&mut self, env: &mut Environment, name: Name, source: Place) -> Result<Place> {
         let span = name.span;
         let ty = source.ty;
-        if self.types.has_view(ty) || ty == BufferInt {
+        if self.types.has_view(ty) || ty.exclusive() {
             return Err(span.issue(
                 Code::ESCAPE,
                 "a closure cannot capture a view or exclusive buffer",

@@ -56,6 +56,10 @@ pub(super) enum Op {
     MapGrow,
     MapInsert,
     MapLookup,
+    NewBytes,
+    ReadByte,
+    WriteByte,
+    SliceBytes,
 }
 
 #[derive(Clone, Copy)]
@@ -175,7 +179,7 @@ impl Storage {
         add(Op::New, &[I64, I64], &[I32], self.new_array());
         add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
         add(Op::Write, &[I32, I64, I64], &[I32, I32], self.write());
-        add(Op::Slice, &[I64, I64, I64], &[I64, I32], self.slice());
+        add(Op::Slice, &[I64, I64, I64], &[I64, I32], self.slice(8));
         add(
             Op::CompareText,
             &[I32, I32, I32],
@@ -198,6 +202,20 @@ impl Storage {
             &[I64, I32, I32],
             self.map_lookup(),
         );
+        add(Op::NewBytes, &[I64, I64], &[I32], self.new_bytes());
+        add(
+            Op::ReadByte,
+            &[I32, I32, I64],
+            &[I64, I32],
+            self.read_byte(),
+        );
+        add(
+            Op::WriteByte,
+            &[I32, I64, I64],
+            &[I32, I32],
+            self.write_byte(),
+        );
+        add(Op::SliceBytes, &[I64, I64, I64], &[I64, I32], self.slice(1));
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {
@@ -428,6 +446,77 @@ impl Storage {
         f
     }
 
+    fn new_bytes(self) -> Function {
+        let mut f = Function::new([(1, I32)]);
+        let mut w = f.instructions();
+        w.local_get(0)
+            .i32_wrap_i64()
+            .i32_const(7)
+            .i32_add()
+            .i32_const(3)
+            .i32_shr_u();
+        w.call(self.id(Op::Alloc))
+            .local_tee(2)
+            .local_get(0)
+            .i32_wrap_i64()
+            .i32_store(COUNT);
+        w.local_get(2)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_get(1)
+            .i32_wrap_i64()
+            .local_get(0)
+            .i32_wrap_i64()
+            .memory_fill(0);
+        w.local_get(2).end();
+        f
+    }
+
+    fn read_byte(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(2)
+            .local_get(1)
+            .i64_extend_i32_u()
+            .i64_ge_u()
+            .if_(Empty);
+        w.i64_const(0).i32_const(1).return_().end();
+        w.local_get(0)
+            .local_get(2)
+            .i32_wrap_i64()
+            .i32_add()
+            .i64_load8_u(MemArg {
+                align: 0,
+                ..ELEMENT
+            })
+            .i32_const(0)
+            .end();
+        f
+    }
+
+    fn write_byte(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(1)
+            .local_get(0)
+            .i32_load(COUNT)
+            .i64_extend_i32_u()
+            .i64_ge_u();
+        w.local_get(2).i64_const(255).i64_gt_u().i32_or().if_(Empty);
+        w.local_get(0)
+            .i32_const(crate::records::BOUNDS_TAG)
+            .return_()
+            .end();
+        self.count(&mut w, InPlace, 1);
+        w.local_get(0).local_get(1).i32_wrap_i64().i32_add();
+        w.local_get(2).i64_store8(MemArg {
+            align: 0,
+            ..field(HEADER as u64)
+        });
+        w.local_get(0).i32_const(0).end();
+        f
+    }
+
     fn new_array(self) -> Function {
         let mut f = Function::new([]);
         f.instructions()
@@ -486,7 +575,7 @@ impl Storage {
 
     // A view packs its element count above a 32-bit data address.
     // Both comparisons are unsigned, so negative endpoints are invalid.
-    fn slice(self) -> Function {
+    fn slice(self, stride: i32) -> Function {
         let mut f = Function::new([]);
         let mut w = f.instructions();
         w.local_get(1).local_get(2).i64_gt_u();
@@ -510,7 +599,7 @@ impl Storage {
             .i32_wrap_i64()
             .local_get(1)
             .i32_wrap_i64()
-            .i32_const(8)
+            .i32_const(stride)
             .i32_mul()
             .i32_add()
             .i64_extend_i32_u()

@@ -92,7 +92,7 @@ impl Types<'_> {
                     return Err(issue_span
                         .issue(Code::ESCAPE, "a borrowed view cannot be stored in an enum"));
                 }
-                if ty == Type::BufferInt {
+                if ty.exclusive() {
                     return Err(issue_span.issue(
                         Code::ESCAPE,
                         "an exclusive Buffer cannot be stored in an enum",

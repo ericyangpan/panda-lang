@@ -98,6 +98,7 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Collection {
     TextArray,
+    NewBytes,
     MapNew,
     Lookup,
     Insert,
@@ -181,6 +182,8 @@ pub enum Type {
     },
     BufferInt,
     ViewInt,
+    BufferByte,
+    ViewByte,
     Record(usize),
     Choice(usize),
     /// An opaque type used only when checking a generic declaration.
@@ -229,10 +232,24 @@ pub struct Outcome {
 }
 
 impl Type {
+    pub fn exclusive(self) -> bool {
+        matches!(self, Type::BufferInt | Type::BufferByte)
+    }
+    pub fn view(self) -> bool {
+        matches!(self, Type::ViewInt | Type::ViewByte)
+    }
+    pub fn byte_storage(self) -> bool {
+        matches!(self, Type::ViewByte | Type::BufferByte)
+    }
     pub fn managed(self) -> bool {
         matches!(
             self,
-            Type::ArrayInt | Type::ArrayText | Type::Map { .. } | Type::BufferInt | Type::Text
+            Type::ArrayInt
+                | Type::ArrayText
+                | Type::Map { .. }
+                | Type::BufferInt
+                | Type::BufferByte
+                | Type::Text
         )
     }
 }

@@ -114,6 +114,9 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
         Type::ArrayInt => "Array[Int]".into(),
         Type::ArrayText => "Array[String]".into(),
         Type::BufferInt => "Buffer[Int]".into(),
+        Type::BufferByte => "Buffer[Byte]".into(),
+        Type::ViewByte => "View[Byte]".into(),
+        Type::Byte(_) => "Byte".into(),
         Type::ViewInt => "View[Int]".into(),
         Type::Named(n) => {
             reference(refs, from, n, "type");
@@ -457,11 +460,11 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
             args,
             ..
         } => match op {
-            C::New | C::MapNew | C::TextArray => "allocate",
+            C::New | C::NewBytes | C::MapNew | C::TextArray => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
             C::Thaw => "possibleCopy",
-            C::Write | C::Fill if args[0].ty == ir::Ty::Value(ir::Type::BufferInt) => {
+            C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
                 "exclusiveWrite"
             }
             C::Write | C::Insert => "possibleCopy",

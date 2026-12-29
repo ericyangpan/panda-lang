@@ -44,13 +44,14 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
     scalars
         .iter()
         .filter_map(|t| match t {
-            Type::Int | Type::ViewInt => Some(I64),
+            Type::Int | Type::ViewInt | Type::ViewByte => Some(I64),
             Type::Bool
             | Type::Text
             | Type::Map { .. }
             | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::BufferByte
             | Type::Parameter(_)
             | Type::Enum(_)
             | Type::Errors(_) => Some(I32),
@@ -62,6 +63,14 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
         .collect()
 }
 
+fn iteration_stride(ty: Ty) -> i32 {
+    match ty {
+        Ty::Value(Type::Map { .. }) => 16,
+        Ty::Value(Type::BufferByte | Type::ViewByte) => 1,
+        _ => 8,
+    }
+}
+
 const FIRST_RECORD_TYPE: u32 = 1;
 
 fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
@@ -69,7 +78,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(Type::Record(id) | Type::Choice(id)) => {
             BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32)
         }
-        Ty::Value(Type::Int | Type::ViewInt) => BlockType::Result(I64),
+        Ty::Value(Type::Int | Type::ViewInt | Type::ViewByte) => BlockType::Result(I64),
         Ty::Value(
             Type::Bool
             | Type::Text
@@ -77,6 +86,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::BufferByte
             | Type::Parameter(_)
             | Type::Enum(_)
             | Type::Errors(_),
@@ -431,7 +441,7 @@ impl Body<'_> {
             let ptr = self.temp(I32);
             let end = self.temp(I32);
             self.expr(array);
-            let root = if array.ty == Ty::Value(Type::ViewInt) {
+            let root = if matches!(array.ty,Ty::Value(t) if t.view()) {
                 let view = self.temp(I64);
                 self.w.local_tee(view).i32_wrap_i64().local_set(ptr);
                 self.w
@@ -448,7 +458,7 @@ impl Body<'_> {
                     .i32_add()
                     .local_set(ptr);
                 self.w.local_get(handle).i32_load(
-                    if matches!(array.ty, Ty::Value(Type::Map { .. })) {
+                    if matches!(array.ty, Ty::Value(Type::Map { .. } | Type::BufferByte)) {
                         storage::COUNT
                     } else {
                         LOAD
@@ -461,11 +471,7 @@ impl Body<'_> {
                     Some(handle)
                 }
             };
-            let stride = if matches!(array.ty, Ty::Value(Type::Map { .. })) {
-                16
-            } else {
-                8
-            };
+            let stride = iteration_stride(array.ty);
             self.w
                 .i32_const(stride)
                 .i32_mul()
@@ -504,15 +510,16 @@ impl Body<'_> {
                 self.w.local_get(ptr).i32_load(LOAD);
                 self.heap(HeapOp::Retain);
                 self.w.local_set(dest);
+            } else if matches!(values.ty,Ty::Value(t) if t.byte_storage()) {
+                self.w
+                    .local_get(ptr)
+                    .i64_load8_u(MemArg { align: 0, ..LOAD })
+                    .local_set(dest);
             } else {
                 self.w.local_get(ptr).i64_load(LOAD).local_set(dest);
             }
             // Advance before body evaluation so continue always makes progress.
-            let stride = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
-                16
-            } else {
-                8
-            };
+            let stride = iteration_stride(values.ty);
             self.w
                 .local_get(ptr)
                 .i32_const(stride)

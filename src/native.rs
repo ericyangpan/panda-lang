@@ -66,6 +66,8 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Map { .. } => "Rc<Table>".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
+        Type::ViewByte => "ByteWindow".into(),
+        Type::BufferByte => "Bytes".into(),
         Type::Parameter(_) | Type::Enum(_) | Type::Errors(_) => "i32".into(),
         Type::Record(i) | Type::Choice(i) => format!("R{i}"),
         Type::Outcome(i) => format!(
@@ -313,6 +315,7 @@ impl<'a> Body<'a> {
                 )
             }
             Collection::New => format!("Data::new({data},{})", values[1]),
+            Collection::NewBytes => format!("Bytes::new({data},{})", values[1]),
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
             Collection::Length => format!("(({data}).view().count as i64)"),
@@ -329,7 +332,7 @@ impl<'a> Body<'a> {
             Collection::Slice => format!("({data}).view().slice({},{})", values[1], values[2]),
             Collection::Fill | Collection::Write => {
                 let place = self.place(writes[0]);
-                let exclusive = writes[0].ty == Type::BufferInt;
+                let exclusive = writes[0].ty.exclusive();
                 // Evaluate all index/value expressions before the write.
                 if op == Collection::Fill {
                     format!(

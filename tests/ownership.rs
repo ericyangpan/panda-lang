@@ -395,3 +395,32 @@ fn range_endpoints_and_view_reads_are_checked_in_full_width() {
         "-1\n"
     );
 }
+
+#[test]
+fn byte_windows_track_lifetimes_across_both_storage_kinds() {
+    rejected(
+        "fn leak(_ value: String) -> View[Byte] => value.bytes()",
+        Code::ESCAPE,
+    );
+    rejected(
+        "fn main()\n  mut data = Buffer[Byte](4, 0)\n  let v = data.view()\n  discard take data\n  discard v.length()",
+        Code::BORROW,
+    );
+    rejected(
+        "fn main()\n  let data = Buffer[Byte](4, 0)\n  let kept = take data\n  discard data.length()",
+        Code::MOVE,
+    );
+    rejected(
+        "fn main()\n  mut data = Buffer[Byte](4, 0)\n  let other = data",
+        Code::TAKE,
+    );
+    rejected(
+        "fn main()\n  mut s = \"abc\"\n  let bytes = s.bytes()\n  s = \"xyz\"\n  discard bytes.length()",
+        Code::BORROW,
+    );
+    rejected(
+        "fn f(mut _ data: Buffer[Byte])\n  fails Bounds\n  try data.set!(0, 3)\n  fail Bounds",
+        Code::ATOMICITY,
+    );
+    rejected("fn main()\n  let b = Buffer[Byte](3, 256)", Code::TYPE);
+}

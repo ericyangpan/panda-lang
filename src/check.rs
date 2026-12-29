@@ -168,6 +168,45 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
             false,
         );
     }
+    builtin("String.bytes", View, vec![(Text, Input)], ViewByte, false);
+    builtin("Buffer[Byte]", NewBytes, vec![int, int], BufferByte, false);
+    builtin(
+        "Buffer[Byte].set!",
+        Write,
+        vec![(BufferByte, Mut), int, int],
+        Unit,
+        true,
+    );
+    for (key, ty) in [("Buffer[Byte]", BufferByte), ("View[Byte]", ViewByte)] {
+        builtin(
+            &format!("{key}.length"),
+            Length,
+            vec![(ty, Input)],
+            Int,
+            false,
+        );
+        builtin(
+            &format!("{key}.get"),
+            Read,
+            vec![(ty, Input), int],
+            optional,
+            false,
+        );
+        builtin(
+            &format!("{key}.view"),
+            View,
+            vec![(ty, Input)],
+            ViewByte,
+            false,
+        );
+        builtin(
+            &format!("{key}.view.."),
+            Slice,
+            vec![(ty, Input), int, int],
+            ViewByte,
+            true,
+        );
+    }
     let strings = (ArrayText, Input);
     builtin("Array[String].length", Length, vec![strings], Int, false);
     builtin(
@@ -887,8 +926,8 @@ impl<'a, 'm> Checker<'a, 'm> {
                 let mut array = self.value(source)?;
                 match array.ty {
                     Value(ArrayInt | ArrayText | Map { .. }) => {}
-                    Value(ViewInt) => self.lock_view(&array, source.span)?,
-                    Value(BufferInt) => {
+                    Value(ViewInt | ViewByte) => self.lock_view(&array, source.span)?,
+                    Value(BufferInt | BufferByte) => {
                         if matches!(array.kind, Kind::Get(_)) {
                             self.shared(&mut array, source.span)?;
                         }
@@ -1210,9 +1249,18 @@ impl<'a, 'm> Checker<'a, 'm> {
             };
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
-            } else if ty == ViewInt {
+            } else if ty.view() {
                 self.lock_view(&value, source.span)?;
-            } else if matches!(ty, ArrayInt | BufferInt) && name.text == "view" {
+            } else if ty == Text && name.text == "bytes" {
+                if matches!(value.kind, Kind::Get(_)) {
+                    self.shared(&mut value, source.span)?;
+                } else {
+                    let temp = self.temporary(Text, source.span)?;
+                    let set = Expr::new(source.span, Value(Unit), Kind::Set(temp, Box::new(value)));
+                    let loan = Expr::new(source.span, Value(Text), Kind::Borrow(temp));
+                    value = Expr::new(source.span, Value(Text), Kind::Sequence(vec![set, loan]));
+                }
+            } else if matches!(ty, ArrayInt | BufferInt | BufferByte) && name.text == "view" {
                 if !matches!(value.kind, Kind::Get(_)) {
                     return Err(source.span.issue(
                         Code::ESCAPE,
@@ -1220,7 +1268,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     ));
                 }
                 self.shared(&mut value, source.span)?;
-            } else if ty == BufferInt && matches!(value.kind, Kind::Get(_)) {
+            } else if ty.exclusive() && matches!(value.kind, Kind::Get(_)) {
                 self.shared(&mut value, source.span)?;
             }
             values.push(value);
@@ -1280,7 +1328,15 @@ impl<'a, 'm> Checker<'a, 'm> {
                 },
             ));
         }
-        let key = self.call_key(receiver, name, args, site, &mut values)?;
+        let bytes = receiver.is_none()
+            && name.text == "Buffer"
+            && matches!(type_args.as_slice(), [ast::Type::Byte(_)]);
+        let key = if bytes {
+            "Buffer[Byte]".to_owned()
+        } else {
+            self.call_key(receiver, name, args, site, &mut values)?
+        };
+        let type_args = if bytes { &[][..] } else { type_args.as_slice() };
         if name.text == "require"
             && let Some(v) = values.first()
             && let Value(Choice(id)) = v.ty
@@ -1384,12 +1440,12 @@ impl<'a, 'm> Checker<'a, 'm> {
             let Value(ty) = value.ty else { unreachable!() };
             if mutable {
                 self.borrow(&value, arg.value.span).map_err(parameter)?;
-                if ty == BufferInt {
+                if ty.exclusive() {
                     value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
                 }
             } else if self.types.has_view(ty) {
                 self.lock_view(&value, arg.value.span)?;
-            } else if ty == BufferInt && access == Access::Value {
+            } else if ty.exclusive() && access == Access::Value {
                 self.shared(&mut value, arg.value.span)?;
             }
             values.push(value);
@@ -1403,10 +1459,18 @@ impl<'a, 'm> Checker<'a, 'm> {
         };
         if let Target::Collection(op) = sig.target {
             match op {
-                Collection::New if !matches!(values[0].kind, Kind::Int(0..=16_777_216)) => {
+                Collection::New | Collection::NewBytes
+                    if !matches!(values[0].kind, Kind::Int(0..=16_777_216)) =>
+                {
                     return Err(values[0].span.issue(
                         Code::TYPE,
                         "collection length must be an integer literal from 0 through 16777216",
+                    ));
+                }
+                Collection::NewBytes if !matches!(values[1].kind, Kind::Int(0..=255)) => {
+                    return Err(values[1].span.issue(
+                        Code::TYPE,
+                        "a byte buffer initializer must be an integer from 0 through 255",
                     ));
                 }
                 Collection::Write | Collection::Fill | Collection::Insert => {

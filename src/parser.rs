@@ -282,6 +282,7 @@ impl<'s> Parser<'s> {
                 | "View"
                 | "Result"
                 | "Map"
+                | "Byte"
                 | "Option"
                 | "Some"
                 | "None"
@@ -440,6 +441,14 @@ impl<'s> Parser<'s> {
         if let Word(name @ ("Array" | "Buffer" | "View")) = self.peek() {
             self.pos += 1;
             self.expect(Symbol("["))?;
+            if name != "Array" && self.eat(Word("Byte")).is_some() {
+                self.expect(Symbol("]"))?;
+                return Ok(if name == "Buffer" {
+                    Type::BufferByte
+                } else {
+                    Type::ViewByte
+                });
+            }
             if name == "Array" && self.eat(Word("String")).is_some() {
                 self.expect(Symbol("]"))?;
                 return Ok(Type::ArrayText);
@@ -454,6 +463,7 @@ impl<'s> Parser<'s> {
         }
         let ty = match self.peek() {
             Word("Int") => Type::Int,
+            Word("Byte") => Type::Byte(self.current().span),
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
