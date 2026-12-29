@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "target": "native",
+  "abi": "c-zlib-1",
+  "compiler": "panda-sdk-1",
+  "package": "zlib",
+  "version": "1.0.0",
+  "implementationSha256": "4b1345577b544ea8bb039f814f48a50014924d0fcfd74396882057339cfb2e50",
+  "symbols": {
+    "zlib.CompressionError": {
+      "contract": {
+        "kind": "enum",
+        "variants": [
+          "InvalidLevel",
+          "InvalidLength",
+          "OutputTooSmall",
+          "InvalidData",
+          "LibraryFailure"
+        ]
+      }
+    },
+    "zlib.compress": {
+      "contract": {
+        "kind": "function",
+        "parameters": [
+          {
+            "name": "_",
+            "access": "value",
+            "type": "View[Byte]"
+          },
+          {
+            "name": "level",
+            "access": "value",
+            "type": "Int"
+          }
+        ],
+        "returns": "Buffer[Byte]",
+        "fails": [
+          "zlib.CompressionError"
+        ],
+        "effects": []
+      },
+      "documentation": "Compress one byte view into a new zlib stream. Level ranges from -1 to 9."
+    },
+    "zlib.decompress": {
+      "contract": {
+        "kind": "function",
+        "parameters": [
+          {
+            "name": "_",
+            "access": "value",
+            "type": "View[Byte]"
+          },
+          {
+            "name": "capacity",
+            "access": "value",
+            "type": "Int"
+          }
+        ],
+        "returns": "Buffer[Byte]",
+        "fails": [
+          "zlib.CompressionError"
+        ],
+        "effects": []
+      },
+      "documentation": "Decode exactly one stream into a new buffer within the given capacity."
+    }
+  }
+}

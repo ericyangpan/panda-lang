@@ -27,6 +27,7 @@ jobs:
           rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
           rustup default stable
       - run: cargo fmt --check
+      - run: rustfmt --edition 2024 --check sdk/bridge/zlib.rs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo test --locked --release
@@ -37,3 +38,6 @@ jobs:
         run: |
           cargo build --locked --release
           python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Verify the native zlib adapter
+        if: runner.os != 'Windows'
+        run: python tools/check-zlib.py --panda target/release/panda

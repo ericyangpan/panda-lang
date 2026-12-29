@@ -63,6 +63,7 @@ impl MemoryTrace {
         location: impl Fn(crate::Span) -> Value,
     ) -> Result<Self, crate::Diagnostic> {
         module.require_entry()?;
+        module.require_wasm()?;
         let mut sites = vec![];
         let bytes = crate::validate(crate::wasm::instrument(module, &mut sites))?;
         let sites = sites

@@ -34,6 +34,7 @@ struct Node {
     name: String,
     span: Span,
     implementation: bool,
+    binding: Option<ir::Binding>,
     calls: Vec<(usize, Span)>,
     hosts: Vec<(&'static str, &'static str, Span)>,
     declared: Effects,
@@ -42,6 +43,7 @@ struct Node {
 
 #[derive(Default)]
 pub(super) struct Graph {
+    pub has_native_binding: bool,
     entry: Option<String>,
     roots: BTreeMap<String, Vec<usize>>,
     nodes: Vec<Node>,
@@ -58,6 +60,7 @@ struct Path {
 pub(super) struct Report {
     pub effects: Effects,
     paths: BTreeMap<Path, Vec<Span>>,
+    native: BTreeSet<&'static str>,
 }
 
 impl Report {
@@ -88,18 +91,35 @@ impl Report {
                 })
             })
             .collect();
-        json!({"effects":self.effects,"paths":paths})
+        let mut data = json!({"effects":self.effects,"paths":paths});
+        if !self.native.is_empty() {
+            data["nativeLibraries"] = json!([{
+                "name":"zlib","target":"native","platforms":["macos","linux"],
+                "version":">=1.2.9, <2","adapter":"panda-zlib-1","symbols":self.native,
+            }]);
+        }
+        data
     }
 
     pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
         self.paths
             .keys()
             .map(|p| format!("  {} ({})  {}", p.effect, p.source, p.via.join(" -> ")))
+            .chain((!self.native.is_empty()).then(|| {
+                format!(
+                    "  native zlib >=1.2.9, <2 (macOS, Linux)  {}",
+                    self.native.iter().copied().collect::<Vec<_>>().join(", ")
+                )
+            }))
     }
 
     /// Line numbers, byte offsets and file moves have no effect on authority.
     pub fn differs(&self, other: &Self) -> bool {
-        self.paths.keys().ne(other.paths.keys())
+        self.native != other.native || self.paths.keys().ne(other.paths.keys())
+    }
+
+    pub fn has_native(&self) -> bool {
+        !self.native.is_empty()
     }
 }
 
@@ -129,6 +149,7 @@ impl Graph {
                 name,
                 span,
                 implementation: f.is_some_and(|f| f.implementation.is_some()),
+                binding: f.and_then(|f| f.binding),
                 calls: vec![],
                 hosts: vec![],
                 declared: Effects::new(),
@@ -185,6 +206,7 @@ impl Graph {
                     }
                 }
             }
+            g.has_native_binding |= node.binding.is_some();
             g.nodes.push(node);
         }
         g
@@ -219,6 +241,13 @@ impl Graph {
             cursor += 1;
             let visit = &queue[i];
             let node = &self.nodes[visit.node];
+            if let Some(binding) = node.binding {
+                report.native.extend(["zlibVersion", "zlibCompileFlags"]);
+                match binding {
+                    ir::Binding::Compress => report.native.extend(["compress2", "compressBound"]),
+                    ir::Binding::Decompress => report.native.extend(["uncompress2"]),
+                }
+            }
             let route = visit.implementation;
             let mut record = |effect: &str, source, host| {
                 let (p, spans) = self.trace(&queue, i, effect, source, host);

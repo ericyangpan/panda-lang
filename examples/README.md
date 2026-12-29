@@ -140,3 +140,14 @@ The [configuration reader](0.8/config/src/main.pnd) uses a generic source. Its t
 panda verify examples/0.8/config
 (cd examples/0.8/config && panda run --locked --allow-read config.json)
 ```
+
+## Native compression
+
+The [locked zlib program](0.9/compression/src/main.pnd) prints `10` followed by the UTF-8 bytes of `Panda 🐼`, one per line. It uses the [system zlib adapter](../docs/compiler/module-interfaces.md#native-zlib) on macOS and Linux. Run from the repository root.
+
+```sh
+panda check examples/0.9/compression --locked
+panda inspect main --project examples/0.9/compression --json --locked
+panda build examples/0.9/compression --locked --target native -o target/compression
+target/compression
+```

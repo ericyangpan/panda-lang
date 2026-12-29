@@ -11,7 +11,21 @@ use std::fmt::Write;
 
 /// Translate a checked single-file program for compilation by rustc.
 pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
-    let entry = module.require_entry()?;
+    translation(module, Some(module.require_entry()?))
+}
+
+pub(crate) fn translation(
+    module: &ir::Module,
+    entry: Option<usize>,
+) -> Result<String, crate::Diagnostic> {
+    if !cfg!(any(target_os = "macos", target_os = "linux"))
+        && let Some((_, at)) = module.native_calls.values().next()
+    {
+        return Err(at.issue(
+            crate::Code::BACKEND,
+            "the native zlib adapter supports macOS and Linux",
+        ));
+    }
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
     out.push_str(include_str!("native/grants.rs"));
@@ -60,8 +74,32 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
         writeln!(out, ");").unwrap();
     }
     for (id, function) in module.functions.iter().enumerate() {
-        Body::new(module, function).function(id, &mut out);
+        if let Some(&(binding, span)) = module.native_calls.get(&id) {
+            let errors = module
+                .enums
+                .iter()
+                .find(|e| e.name == "zlib.CompressionError")
+                .filter(|e| e.variants.len() == 5)
+                .ok_or_else(|| span.issue(crate::Code::BACKEND, "missing zlib failure mapping"))?;
+            let operation = binding.name();
+            writeln!(
+                out,
+                "fn f{id}(data:ByteWindow, option:i64)->Result<Bytes,i32>{{"
+            )
+            .unwrap();
+            writeln!(out, "data.with_bytes(|s|panda_zlib::{operation}(s,option))").unwrap();
+            out.push_str(
+                ".map(|bytes|Bytes(Rc::new(RefCell::new(bytes)))).map_err(|err|match err{\n",
+            );
+            for ((_, tag), name) in errors.variants.iter().zip(crate::ir::ZLIB_ERRORS) {
+                writeln!(out, "panda_zlib::Error::{name}=>{tag},").unwrap();
+            }
+            out.push_str("})}\n");
+        } else {
+            Body::new(module, function).function(id, &mut out);
+        }
     }
+    let Some(entry) = entry else { return Ok(out) };
     if module.functions[entry].fails {
         writeln!(
             out,

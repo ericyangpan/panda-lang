@@ -55,6 +55,7 @@ fn method(at: Span, encode: bool, owner: Name, implementation: Option<Name>) -> 
         param(at, "$text", A::Text)
     };
     Function {
+        binding: None,
         name: name(at, if encode { "encode" } else { "decode" }),
         generics: vec![],
         bounds: Default::default(),

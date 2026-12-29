@@ -910,6 +910,7 @@ impl<'s> Parser<'s> {
             Type::Unit
         };
         let mut function = Function {
+            binding: None,
             generics,
             bounds,
             owner,

@@ -38,7 +38,7 @@ struct Evidence {
     documentation: BTreeMap<String, super::docs::Documentation>,
     contracts: BTreeMap<String, (crate::ast::Visibility, super::index::Contract)>,
     references: Vec<(String, String, &'static str)>,
-    wasm: Vec<u8>,
+    code: Vec<u8>,
 }
 
 impl Project {
@@ -60,12 +60,17 @@ impl Project {
             .map(|r| (r.from, r.to, r.kind))
             .collect();
         references.sort();
-        let wasm = emit_checked(program, false).map_err(|e| self.problem(e))?;
+        let code = if program.needs_zlib() {
+            crate::native::translation(program, program.entry).map(String::into_bytes)
+        } else {
+            emit_checked(program, false)
+        }
+        .map_err(|e| self.problem(e))?;
         Ok(Evidence {
             documentation: index.documentation,
             contracts,
             references,
-            wasm,
+            code,
         })
     }
 

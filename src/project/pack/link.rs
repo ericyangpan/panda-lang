@@ -103,7 +103,10 @@ impl Bundle {
                 end: file.base + span.end,
             })
         };
-        let code = &self.object.code;
+        let super::Payload::Portable(object) = &self.object else {
+            return super::sdk::unit(public_span);
+        };
+        let code = &object.code;
         let mut cx = Relocate {
             code,
             module: &file.module,
@@ -242,6 +245,7 @@ impl Bundle {
                 .collect::<Result<_>>()?;
             module.access.insert(at.start, visible(f.name.is_some()));
             module.functions.push(a::Function {
+                binding: None,
                 generics: vec![],
                 bounds: BTreeMap::new(),
                 owner: owner.map(|s| name(s, at)),

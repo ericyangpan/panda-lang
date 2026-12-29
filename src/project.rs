@@ -265,7 +265,13 @@ impl Project {
     }
 
     pub fn native(&self) -> Result<String> {
-        crate::native::emit(&self.check(true)?).map_err(|e| self.problem(e))
+        Ok(self.native_build()?.0)
+    }
+
+    pub fn native_build(&self) -> Result<(String, bool)> {
+        let module = self.check(true)?;
+        let unit = crate::native::emit(&module).map_err(|e| self.problem(e))?;
+        Ok((unit, module.needs_zlib()))
     }
 }
 

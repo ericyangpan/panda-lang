@@ -6,8 +6,33 @@ use crate::{
 };
 use std::fmt;
 
+pub(crate) const ZLIB_ERRORS: [&str; 5] = [
+    "InvalidLevel",
+    "InvalidLength",
+    "OutputTooSmall",
+    "InvalidData",
+    "LibraryFailure",
+];
+
+/// Bindings are introduced only by the trusted SDK resolver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Binding {
+    Compress,
+    Decompress,
+}
+
+impl Binding {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Compress => "compress",
+            Self::Decompress => "decompress",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Module {
+    pub(crate) native_calls: std::collections::BTreeMap<usize, (Binding, Span)>,
     pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
@@ -335,6 +360,18 @@ impl Type {
 }
 
 impl Module {
+    pub fn needs_zlib(&self) -> bool {
+        !self.native_calls.is_empty()
+    }
+
+    pub(crate) fn require_wasm(&self) -> crate::diagnostic::Result<()> {
+        if let Some(&(binding, span)) = self.native_calls.values().min_by_key(|(_, at)| at.start) {
+            return Err(span.issue(crate::Code::BACKEND,format!("zlib.{} requires a native zlib target, unavailable on Wasm",binding.name()))
+                .with(serde_json::json!({"target":"wasm","dependency":"zlib","supportedTargets":["native"]})));
+        }
+        Ok(())
+    }
+
     pub(crate) fn require_entry(&self) -> Result<usize, crate::Diagnostic> {
         self.entry.ok_or_else(|| {
             Span { start: 0, end: 0 }.issue(

@@ -16,8 +16,14 @@ use serde_json::json;
 
 // The native tool sees only a staged file. All destinations are installed
 // through the same output policy as Wasm modules and generated documentation.
-fn compile_native(binary: &Path, unit: &str) -> io::Result<()> {
-    let mut child = Command::new("rustc")
+fn compile_native(binary: &Path, unit: &str, zlib: bool) -> io::Result<()> {
+    let mut rustc = Command::new("rustc");
+    let _bridge = if zlib {
+        Some(build_zlib(&mut rustc)?)
+    } else {
+        None
+    };
+    let mut child = rustc
         .args([
             "--edition=2021",
             "--crate-name",
@@ -45,6 +51,65 @@ fn compile_native(binary: &Path, unit: &str) -> io::Result<()> {
         )));
     }
     sent
+}
+
+// Never compile source, scripts or linker flags from a dependency. The SDK
+// sources are embedded in the compiler, with one small private FFI crate.
+fn build_zlib(rustc: &mut Command) -> io::Result<tempfile::TempDir> {
+    use std::ffi::OsString;
+    let temp = tempfile::tempdir()?;
+    let file = |s: &str| temp.path().join(s);
+    let compile = |tool: &str, command: &mut Command| -> io::Result<()> {
+        let result = command
+            .output()
+            .map_err(|e| io::Error::other(format!("native zlib needs {tool}: {e}")))?;
+        if !result.status.success() {
+            return Err(io::Error::other(format!(
+                "native zlib SDK build failed ({tool}): {}",
+                String::from_utf8_lossy(&result.stderr).trim()
+            )));
+        }
+        Ok(())
+    };
+    std::fs::write(file("bridge.c"), include_bytes!("../sdk/bridge/zlib.c"))?;
+    std::fs::write(file("bridge.rs"), include_bytes!("../sdk/bridge/zlib.rs"))?;
+    compile(
+        "cc",
+        Command::new("cc")
+            .args(["-std=c11", "-O2", "-fPIC", "-c"])
+            .arg(file("bridge.c"))
+            .arg("-o")
+            .arg(file("bridge.o")),
+    )?;
+    compile(
+        "rustc",
+        Command::new("rustc")
+            .args([
+                "--edition=2021",
+                "--crate-name",
+                "panda_zlib",
+                "--crate-type",
+                "rlib",
+                "-C",
+                "opt-level=2",
+                "-C",
+                "panic=abort",
+            ])
+            .arg(file("bridge.rs"))
+            .arg("-o")
+            .arg(file("libpanda_zlib.rlib")),
+    )?;
+    let mut dep = OsString::from("panda_zlib=");
+    dep.push(file("libpanda_zlib.rlib"));
+    let mut object = OsString::from("link-arg=");
+    object.push(file("bridge.o"));
+    rustc
+        .arg("--extern")
+        .arg(dep)
+        .arg("-C")
+        .arg(object)
+        .args(["-C", "link-arg=-lz"]);
+    Ok(temp)
 }
 
 // Both single files and projects use the same targets, host and exit codes.
@@ -171,12 +236,15 @@ fn perform(request: Request) -> Result<bool> {
             // complete staged output can be published.
             let (program, destination) = Input::plan_build(&input, output, native, policy)?;
             if native {
-                let unit = match &program {
-                    Input::Project(p) => p.native()?,
-                    Input::File(path, text) => panda_lang::native::emit(&program.check()?)
-                        .map_err(|err| Input::problem(path, text, err))?,
+                let (unit, zlib) = match &program {
+                    Input::Project(p) => p.native_build()?,
+                    Input::File(path, text) => (
+                        panda_lang::native::emit(&program.check()?)
+                            .map_err(|err| Input::problem(path, text, err))?,
+                        false,
+                    ),
                 };
-                destination.write_with(|binary| compile_native(binary, &unit))?;
+                destination.write_with(|binary| compile_native(binary, &unit, zlib))?;
             } else {
                 let bytes = program.compile()?;
                 destination.write(&bytes)?;

@@ -150,6 +150,7 @@ impl Project {
             return Ok(vec![]);
         }
         let exports: Vec<_> = tests.iter().map(|t| (t.index, t.name)).collect();
+        checked.require_wasm().map_err(|e| self.problem(e))?;
         let bytes = wasm::emit_with_tests(&checked, false, &exports);
         let results = run_tests(&self.root, &bytes, &tests, seed, input.as_deref())?;
         Ok(tests

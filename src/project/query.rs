@@ -420,10 +420,12 @@ impl Project {
                     writeln!(
                         out,
                         "Host requirements  {}",
-                        if host.effects.is_empty() {
-                            "none".to_owned()
-                        } else {
+                        if !host.effects.is_empty() {
                             list(&host.effects)
+                        } else if host.has_native() {
+                            "native".to_owned()
+                        } else {
+                            "none".to_owned()
                         }
                     )
                     .unwrap();
@@ -566,20 +568,26 @@ impl Project {
                 Some(Contract::Implementation { .. }) => true,
                 _ => false,
             };
-            let compare_hosts = new.problem.is_none() && (host(before) || host(after));
-            let old_host = if compare_hosts && before.is_some() {
+            let checked = new.problem.is_none()
+                && (host(before)
+                    || host(after)
+                    || old.authority.has_native_binding
+                    || new.authority.has_native_binding);
+            let old_host = if checked && before.is_some() {
                 old.authority.report(id)
             } else {
                 None
             }
             .unwrap_or_default();
-            let new_host = if compare_hosts && after.is_some() {
+            let new_host = if checked && after.is_some() {
                 new.authority.report(id)
             } else {
                 None
             }
             .unwrap_or_default();
-            let host_changed = old_host.differs(&new_host);
+            let compare_hosts = checked
+                && (host(before) || host(after) || old_host.has_native() || new_host.has_native());
+            let host_changed = compare_hosts && old_host.differs(&new_host);
             let ceilings_changed = matches!((before,after),
                 (Some(Contract::Interface{within:a,associated:x,..}),Some(Contract::Interface{within:b,associated:y,..}))
                     if a!=b || effect_bindings(x)!=effect_bindings(y))

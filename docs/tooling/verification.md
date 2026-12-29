@@ -46,7 +46,7 @@ All three commands exit with status 1 in this example. After `panda fmt`, lint r
 
 `fmt` preserves tokens, significant line breaks, block structure and comment content. Formatting twice produces the same source. It never renames a binding, removes an import or rewrites an expression. An editor can safely request layout alone on save.
 
-`fix` handles safe repairs for both `lint` and `check`. Any layout edits use the same formatter. The repair pass rechecks edited sources and compares resolved references, contracts and generated Wasm before writing. It rejects changes to the original inputs during editing. For example, an enum import may be used through a variant even when the enum name never appears again.
+`fix` handles safe repairs for both `lint` and `check`. Any layout edits use the same formatter. The repair pass rechecks edited sources and compares resolved references, contracts and generated Wasm (the native translation unit for native-only bindings) before writing. It rejects changes to the original inputs during editing. For example, an enum import may be used through a variant even when the enum name never appears again.
 
 Leave decisions about permissions, ownership and recovery to the author. Never introduce `mut`, `take`, `do`, `uses`, `fails` or `try` to silence an error, invent a fallback or match arm, discard a failure or weaken a resource guarantee. Neither a repair nor a completion may introduce unsupported field shorthand as a second construction syntax.
 

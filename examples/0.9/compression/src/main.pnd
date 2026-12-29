@@ -1,0 +1,12 @@
+use zlib
+
+fn main()
+  fails zlib.CompressionError
+  uses Console
+
+  let input = "Panda 🐼"
+  let stream = try zlib.compress(input.bytes(), level: 6)
+  let output = try zlib.decompress(stream.view(), capacity: 1024)
+  do print(output.length())
+  for byte in output
+    do print(byte)

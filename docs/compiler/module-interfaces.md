@@ -70,7 +70,37 @@ The [archive tests](../../tests/projects/archives.rs) delete the producer before
 
 A declaration cannot certify its own native implementation. Verify the resolved binding identity and version, ABI, effect and failure contract against an independently trusted source. Reject unresolved symbols, incompatible artifacts, absent evidence for a claimed guarantee and unknown effects treated as pure. A package cannot authorize itself by choosing a name or setting a metadata flag.
 
-**Example target.** A safe zlib adapter can expose `compress(_ data: View[Byte]) -> Buffer[Byte]` with `fails CompressionError`. For `compress2`, derive the input byte count, check conversions and the output bound for the target, then supply private destination storage and its capacity. Treat the reported length as untrusted. On success transfer only initialized bytes. On error release the private output and translate the status. A partial write never escapes through a caller's mutable buffer. A no-retention claim needs evidence before borrowing across the boundary. A library that allocates cannot promise `forbids HeapAlloc`.
+### Native zlib
+
+The [SDK package](../../sdk/zlib/Panda.pndi) exposes two functions. Add it with `panda pkg add zlib --path ../adapter` after copying the `sdk/zlib` directory next to the project as `adapter`. Commit the resulting lock with the manifest. A checkout already includes a [locked example](../../examples/0.9/compression/src/main.pnd).
+
+```panda
+use zlib
+
+fn main()
+  fails zlib.CompressionError
+  uses Console
+
+  let data = try zlib.compress("Panda 🐼".bytes(), level: 6)
+  let text = try zlib.decompress(data.view(), capacity: 10)
+  do print(text.length())
+```
+
+Both calls accept `View[Byte]` and return an owned `Buffer[Byte]`. The second argument is a labeled `Int`. The stream uses the zlib wrapper. A successful decode must consume exactly one complete stream. The functions may allocate and have no external effects. The [plan](../../sdk/zlib/Panda.pndo) binds a borrowed, non-retained view for one call and private caller-owned output committed only on success.
+
+| `CompressionError` variant | Meaning |
+| --- | --- |
+| `InvalidLevel` | The compression level falls outside −1 through 9. Use −1 for the library default. |
+| `InvalidLength` | A negative capacity or an input, output capacity or worst-case compression bound above 16 MiB. |
+| `OutputTooSmall` | The destination cannot hold the decoded bytes. A zero capacity admits an empty result. |
+| `InvalidData` | Invalid or incomplete compressed data, including trailing bytes. |
+| `LibraryFailure` | Incompatible runtime, invalid reported length, failed allocation within zlib or another unexpected status. |
+
+On macOS and Linux, `panda build --target native` needs `rustc`, a C11 `cc`, `zlib.h` and `libz` from 1.2.9 through 1.x. Check the selected dependencies with `panda inspect main --json`. `hostRequirements.nativeLibraries` lists the adapter, target, platforms, compatible versions and reachable C symbols. Wasm execution, profiling, tests requiring Wasm and Wasm builds reject a checked call with `E0701`. An unused package alone imposes no link requirement.
+
+The compiler pins the adapter identity, plan digest and contract independently of the project lock. Dependencies cannot select arbitrary compiler flags, source files or link targets. The embedded [C boundary](../../sdk/bridge/zlib.c) checks function signatures, type sizes, runtime version and compile flags. The [Rust wrapper](../../sdk/bridge/zlib.rs) owns both the call lifetime and private storage. It checks the reported length and discards partial writes. Native code shares process memory. The host compiler, linker, headers and loaded system library must be trusted. ABI validation cannot enforce a hostile library's behavior.
+
+[Integration tests](../../tests/projects/ffi.rs) cover tampered plans, cost enforcement, diagnostics and recovery. Run `python3 tools/check-zlib.py --panda target/release/panda` for the bridge tests and two-way exchange with Python and hand-encoded DEFLATE stored blocks.
 
 Use generated adapters for known patterns. Implement multi-step protocols, callbacks and complex lifetime management in reviewed code. Keep native pointers and allocator-specific cleanup behind that boundary. A signature cannot prevent an in-process library from corrupting memory or performing undeclared I/O. Where isolation is required, use a separate instance or process with controlled imports, memory and resource limits. Report the trust basis separately from the public API.
 

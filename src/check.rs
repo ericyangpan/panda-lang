@@ -662,6 +662,7 @@ fn lower_inner(
             }
         }
     }
+    let mut native_calls = BTreeMap::new();
     let mut hosts = std::collections::BTreeSet::new();
     let mut unicode = false;
     for f in &mut functions {
@@ -682,6 +683,13 @@ fn lower_inner(
                 {
                     hosts.insert(host);
                 } else if let Kind::Call {
+                    target: Target::Function(i),
+                    ..
+                } = expr.kind
+                    && let Some(binding) = module.functions.get(i).and_then(|f| f.binding)
+                {
+                    native_calls.entry(i).or_insert((binding, expr.span));
+                } else if let Kind::Call {
                     target: Target::Json(_),
                     ..
                 } = expr.kind
@@ -699,6 +707,7 @@ fn lower_inner(
         }
     }
     Ok(ir::Module {
+        native_calls,
         unicode,
         specializations,
         hosts,
@@ -837,7 +846,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 mutable_params.push(slot);
             }
         }
-        let body = if f.requirement() {
+        let body = if f.requirement() || f.binding.is_some() {
             vec![Expr::new(f.name.span, Never, Kind::Unreachable)]
         } else {
             self.block_hint(&f.body, Some(result))?

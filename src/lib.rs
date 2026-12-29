@@ -74,6 +74,7 @@ pub fn compile_configured(
 }
 
 fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {
+    module.require_wasm()?;
     validate(wasm::emit(module, profile))
 }
 

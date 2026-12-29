@@ -3,6 +3,7 @@
 mod encode;
 mod link;
 mod pil;
+mod sdk;
 
 use super::{
     Lock, Problem, Project, Result, Source,
@@ -116,9 +117,15 @@ struct Object {
 }
 
 #[derive(Debug)]
+enum Payload {
+    Portable(Object),
+    Zlib,
+}
+
+#[derive(Debug)]
 pub(super) struct Bundle {
     view: Interface,
-    object: Object,
+    object: Payload,
     locations: BTreeMap<String, Span>,
 }
 
@@ -230,13 +237,13 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     if view.format != FORMAT {
         return Err(fail("unsupported module interface format"));
     }
-    if view.target != TARGET {
+    if view.target != "native" && view.target != TARGET {
         return Err(fail("incompatible library target"));
     }
-    if view.abi != ABI {
+    if view.target == TARGET && view.abi != ABI {
         return Err(fail("incompatible library ABI"));
     }
-    if view.compiler != COMPILER {
+    if view.target == TARGET && view.compiler != COMPILER {
         return Err(fail("incompatible compiler version"));
     }
     if !super::names::identifier(&view.package) || view.package == "std" {
@@ -249,21 +256,27 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     if view.implementation_sha256 != digest(body) {
         return Err(fail("library implementation checksum mismatch"));
     }
-    let object: Object = serde_json::from_str(body).map_err(|e| Problem::input(&binary, e))?;
-    if object.contract_sha256 != view.contracts() {
-        return Err(fail("stale public contract for library implementation"));
-    }
-    if object.modules.is_empty()
-        || object.modules.len() > 256
-        || object.modules.len() * api.len() > LIMIT * 4
-        || object.modules.iter().collect::<BTreeSet<_>>().len() != object.modules.len()
-        || object.modules.iter().any(|m| {
-            !m.is_empty()
-                && (m.split('.').count() > 64 || !m.split('.').all(super::names::identifier))
-        })
-    {
-        return Err(fail("invalid library module table"));
-    }
+    let object = if view.target == "native" {
+        sdk::verify(&view, body).map_err(|e| Problem::input(&binary, e))?;
+        Payload::Zlib
+    } else {
+        let object: Object = serde_json::from_str(body).map_err(|e| Problem::input(&binary, e))?;
+        if object.contract_sha256 != view.contracts() {
+            return Err(fail("stale public contract for library implementation"));
+        }
+        if object.modules.is_empty()
+            || object.modules.len() > 256
+            || object.modules.len() * api.len() > LIMIT * 4
+            || object.modules.iter().collect::<BTreeSet<_>>().len() != object.modules.len()
+            || object.modules.iter().any(|m| {
+                !m.is_empty()
+                    && (m.split('.').count() > 64 || !m.split('.').all(super::names::identifier))
+            })
+        {
+            return Err(fail("invalid library module table"));
+        }
+        Payload::Portable(object)
+    };
     let name = view.package.clone();
     let locations = locations(api, &view.symbols);
     let bundle = Arc::new(Bundle {
@@ -271,9 +284,11 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
         object,
         locations,
     });
-    let sources = bundle
-        .object
-        .modules
+    let modules = match &bundle.object {
+        Payload::Portable(o) => o.modules.as_slice(),
+        Payload::Zlib => &[String::new()],
+    };
+    let sources = modules
         .iter()
         .map(|module| Source {
             path: header.clone(),
@@ -300,13 +315,15 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
             "public interface does not match checked library declarations",
         ));
     }
-    let verified = crate::stack::run(true, || pil::Code::compile(&index, &checked))
-        .map_err(|e| probe.problem(e))?;
-    if verified != bundle.object.code {
-        return Err(Problem::input(
-            &binary,
-            "invalid portable PIL instruction or type",
-        ));
+    if let Payload::Portable(object) = &bundle.object {
+        let verified = crate::stack::run(true, || pil::Code::compile(&index, &checked))
+            .map_err(|e| probe.problem(e))?;
+        if verified != object.code {
+            return Err(Problem::input(
+                &binary,
+                "invalid portable PIL instruction or type",
+            ));
+        }
     }
     Ok(Loaded {
         name: name.clone(),

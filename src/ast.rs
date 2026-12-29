@@ -142,6 +142,7 @@ pub struct Field {
 
 #[derive(Debug, Clone)]
 pub struct Function {
+    pub(crate) binding: Option<crate::ir::Binding>,
     pub generics: Vec<Name>,
     pub bounds: BTreeMap<String, Name>,
     pub owner: Option<Name>,

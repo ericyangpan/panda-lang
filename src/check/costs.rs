@@ -129,7 +129,12 @@ pub(super) fn check(
                 if let Kind::Call { target, .. } = expr.kind {
                     match target {
                         Target::Function(callee) => {
-                            if decl(callee).is_some_and(|f| {
+                            if decl(callee).is_some_and(|f| f.binding.is_some()) {
+                                violations[i].get_or_insert(Fact::Site(
+                                    expr.span,
+                                    "native zlib workspace and output",
+                                ));
+                            } else if decl(callee).is_some_and(|f| {
                                 f.forbids.is_empty()
                                     && module.visibility(f.name.span) != ast::Visibility::Private
                             }) {

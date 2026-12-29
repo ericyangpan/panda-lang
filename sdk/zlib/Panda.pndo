@@ -1,0 +1,17 @@
+{
+  "adapter": "panda-zlib-1",
+  "library": "z",
+  "minimumVersion": "1.2.9",
+  "target": ["macos", "linux"],
+  "abi": "C",
+  "input": {"pointer": "const Bytef*", "length": "uLong", "lifetime": "call", "retained": false},
+  "output": {"pointer": "Bytef*", "length": "uLongf*", "owner": "caller", "storage": "private", "commit": "success"},
+  "symbols": {
+    "compress": {"call": "compress2", "bound": "compressBound", "level": "int"},
+    "decompress": {"call": "uncompress2", "consumed": "uLong*", "capacity": "checked"}
+  },
+  "effects": [],
+  "forbids": [],
+  "success": "Z_OK",
+  "status": {"Z_BUF_ERROR": "OutputTooSmall", "Z_DATA_ERROR": "InvalidData", "other": "LibraryFailure"}
+}
