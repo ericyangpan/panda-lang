@@ -100,6 +100,15 @@ impl Window {
 
     fn read(&self, index: i64) -> Option<i64> {
         let i = usize::try_from(index).ok()?;
-        (i < self.count).then(||self.source.0.borrow()[self.offset + i])
+        (i < self.count).then(|| self.source.0.borrow()[self.offset + i])
     }
+}
+
+fn set_text(data: &mut Rc<Vec<Text>>, index: i64, value: Text) -> Result<(), i32> {
+    let i = usize::try_from(index).map_err(|_| BOUNDS)?;
+    if i >= data.len() {
+        return Err(BOUNDS);
+    }
+    Rc::make_mut(data)[i] = value;
+    Ok(())
 }

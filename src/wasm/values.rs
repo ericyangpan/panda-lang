@@ -102,7 +102,7 @@ impl Body<'_> {
         }
     }
 
-    fn storage_call(&mut self, span: Span, operation: &'static str, helper: HeapOp) {
+    pub(super) fn storage_call(&mut self, span: Span, operation: &'static str, helper: HeapOp) {
         if let Some(sites) = &mut self.sites {
             storage::measured_call(&mut self.w, sites.len(), self.storage.id(helper));
             sites.push((span, operation));
@@ -169,7 +169,7 @@ impl Body<'_> {
                 return;
             }
             Target::Host(host) => {
-                self.host_call(host);
+                self.host_call(host, span);
                 return;
             }
             Target::TextCompare { exact } => {
@@ -218,8 +218,33 @@ impl Body<'_> {
 
     fn collection(&mut self, span: Span, op: Collection, args: &[Expr], writes: &[Place]) {
         self.ensure_memory();
+        if op == Collection::TextArray {
+            let root = self.temp(I32);
+            self.w.i32_const(args.len() as i32);
+            self.storage_call(span, "array", HeapOp::Alloc);
+            self.w
+                .local_tee(root)
+                .i32_const(8)
+                .i32_store(storage::STRIDE);
+            self.pending.push(root);
+            for (i, item) in args.iter().enumerate() {
+                self.w.local_get(root);
+                self.expr(item);
+                self.w
+                    .i64_extend_i32_u()
+                    .i64_store(storage::field(HEADER as u64 + 8 * i as u64));
+                self.w
+                    .local_get(root)
+                    .i32_const(i as i32 + 1)
+                    .i32_store(storage::COUNT);
+            }
+            self.pending.pop();
+            self.w.local_get(root);
+            return;
+        }
         self.expr(&args[0]);
         match op {
+            Collection::TextArray => unreachable!(),
             Collection::View | Collection::Slice => {
                 if args[0].ty != Ty::Value(Type::ViewInt) {
                     let owner = self.temp(I32);
@@ -278,6 +303,11 @@ impl Body<'_> {
                     self.w.local_get(root).i32_load(storage::ELEMENT);
                     self.expr(&args[1]);
                     self.heap(HeapOp::Read);
+                    if args[0].ty == Ty::Value(Type::ArrayText) {
+                        self.w.local_set(self.status).i32_wrap_i64();
+                        self.heap(HeapOp::Retain);
+                        self.w.local_get(self.status);
+                    }
                 } else {
                     self.w
                         .local_get(root)
@@ -295,6 +325,9 @@ impl Body<'_> {
                 }
                 let dst = self.range(writes[0]).start;
                 if op == Collection::Write {
+                    if args[0].ty == Ty::Value(Type::ArrayText) {
+                        self.w.i64_extend_i32_u();
+                    }
                     self.storage_call(span, "set!", HeapOp::Write);
                     self.w
                         .local_set(self.status)

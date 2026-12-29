@@ -107,6 +107,11 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         types.instantiate(crate::records::OPTION, vec![Int], Span { start: 0, end: 0 })?;
     use Access::{Mut, Value as Input};
     use Collection::*;
+    let string_option = types.instantiate(
+        crate::records::OPTION,
+        vec![Text],
+        Span { start: 0, end: 0 },
+    )?;
     let int = (Int, Input);
     let mut builtin = |name: &str, operation, params, success, checked| {
         let failures = if checked {
@@ -130,6 +135,22 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
             },
         );
     };
+    let strings = (ArrayText, Input);
+    builtin("Array[String].length", Length, vec![strings], Int, false);
+    builtin(
+        "Array[String].get",
+        Read,
+        vec![strings, int],
+        string_option,
+        false,
+    );
+    builtin(
+        "Array[String].set!",
+        Write,
+        vec![(ArrayText, Mut), int, (Text, Input)],
+        Unit,
+        true,
+    );
     for (name, ty) in [
         ("Array", ArrayInt),
         ("Buffer", BufferInt),
@@ -832,7 +853,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             ast::Loop::For(name, source) => {
                 let mut array = self.value(source)?;
                 match array.ty {
-                    Value(ArrayInt) => {}
+                    Value(ArrayInt | ArrayText) => {}
                     Value(ViewInt) => self.lock_view(&array, source.span)?,
                     Value(BufferInt) => {
                         if matches!(array.kind, Kind::Get(_)) {
@@ -847,7 +868,12 @@ impl<'a, 'm> Checker<'a, 'm> {
                     }
                 }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
-                let slot = self.declare(name, Int, false)?;
+                let item = if array.ty == Value(ArrayText) {
+                    Text
+                } else {
+                    Int
+                };
+                let slot = self.declare(name, item, false)?;
                 ir::Loop::For(slot, Box::new(array))
             }
         })
@@ -1345,6 +1371,28 @@ impl<'a, 'm> Checker<'a, 'm> {
         })
     }
 
+    fn text_array(&mut self, span: Span, items: &[ast::Expr]) -> Result<Expr> {
+        let mut args = Vec::new();
+        for item in items {
+            if matches!(item.kind, ast::Kind::Int(_)) && args.is_empty() {
+                return Err(span.issue(
+                    Code::TYPE,
+                    "Array[Int] requires integer literals, Array[String] requires String elements",
+                ));
+            }
+            args.push(self.expect(item, Text)?);
+        }
+        Ok(Expr::new(
+            span,
+            Value(ArrayText),
+            Kind::Call {
+                target: Target::Collection(Collection::TextArray),
+                args,
+                writes: vec![],
+            },
+        ))
+    }
+
     fn binding(&mut self, name: &Name) -> Result<Expr> {
         let span = name.span;
         if let Some((_, value)) = self.types.constants.get(&name.text) {
@@ -1685,6 +1733,10 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Sequence(body) => return self.sequence(span, body, hint),
             A::Int(n) => (Value(Int), Kind::Int(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
+            A::Array(values) if values.is_empty() && hint == Some(ArrayText) => {
+                return self.text_array(span, &[]);
+            }
+            A::Elements(items) => return self.text_array(span, items),
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),

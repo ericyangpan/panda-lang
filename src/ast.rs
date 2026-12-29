@@ -122,6 +122,7 @@ pub enum Type {
     Named(Name),
     Applied(Name, Vec<Type>),
     ArrayInt,
+    ArrayText,
     BufferInt,
     ViewInt,
     Int,
@@ -171,6 +172,7 @@ pub enum Kind {
     Text(String),
     Bool(bool),
     Array(Vec<i64>),
+    Elements(Vec<Expr>),
     Unit,
     Name(Name),
     Field(Box<Expr>, Name),
@@ -283,7 +285,7 @@ impl Expr {
         use Kind::*;
         visit(self);
         match &self.kind {
-            Closure { body, .. } | Sequence(body) => block(body, visit),
+            Closure { body, .. } | Sequence(body) | Elements(body) => block(body, visit),
             Field(x, _) | Take(x) | Try(x) | Discard(x) | Fail(x) | Break(Some(x)) => {
                 x.visit(visit)
             }

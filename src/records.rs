@@ -292,6 +292,7 @@ impl<'a> Types<'a> {
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
             ast::Type::ArrayInt => Type::ArrayInt,
+            ast::Type::ArrayText => Type::ArrayText,
             ast::Type::BufferInt => Type::BufferInt,
             ast::Type::ViewInt => Type::ViewInt,
             ast::Type::Named(name) => *self.ids.get(&name.text).ok_or_else(|| {
@@ -358,6 +359,7 @@ impl<'a> Types<'a> {
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
+            Type::ArrayText => "Array[String]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
             Type::Record(id) | Type::Choice(id) => &self.records[id].name,

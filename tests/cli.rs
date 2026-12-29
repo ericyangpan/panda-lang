@@ -1407,3 +1407,33 @@ fn main()
         "unknown\n42\n6\ntext\nb\na\n7\n",
     );
 }
+
+#[test]
+fn arrays_of_strings_preserve_snapshots_while_iterating() {
+    all_targets(
+        r#"fn fallback(_ text: String) -> String => text
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let empty: Array[String] = []
+  do print(empty.length())
+  let original = ["熊猫", fallback("two"), ""]
+  mut current = original
+  try current.set!(1, "new")
+  for word in current
+    do print(word)
+    try current.set!(2, "later")
+  do print(current.length())
+  do print(try original.get(1).require(Bounds))
+  do print(try current.get(2).require(Bounds))
+  match current.get(Int.min)
+    Some(_) -> do print(-1)
+    None -> do print(1)
+  match current.set!(3, "bad")
+    Ok(_) -> do print(-1)
+    Err(Bounds) -> do print(2)"#,
+        "0\n熊猫\nnew\n\n3\ntwo\nlater\n1\n2\n",
+    );
+}

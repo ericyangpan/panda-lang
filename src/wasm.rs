@@ -47,6 +47,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             Type::Int | Type::ViewInt => Some(I64),
             Type::Bool
             | Type::Text
+            | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
             | Type::Parameter(_)
@@ -71,6 +72,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(
             Type::Bool
             | Type::Text
+            | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
             | Type::Parameter(_)
@@ -482,11 +484,16 @@ impl Body<'_> {
             self.block(otherwise, true);
             self.w.br(2).end();
         }
-        if let (ir::Loop::For(slot, _), Some((ptr, _, _))) = (control, cursor) {
-            self.w
-                .local_get(ptr)
-                .i64_load(LOAD)
-                .local_set(self.slots[*slot].start);
+        if let (ir::Loop::For(slot, values), Some((ptr, _, _))) = (control, cursor) {
+            let dest = self.slots[*slot].start;
+            if values.ty == Ty::Value(Type::ArrayText) {
+                self.release_local(dest);
+                self.w.local_get(ptr).i32_load(LOAD);
+                self.heap(HeapOp::Retain);
+                self.w.local_set(dest);
+            } else {
+                self.w.local_get(ptr).i64_load(LOAD).local_set(dest);
+            }
             // Advance before body evaluation so continue always makes progress.
             self.w.local_get(ptr).i32_const(8).i32_add().local_set(ptr);
         }

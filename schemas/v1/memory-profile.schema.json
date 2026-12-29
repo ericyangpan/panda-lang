@@ -37,7 +37,7 @@
         "type": "object",
         "required": ["operation", "location", "executions", "allocations", "poolHits", "copiedBytes", "inPlaceWrites"],
         "properties": {
-          "operation": {"enum": ["new", "thaw", "set!", "fill!"]},
+          "operation": {"enum": ["new", "array", "read_stdin", "thaw", "set!", "fill!"]},
           "location": {"$ref": "common.schema.json#/$defs/location"},
           "executions": {"type": "integer", "minimum": 0},
           "allocations": {"type": "integer", "minimum": 0},

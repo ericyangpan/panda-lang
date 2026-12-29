@@ -14,6 +14,10 @@ const END: u32 = 0;
 const LEN: MemArg = field(0);
 const REFS: MemArg = field(4);
 const NEXT: MemArg = field(8);
+// A live block uses the free-list link as the stride between owned handles.
+// The count tracks only initialized elements during partial construction.
+pub(super) const STRIDE: MemArg = field(8);
+pub(super) const COUNT: MemArg = field(12);
 pub(super) const ELEMENT: MemArg = field(0);
 
 pub(super) const fn field(offset: u64) -> MemArg {
@@ -45,6 +49,7 @@ pub(super) enum Op {
     Write,
     Slice,
     CompareText,
+    Children,
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +176,7 @@ impl Storage {
             &[I32],
             super::text::compare(),
         );
+        add(Op::Children, &[I32, I32], &[], self.children());
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {
@@ -264,7 +270,39 @@ impl Storage {
         }
         w.local_get(1).local_get(0).i32_store(LEN);
         w.local_get(1).i32_const(1).i32_store(REFS);
+        w.local_get(1).i32_const(0).i32_store(STRIDE);
+        w.local_get(1).i32_const(0).i32_store(COUNT);
         w.local_get(1).end();
+        f
+    }
+
+    fn children(self) -> Function {
+        let mut f = Function::new([(3, I32)]);
+        let mut w = f.instructions();
+        let (stride, count, item) = (2, 3, 4);
+        w.local_get(0)
+            .i32_load(STRIDE)
+            .local_tee(stride)
+            .i32_eqz()
+            .if_(Empty)
+            .return_()
+            .end();
+        w.local_get(0).i32_load(COUNT).local_set(count);
+        w.block(Empty).loop_(Empty);
+        w.local_get(count).i32_eqz().br_if(1);
+        w.local_get(0)
+            .i32_load(field(HEADER as u64))
+            .local_set(item);
+        w.local_get(1).if_(Empty);
+        w.local_get(item).call(self.id(Op::Retain)).drop();
+        w.else_().local_get(item).call(self.id(Op::Release)).end();
+        w.local_get(0).local_get(stride).i32_add().local_set(0);
+        w.local_get(count)
+            .i32_const(1)
+            .i32_sub()
+            .local_set(count)
+            .br(0);
+        w.end().end().end();
         f
     }
 
@@ -318,6 +356,7 @@ impl Storage {
             .local_tee(1)
             .i32_store(REFS);
         w.local_get(1).i32_eqz().if_(Empty);
+        w.local_get(0).i32_const(0).call(self.id(Op::Children));
         self.count(&mut w, LiveBlocks, -1);
         if self.profile {
             w.local_get(0).i32_load(LEN).local_set(2);
@@ -353,6 +392,12 @@ impl Storage {
             .i32_const(HEADER)
             .i32_add();
         w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
+        w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
+        w.local_get(3)
+            .local_get(0)
+            .i32_load(STRIDE)
+            .i32_store(STRIDE);
+        w.local_get(3).i32_const(1).call(self.id(Op::Children));
         self.bytes(&mut w, CopiedBytes, 2, 8);
         w.end()
             .local_get(0)
@@ -454,7 +499,7 @@ impl Storage {
     }
 
     fn write(self) -> Function {
-        let mut f = Function::new([]);
+        let mut f = Function::new([(1, I32)]);
         let mut w = f.instructions();
         w.local_get(1)
             .local_get(0)
@@ -462,6 +507,11 @@ impl Storage {
             .i64_extend_i32_u()
             .i64_ge_u()
             .if_(Empty);
+        w.local_get(0).i32_load(STRIDE).if_(Empty);
+        w.local_get(2)
+            .i32_wrap_i64()
+            .call(self.id(Op::Release))
+            .end();
         w.local_get(0)
             .i32_const(crate::records::BOUNDS_TAG)
             .return_()
@@ -475,7 +525,13 @@ impl Storage {
             .i32_const(8)
             .i32_mul()
             .i32_add();
-        w.local_get(2).i64_store(field(HEADER as u64));
+        w.local_set(3);
+        w.local_get(0).i32_load(STRIDE).if_(Empty);
+        w.local_get(3)
+            .i32_load(field(HEADER as u64))
+            .call(self.id(Op::Release))
+            .end();
+        w.local_get(3).local_get(2).i64_store(field(HEADER as u64));
         w.local_get(0).i32_const(0).end();
         f
     }

@@ -430,6 +430,10 @@ impl<'s> Parser<'s> {
         if let Word(name @ ("Array" | "Buffer" | "View")) = self.peek() {
             self.pos += 1;
             self.expect(Symbol("["))?;
+            if name == "Array" && self.eat(Word("String")).is_some() {
+                self.expect(Symbol("]"))?;
+                return Ok(Type::ArrayText);
+            }
             self.expect(Word("Int"))?;
             self.expect(Symbol("]"))?;
             return Ok(match name {
@@ -1280,20 +1284,29 @@ impl<'s> Parser<'s> {
         let mut values = Vec::new();
         if self.peek() != Symbol("]") {
             loop {
-                let item = self.expr(0, depth)?;
-                let Kind::Int(n) = item.kind else {
-                    return Err(item
-                        .span
-                        .issue(crate::Code::TYPE, "Array[Int] requires integer literals"));
-                };
-                values.push(n);
+                values.push(self.expr(0, depth)?);
                 if self.eat(Symbol(",")).is_none() {
                     break;
                 }
             }
         }
         self.expect(Symbol("]"))?;
-        Ok(Kind::Array(values))
+        if values.iter().all(|e| matches!(e.kind, Kind::Int(_))) {
+            Ok(Kind::Array(
+                values
+                    .into_iter()
+                    .map(|e| {
+                        if let Kind::Int(n) = e.kind {
+                            n
+                        } else {
+                            unreachable!()
+                        }
+                    })
+                    .collect(),
+            ))
+        } else {
+            Ok(Kind::Elements(values))
+        }
     }
 
     fn effectful(&mut self, span: Span, depth: usize) -> Result<Expr> {

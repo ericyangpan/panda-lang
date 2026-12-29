@@ -62,6 +62,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Text => "Text".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
+        Type::ArrayText => "Rc<Vec<Text>>".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::Parameter(_) | Type::Enum(_) | Type::Errors(_) => "i32".into(),
@@ -253,8 +254,30 @@ impl<'a> Body<'a> {
 
     fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
+        if op == Collection::TextArray {
+            return format!("Rc::new(vec![{}])", values.join(","));
+        }
         let data = &values[0];
+        let strings = args[0].ty == Ty::Value(Type::ArrayText);
         match op {
+            Collection::TextArray => unreachable!(),
+            Collection::Length if strings => format!("(({data}).len() as i64)"),
+            Collection::Read if strings => {
+                let Ty::Value(Type::Choice(id)) = ty else {
+                    unreachable!()
+                };
+                format!(
+                    "{{let data={data};let item=usize::try_from({}).ok().and_then(|i|data.get(i)).cloned();let tag=i32::from(item.is_none());R{id}(item,tag)}}",
+                    values[1]
+                )
+            }
+            Collection::Write if strings => {
+                let place = self.place(writes[0]);
+                format!(
+                    "{{let index={};let value={};set_text(&mut {place},index,value)}}",
+                    values[1], values[2]
+                )
+            }
             Collection::New => format!("Data::new({data},{})", values[1]),
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
@@ -304,7 +327,13 @@ impl<'a> Body<'a> {
                 format!("'l{id}: loop {{ if !({condition}) {{break 'l{id} {normal};}} {body}; }}")
             }
             Loop::For(slot, values) => {
+                let strings = values.ty == Ty::Value(Type::ArrayText);
                 let values = self.expr(values);
+                if strings {
+                    return format!(
+                        "{{let sequence={values};let mut cursor=sequence.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
+                    );
+                }
                 format!(
                     "{{let seq=({values}).view(); let mut cursor=0usize;
 'l{id}: loop {{

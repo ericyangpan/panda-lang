@@ -452,7 +452,7 @@ impl<'a> Scope<'a> {
                 }
                 self.block(body)?;
             }
-            Kind::Sequence(body) => self.block(body)?,
+            Kind::Sequence(body) | Kind::Elements(body) => self.block(body)?,
             Kind::Name(n) => self.value_name(n),
             Kind::Call {
                 receiver,

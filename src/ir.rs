@@ -97,6 +97,7 @@ pub enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Collection {
+    TextArray,
     New,
     Freeze,
     Thaw,
@@ -171,6 +172,7 @@ pub enum Type {
     Bool,
     Unit,
     ArrayInt,
+    ArrayText,
     BufferInt,
     ViewInt,
     Record(usize),
@@ -222,7 +224,10 @@ pub struct Outcome {
 
 impl Type {
     pub fn managed(self) -> bool {
-        matches!(self, Type::ArrayInt | Type::BufferInt | Type::Text)
+        matches!(
+            self,
+            Type::ArrayInt | Type::ArrayText | Type::BufferInt | Type::Text
+        )
     }
 }
 

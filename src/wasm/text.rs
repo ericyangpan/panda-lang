@@ -30,7 +30,7 @@ impl Body<'_> {
         self.release_local(right);
     }
 
-    pub(super) fn host_call(&mut self, host: Host) {
+    pub(super) fn host_call(&mut self, host: Host, span: crate::Span) {
         let id = self
             .program
             .hosts
@@ -41,7 +41,7 @@ impl Body<'_> {
             Host::PrintInt => {
                 self.w.call(id);
             }
-            Host::ReadStdin => self.read_stdin(id),
+            Host::ReadStdin => self.read_stdin(id, span),
             Host::PrintText => {
                 let text = self.temp(I32);
                 self.w.local_tee(text).i32_const(HEADER).i32_add();
@@ -53,7 +53,7 @@ impl Body<'_> {
 
     // Query the byte count before allocating. The host retains the validated
     // bytes until the copy and cannot grow the module's heap itself.
-    fn read_stdin(&mut self, id: u32) {
+    fn read_stdin(&mut self, id: u32, span: crate::Span) {
         let size = self.temp(I32);
         let handle = self.temp(I32);
         self.w
@@ -75,7 +75,7 @@ impl Body<'_> {
             .i32_add()
             .i32_const(3)
             .i32_shr_u();
-        self.heap(HeapOp::Alloc);
+        self.storage_call(span, "read_stdin", HeapOp::Alloc);
         self.w.local_tee(handle).local_get(size).i32_store(BYTES);
         self.w
             .local_get(handle)

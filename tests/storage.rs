@@ -461,6 +461,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         match site["operation"].as_str().unwrap() {
             "new" => assert!(matches!(text, "Array" | "Buffer")),
             "thaw" => assert_eq!(text, "Buffer"),
+            "array" => assert_eq!(text, "["),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
         assert_eq!(location["file"], "memory.pnd");
@@ -545,5 +546,62 @@ fn closure_captures_keep_snapshots_alive_and_leave_unrelated_loans_untouched() {
             let metrics = measure_with(program, "8\n8\n8\n8\n4\n1\n", last_use);
             assert_eq!(metrics["copiedBytes"], copied);
         }
+    }
+}
+
+#[test]
+fn nested_array_storage_releases_partial_and_detached_children() {
+    let source = r#"fn fail_text() -> String
+  fails Bounds
+  fail Bounds
+
+fn unfinished(_ values: Array[String]) -> Array[String]
+  fails Bounds
+  [try values.get(0).require(Bounds), try fail_text()]
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let values = ["a", "b"]
+  mut copy = values
+  try copy.set!(0, "x")
+  match unfinished(copy)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> do print(try values.get(0).require(Bounds))
+  for item in copy
+    do print(item)
+    break"#;
+    for optimize in [true, false] {
+        measure_with(source, "a\nx\n", optimize);
+    }
+}
+
+#[test]
+fn text_handles_stay_live_across_array_detach_and_failing_writes() {
+    let source = r#"fn main()
+  fails Bounds, InputError
+  uses Console
+
+  let data = try do read_stdin()
+  let original = [data, data]
+  mut copy = original
+  try copy.set!(0, "new")
+  match copy.set!(-1, data)
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  do print(try original.get(0).require(Bounds))
+  for word in copy
+    do print(word)"#;
+    for optimize in [true, false] {
+        let mut output = vec![];
+        let report = panda_lang::trace(source, "memory.pnd", optimize)
+            .unwrap()
+            .execute_with_input("🐼".as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, "🐼\nnew\n🐼\n".as_bytes());
+        check_sites(source, &report);
+        assert_eq!(report["memory"]["liveBlocks"], 0, "{report}");
+        assert_eq!(report["memory"]["liveBytes"], 0, "{report}");
     }
 }
