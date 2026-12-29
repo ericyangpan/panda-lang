@@ -16,6 +16,8 @@ fn absolute(x: Int) -> Int
 
 An `if` that produces a value covers the false case. `match` covers every case of the matched type. Every normally completing branch must produce a compatible result.
 
+`and` and `or` require `Bool` operands. Evaluate the left operand once. `and` skips the right operand when the left is false. `or` skips it when the left is true. Both operands must type-check and satisfy the enclosing contracts. Comparisons bind more tightly than `and`, which binds more tightly than `or`. A pipeline binds more loosely than either.
+
 ```panda
 let label = match status
   Pending -> "Waiting"

@@ -326,6 +326,8 @@ impl<'s> Parser<'s> {
                 | "uses"
                 | "fails"
                 | "fail"
+                | "and"
+                | "or"
                 | "true"
                 | "false"
                 | "Int"
@@ -1127,18 +1129,48 @@ impl<'s> Parser<'s> {
                 left = self.stage(left, at, depth)?;
                 continue;
             }
+            if let Word(word @ ("and" | "or")) = self.peek() {
+                let is_or = word == "or";
+                let precedence = if is_or { 1 } else { 2 };
+                if precedence < minimum {
+                    break;
+                }
+                let span = self.current().span;
+                self.pos += 1;
+                let right = self.expr(precedence + 1, depth + 1)?;
+                // Preserve the ordinary control-flow proof and evaluate the
+                // left operand once, including uses, failures and transfers.
+                let short = Expr {
+                    span,
+                    kind: Kind::Bool(is_or),
+                };
+                let (yes, no) = if is_or {
+                    (short, right)
+                } else {
+                    (right, short)
+                };
+                left = Expr {
+                    span,
+                    kind: Kind::If {
+                        condition: Box::new(left),
+                        then: vec![yes],
+                        otherwise: vec![no],
+                    },
+                };
+                continue;
+            }
             let (op, precedence) = match self.peek() {
-                Symbol("==") => (Op::Equal, 1),
-                Symbol("<=") => (Op::LessEqual, 2),
-                Symbol(">=") => (Op::GreaterEqual, 2),
-                Symbol("<") => (Op::Less, 2),
-                Symbol(">") => (Op::Greater, 2),
-                Symbol("+") => (Op::Add, 3),
-                Symbol("-") => (Op::Sub, 3),
-                Symbol("*") => (Op::Mul, 4),
-                Symbol("/") => (Op::Div, 4),
-                Symbol("//") => (Op::Floor, 4),
-                Symbol("%") => (Op::Mod, 4),
+                Symbol("==") => (Op::Equal, 3),
+                Symbol("<=") => (Op::LessEqual, 4),
+                Symbol(">=") => (Op::GreaterEqual, 4),
+                Symbol("<") => (Op::Less, 4),
+                Symbol(">") => (Op::Greater, 4),
+                Symbol("+") => (Op::Add, 5),
+                Symbol("-") => (Op::Sub, 5),
+                Symbol("*") => (Op::Mul, 6),
+                Symbol("/") => (Op::Div, 6),
+                Symbol("//") => (Op::Floor, 6),
+                Symbol("%") => (Op::Mod, 6),
                 _ => break,
             };
             if precedence < minimum {
@@ -1319,7 +1351,7 @@ impl<'s> Parser<'s> {
             }
             Word("take" | "try") => {
                 self.pos += 1;
-                let value = Box::new(self.expr(5, depth)?);
+                let value = Box::new(self.expr(7, depth)?);
                 if kind == Word("try") {
                     Kind::Try(value)
                 } else {
@@ -1397,7 +1429,7 @@ impl<'s> Parser<'s> {
         if matches!(self.peek(), Number(_)) {
             return self.number(Some(span));
         }
-        let right = Box::new(self.expr(5, depth)?);
+        let right = Box::new(self.expr(7, depth)?);
         let left = Box::new(Expr {
             span,
             kind: Kind::Int(0),
@@ -1460,7 +1492,7 @@ impl<'s> Parser<'s> {
 
     fn effectful(&mut self, span: Span, depth: usize) -> Result<Expr> {
         self.pos += 1;
-        let mut value = self.expr(5, depth)?;
+        let mut value = self.expr(7, depth)?;
         let Kind::Call { marker, .. } = &mut value.kind else {
             return Err(span.error("do requires a call"));
         };

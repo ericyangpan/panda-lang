@@ -1950,3 +1950,28 @@ fn main()
         "42\n-1\n",
     );
 }
+
+#[test]
+fn logical_operators_check_both_branches_but_short_circuit_on_all_hosts() {
+    all_targets(
+        r#"fn trace?(_ x: Int)
+  uses Console
+
+  do print(x)
+  x > 0
+
+fn main()
+  uses Console
+
+  if true or false and do trace?(10)
+    do print(1)
+  if false and do trace?(20) or -3 < 0
+    do print(2)
+  if do trace?(3) and (do trace?(4) or do trace?(30))
+    do print(5)
+  if do trace?(-6) or do trace?(7)
+    do print(8)
+"#,
+        "1\n2\n3\n4\n5\n-6\n7\n8\n",
+    );
+}

@@ -1093,3 +1093,10 @@ fn count(_ text: String) -> Int
     rejected("restrictions HeapAlloc = HeapAlloc", "reserved");
     rejected("fn f()\n  uses HeapAlloc\n  ()", "unknown effect");
 }
+
+#[test]
+fn logical_operators_require_bool_and_check_unreachable_calls() {
+    rejected("fn f?() => 0 and true", "expected Bool");
+    assert!(check("fn f?() => false and 3").is_err());
+    rejected("fn f?() => true or missing()", "unknown");
+}
