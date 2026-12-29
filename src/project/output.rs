@@ -184,26 +184,31 @@ impl Output {
             Ok(())
         };
         let publish = || {
+            let guard = staging.guard()?;
+            // A case or normalization collision can appear while waiting.
             check()?;
-            staging
+            match &self.origin {
+                Origin::Standalone { source, revision } => {
+                    revision.verify(&super::resolve_source_path(source)?)?;
+                }
+                Origin::Package(plan) if guard.waited() => plan.verify_inputs()?,
+                Origin::Package(_) => (),
+            }
+            guard
                 .publish(&stage, &self.path, self.original.file.as_ref())
                 .map(drop)
         };
-        match self.origin {
-            Origin::Standalone { source, revision } => {
-                revision.verify(&super::resolve_source_path(&source)?)?;
-                publish()?;
-            }
-            Origin::Package(plan) => {
-                // A known output conflict must leave even the original lock identity intact.
-                if plan.changes() {
-                    check()?;
-                    if let Some(original) = &self.original.file {
-                        original.verify(&self.path)?;
-                    }
+        if let Origin::Package(plan) = &self.origin {
+            // A known output conflict must leave even the original lock identity intact.
+            if plan.changes() {
+                check()?;
+                if let Some(original) = &self.original.file {
+                    original.verify(&self.path)?;
                 }
-                plan.apply_then(publish)?;
             }
+            plan.apply_then(publish)?;
+        } else {
+            publish()?;
         }
         dirs.keep();
         Ok(())

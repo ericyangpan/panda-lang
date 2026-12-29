@@ -155,17 +155,36 @@ impl Staging {
         self.dir.path()
     }
 
-    fn guard_parent(&self, dest: &Path) -> Result<Option<fs::File>> {
-        let parent = paths::directory(dest.parent().unwrap());
-        let guard = guard::acquire(parent).map_err(|e| Problem::input(dest, e))?;
-        if self.parent != identity(parent)? {
+    pub fn guard(&self) -> Result<Guarded<'_>> {
+        let parent = self.path().parent().unwrap();
+        let guard = guard::acquire(parent).map_err(|e| Problem::input(parent, e))?;
+        Ok(Guarded {
+            staging: self,
+            guard,
+        })
+    }
+}
+
+/// Only a guarded staging directory can modify a destination.
+pub(super) struct Guarded<'a> {
+    staging: &'a Staging,
+    guard: guard::Guard,
+}
+
+impl Guarded<'_> {
+    pub fn waited(&self) -> bool {
+        self.guard.waited
+    }
+
+    fn check_parent(&self, dest: &Path) -> Result<()> {
+        if self.staging.parent != identity(paths::directory(dest.parent().unwrap()))? {
             return Err(Problem::input(dest, "destination directory changed"));
         }
-        Ok(guard)
+        Ok(())
     }
 
     pub fn remove_created(&self, dest: &Path, installed: &Snapshot) -> Result<()> {
-        let _guard = self.guard_parent(dest)?;
+        self.check_parent(dest)?;
         installed.verify(dest)?;
         fs::remove_file(dest).map_err(|e| Problem::input(dest, e))
     }
@@ -178,10 +197,10 @@ impl Staging {
         dest: &Path,
         expected: Option<&Snapshot>,
     ) -> Result<Handle> {
-        let _guard = self.guard_parent(dest)?;
+        self.check_parent(dest)?;
         let fail = |e| Problem::input(dest, e);
-        if self.original != identity(self.path())?
-            || stage.parent() != Some(self.path())
+        if self.staging.original != identity(self.staging.path())?
+            || stage.parent() != Some(self.staging.path())
             || !stage.symlink_metadata().map_err(fail)?.is_file()
         {
             return Err(Problem::input(dest, "staging file or directory changed"));

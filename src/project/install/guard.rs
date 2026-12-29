@@ -7,8 +7,21 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn acquire(parent: &Path) -> io::Result<Option<File>> {
-    wait_for(Duration::from_secs(2), || try_acquire(parent))
+pub(super) struct Guard {
+    _file: Option<File>,
+    pub waited: bool,
+}
+
+pub(super) fn acquire(parent: &Path) -> io::Result<Guard> {
+    let mut attempts = 0;
+    let file = wait_for(Duration::from_secs(2), || {
+        attempts += 1;
+        try_acquire(parent)
+    })?;
+    Ok(Guard {
+        _file: file,
+        waited: attempts > 1,
+    })
 }
 
 fn wait_for(
@@ -96,12 +109,56 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_validates_under_all_directory_guards_before_writing() {
+        use crate::project::{
+            Problem,
+            files::{Batch, Change, Installed},
+        };
+        let root = tempfile::tempdir().unwrap();
+        let dirs = [root.path().join("a"), root.path().join("b")];
+        for dir in &dirs {
+            std::fs::create_dir(dir).unwrap();
+        }
+        let Some(probe) = acquire(&dirs[0]).unwrap()._file else {
+            return;
+        };
+        drop(probe);
+        let paths = dirs.each_ref().map(|dir| dir.join("output"));
+        let changes = paths.each_ref().map(|path| Change {
+            path,
+            original: None,
+            text: "new",
+        });
+        let batch = Batch {
+            changes: &changes,
+            inputs: None,
+        };
+        let result = batch
+            .install(|| {
+                for dir in &dirs {
+                    assert_eq!(
+                        try_acquire(dir).unwrap_err().kind(),
+                        io::ErrorKind::WouldBlock
+                    );
+                }
+                assert!(paths.iter().all(|path| !path.exists()));
+                Err(Problem::input(root.path(), "plan cancelled"))
+            })
+            .map(Installed::keep);
+        assert!(result.unwrap_err().rendered.contains("plan cancelled"));
+        for dir in &dirs {
+            try_acquire(dir).unwrap();
+            assert!(std::fs::read_dir(dir).unwrap().next().is_none());
+        }
+    }
+
+    #[test]
     fn a_guard_excludes_only_the_same_directory_and_is_released_on_close() {
         let temp = tempfile::tempdir().unwrap();
         let parent = temp.path();
         let child = parent.join("other");
         std::fs::create_dir(&child).unwrap();
-        let Some(held) = acquire(parent).unwrap() else {
+        let Some(held) = acquire(parent).unwrap()._file else {
             return;
         };
         assert_eq!(

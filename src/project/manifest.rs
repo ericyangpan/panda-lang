@@ -454,11 +454,17 @@ impl Publication {
         self.lock.as_ref().is_some_and(LockPlan::changes)
     }
 
+    pub fn verify_inputs(&self) -> Result<()> {
+        self.inputs.verify(None)
+    }
+
     pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
-        self.inputs.verify(None)?;
         match &self.lock {
             Some(plan) => plan.apply_then(&self.inputs, finish),
-            None => finish(),
+            None => {
+                self.verify_inputs()?;
+                finish()
+            }
         }
     }
 }
@@ -493,11 +499,14 @@ impl LockPlan {
             changes: &changes,
             inputs: Some(&inputs.files),
         };
-        let installed = match batch.install() {
+        let installed = match batch.install(|| inputs.verify(None)) {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.
-            Err(_) if self.changes() && self.already_resolved(inputs)? => return finish(),
+            Err(_) if self.changes() && self.already_resolved(inputs)? => {
+                inputs.verify(None)?;
+                return finish();
+            }
             Err(error) => return Err(error),
         };
         finish()?;
@@ -545,7 +554,6 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
     let project = Project::resolve(root, Some(&text))?;
     let resolution = project.lock_text()?;
     let inputs = project.project_inputs()?;
-    inputs.verify(Some(&text))?;
     let changes = [
         Change {
             path: &path,
@@ -562,7 +570,8 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         changes: &changes,
         inputs: Some(&inputs.files),
     }
-    .apply()
+    .install(|| inputs.verify(Some(&text)))
+    .map(files::Installed::keep)
 }
 
 const MATH: &str = "pub fn square(n: Int) -> Int

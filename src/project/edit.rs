@@ -234,12 +234,12 @@ fn edit_with<T>(
     } else {
         // An unchanged module may define the contract that justified a fix.
         // Check membership, resolution and all original input bytes again.
-        if let Some(inputs) = &project.inputs {
-            inputs.verify(None)?;
-        } else {
-            super::resolve_source_path(path)?;
-        }
-        batch.apply()?;
+        batch
+            .install(|| match &project.inputs {
+                Some(inputs) => inputs.verify(None),
+                None => super::resolve_source_path(path).map(drop),
+            })?
+            .keep();
     }
     Ok(output)
 }

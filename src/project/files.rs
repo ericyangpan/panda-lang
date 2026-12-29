@@ -97,9 +97,12 @@ impl Change<'_> {
         if let Some((text, original)) = self.original {
             let tmp = stage(staging, id, text, Some(original))
                 .map_err(|e| Problem::input(self.path, e))?;
-            staging.publish(&tmp, self.path, Some(installed)).map(drop)
+            staging
+                .guard()?
+                .publish(&tmp, self.path, Some(installed))
+                .map(drop)
         } else {
-            staging.remove_created(self.path, installed)
+            staging.guard()?.remove_created(self.path, installed)
         }
     }
 }
@@ -149,13 +152,9 @@ impl<'a> Batch<'a> {
         Ok(())
     }
 
-    pub fn install(self) -> Result<Installed<'a>> {
+    pub fn install(self, validate: impl FnOnce() -> Result<()>) -> Result<Installed<'a>> {
         self.check_aliases()?;
-        install_with(self.changes, |_| {})
-    }
-
-    pub fn apply(self) -> Result<()> {
-        self.install().map(Installed::keep)
+        install_with(self.changes, validate, |_| {})
     }
 }
 
@@ -164,7 +163,8 @@ pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
         changes,
         inputs: None,
     }
-    .apply()
+    .install(|| Ok(()))
+    .map(Installed::keep)
 }
 
 // A caller can publish one last artifact before accepting the text changes.
@@ -194,6 +194,7 @@ impl Drop for Installed<'_> {
 
 fn install_with<'a>(
     changes: &'a [Change<'a>],
+    validate: impl FnOnce() -> Result<()>,
     mut published: impl FnMut(usize),
 ) -> Result<Installed<'a>> {
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
@@ -219,13 +220,20 @@ fn install_with<'a>(
             .map_err(|e| Problem::input(change.path, e))?;
         staged.push((i, tmp));
     }
+    // Acquire once per directory in stable path order. Validate the plan
+    // after any contention and before changing the first destination.
+    let mut guards = BTreeMap::new();
+    for (&parent, staging) in &batch.dirs {
+        guards.insert(parent, staging.guard()?);
+    }
+    validate()?;
     if staged.is_empty() {
         return Ok(batch);
     }
     check_names()?;
     for (i, tmp) in staged {
         let change = &changes[i];
-        let dir = &batch.dirs[change.path.parent().unwrap()];
+        let dir = &guards[change.path.parent().unwrap()];
         let file = dir.publish(&tmp, change.path, change.expected())?;
         let revision = Snapshot::for_text(change.path, file, change.text)?;
         batch.published.push((i, revision));
@@ -308,14 +316,18 @@ mod tests {
                     fs::rename(tmp, path).unwrap();
                 };
                 let mut replacement = None;
-                let result = install_with(&changes, |index| {
-                    assert_eq!(index, 0);
-                    if replace_first {
-                        swap(&first, "after");
-                        replacement = Some(Revision::required(&first).unwrap());
-                    }
-                    swap(&second, "old");
-                })
+                let result = install_with(
+                    &changes,
+                    || Ok(()),
+                    |index| {
+                        assert_eq!(index, 0);
+                        if replace_first {
+                            swap(&first, "after");
+                            replacement = Some(Revision::required(&first).unwrap());
+                        }
+                        swap(&second, "old");
+                    },
+                )
                 .map(Installed::keep);
                 assert!(result.unwrap_err().rendered.contains("changed"));
                 if let Some(other) = replacement {
@@ -345,8 +357,12 @@ mod tests {
             original: Some(revision.original()),
             text: "after",
         };
-        let result =
-            install_with(&[change], |_| fs::write(&alias, "other").unwrap()).map(Installed::keep);
+        let result = install_with(
+            &[change],
+            || Ok(()),
+            |_| fs::write(&alias, "other").unwrap(),
+        )
+        .map(Installed::keep);
         assert!(result.unwrap_err().rendered.contains("conflicts"));
         assert_eq!(required(&path).unwrap(), "before");
         assert_eq!(required(&alias).unwrap(), "other");

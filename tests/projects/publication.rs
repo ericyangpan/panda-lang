@@ -381,9 +381,9 @@ fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
 }
 
 #[test]
-fn competing_publications_cannot_both_replace_the_same_revision() {
+fn competing_publications_cannot_both_write_the_same_portable_name() {
     use std::{sync::Barrier, thread};
-    for existing in [false, true] {
+    for (existing, other_name) in [(true, "report"), (false, "report"), (false, "REPORT")] {
         let temp = Temp::new();
         let app = temp.package("demo", false);
         let dest = app.join("report");
@@ -392,7 +392,8 @@ fn competing_publications_cannot_both_replace_the_same_revision() {
         }
         let project = Project::open(&app, Lock::Read).unwrap();
         let first = project.output(&dest).unwrap();
-        let second = project.output(&dest).unwrap();
+        let other = app.join(other_name);
+        let second = project.output(&other).unwrap();
         let start = Barrier::new(2);
         let (a, b) = thread::scope(|scope| {
             let left = scope.spawn(|| {
@@ -404,9 +405,17 @@ fn competing_publications_cannot_both_replace_the_same_revision() {
             (left.join().unwrap(), right)
         });
         assert_ne!(a.is_ok(), b.is_ok(), "{a:?} {b:?}");
-        assert_eq!(
-            fs::read_to_string(&dest).unwrap(),
-            if a.is_ok() { "first" } else { "second" }
-        );
+        let (winner, text) = if a.is_ok() {
+            (dest, "first")
+        } else {
+            (other, "second")
+        };
+        assert_eq!(fs::read_to_string(&winner).unwrap(), text);
+        let files = fs::read_dir(&app)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|path| path.file_name().unwrap().eq_ignore_ascii_case("report"))
+            .collect::<Vec<_>>();
+        assert_eq!(files, [winner]);
     }
 }
