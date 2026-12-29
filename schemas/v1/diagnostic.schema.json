@@ -27,7 +27,7 @@
     },
     "reviewImpact": {
       "type": "array",
-      "items": {"allOf": [{"$ref": "common.schema.json#/$defs/reference"}, {"required": ["depth"]}]}
+      "items": {"$ref": "common.schema.json#/$defs/impactReference"}
     },
     "suggestions": {
       "type": "array",

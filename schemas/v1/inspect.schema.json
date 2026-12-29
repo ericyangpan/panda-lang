@@ -9,14 +9,18 @@
       "allOf": [
         {"$ref": "common.schema.json#/$defs/query"},
         {
+          "if": {"properties": {"checked": {"const": true}}},
+          "then": {"properties": {"symbol": {"$ref": "common.schema.json#/$defs/checkedSymbol"}}},
+          "else": {"properties": {"symbol": {"$ref": "common.schema.json#/$defs/symbol"}}}
+        },
+        {
           "type": "object",
           "required": ["symbol"],
           "properties": {
-            "symbol": {"$ref": "common.schema.json#/$defs/symbol"},
             "references": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/reference"}},
             "affected": {
               "type": "array",
-              "items": {"allOf": [{"$ref": "common.schema.json#/$defs/reference"}, {"required": ["depth"]}]}
+              "items": {"$ref": "common.schema.json#/$defs/impactReference"}
             },
             "bodyRequirements": {
               "type": "object",

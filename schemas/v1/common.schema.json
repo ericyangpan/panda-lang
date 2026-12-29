@@ -43,6 +43,11 @@
         "depth": {"type": "integer", "minimum": 1}
       }
     },
+    "impactReference": {
+      "$ref": "#/$defs/reference",
+      "required": ["depth"],
+      "properties": {"kind": {"not": {"const": "import"}}}
+    },
     "parameter": {
       "type": "object",
       "required": ["name", "access", "type"],
@@ -107,6 +112,12 @@
         "public": {"type": "boolean"},
         "location": {"$ref": "#/$defs/location"},
         "contract": {"$ref": "#/$defs/contract"}
+      }
+    },
+    "checkedSymbol": {
+      "$ref": "#/$defs/symbol",
+      "properties": {
+        "contract": {"properties": {"effects": {"type": "array"}}}
       }
     },
     "test": {

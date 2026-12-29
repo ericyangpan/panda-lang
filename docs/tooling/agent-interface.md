@@ -154,12 +154,12 @@ Every `inspect --json` report identifies the selected `view`, including errors. 
 | `--impact` | `impact` | `affected` with a depth for each witness |
 | `--memory` | `memory` | `memory` and `bodyRequirements` for a checked function, method or script |
 
-Partial results (`checked: false`) omit `bodyRequirements`. Memory inspection requires a successful check.
+In a checked result, `symbol.contract.effects` for a function, method or effect alias is an array. An empty array means no effects. Only a partial result (`checked: false`) can use `null` for unresolved effects. Partial results omit `bodyRequirements`. Memory inspection requires a successful check.
 
 - `inspect` returns a declaration, source location, access modes, success type, failure set and expanded effects as applicable. A checked function's `bodyRequirements` lists its required capabilities and the calls that impose them.
 - `--refs` includes imports, type mentions, variant uses, effect references, constructors and calls to the queried symbol.
 - `--callers` selects direct calls and constructors. Repeated calls have separate locations. Receiver types disambiguate methods.
-- `--impact` follows references backwards, excluding unused imports. Each affected declaration or script has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
+- `--impact` follows references backwards. Imports appear in `--refs` and are excluded from both `affected` and diagnostic `reviewImpact`. Actual uses of imported symbols still count. Each affected declaration or script has a shortest path witness. `from` refers to `to`, and `depth` counts edges from the query. A recursive cycle terminates without reporting the original symbol as its own transitive impact.
 
 In the example, `report.permissions.Output` reaches `report.display.Report`, then `report.display.show`, then `report.main.<script>`. A change to `calibration.sensor.calibrate` also reaches the application across the dependency boundary.
 

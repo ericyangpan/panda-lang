@@ -158,6 +158,78 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
 }
 
 #[test]
+fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let refs = json_output(&app, &["inspect", "square", "--refs", "--json"], 0);
+    let mut import = refs["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["kind"] == "import")
+        .unwrap()
+        .clone();
+    import["depth"] = json!(1);
+    let mut impact = json_output(&app, &["inspect", "square", "--impact", "--json"], 0);
+    let affected = impact["affected"].as_array().unwrap();
+    assert!(
+        affected
+            .iter()
+            .any(|r| r["kind"] == "call" && r["from"] == "demo.main.<script>")
+    );
+    assert!(affected.iter().all(|r| r["kind"] != "import"));
+    impact["affected"] = json!([import]);
+    assert!(!SCHEMAS["inspect"].is_valid(&impact));
+
+    fs::write(
+        app.join("src/math.panda"),
+        "pub fn square(n: Int) -> Int\n  true\n",
+    )
+    .unwrap();
+    let mut check = json_output(&app, &["check", "--json"], 1);
+    assert!(check["diagnostics"][0]["reviewImpact"].is_array());
+    check["diagnostics"][0]["reviewImpact"] = json!([import]);
+    assert!(!SCHEMAS["check"].is_valid(&check));
+}
+
+#[test]
+fn checked_effects_are_arrays_and_partial_effects_can_be_unknown() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let api = app.join("src/api.panda");
+    fs::write(&api, "pub effects Output = Console\n").unwrap();
+    for args in [
+        &["inspect", "square", "--json"][..],
+        &["inspect", "square", "--memory", "--json"],
+        &["inspect", "square", "--refs", "--json"],
+        &["inspect", "square", "--callers", "--json"],
+        &["inspect", "Output", "--impact", "--json"],
+    ] {
+        let mut report = json_output(&app, args, 0);
+        assert_eq!(report["checked"], true);
+        assert!(report["symbol"]["contract"]["effects"].is_array());
+        report["symbol"]["contract"]["effects"] = Value::Null;
+        assert!(!SCHEMAS["inspect"].is_valid(&report), "{args:?}");
+    }
+    let mut doc = json_output(&app, &["doc", "--json"], 0);
+    doc["symbols"][0]["contract"]["effects"] = Value::Null;
+    assert!(!SCHEMAS["doc"].is_valid(&doc));
+    fs::write(
+        &api,
+        "pub effects Output = Missing\npub fn show()\n  uses Output\n  do print(1)\n",
+    )
+    .unwrap();
+    for name in ["Output", "show"] {
+        let report = json_output(&app, &["inspect", name, "--json"], 0);
+        assert_eq!(report["checked"], false);
+        assert_eq!(
+            report["symbol"]["contract"].get("effects"),
+            Some(&Value::Null)
+        );
+    }
+}
+
+#[test]
 fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
