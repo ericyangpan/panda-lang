@@ -383,6 +383,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             interfaces,
             implementations,
             functions,
+            generated_from: None,
             entry,
         },
     })

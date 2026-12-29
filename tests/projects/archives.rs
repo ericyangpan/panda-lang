@@ -369,3 +369,78 @@ fn pack_requires_a_locked_supported_library_and_never_merges_outputs() {
     let err = panda(&app, &["pkg", "add", "vault", "--path", out], 1);
     assert!(String::from_utf8_lossy(&err.stderr).contains("cannot mix"));
 }
+
+#[test]
+fn portable_derivation_retains_wire_contracts_and_reports_downstream_changes() {
+    let temp = Temp::new();
+    let lib = temp.package("wire", true);
+    let config = r#"use std.json
+
+pub type Endpoint
+  pub init
+  pub host: String
+  pub port: Int = 8080
+
+extend type Endpoint as json.Decodable
+  derive
+
+extend Endpoint as json.Encodable
+  derive
+"#;
+    let decl = lib.join("src/config.pnd");
+    fs::write(&decl, config).unwrap();
+    pack(&lib, "../v1");
+    let view = read_json(&temp.0.join("v1/Panda.pndi"));
+    let sym = "wire.Endpoint as std.json.Decodable";
+    assert_eq!(
+        view["symbols"][sym]["contract"]["wireFields"][1]["default"],
+        "8080"
+    );
+    assert!(
+        view["symbols"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|id| id.starts_with("wire."))
+    );
+    fs::write(&decl, config.replace("8080", "443")).unwrap();
+    pack(&lib, "../v2");
+    let app = temp.package("demo", false);
+    let old = temp.package("old", false);
+    rename_package(&old, "demo");
+    for (dir, dep, expected) in [(&app, "../v2", "443"), (&old, "../v1", "8080")] {
+        let src = r#"use std.json
+use wire.Endpoint
+
+fn main()
+  fails json.DecodeError, json.EncodeError
+  uses Console
+
+  let config = try json.decode[Endpoint]("{\"host\":\"local\"}")
+  do print(try json.encode(config))
+"#;
+        fs::write(dir.join("src/main.pnd"), src).unwrap();
+        panda(dir, &["pkg", "add", "wire", "--path", dep], 0);
+        let answer = panda(dir, &["run", "--locked"], 0);
+        assert_eq!(
+            answer.stdout,
+            format!("{{\"host\":\"local\",\"port\":{expected}}}\n").as_bytes()
+        );
+        panda(dir, &["verify"], 0);
+    }
+    let delta = json_output(&app, &["diff", "../old", "--json"], 0);
+    assert!(
+        delta["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == sym)
+    );
+    let fresh = temp.package("source", false);
+    fs::copy(app.join("src/main.pnd"), fresh.join("src/main.pnd")).unwrap();
+    panda(&fresh, &["pkg", "add", "wire", "--path", "../wire"], 0);
+    assert_eq!(
+        panda(&app, &["run", "--locked"], 0).stdout,
+        panda(&fresh, &["run", "--locked"], 0).stdout
+    );
+}

@@ -50,7 +50,9 @@ impl Code {
             if symbol.visibility == Visibility::Public
                 && !matches!(
                     symbol.contract,
-                    Contract::Record { .. } | Contract::Function { .. }
+                    Contract::Record { .. }
+                        | Contract::Function { .. }
+                        | Contract::Implementation { derived: true, .. }
                 )
             {
                 return Err(unsupported(symbol.span, "this public declaration"));
@@ -87,15 +89,23 @@ impl Code {
                     default,
                 });
             }
+            let derives = |view: &str| {
+                m.implementations.iter().any(|i| {
+                    i.derive.is_some()
+                        && i.owner.text == record.name.text
+                        && i.interface.text == view
+                })
+            };
             code.records.push(Record {
+                encode: derives(crate::derive::ENCODABLE),
+                decode: derives(crate::derive::DECODABLE),
                 module: origin(record.name.span),
                 name: exported(m.visibility(record.name.span), &record.name.text),
                 construct: record.init == Visibility::Public,
                 fields,
             });
         }
-        let slots = m
-            .functions
+        let slots = m.functions[..m.generated_from.unwrap_or(m.functions.len())]
             .iter()
             .enumerate()
             .filter(|(_, f)| !f.test_entry())

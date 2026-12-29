@@ -150,6 +150,30 @@ impl Bundle {
                 })
                 .collect::<Result<_>>()?;
             module.access.insert(at.start, visible(r.name.is_some()));
+            for (enabled, codec, level) in [
+                (r.encode, "Encodable", false),
+                (r.decode, "Decodable", true),
+            ] {
+                if !enabled {
+                    continue;
+                }
+                let local = cx.record_name(index)?;
+                let site = if r.name.is_some() {
+                    public_span(&format!("{local} as std.json.{codec}"))?
+                } else {
+                    origin
+                };
+                module.implementations.push(a::Implementation {
+                    owner: name(local, at),
+                    interface: name(format!("json.{codec}"), site),
+                    type_level: level,
+                    associated: vec![],
+                    derive: Some(Span {
+                        start: site.end,
+                        end: site.end,
+                    }),
+                });
+            }
             module.records.push(a::Record {
                 name: name(cx.record_name(index)?, at),
                 init: visible(r.construct),
@@ -236,10 +260,12 @@ impl Bundle {
                 body: cx.block(&f.body)?,
             });
         }
-        Ok(Unit {
-            module,
-            imports: vec![],
-        })
+        let imports = if module.implementations.is_empty() {
+            vec![]
+        } else {
+            vec![vec![name("std", origin), name("json", origin)]]
+        };
+        Ok(Unit { module, imports })
     }
 }
 

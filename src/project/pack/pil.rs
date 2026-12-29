@@ -17,6 +17,8 @@ pub(super) struct Record {
     pub module: String,
     pub name: Option<String>,
     pub construct: bool,
+    pub encode: bool,
+    pub decode: bool,
     pub fields: Vec<Field>,
 }
 

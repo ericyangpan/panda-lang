@@ -61,6 +61,9 @@ pub struct Module {
     pub interfaces: Vec<Interface>,
     pub implementations: Vec<Implementation>,
     pub functions: Vec<Function>,
+    /// Standard wrappers and derived bodies can be regenerated from the
+    /// contract at a link boundary.
+    pub generated_from: Option<usize>,
     /// Index of the root application entry, absent for libraries.
     pub entry: Option<usize>,
 }

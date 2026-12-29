@@ -13,7 +13,7 @@ use crate::{
     records::{OPTION, Types},
 };
 pub(crate) const ENCODABLE: &str = "std.json.Encodable";
-const DECODABLE: &str = "std.json.Decodable";
+pub(crate) const DECODABLE: &str = "std.json.Decodable";
 const DECODE: &str = "std.json.DecodeError";
 const ENCODE: &str = "std.json.EncodeError";
 
@@ -209,6 +209,7 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         }
     }
     let Some(anchor) = anchor else { return Ok(()) };
+    module.generated_from = Some(module.functions.len());
     standard(module, anchor, true);
     standard(module, anchor, false);
     for &(ty, _) in BUILTIN_CODECS {
