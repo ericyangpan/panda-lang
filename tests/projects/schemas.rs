@@ -1,6 +1,7 @@
 //! Validate the same serialized responses that consumers read, with local refs only.
 use super::*;
 use jsonschema::{Resource, Validator};
+use panda_lang::Code;
 use std::{collections::BTreeMap, sync::LazyLock};
 
 static SCHEMAS: LazyLock<BTreeMap<String, Validator>> = LazyLock::new(|| {
@@ -56,6 +57,58 @@ pub(super) fn validate(command: &str, report: &Value) {
     if let Err(error) = command_schema(command).validate(report) {
         panic!("{command}: {error} at {}\n{report}", error.instance_path());
     }
+}
+
+#[test]
+fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
+    let schema = &SCHEMAS["diagnostic"];
+    let definition: Value =
+        serde_json::from_str(include_str!("../../schemas/v1/diagnostic.schema.json")).unwrap();
+    let mut codes = std::collections::BTreeSet::new();
+    let mut kinds = std::collections::BTreeSet::new();
+    for &Code(code, kind) in Code::ALL {
+        assert!(codes.insert(code), "duplicate code {code}");
+        assert!(kinds.insert(kind), "duplicate kind {kind}");
+        let mut item = json!({
+            "code": code, "kind": kind, "message": "example", "severity": "error",
+            "primary": {"file": "sample.pnd", "startByte": 0, "endByte": 1}
+        });
+        match code {
+            "E0901" | "E0902" => {
+                item["name"] = json!("example");
+                item["declaration"] = json!("name");
+                item["expected"] = json!(if code == "E0901" {
+                    "snake_case"
+                } else {
+                    "UpperCamelCase"
+                });
+            }
+            "E0904" => {
+                item["declaredEffects"] = json!(["Console"]);
+                item["requiredEffects"] = json!([]);
+                item["unusedEffects"] = json!(["Console"]);
+            }
+            _ => {}
+        }
+        validate("diagnostic", &item);
+        for &Code(_, candidate) in Code::ALL {
+            item["kind"] = json!(candidate);
+            assert_eq!(
+                schema.is_valid(&item),
+                candidate == kind,
+                "{code} / {candidate}"
+            );
+        }
+        item["kind"] = json!("unknown_kind");
+        assert!(!schema.is_valid(&item));
+        item["kind"] = json!(kind);
+        item["code"] = json!("E0999");
+        assert!(!schema.is_valid(&item));
+    }
+    assert_eq!(
+        definition["oneOf"].as_array().unwrap().len(),
+        Code::ALL.len()
+    );
 }
 
 #[test]

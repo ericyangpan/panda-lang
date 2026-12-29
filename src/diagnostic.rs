@@ -6,38 +6,49 @@ use unicode_width::UnicodeWidthStr;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Code(pub &'static str, pub &'static str);
 
-impl Code {
-    pub const INPUT: Self = Self("E0001", "input_error");
-    pub const SYNTAX: Self = Self("E0100", "syntax_error");
-    pub const LITERAL: Self = Self("E0101", "literal_out_of_range");
-    pub const UNKNOWN: Self = Self("E0201", "unknown_name");
-    pub const DUPLICATE: Self = Self("E0202", "duplicate_name");
-    pub const PRIVATE: Self = Self("E0203", "private_declaration");
-    pub const IMPORT: Self = Self("E0204", "invalid_import");
-    pub const TYPE: Self = Self("E0301", "type_mismatch");
-    pub const ARITY: Self = Self("E0302", "argument_count");
-    pub const CONTROL: Self = Self("E0303", "invalid_control_flow");
-    pub const EXHAUSTIVE: Self = Self("E0304", "non_exhaustive_match");
-    pub const MUTATION: Self = Self("E0401", "missing_write_permission");
-    pub const EFFECT: Self = Self("E0501", "undeclared_effect");
-    pub const MARKER: Self = Self("E0502", "missing_effect_marker");
-    pub const PURE: Self = Self("E0503", "unexpected_effect_marker");
-    pub const UNHANDLED: Self = Self("E0601", "unhandled_failure");
-    pub const PROPAGATION: Self = Self("E0602", "invalid_propagation");
-    pub const BACKEND: Self = Self("E0701", "invalid_module");
-    pub const LIMIT: Self = Self("E0702", "target_limit");
-    pub const MOVE: Self = Self("E0801", "use_after_move");
-    pub const BORROW: Self = Self("E0802", "borrow_conflict");
-    pub const ESCAPE: Self = Self("E0803", "invalid_escape");
-    pub const ATOMICITY: Self = Self("E0804", "write_before_failure");
-    pub const TAKE: Self = Self("E0805", "invalid_transfer");
-    pub const NON_SNAKE_CASE: Self = Self("E0901", "non_snake_case");
-    pub const NON_UPPER_CAMEL_CASE: Self = Self("E0902", "non_upper_camel_case");
-    pub const UNUSED_IMPORT: Self = Self("E0903", "unused_import");
-    pub const UNUSED_EFFECT: Self = Self("E0904", "unused_effect");
-    pub const LAYOUT: Self = Self("E0905", "non_canonical_layout");
-    pub const TEST_SIGNATURE: Self = Self("E1001", "invalid_test_signature");
-    pub const TEST_SETUP: Self = Self("E1002", "test_setup_error");
+macro_rules! diagnostic_codes {
+    ($($name:ident => ($code:literal, $kind:literal)),+ $(,)?) => {
+        impl Code {
+            $(pub const $name: Self = Self($code, $kind);)+
+
+            /// All diagnostic identities emitted by this compiler.
+            pub const ALL: &'static [Self] = &[$(Self::$name),+];
+        }
+    };
+}
+
+diagnostic_codes! {
+    INPUT => ("E0001", "input_error"),
+    SYNTAX => ("E0100", "syntax_error"),
+    LITERAL => ("E0101", "literal_out_of_range"),
+    UNKNOWN => ("E0201", "unknown_name"),
+    DUPLICATE => ("E0202", "duplicate_name"),
+    PRIVATE => ("E0203", "private_declaration"),
+    IMPORT => ("E0204", "invalid_import"),
+    TYPE => ("E0301", "type_mismatch"),
+    ARITY => ("E0302", "argument_count"),
+    CONTROL => ("E0303", "invalid_control_flow"),
+    EXHAUSTIVE => ("E0304", "non_exhaustive_match"),
+    MUTATION => ("E0401", "missing_write_permission"),
+    EFFECT => ("E0501", "undeclared_effect"),
+    MARKER => ("E0502", "missing_effect_marker"),
+    PURE => ("E0503", "unexpected_effect_marker"),
+    UNHANDLED => ("E0601", "unhandled_failure"),
+    PROPAGATION => ("E0602", "invalid_propagation"),
+    BACKEND => ("E0701", "invalid_module"),
+    LIMIT => ("E0702", "target_limit"),
+    MOVE => ("E0801", "use_after_move"),
+    BORROW => ("E0802", "borrow_conflict"),
+    ESCAPE => ("E0803", "invalid_escape"),
+    ATOMICITY => ("E0804", "write_before_failure"),
+    TAKE => ("E0805", "invalid_transfer"),
+    NON_SNAKE_CASE => ("E0901", "non_snake_case"),
+    NON_UPPER_CAMEL_CASE => ("E0902", "non_upper_camel_case"),
+    UNUSED_IMPORT => ("E0903", "unused_import"),
+    UNUSED_EFFECT => ("E0904", "unused_effect"),
+    LAYOUT => ("E0905", "non_canonical_layout"),
+    TEST_SIGNATURE => ("E1001", "invalid_test_signature"),
+    TEST_SETUP => ("E1002", "test_setup_error"),
 }
 
 /// Half-open UTF-8 byte range within one source file.

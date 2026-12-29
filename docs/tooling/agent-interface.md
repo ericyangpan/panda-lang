@@ -37,6 +37,8 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 
 ## Structured diagnostics
 
+Each diagnostic has one registered pair of `code` and `kind`. For example, `E0301` always means `type_mismatch` and `E0903` always means `unused_import`. The [diagnostic schema](../../schemas/v1/diagnostic.schema.json) rejects unknown codes, unknown kinds and mismatched pairs. The compiler exposes the same catalog through `Code::ALL`. Tools can branch on either identifier independently of the wording of `message`.
+
 For `print(7)` on the first line of `sample.pnd`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
 
 ```json

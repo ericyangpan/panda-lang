@@ -68,45 +68,46 @@
     "name": {"type": "string", "minLength": 1},
     "declaration": {"type": "string", "minLength": 1}
   },
-  "allOf": [
+  "oneOf": [
+    {"properties": {"code": {"const": "E0001"}, "kind": {"const": "input_error"}}},
+    {"properties": {"code": {"const": "E0100"}, "kind": {"const": "syntax_error"}}},
+    {"properties": {"code": {"const": "E0101"}, "kind": {"const": "literal_out_of_range"}}},
+    {"properties": {"code": {"const": "E0201"}, "kind": {"const": "unknown_name"}}},
+    {"properties": {"code": {"const": "E0202"}, "kind": {"const": "duplicate_name"}}},
+    {"properties": {"code": {"const": "E0203"}, "kind": {"const": "private_declaration"}}},
+    {"properties": {"code": {"const": "E0204"}, "kind": {"const": "invalid_import"}}},
+    {"properties": {"code": {"const": "E0301"}, "kind": {"const": "type_mismatch"}}},
+    {"properties": {"code": {"const": "E0302"}, "kind": {"const": "argument_count"}}},
+    {"properties": {"code": {"const": "E0303"}, "kind": {"const": "invalid_control_flow"}}},
+    {"properties": {"code": {"const": "E0304"}, "kind": {"const": "non_exhaustive_match"}}},
+    {"properties": {"code": {"const": "E0401"}, "kind": {"const": "missing_write_permission"}}},
+    {"properties": {"code": {"const": "E0501"}, "kind": {"const": "undeclared_effect"}}},
+    {"properties": {"code": {"const": "E0502"}, "kind": {"const": "missing_effect_marker"}}},
+    {"properties": {"code": {"const": "E0503"}, "kind": {"const": "unexpected_effect_marker"}}},
+    {"properties": {"code": {"const": "E0601"}, "kind": {"const": "unhandled_failure"}}},
+    {"properties": {"code": {"const": "E0602"}, "kind": {"const": "invalid_propagation"}}},
+    {"properties": {"code": {"const": "E0701"}, "kind": {"const": "invalid_module"}}},
+    {"properties": {"code": {"const": "E0702"}, "kind": {"const": "target_limit"}}},
+    {"properties": {"code": {"const": "E0801"}, "kind": {"const": "use_after_move"}}},
+    {"properties": {"code": {"const": "E0802"}, "kind": {"const": "borrow_conflict"}}},
+    {"properties": {"code": {"const": "E0803"}, "kind": {"const": "invalid_escape"}}},
+    {"properties": {"code": {"const": "E0804"}, "kind": {"const": "write_before_failure"}}},
+    {"properties": {"code": {"const": "E0805"}, "kind": {"const": "invalid_transfer"}}},
     {
-      "if": {"properties": {"code": {"const": "E0901"}}},
-      "then": {
-        "required": ["name", "declaration", "expected"],
-        "properties": {"kind": {"const": "non_snake_case"}, "expected": {"const": "snake_case"}}
-      }
+      "required": ["name", "declaration", "expected"],
+      "properties": {"code": {"const": "E0901"}, "kind": {"const": "non_snake_case"}, "expected": {"const": "snake_case"}}
     },
     {
-      "if": {"properties": {"code": {"const": "E0902"}}},
-      "then": {
-        "required": ["name", "declaration", "expected"],
-        "properties": {"kind": {"const": "non_upper_camel_case"}, "expected": {"const": "UpperCamelCase"}}
-      }
+      "required": ["name", "declaration", "expected"],
+      "properties": {"code": {"const": "E0902"}, "kind": {"const": "non_upper_camel_case"}, "expected": {"const": "UpperCamelCase"}}
     },
+    {"properties": {"code": {"const": "E0903"}, "kind": {"const": "unused_import"}}},
     {
-      "if": {"properties": {"code": {"const": "E0903"}}},
-      "then": {"properties": {"kind": {"const": "unused_import"}}}
+      "required": ["declaredEffects", "requiredEffects", "unusedEffects"],
+      "properties": {"code": {"const": "E0904"}, "kind": {"const": "unused_effect"}}
     },
-    {
-      "if": {"properties": {"code": {"const": "E0904"}}},
-      "then": {
-        "required": ["declaredEffects", "requiredEffects", "unusedEffects"],
-        "properties": {"kind": {"const": "unused_effect"}}
-      }
-    },
-    {
-      "if": {"properties": {"code": {"const": "E0905"}}},
-      "then": {"properties": {"kind": {"const": "non_canonical_layout"}}}
-    },
-    {
-      "if": {"properties": {"code": {"const": "E1001"}}},
-      "then": {"properties": {"kind": {"const": "invalid_test_signature"}}},
-      "else": {"properties": {"kind": {"not": {"const": "invalid_test_signature"}}}}
-    },
-    {
-      "if": {"properties": {"code": {"const": "E1002"}}},
-      "then": {"properties": {"kind": {"const": "test_setup_error"}}},
-      "else": {"properties": {"kind": {"not": {"const": "test_setup_error"}}}}
-    }
+    {"properties": {"code": {"const": "E0905"}, "kind": {"const": "non_canonical_layout"}}},
+    {"properties": {"code": {"const": "E1001"}, "kind": {"const": "invalid_test_signature"}}},
+    {"properties": {"code": {"const": "E1002"}, "kind": {"const": "test_setup_error"}}}
   ]
 }
