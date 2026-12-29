@@ -1,6 +1,6 @@
 # Tooling and agent interface
 
-Panda 0.8 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs use the [0.5 host interface](../compiler/first-programs.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` to list commands and `panda help <command>` for options.
+Panda 0.9 provides a [project CLI](../compiler/projects.md) with source-aware tools. Single-file programs use the [0.5 host interface](../compiler/first-programs.md), [0.2 contracts](../compiler/contracts.md) and [0.3 ownership checks](../compiler/ownership.md). Use `panda help` to list commands and `panda help <command>` for options.
 
 See the [CLI reference](cli.md) for [package management](cli.md#initialization-and-packages), [symbol queries and comparisons](cli.md#symbol-and-project-analysis) and [shared options](cli.md#shared-options). Run [`panda verify --json`](verification.md#aggregate-verification) for a single locked check, lint and test report.
 
@@ -235,4 +235,4 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 The [report sample](../../examples/0.4/report/src/batch/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
-Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.8 command set.
+Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.9 command set.

@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.8** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.9** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -67,6 +67,17 @@ panda run examples/0.8/mock_payment --locked --mock-network receipt
 
 Use [interface values and generic bounds](docs/language/interfaces.md) to select behavior, [capability contracts](docs/language/effects.md) to bound implementations and [JSON derivation](docs/language/derivation.md) to request encoding and decoding separately.
 
+## Libraries and generated code
+
+`panda pkg pack` emits a [public module interface and portable implementation](docs/compiler/module-interfaces.md#portable-libraries) from a locked library. Consumers use `panda pkg add` and ordinary imports even without the producer's source. The compiler verifies both files. A [native SDK package](docs/compiler/module-interfaces.md#native-zlib) exposes system zlib on macOS and Linux. The [generator](docs/compiler/module-interfaces.md#bounded-source-generation) runs only on an explicit request and checks the whole project before installing its output.
+
+```sh
+panda pkg generate examples/0.9/features --input options.json --json
+panda verify examples/0.9/features
+panda run examples/0.9/features --locked
+panda inspect main --project examples/0.9/compression --locked --json
+```
+
 ## Projects and agent tools
 
 The [account library](examples/0.6/bank/src/accounts/account.pnd) uses directory modules and a type-level factory. The [statement app](examples/0.6/statement/src/application.pnd) checks its public API from another package. See the [migration table](docs/language/core-scope.md#migration-from-04) for bindings, labels, module identities, construction and tests.
@@ -103,7 +114,7 @@ panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 
-Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
+Node.js is needed for the independent host and the full test suite. Native compression tests on macOS and Linux require a C11 compiler named `cc`, headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
 
 After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.
 
@@ -118,7 +129,7 @@ cargo clippy --locked --all-targets -- -D warnings
 node tools/memory-workloads.mjs
 ```
 
-The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md), [0.3 ownership and native targets](docs/compiler/ownership.md) and [0.4 projects](docs/compiler/projects.md) for the exact language subset and acceptance cases.
+The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md), [0.3 ownership and native targets](docs/compiler/ownership.md) and [projects](docs/compiler/projects.md) for the exact language subset and acceptance cases.
 
 ## Design principles
 
@@ -141,7 +152,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.8 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.9 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)

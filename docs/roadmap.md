@@ -59,6 +59,8 @@ Use the [implementation brief](implementation-1.0.md) for execution order, migra
 
 ## 0.9 · Module interfaces and external libraries
 
+See the [portable package](compiler/module-interfaces.md#portable-libraries), [zlib adapter](compiler/module-interfaces.md#native-zlib) and [bounded generation](compiler/module-interfaces.md#bounded-source-generation) profiles.
+
 **Deliverable.** Distribute a precompiled Panda library and a checked compression binding. Consume both through ordinary imports using the [module interface model](compiler/module-interfaces.md).
 
 - Generate the public view, documentation and agent metadata from one checked model. Check a consumer without the producer's private source and link a compatible artifact. Reject missing implementation, wrong target, incompatible ABI and a stale public contract.
