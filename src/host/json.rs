@@ -23,7 +23,8 @@ pub fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>, state: Shared) -> 
     linker.func_wrap(
         "panda.json",
         "push",
-        move |caller: Caller<'_, Option<Console<R, W>>>, n: i64, ptr: i32, len: i32| {
+        move |mut caller: Caller<'_, Option<Console<R, W>>>, n: i64, ptr: i32, len: i32| {
+            super::generate::charge(caller.data_mut(), len.max(0) as usize)?;
             let data = memory(&caller)?.data(&caller);
             let text = if len == -1 {
                 None
@@ -46,7 +47,7 @@ pub fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>, state: Shared) -> 
     linker.func_wrap(
         "panda.json",
         "invoke",
-        move |caller: Caller<'_, Option<Console<R, W>>>,
+        move |mut caller: Caller<'_, Option<Console<R, W>>>,
               op: i32,
               lo: i64,
               hi: i64,
@@ -54,6 +55,10 @@ pub fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>, state: Shared) -> 
               b: i32,
               c: i32,
               d: i32| {
+            super::generate::charge(
+                caller.data_mut(),
+                (b as u32 as usize).saturating_add(d as u32 as usize),
+            )?;
             let &op = OPS
                 .get((op as u32).wrapping_sub(1) as usize)
                 .ok_or_else(|| Error::new("unknown JSON operation"))?;

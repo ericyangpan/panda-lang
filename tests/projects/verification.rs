@@ -27,7 +27,7 @@ fn help_and_parser_share_the_documented_command_set() {
                 .starts_with(format!("Usage: panda {cmd}").as_bytes())
         );
     }
-    for sub in ["add", "remove", "lock"] {
+    for sub in ["add", "remove", "lock", "pack", "generate"] {
         assert_eq!(
             panda(&app, &["pkg", sub, "--help"], 0).stdout,
             panda(&app, &["help", "pkg", sub], 0).stdout
@@ -51,6 +51,7 @@ fn help_and_parser_share_the_documented_command_set() {
         &["verify", "--fix"],
         &["pkg"],
         &["pkg", "update"],
+        &["generate", "--input", "options.json"],
     ] {
         panda(&app, args, 2);
     }

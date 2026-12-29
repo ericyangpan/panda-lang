@@ -1,0 +1,10 @@
+fn main()
+  uses Console
+
+  if logging?()
+    do print("logging enabled")
+  else
+    do print("logging disabled")
+
+fn test_logging()
+  assert(logging?())

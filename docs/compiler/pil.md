@@ -21,14 +21,14 @@ Test valid and deliberately invalid PIL. A verifier can accept a well-typed subt
 
 **Accepted scope.** Defer a standalone PIL interpreter beyond 1.0. Verifying an instruction does not require executing arbitrary user code.
 
-**Draft.** The proposed 1.0 design uses a small constant evaluator and the existing Wasm execution path.
+Panda uses a small constant evaluator and the Wasm execution path.
 
 | Context | Execution | Acceptance example |
 | --- | --- | --- |
 | Required constants | The compiler evaluates a documented subset of typed expressions with target semantics and bounded work. No ambient inputs or arbitrary calls. | Check signed floor division against runtime behavior. Reject an unhandled overflow at the expression. An optional fold must leave a runtime failure observable. |
 | Unit, property and documentation tests | The runner selects tests, supplies cases, shrinks failures and reports locations. Wasm executes each case with fresh state. | Reproduce a failing input, keep assertion failures distinct from traps and run shared behavior fixtures on native where supported. |
-| Build planning and generation | A restricted Wasm instance consumes declared inputs and returns a plan or staged outputs. The host checks grants, paths, resource budgets and results before applying changes. | Refuse undeclared reads, bound nontermination and output size, preserve old outputs on failure and reproduce bytes with the same inputs. |
+| [Source generation](module-interfaces.md#bounded-source-generation) | A restricted Wasm instance consumes a declared input and returns staged source. The host checks grants, paths, resource budgets and results before applying changes. | Refuse undeclared reads, bound nontermination and output size, preserve old outputs on failure and reproduce bytes with the same inputs. |
 
-The [0.4 test runner](../../src/project/test.rs) already isolates Wasm instances. The [console host](../../src/host.rs) has unbounded resource use. A build host must define its own imports, memory and work budgets, limits on host operations and output policy. A dependency gains no authority from installation. Cross-compilation uses the declared target for target-dependent facts.
+The [test runner](../../src/project/test.rs) isolates Wasm instances. The [console host](../../src/host.rs) runs trusted applications without execution budgets. The [generator host](../../src/host/generate.rs) adds fuel, memory, host input and output limits. A dependency gains no authority from installation. General build plans and cross-compilation remain outside this profile.
 
 Consider a dedicated interpreter if required compile-time programs outgrow the expression subset, if measurements justify another execution path, or if independent reference execution catches backend defects that are difficult to test otherwise.

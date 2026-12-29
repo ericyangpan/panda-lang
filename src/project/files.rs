@@ -64,6 +64,26 @@ impl Revision {
         Self::capture(path, file, text).map(Some)
     }
 
+    pub fn bounded(path: &Path, limit: usize) -> Result<Self> {
+        if !paths::required(path)?.is_file() {
+            return Err(Problem::input(path, "expected a regular file"));
+        }
+        let mut file = open(path)?.ok_or_else(|| Problem::input(path, "file not found"))?;
+        let mut text = String::new();
+        (&mut file)
+            .take(limit as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|e| Problem::input(path, e))?;
+        if text.len() > limit {
+            return Err(Problem::input(path, format!("file exceeds {limit} bytes")));
+        }
+        let revision = Self::capture(path, file, text)?;
+        if !paths::required(path)?.is_file() || !revision.snapshot.same_file(path)? {
+            return Err(Problem::input(path, "input changed while reading"));
+        }
+        Ok(revision)
+    }
+
     pub fn required(path: &Path) -> Result<Self> {
         Self::read(path)?.ok_or_else(|| Problem::input(path, "file not found"))
     }

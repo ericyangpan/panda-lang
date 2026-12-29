@@ -106,7 +106,7 @@ Use generated adapters for known patterns. Implement multi-step protocols, callb
 
 ## One language, multiple execution contexts
 
-Panda syntax, types and module interfaces can serve several stages. Each stage has its own allowed inputs, resource limits and authority. The following execution mechanisms are design candidates.
+Panda syntax, types and module interfaces can serve several stages. Each stage has its own allowed inputs, resource limits and authority. The current implementation supports constant folding, checked SDK bindings, explicit package generation and application execution. General build planning is a design candidate.
 
 | Context | Product | Boundary to check |
 | --- | --- | --- |
@@ -116,4 +116,28 @@ Panda syntax, types and module interfaces can serve several stages. Each stage h
 | Code generation | Source or structured declarations | Track inputs, restrict output locations and run normal checks on generated code. |
 | Application | Wasm module or native executable | Check language contracts and let the host enforce the actual grants. |
 
-The package manifest continues to carry package identity and dependencies. A Panda build API may produce declarative plans. The filename, API and execution engine remain open. Neither arbitrary macros nor unrestricted build-time I/O are prerequisites for the first usable release.
+The package manifest carries package identity and dependencies. Installing, resolving, checking, testing or building a package never runs its generator.
+
+### Bounded source generation
+
+`panda pkg generate [<directory>] --input <filename> [--json]` runs a project's [generate.pnd](../../examples/0.9/features/generate.pnd) as a standalone Panda program. It requires an exact lock and only imports standard modules. The generator runs in a fresh embedded Wasm instance, including for applications that will eventually target native code.
+
+```sh
+panda pkg generate examples/0.9/features --input options.json --json
+panda verify examples/0.9/features
+panda run examples/0.9/features --locked
+```
+
+For the [sample input](../../examples/0.9/features/options.json) the program prints `logging enabled`. The generator decodes the JSON into a typed record and selects one of two fixed declarations. Treat the generator and its data as build inputs. Review generated code before running it. Type checking does not establish its intended behavior.
+
+| Resource | Grant or bound |
+| --- | --- |
+| Generator and input | Two UTF-8 regular files of at most 1 MiB each. The input has a portable ASCII name in the package root. Paths, links, project metadata and Panda sources are excluded. |
+| File reads | `try do fs.read("options.json")` reads the declared snapshot. Another spelling aborts generation even if the generator handles `fs.FileError`. |
+| Console | `do print(...)` appends one line of source. Standard input, the process console, network, other capabilities and direct writes are unavailable. |
+| Execution | 5,000,000 Wasm fuel units, 16 MiB linear memory, 8 MiB cumulative file and JSON input budget including one byte per operation. These are invocation limits. Host compilation and checking run separately. |
+| Output | At most 256 KiB before formatting. The only destination is `src/generated.pnd`. |
+
+The CLI formats nonempty output, stamps it with the body digest and checks the full package including the proposed source. It rechecks the project, lock, script and data before installing the file. A trap, escaped failure, invalid declaration or concurrent edit cancels publication. Handwritten or edited output is protected. An unchanged result keeps its existing file. The marker detects edits and provides no authentication. Source under `src/` follows the ordinary module, visibility, lint, test and compilation rules.
+
+The [generation tests](../../tests/projects/generation.rs) compare independently generated files and Wasm bytes, run the consumer on three hosts and exercise resource and publication failures.

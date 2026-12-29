@@ -20,6 +20,7 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 | `inspect --json` | [inspect](../../schemas/v1/inspect.schema.json) | Symbol and selected analysis |
 | `diff --json` | [diff](../../schemas/v1/diff.schema.json) | Public contract changes |
 | `doc --json` | [doc](../../schemas/v1/doc.schema.json) | Public API of the root package |
+| `pkg generate --json` | [generation](../../schemas/v1/generate.schema.json) | Script, input and output paths and digests, plus write status |
 | `run --profile memory` | [memory profile](../../schemas/v1/memory-profile.schema.json) | Runtime counters on standard error |
 
 The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
@@ -161,6 +162,10 @@ An empty diagnostic list can accompany a blocked run. Input errors such as a mis
 The JSON fields `name`, `declaration` and `expected` identify the spelling, category and convention. Package, module and source filename errors point to the manifest, directory or file with a zero-length range at byte zero. Other errors point to the declared name. Standalone files have no package or module name.
 
 Required capabilities include all statically checked branches and the full declared bounds of called functions. A callee may itself use fewer capabilities than it declares. Changing its contract requires a separate review.
+
+## Source generation
+
+`panda pkg generate --input options.json --json` checks the locked package with proposed [generated source](../compiler/module-interfaces.md#bounded-source-generation). On success, `generator`, `input` and `output` each contain a package-relative `file` and a lowercase `sha256` over the exact file bytes. `changed` is true only if the invocation installed a new revision. Filenames in this receipt use `/`. On failure the normal diagnostic points to the failing input or proposed source.
 
 ## Semantic queries
 

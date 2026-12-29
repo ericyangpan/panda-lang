@@ -118,7 +118,7 @@ impl Publication {
     }
 
     // Validate the resolved graph and its lock together just before publication.
-    fn verify_current(&self) -> Result<()> {
+    pub(in crate::project) fn verify_current(&self) -> Result<()> {
         self.inputs.verify(None)?;
         match &self.lock {
             LockPlan::Ignore => Ok(()),

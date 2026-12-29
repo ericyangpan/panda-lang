@@ -4,6 +4,8 @@ mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};
 mod files;
+mod generate;
+pub use generate::generate;
 mod index;
 mod install;
 mod layout;

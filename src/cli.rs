@@ -24,7 +24,7 @@ Quality
   verify     Check, lint and test a locked project
 
 Project
-  pkg        Manage dependencies, lockfiles and precompiled libraries
+  pkg        Manage dependencies, lockfiles, packages and generated source
   doc        Generate public API documentation
 
 Analysis
@@ -62,13 +62,17 @@ fn help(command: &str) -> Result<(), String> {
             "pkg add <name> --path <relative-path> [--version <requirement>]
        panda pkg remove <name>
        panda pkg lock [<directory>]
-       panda pkg pack [<directory>] -o <new-directory>"
+       panda pkg pack [<directory>] -o <new-directory>
+       panda pkg generate [<directory>] --input <filename> [--json]"
         }
         "pkg add" => "pkg add <name> --path <relative-path> [--version <requirement>]",
         "pkg remove" => "pkg remove <name>",
         "pkg lock" => "pkg lock [<directory>]",
         "pkg pack" => {
             "pkg pack [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a portable interface and implementation pair."
+        }
+        "pkg generate" => {
+            "pkg generate [<directory>] --input <filename> [--json]\nRun generate.pnd against one project-root file and check src/generated.pnd. Requires an exact Panda.lock."
         }
         "doc" => "doc [<directory>] [-o <output>] [--locked] [--json]",
         "inspect" => {
@@ -96,6 +100,9 @@ pub enum Action {
         output: PathBuf,
     },
     Check,
+    Generate {
+        filename: String,
+    },
     Build {
         native: bool,
         output: Option<PathBuf>,
@@ -152,7 +159,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             }
             Some(sub) => command = format!("pkg {}", text(sub)?),
             None if requested_help => {}
-            None => return Err("expected pkg add, remove, lock or pack".into()),
+            None => return Err("expected pkg add, remove, lock, pack or generate".into()),
         }
     }
     if requested_help && command != "help" {
@@ -187,6 +194,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 "-o" | "--name"
                     | "--target"
                     | "--allow-read"
+                    | "--input"
                     | "--mock-network"
                     | "--profile"
                     | "--path"
@@ -235,6 +243,16 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 .ok_or("missing -o <new-directory>")?
                 .into(),
         },
+        "pkg generate" => {
+            json = flags.remove("--json");
+            Action::Generate {
+                filename: text(
+                    values
+                        .remove("--input")
+                        .ok_or("missing --input <filename>")?,
+                )?,
+            }
+        }
         "check" => {
             json = flags.remove("--json");
             Action::Check

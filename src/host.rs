@@ -2,6 +2,7 @@
 use crate::Grants;
 
 mod decimal;
+pub(crate) mod generate;
 mod json;
 use serde_json::{Value, json};
 use std::{
@@ -41,12 +42,20 @@ pub fn execute_with_grants(
     output: impl Write,
     grants: Grants,
 ) -> Result<(), Error> {
-    run(bytes, input, output, grants, false, &mut []).map(|_| ())
+    run(bytes, input, output, grants, false, &mut [], None).map(|_| ())
 }
 
 /// Run an instrumented module, returning the collection counters after exit.
 pub fn execute_profiled<W: Write>(bytes: &[u8], output: W) -> Result<BTreeMap<String, u64>, Error> {
-    run(bytes, io::empty(), output, Grants::default(), true, &mut [])
+    run(
+        bytes,
+        io::empty(),
+        output,
+        Grants::default(),
+        true,
+        &mut [],
+        None,
+    )
 }
 
 /// Validated Wasm and its source map. A trace is consumed by one run.
@@ -91,7 +100,15 @@ impl MemoryTrace {
         output: impl Write,
         grants: Grants,
     ) -> Result<Value, Error> {
-        let totals = run(&self.bytes, input, output, grants, true, &mut self.sites)?;
+        let totals = run(
+            &self.bytes,
+            input,
+            output,
+            grants,
+            true,
+            &mut self.sites,
+            None,
+        )?;
         Ok(json!({"version":1,"lastUse":self.last_use,"memory":totals,"sites":self.sites}))
     }
 }
@@ -101,6 +118,7 @@ pub(crate) struct Console<R, W> {
     output: W,
     pending: Option<String>,
     grants: Grants,
+    generation: Option<generate::Generation>,
 }
 
 fn console<R, W>(state: &mut Option<Console<R, W>>) -> Result<&mut Console<R, W>, Error> {
@@ -175,6 +193,9 @@ pub(crate) fn linker<R: Read, W: Write>(
         "stdin_size",
         |mut caller: Caller<'_, Option<Console<R, W>>>| {
             let state = console(caller.data_mut())?;
+            if state.generation.is_some() {
+                return Err(Error::new("generator has no stdin"));
+            }
             state.pending = crate::input::read_text(&mut state.input);
             Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
         },
@@ -191,7 +212,12 @@ pub(crate) fn linker<R: Read, W: Write>(
                     .and_then(|s| std::str::from_utf8(s).ok())
                     .ok_or_else(|| Error::new("invalid Panda request text"))?;
                 let state = console(state)?;
-                state.pending = if file {
+                state.pending = if let Some(g) = &mut state.generation {
+                    if !file {
+                        return Err(Error::new("generator has no network access"));
+                    }
+                    Some(g.read(arg)?)
+                } else if file {
                     state.grants.read_file(arg)
                 } else {
                     state.grants.network(arg)
@@ -229,8 +255,12 @@ fn run<R: Read, W: Write>(
     grants: Grants,
     profile: bool,
     sites: &mut [Value],
+    generation: Option<generate::Generation>,
 ) -> Result<BTreeMap<String, u64>, Error> {
-    let engine = Engine::default();
+    let bounded = generation.is_some();
+    let mut config = wasmi::Config::default();
+    config.consume_fuel(bounded);
+    let engine = Engine::new(&config);
     let module = Module::new(&engine, bytes)?;
     let mut store = Store::new(
         &engine,
@@ -239,8 +269,13 @@ fn run<R: Read, W: Write>(
             output,
             pending: None,
             grants,
+            generation,
         }),
     );
+    if bounded {
+        store.set_fuel(generate::FUEL)?;
+        store.limiter(|state| &mut state.as_mut().unwrap().generation.as_mut().unwrap().limits);
+    }
     let codec = json::Shared::default();
     let linker = linker(&engine, codec.clone())?;
     let instance = linker

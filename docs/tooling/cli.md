@@ -17,14 +17,14 @@ Each command has one responsibility. Options select a view, an output format or 
 | Quality | `fix` | Apply proven-safe repairs for lint and compiler diagnostics. |
 | Quality | `test` | Run tests and report results. Select a property seed or [replay one case](testing.md#counterexamples-and-replay). |
 | Quality | `verify` | Run the locked project checks and tests together. |
-| Project | `pkg` | Manage dependencies and the lockfile. |
+| Project | `pkg` | Manage dependencies, the lockfile, precompiled libraries and generated source. |
 | Project | `doc` | Generate public API documentation for a package. |
 | Analysis | `inspect` | Examine one symbol in a project. |
 | Analysis | `diff` | Compare public contracts across two versions of a project. |
 
 The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
 
-Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts only `src/*.pnd`, rejects case variants of the extension and ignores unrelated extensions.
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.pnd` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.pnd` in the package root.
 
 The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.pnd` file also reserves its build tree. Every named directory component is checked before traversal, including components before `..`. The same roles apply to single-file inputs, project and dependency paths, explicit outputs and nested initialization. An ordinary directory link may be traversed, but a link at a reserved directory is rejected. A file cannot occupy a reserved directory slot even before that directory exists.
 
@@ -71,6 +71,7 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Remove a dependency | `panda pkg remove numbers` |
 | Refresh the lockfile | `panda pkg lock` |
 | Package a locked portable library | `panda pkg pack numbers -o numbers-bin` |
+| [Generate checked source](../compiler/module-interfaces.md#bounded-source-generation) | `panda pkg generate demo --input options.json --json` |
 
 `--name` sets only the package name and accepts a portable ASCII `snake_case` identifier. It works in both new and existing directories, including with `--lib`. When the directory cannot supply a valid name, `panda init` exits with status 1 before creating a directory or writing any files. For example, `panda init 气象站` requests `--name`. Missing or repeated option values are usage errors (exit 2).
 

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 checked source generation",
+  "$ref": "common.schema.json#/$defs/checkEnvelope",
+  "oneOf": [
+    {
+      "$ref": "common.schema.json#/$defs/success",
+      "required": ["generator", "input", "output", "changed"],
+      "properties": {
+        "generator": {"$ref": "#/$defs/file", "properties": {"file": {"const": "generate.pnd"}}},
+        "input": {"$ref": "#/$defs/file"},
+        "output": {"$ref": "#/$defs/file", "properties": {"file": {"const": "src/generated.pnd"}}},
+        "changed": {"type": "boolean"}
+      }
+    },
+    {"$ref": "common.schema.json#/$defs/failure"}
+  ],
+  "$defs": {
+    "file": {
+      "type": "object",
+      "required": ["file", "sha256"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

@@ -151,3 +151,13 @@ panda inspect main --project examples/0.9/compression --json --locked
 panda build examples/0.9/compression --locked --target native -o target/compression
 target/compression
 ```
+
+## Source generation
+
+The [generator](0.9/features/generate.pnd) decodes [one declared JSON input](0.9/features/options.json) and emits a [predicate](0.9/features/src/generated.pnd). A second invocation with the same inputs reports `changed: false`. The application prints `logging enabled`. Run these commands from the repository root.
+
+```sh
+panda pkg generate examples/0.9/features --input options.json --json
+panda verify examples/0.9/features
+panda run examples/0.9/features --locked
+```

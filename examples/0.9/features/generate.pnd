@@ -1,0 +1,20 @@
+use std.fs
+use std.json
+
+type Options
+  pub init
+  pub enabled: Bool
+
+extend type Options as json.Decodable
+  derive
+
+fn main()
+  fails fs.FileError, json.DecodeError
+  uses FileSystem.Read, Console
+
+  let config = try do fs.read("options.json")
+  let options = try json.decode[Options](config)
+  if options.enabled
+    do print("fn logging?() => true")
+  else
+    do print("fn logging?() => false")
