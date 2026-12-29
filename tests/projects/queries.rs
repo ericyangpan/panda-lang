@@ -500,9 +500,9 @@ for eachItem in [1]
     Err(myError) -> ()
 ";
     let temp = Temp::new();
-    let file = temp.0.join("single-file.pnd");
+    let file = temp.0.join("single_file.pnd");
     fs::write(&file, src).unwrap();
-    let report = json_output(&temp.0, &["lint", "--json", "single-file.pnd"], 1);
+    let report = json_output(&temp.0, &["lint", "--json", "single_file.pnd"], 1);
     assert_eq!(report["ok"], false);
     let errors = &report["diagnostics"];
     assert_eq!(
@@ -533,22 +533,22 @@ for eachItem in [1]
             _ => assert_eq!(error["code"], "E0901"),
         }
     }
-    let out = panda(&temp.0, &["lint", "single-file.pnd"], 1);
+    let out = panda(&temp.0, &["lint", "single_file.pnd"], 1);
     assert!(out.stdout.is_empty());
     assert!(
         String::from_utf8(out.stderr)
             .unwrap()
-            .contains("single-file.pnd:2:6: error[E0902]")
+            .contains("single_file.pnd:2:6: error[E0902]")
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), src);
-    panda(&temp.0, &["lint", "--locked", "single-file.pnd"], 2);
+    panda(&temp.0, &["lint", "--locked", "single_file.pnd"], 2);
     // An invalid initializer must not hide declarations or turn updates into bindings.
     fs::write(
         &file,
         src.replacen("myValue = rawValue", "myValue = not_here", 1),
     )
     .unwrap();
-    let blocked = json_output(&temp.0, &["lint", "--json", "single-file.pnd"], 1);
+    let blocked = json_output(&temp.0, &["lint", "--json", "single_file.pnd"], 1);
     assert_eq!(blocked["status"], "blocked");
     assert_eq!(blocked["diagnostics"], *errors);
 }

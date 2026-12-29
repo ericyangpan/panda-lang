@@ -17,7 +17,7 @@ Run `panda run examples/0.2/readings.pnd` to see how a caller can process a batc
 | File | Expected lines | Features |
 | --- | --- | --- |
 | [Rectangle](design/rectangle.pnd) | `12`, `48` | Construction, methods and independent values |
-| [First positive](design/first-positive.pnd) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
+| [First positive](design/first_positive.pnd) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
 | [Transfer](design/transfer.pnd) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
 | [Readings](0.2/readings.pnd) | `42`, `-1`, `-2`, `1` | A stored result, two error types and a console effect alias |
 

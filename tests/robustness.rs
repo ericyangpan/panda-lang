@@ -9,7 +9,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../examples/0.2/readings.pnd"),
     include_str!("../examples/0.3/exclusive.pnd"),
     include_str!("../examples/0.3/views.pnd"),
-    include_str!("../examples/design/first-positive.pnd"),
+    include_str!("../examples/design/first_positive.pnd"),
     include_str!("../examples/design/rectangle.pnd"),
     include_str!("../examples/design/transfer.pnd"),
 ];

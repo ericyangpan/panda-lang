@@ -36,23 +36,21 @@ impl Case {
         } else {
             name
         };
-        let stem = stem.strip_prefix('_').unwrap_or(stem);
+        let bare = stem.strip_prefix('_').unwrap_or(stem);
         let (code, expected, valid) = match self {
             Self::Snake => (
                 Code::NON_SNAKE_CASE,
                 "snake_case",
-                !stem.starts_with('_')
-                    && !stem.ends_with('_')
-                    && !stem.contains("__")
-                    && !stem.chars().any(char::is_uppercase),
+                super::names::snake_case(stem)
+                    && (kind != "source file" || super::names::identifier(stem)),
             ),
             Self::UpperCamel => (
                 Code::NON_UPPER_CAMEL_CASE,
                 "UpperCamelCase",
-                !stem.contains('_') && !stem.starts_with(char::is_lowercase),
+                !bare.contains('_') && !bare.starts_with(char::is_lowercase),
             ),
         };
-        if valid && !stem.is_empty() && !stem.ends_with(['!', '?']) {
+        if valid && !bare.is_empty() && !stem.ends_with(['!', '?']) {
             return None;
         }
         Some(
@@ -166,7 +164,11 @@ impl Project {
                 errors.push((Some(path.to_owned()), error));
             }
         };
-        if !self.packages.is_empty() {
+        if self.packages.is_empty() {
+            if let Some(stem) = self.root.file_stem().and_then(|s| s.to_str()) {
+                path_name("source file", stem, &self.root);
+            }
+        } else {
             path_name("package", &self.name, &self.root.join("Panda.toml"));
             for file in self.sources.iter().filter(|f| f.package == self.name) {
                 path_name("module", &file.module, &file.path);

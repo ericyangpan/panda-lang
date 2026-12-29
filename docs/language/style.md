@@ -21,7 +21,7 @@ match do countdown()
 
 ## Syntax rules
 
-- Write UTF-8 source in files with the lowercase extension `.pnd`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
+- Write UTF-8 source in files with portable ASCII names and the lowercase extension `.pnd`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
@@ -44,16 +44,18 @@ Indent **two spaces per level**. The parser accepts other consistent widths. Use
 
 ## Naming conventions
 
-Names are case-sensitive and support Unicode. A name starts with an underscore or a Unicode identifier start character. Digits can follow. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
+Identifiers in source declarations are case-sensitive and support Unicode. A name starts with an underscore or a Unicode identifier start character. Digits can follow. Use the casing below where the writing system has case. Names such as `温度` are valid. Reserve a lone `_` for an ignored pattern.
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
-| Package and module | `snake_case` | `sensor_tools`, `src/raw_data.pnd` |
+| Package, module and source file stem | ASCII `snake_case` | `sensor_tools`, `src/raw_data.pnd` |
 | Type, enum variant and effect alias | `UpperCamelCase` | `ReadingError`, `NegativeReading`, `Report` |
 | Function, method, field, parameter and local | `snake_case` | `first_positive`, `after_debit`, `raw_value` |
 | Predicate | A question ending in `?` | `rect.square?()` |
 | Method with a writable receiver | A verb ending in `!` | `rect.scale!(2)` |
 | Test entry | `test_` followed by the behavior | `test_rollback` |
+
+[Package and module names](../compiler/projects.md#package-and-application-names) and all source filenames must be portable ASCII. Parent directories and application names may contain Unicode. For example, `气象站/src/temperature.pnd` may define the type `温度` and the function `读数`. A non-ASCII source filename is an input error. A standalone file named `ReadData.pnd` can be checked, but lint requires a name such as `read_data.pnd`.
 
 [Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. The stem must contain a name after removing the leading underscore and suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. In `UpperCamelCase`, capitalize the first letter and omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
 

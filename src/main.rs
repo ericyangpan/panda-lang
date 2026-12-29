@@ -204,7 +204,9 @@ fn perform(request: Request) -> Result<bool> {
             .ok_or_else(|| Problem::input(&input, "expected a package name"))
     };
     match action {
-        Action::Init { library } => project::init(&input, library)?,
+        Action::Init { library, name } => {
+            project::init_with_name(&input, library, name.as_deref())?
+        }
         Action::Lock => {
             Project::open(&input, Lock::Update)?;
         }

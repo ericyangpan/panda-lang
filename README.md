@@ -47,7 +47,7 @@ panda inspect Output --impact --project examples/0.4/report
 panda inspect normalize --memory --project examples/0.4/report
 ```
 
-Run `panda init demo` to create or initialize a directory. Omit the path for the current directory. Add `--lib` for a library. In a fresh application, `panda run --locked` prints `144`. Use `panda doc` to read the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
+Run `panda init demo` to create or initialize a directory. Omit the path for the current directory. Add `--lib` for a library. Use `panda init 气象站 --name weather_station` to give a Unicode application an ASCII package name. In a fresh application, `panda run --locked` prints `144`. Use `panda doc` to read the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
 
 Run [`panda verify`](docs/tooling/verification.md) to check, lint and test a locked project. Use `panda check` for language errors and `panda lint` for layout, naming, unused imports and unnecessary permissions.
 

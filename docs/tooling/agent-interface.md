@@ -100,7 +100,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 
 Run `panda lint` in a package or pass a project directory or standalone file. Lint reports convention violations in the selected file or root package. It leaves sources and lockfiles unchanged. Each violation has severity `error`. For standalone sources, `lint` and `check` follow symbolic links and use the same UTF-8 validation. Project source files and sources selected for editing must be regular files.
 
-Package and module names can be checked as soon as the project loads. Each parseable root file also gets declaration naming and layout checks. Unused imports and unnecessary capabilities require a successful check of the program and its dependencies. If that check fails, lint retains the independent findings and marks the run `blocked`. Run `panda check` for the language diagnostic or [`panda verify`](verification.md#aggregate-verification) for a combined project report.
+Input validation rejects non-ASCII package names, module names and source filenames with `E0001`. Lint checks the spelling of the standalone filename stem or the root package and its modules. Each parseable root file also gets declaration naming and layout checks. Unused imports and unnecessary capabilities require a successful check of the program and its dependencies. If that check fails, lint retains the independent findings and marks the run `blocked`. Run `panda check` for the language diagnostic or [`panda verify`](verification.md#aggregate-verification) for a combined project report.
 
 | Result | Exit | Plain output |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ An empty diagnostic list can accompany a blocked run. Input errors such as a mis
 
 | Code | Check |
 | --- | --- |
-| `E0901` | Use `snake_case` for packages, modules, functions, methods, fields, parameters and local bindings. |
+| `E0901` | Use `snake_case` for packages, modules, source file stems, functions, methods, fields, parameters and local bindings. |
 | `E0902` | Use `UpperCamelCase` for types, enum variants and effect aliases. |
 | `E0903` | An imported declaration is unused in the importing module. |
 | `E0904` | A declared capability is unnecessary for the calls in the body. |

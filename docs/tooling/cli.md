@@ -24,7 +24,7 @@ Each command has one responsibility. Options select a view, an output format or 
 
 The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
 
-Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require the exact lowercase extension `.pnd` on both the supplied path and the resolved file. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.pnd` and ignores other files.
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.pnd` and ignores other files.
 
 Project files must be spelled exactly `Panda.toml` and `Panda.lock` on every filesystem. `build` and `doc` reserve both names and the `.pnd` extension as output destinations regardless of ASCII case. This applies to default paths, explicit paths and existing aliases.
 
@@ -32,16 +32,19 @@ Without `-o`, `build` puts artifacts in a real `target/` directory beside a stan
 
 ## Initialization and packages
 
-`panda init [directory] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.
+`panda init [directory] [--name <package>] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.
 
 `panda init DemoApp` writes [`package.name = "demo_app"` and `app.name = "DemoApp"`](../compiler/projects.md#package-and-application-names). Use the package name in imports and the application name for the default build output.
 
 | Task | Command |
 | --- | --- |
 | Initialize a new or existing directory | `panda init demo` |
+| Set the package name explicitly | `panda init 气象站 --name weather_station` |
 | Add a local dependency | `panda pkg add numbers --path ../numbers` |
 | Remove a dependency | `panda pkg remove numbers` |
 | Refresh the lockfile | `panda pkg lock` |
+
+`--name` sets only the package name and accepts a portable ASCII `snake_case` identifier. It works in both new and existing directories, including with `--lib`. When the directory cannot supply a valid name, `panda init` exits with status 1 before creating a directory or writing any files. For example, `panda init 气象站` requests `--name`. Missing or repeated option values are usage errors (exit 2).
 
 Scripts that require a fresh directory must check that precondition before using `init`. The three dependency operations live under `pkg`. Adding or removing a dependency updates the manifest and lock together. Refreshing the lock alone preserves the manifest.
 

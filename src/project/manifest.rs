@@ -3,11 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Change},
-    names::artifact_stem,
-};
-use icu_properties::{
-    CodePointSetData,
-    props::{DefaultIgnorableCodePoint, VariationSelector},
+    names::{artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -18,7 +14,6 @@ use std::{
     path::{Path, PathBuf},
 };
 use toml_edit::{DocumentMut, InlineTable, Table, value};
-use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
@@ -121,16 +116,6 @@ pub enum Lock {
     Read,
 }
 
-fn identifier(s: &str) -> bool {
-    let mut chars = s.chars();
-    s != "_"
-        && artifact_stem(s)
-        && chars
-            .next()
-            .is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
-        && chars.all(unicode_ident::is_xid_continue)
-}
-
 fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
     let dir = dir.join("src");
     let meta = dir
@@ -147,6 +132,7 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
         })
         .map_err(|e| Problem::input(&dir, e))?;
     let mut sources = vec![];
+    let mut spellings = BTreeMap::new();
     for path in paths {
         if !super::has_source_extension(&path) {
             continue;
@@ -155,7 +141,15 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
             .file_stem()
             .and_then(|s| s.to_str())
             .filter(|s| identifier(s))
-            .ok_or_else(|| Problem::input(&path, "module name must be an identifier"))?;
+            .ok_or_else(|| {
+                Problem::input(&path, "module name must be a portable ASCII identifier")
+            })?;
+        if let Some(other) = spellings.insert(module.to_ascii_lowercase(), module.to_owned()) {
+            return Err(Problem::input(
+                &path,
+                format!("module names '{other}' and '{module}' differ only in case"),
+            ));
+        }
         sources.push(Source {
             package: name.to_owned(),
             module: module.to_owned(),
@@ -217,7 +211,9 @@ impl Project {
             .parse()
             .map_err(|e| fail(format!("invalid package version: {e}")))?;
         if !identifier(&name) {
-            return Err(fail(format!("invalid package name '{name}'")));
+            return Err(fail(format!(
+                "invalid package name '{name}', expected a portable ASCII identifier"
+            )));
         }
         if let Some((dependency, requirement)) = expected {
             if dependency != name {
@@ -264,7 +260,7 @@ impl Project {
         for (dep, spec) in &manifest.dependencies {
             if spec.path.is_empty() || !Path::new(&spec.path).is_relative() || !identifier(dep) {
                 return Err(fail(format!(
-                    "expected a package name and a relative path for '{dep}'"
+                    "expected a portable ASCII package name and a relative path for '{dep}'"
                 )));
             }
             let child_height = self.visit(
@@ -368,7 +364,9 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
     let path = root.join("Panda.toml");
     let fail = |msg: String| Problem::input(&path, msg);
     if !identifier(name) {
-        return Err(fail(format!("invalid package name '{name}'")));
+        return Err(fail(format!(
+            "invalid package name '{name}', expected a portable ASCII identifier"
+        )));
     }
     let original = files::required(&path)?;
     let mut doc = original
@@ -440,92 +438,42 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
-fn package_name(app: &str) -> String {
-    let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
-    let selectors = CodePointSetData::new::<VariationSelector>();
-    // Classify whole emoji sequences before dropping invisible joiners.
-    // Other default-ignorables must not hide a case boundary or erase a letter.
-    let mut visible = String::new();
-    for cluster in app.graphemes(true) {
-        if cluster.chars().any(|c| {
-            selectors.contains(c) || (!ignorable.contains(c) && !unicode_ident::is_xid_continue(c))
-        }) {
-            visible.push(' ');
-        } else {
-            visible.extend(cluster.chars().filter(|&c| !ignorable.contains(c)));
-        }
-    }
-    let mut package = String::new();
-    let mut previous: Option<char> = None;
-    let mut clusters = visible.graphemes(true).peekable();
-    while let Some(cluster) = clusters.next() {
-        let first = cluster.chars().next().unwrap();
-        if matches!(first, '_' | ' ') {
-            previous = None;
-            continue;
-        }
-        // Only adjacent clusters count. Split HTTP|Client and v2|API,
-        // but keep UTF8parser together.
-        let boundary = match previous {
-            None => !package.is_empty(),
-            Some(prev) => {
-                first.is_uppercase()
-                    && (prev.is_lowercase()
-                        || prev.is_numeric()
-                        || clusters
-                            .peek()
-                            .is_some_and(|next| next.starts_with(char::is_lowercase)))
-            }
-        };
-        if boundary {
-            package.push('_');
-        }
-        package.push_str(cluster);
-        previous = Some(first);
-    }
-    if visible.starts_with('_') {
-        package.insert(0, '_');
-    }
-    package.to_lowercase()
-}
-
-fn names(dir: &Path) -> Result<(&str, String)> {
-    let invalid = || {
-        Problem::input(
-            dir,
-            "expected a directory name that yields a package identifier",
-        )
-    };
-    let app = dir
-        .file_name()
+fn directory_name(dir: &Path) -> Result<&str> {
+    dir.file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(invalid)?;
-    let package = package_name(app);
-    if !identifier(&package) {
-        return Err(invalid());
-    }
-    Ok((app, package))
+        .ok_or_else(|| Problem::input(dir, "expected a UTF-8 directory name"))
 }
 
 pub fn create(root: &Path, library: bool) -> Result<()> {
-    let (app, package) = names(root)?;
+    create_named(root, library, None)
+}
+
+fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
+    let app = directory_name(root)?;
     if !library {
         check_app_name(root, app)?;
     }
+    let package = initial_package(root, app, name)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
     scaffold(root, &package, app, library)
 }
 
 /// Create a directory or adopt an existing source tree.
 pub fn init(root: &Path, library: bool) -> Result<()> {
+    init_with_name(root, library, None)
+}
+
+/// An explicit package name never changes the directory or application name.
+pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     if !root.try_exists().map_err(|e| Problem::input(root, e))? {
-        return create(root, library);
+        return create_named(root, library, name);
     }
     let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
-    let (app, package) = names(&dir)?;
+    let app = directory_name(&dir)?;
+    let package = initial_package(root, app, name)?;
     scaffold(root, &package, app, library)
 }
 

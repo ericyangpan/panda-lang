@@ -23,7 +23,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use manifest::{Lock, create, edit_dependency, init};
+pub use manifest::{Lock, create, edit_dependency, init, init_with_name};
 
 /// Both presentations of an error refer to the same source snapshot.
 #[derive(Debug)]
@@ -124,9 +124,12 @@ fn require_source_path(path: &Path) -> Result<&Path> {
         if !file
             .file_stem()
             .and_then(|n| n.to_str())
-            .is_some_and(names::portable_filename)
+            .is_some_and(|stem| stem.is_ascii() && names::portable_filename(stem))
         {
-            return Err(Problem::input(path, "expected a portable source filename"));
+            return Err(Problem::input(
+                path,
+                "expected a portable ASCII source filename",
+            ));
         }
     }
     Ok(path)

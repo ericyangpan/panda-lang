@@ -51,7 +51,7 @@ Copies are logically independent. Write permissions on ordinary parameters requi
 | `for` | Exhaustion, including empty input | `break` skips the `else` branch |
 | `while` | False condition, including the first check | `break` skips the `else` branch |
 
-The `else` branch aligns with `for` or `while`. Without it, natural completion yields `Unit`. All exits producing a value must agree. `continue` targets the innermost running loop. See [first positive](../../examples/design/first-positive.pnd).
+The `else` branch aligns with `for` or `while`. Without it, natural completion yields `Unit`. All exits producing a value must agree. `continue` targets the innermost running loop. See [first positive](../../examples/design/first_positive.pnd).
 
 Integer comparisons also support `<=` and `>=`. The checked updates `try x += y`, `try x -= y` and `try x *= y` accept a writable local or field. Each operation follows the [recoverable overflow rule](../language/arithmetic.md).
 
@@ -99,7 +99,7 @@ Run `cargo test --locked` with Node.js on PATH. [CLI tests](../../tests/cli.rs) 
 | Program | Expected lines | Additional cases |
 | --- | --- | --- |
 | [Rectangle](../../examples/design/rectangle.pnd) | `12`, `48` | Original value unchanged, predicates and mutable receivers |
-| [First positive](../../examples/design/first-positive.pnd) | `4`, `7`, `7` | First match, no match and empty array |
+| [First positive](../../examples/design/first_positive.pnd) | `4`, `7`, `7` | First match, no match and empty array |
 | [Transfer](../../examples/design/transfer.pnd) | `0`, `1000`, `500` | Successful updates, invalid amount, insufficient funds, frozen account and overflow |
 | [Readings](../../examples/0.2/readings.pnd) | `42`, `-1`, `-2`, `1` | Continue after both a domain failure and overflow |
 

@@ -1,6 +1,6 @@
 # Panda 0.4 · Projects
 
-A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
+A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each `.pnd` file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
 See the [CLI reference](../tooling/cli.md) for the complete command set.
 
@@ -38,20 +38,22 @@ name = "DemoApp"
 [dependencies]
 ```
 
-- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. The generated name must be a valid identifier.
+- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. Package and dependency names use portable ASCII identifiers. `init` requires the [standard snake_case spelling](../language/style.md#naming-conventions).
   - `panda init` treats each grapheme containing a Unicode variation selector as a separator. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
-  - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. Ordinary combining accents stay with their base letters. The application name retains the original directory spelling.
+  - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. If non-ASCII letters or combining marks remain, supply `--name`. The application name retains the original directory spelling.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml` or `Panda.lock` in any ASCII case.
 - `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
 Portable filenames exclude control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. These restrictions apply on every host to sources, package and module names, application names and output filenames. Parent directories follow the host filesystem rules.
 
+`panda init 气象站 --name weather_station` creates the directory `气象站/` with `package.name = "weather_station"` and `app.name = "气象站"`. Its default WebAssembly artifact is `气象站/target/气象站.wasm`. The command `panda init 气象站` alone exits with code 1 and leaves the filesystem untouched. Package name inference never translates or transliterates words.
+
 Changing `app.name` leaves imports, public contracts and the lockfile unchanged. Moving the project directory preserves both manifest names.
 
 ### Initialize an existing directory
 
-Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
+Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from `--name` when supplied and otherwise from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
 
 If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.pnd` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
 
@@ -81,7 +83,7 @@ match square(12)
 
 A file in the same package can import `use module.symbol`. A direct dependency adds one more segment, as in `use calibration.sensor.calibrate`. Names resolve across the entire package graph before any body executes.
 
-- Package names and module stems are Unicode identifiers. A leading underscore is allowed. A single `_` is reserved. Package and module names have no `?` or `!` suffix.
+- Package names and module stems use 1 to 250 ASCII characters. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Two module names in one package cannot differ only in ASCII case. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
 - A module has one namespace for its types, free functions, effect aliases and imports. Declarations are private by default. `pub fn`, `pub type` and `pub effects` expose a declaration. Private names can repeat in different modules.
 - Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
 - An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
@@ -121,7 +123,7 @@ panda check --locked
 
 ## Reproducible builds
 
-Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the UTF-8 module stem and source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
+Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over its source modules in name order. Each module contributes the ASCII module stem and UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
 
 The lock excludes machine paths and timestamps. Moving a package without changing its identity, dependency graph or source bytes preserves the resolution. A change to dependency source bytes, including a line ending, changes the digest. The lock checks consistency with the selected local inputs. It does not authenticate a package author.
 

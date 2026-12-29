@@ -78,13 +78,13 @@ fn format_one_hashes_sorted_length_prefixed_utf8_bytes() {
     let temp = Temp::new();
     let app = temp.package("app", false);
     let lib = temp.package("numbers", true);
-    fs::write(lib.join("src/值.pnd"), "# 🐼\r\n").unwrap();
+    fs::write(lib.join("src/values.pnd"), "# 🐼\r\n").unwrap();
     fs::write(lib.join("src/math.pnd"), "pub fn seven() -> Int\n  7\n").unwrap();
     edit_dependency(&app, "numbers", Some(("../numbers", "*"))).unwrap();
     let lock = fs::read_to_string(app.join("Panda.lock")).unwrap();
-    // SHA-256 of math, its source, 值 and its source, each prefixed with
+    // SHA-256 of math, its source, values and its source, each prefixed with
     // the UTF-8 byte count as a big-endian u64. Line endings are significant.
-    assert!(lock.contains("cc81555a066ec23753e7ab8284efb58928a6c523164fd95671807a45b3fbd962"));
+    assert!(lock.contains("cde4ede18289272ccbe582760fba1ba00097d345affdc16b3aa7ad0aecfdd506"));
 }
 
 #[test]
@@ -1040,14 +1040,9 @@ fn reserved_device_names_cannot_be_modules_sources_or_outputs() {
 }
 
 #[test]
-fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
+fn init_derives_ascii_words_and_preserves_the_application_name() {
     let temp = Temp::new();
     for (directory, package) in [
-        ("cafe\u{301}", "cafe\u{301}"),
-        ("Cafe\u{301}App", "cafe\u{301}_app"),
-        ("परीक्षण", "परीक्षण"),
-        ("温度", "温度"),
-        ("_x\u{301}_data", "_x\u{301}_data"),
         ("HTTP2Server", "http2_server"),
         ("v2API", "v2_api"),
         ("utf8JSON", "utf8_json"),
@@ -1055,12 +1050,10 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
         ("UTF8parser", "utf8parser"),
         ("HTTP2client", "http2client"),
         ("MD5sum", "md5sum"),
-        ("JSON解析器v2", "json解析器v2"),
         ("My❤️App", "my_app"),
         ("Fooℹ️Bar", "foo_bar"),
         ("Foo\u{200d}Bar", "foo_bar"),
         ("Demo\u{200c}App", "demo_app"),
-        ("Cafe\u{301}\u{34f}Tools", "cafe\u{301}_tools"),
         ("Http\u{3164}Client", "http_client"),
         ("HTT\u{200b}PClient", "http_client"),
         ("\u{2060}_data", "_data"),
@@ -1141,3 +1134,6 @@ fn libraries_use_only_package_identity_and_acronyms_stay_together() {
     );
     const MAIN_FROM_LIB: &str = "use http_client.math.square\n\nmatch square(12)\n  Ok(value) -> do print(value)\n  Err(_) -> do print(-1)\n";
 }
+
+#[path = "projects/names.rs"]
+mod names;

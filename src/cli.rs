@@ -37,7 +37,9 @@ Use --version for the compiler version.";
 
 fn help(command: &str) -> Result<(), String> {
     let usage = match command {
-        "init" => "init [<directory>] [--lib]",
+        "init" => {
+            "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
+        }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
         "run" => "run [<file.pnd>|<directory>] [--profile memory [--no-last-use]] [--locked]",
         "fmt" => {
@@ -76,6 +78,7 @@ fn help(command: &str) -> Result<(), String> {
 pub enum Action {
     Init {
         library: bool,
+        name: Option<String>,
     },
     Add {
         path: String,
@@ -171,7 +174,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let key = text(arg)?;
             let duplicate = if matches!(
                 key.as_str(),
-                "-o" | "--target" | "--profile" | "--path" | "--version" | "--project"
+                "-o" | "--name" | "--target" | "--profile" | "--path" | "--version" | "--project"
             ) {
                 let value = args
                     .next()
@@ -199,6 +202,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     let action = match command.as_str() {
         "init" => Action::Init {
             library: flags.remove("--lib"),
+            name: values.remove("--name").map(text).transpose()?,
         },
         "pkg add" => Action::Add {
             path: text(values.remove("--path").ok_or("missing --path")?)?,

@@ -140,8 +140,8 @@ fn command_line_errors_and_paths() {
     p.reject(&["build", "program.pnd", "--target", "unknown"], "wasm");
     p.reject(&["run", "program.pnd", "another.pnd"], "one source");
     p.reject(&[], "missing command");
-    fs::rename(p.0.join("program.pnd"), p.0.join("-试 例.pnd")).unwrap();
-    p.success(&["run", "--", "-试 例.pnd"], "7\n");
+    fs::rename(p.0.join("program.pnd"), p.0.join("-test file.pnd")).unwrap();
+    p.success(&["run", "--", "-test file.pnd"], "7\n");
 }
 
 const SQUARE: &str = include_str!("../examples/0.1/square.pnd");
@@ -270,7 +270,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
 #[test]
 fn first_positive_and_loop_results() {
     all_targets(
-        include_str!("../examples/design/first-positive.pnd"),
+        include_str!("../examples/design/first_positive.pnd"),
         "4\n7\n7\n",
     );
     all_targets(

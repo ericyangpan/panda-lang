@@ -15,7 +15,7 @@ Acceptance includes independent Wasm validation and execution, recompilation aft
 - `fails`, `fail`, `try`, effect composition and propagation, and locations for errors. Results can be stored, passed, returned and matched.
 - Single-file diagnostics for tools, with human-readable messages and machine fields derived from the same checks.
 
-[Rectangle](../examples/design/rectangle.pnd) preserves the original value. [First positive](../examples/design/first-positive.pnd) handles empty input. [Transfer](../examples/design/transfer.pnd) checks both updates before committing them. [Readings](../examples/0.2/readings.pnd) handles stored domain and overflow errors. The checker rejects missing mutation permission, invalid propagation and incomplete matches. The next milestone extends failure guarantees to in-place storage.
+[Rectangle](../examples/design/rectangle.pnd) preserves the original value. [First positive](../examples/design/first_positive.pnd) handles empty input. [Transfer](../examples/design/transfer.pnd) checks both updates before committing them. [Readings](../examples/0.2/readings.pnd) handles stored domain and overflow errors. The checker rejects missing mutation permission, invalid propagation and incomplete matches. The next milestone extends failure guarantees to in-place storage.
 
 ## 0.3 · Ownership and performance
 
