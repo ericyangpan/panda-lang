@@ -263,7 +263,7 @@ def volume_cases(compiler, root, mount, filesystem):
 
     cases = [
         "names::", "paths::", "publication::", "project::files::tests",
-        "project::install::", "project::tests::revisions_are_checked",
+        "project::install::", "project::manifest::", "project::tests::revisions_are_checked",
         "project::tests::batch_name_checks",
     ]
     print(f"{filesystem} unavailable fixtures: {', '.join(skip) or 'none'}", flush=True)

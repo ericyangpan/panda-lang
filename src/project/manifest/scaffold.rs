@@ -1,0 +1,281 @@
+//! Adopt an existing source tree or scaffold a new package.
+use super::{Inputs, Resolved, check_app_name, encode_lock, load_sources};
+use crate::project::{
+    Problem, Result, artifact,
+    files::{self, Batch, Change},
+    install::{CreatedDirectories, Guards, identity},
+    layout,
+    names::{self, initial_package},
+    paths,
+};
+use std::path::Path;
+use toml_edit::value;
+
+const MATH: &str = "pub fn square(n: Int) -> Int
+  fails Overflow
+
+  try (n * n)
+
+fn test_square() -> Bool
+  match square(12)
+    Ok(value) -> value == 144
+    Err(_) -> false
+
+fn test_overflow() -> Bool
+  match square(Int.max)
+    Ok(_) -> false
+    Err(_) -> true
+";
+
+const MAIN: &str = "use math.square
+
+match square(12)
+  Ok(value) -> do print(value)
+  Err(_) -> do print(-1)
+";
+
+fn directory_name(dir: &Path) -> Result<&str> {
+    dir.file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| Problem::input(dir, "expected a UTF-8 directory name"))
+}
+
+pub fn create(root: &Path, library: bool) -> Result<()> {
+    create_named(root, library, None)
+}
+
+fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
+    let app = directory_name(root)?;
+    if !library {
+        check_app_name(root, app)?;
+    }
+    let package = initial_package(root, app, name)?;
+    paths::check_parents(root)?;
+    paths::entry(root)?;
+    layout::check_destination(root)?;
+    let mut created = CreatedDirectories::default();
+    created.create(root).map_err(|e| Problem::input(root, e))?;
+    scaffold(root, &package, app, library)?;
+    created.keep();
+    Ok(())
+}
+
+/// Create a directory or adopt an existing source tree.
+pub fn init(root: &Path, library: bool) -> Result<()> {
+    init_with_name(root, library, None)
+}
+
+/// An explicit package name never changes the directory or application name.
+pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
+    if !root.try_exists().map_err(|e| Problem::input(root, e))? {
+        return create_named(root, library, name);
+    }
+    paths::check_directory(root)?;
+    let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
+    if !dir.is_dir() {
+        return Err(Problem::input(root, "expected an existing directory"));
+    }
+    let app = directory_name(&dir)?;
+    let package = initial_package(root, app, name)?;
+    scaffold(root, &package, app, library)
+}
+
+// Initialization has no manifest to resolve yet. Bind the template choice
+// to the same directory and source revisions used for package resolution.
+#[derive(PartialEq, Eq)]
+struct InitialTree {
+    inputs: Inputs,
+    src: Option<same_file::Handle>,
+}
+
+impl InitialTree {
+    fn read(root: &Path, name: &str) -> Result<Self> {
+        let mut inputs = Inputs::new(root)?;
+        let resolved = root.canonicalize().map_err(|e| Problem::input(root, e))?;
+        layout::check_destination(root)?;
+        layout::check_destination(&resolved)?;
+        layout::check_layout(root)?;
+        for file in names::PROJECT_FILES {
+            let path = root.join(file);
+            if paths::entry(&path)?.is_some() {
+                return Err(Problem::input(&path, "already exists"));
+            }
+        }
+        let src = root.join("src");
+        let src = if src.try_exists().map_err(|e| Problem::input(&src, e))? {
+            let directory = identity(&src)?;
+            load_sources(root, name, &mut |path| inputs.read(path))?;
+            Some(directory)
+        } else {
+            None
+        };
+        Ok(Self { inputs, src })
+    }
+
+    fn install(&self, name: &str, changes: &[Change<'_>]) -> Result<()> {
+        let root = &self.inputs.root;
+        let src = root.join("src");
+        let writes = changes.iter().map(|change| change.path.parent().unwrap());
+        let guards = Guards::acquire(writes, Some(&src))?;
+        Batch {
+            changes,
+            inputs: Some(&self.inputs.files),
+        }
+        .install_under(Some(&guards), || {
+            if Self::read(root, name)? != *self {
+                return Err(Problem::input(
+                    root,
+                    "project inputs changed during initialization",
+                ));
+            }
+            Ok(())
+        })
+        .map(files::Installed::keep)
+    }
+}
+
+fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
+    let mut tree = InitialTree::read(root, name)?;
+    const VERSION: &str = "0.1.0";
+    let lock = encode_lock(
+        root,
+        name,
+        vec![Resolved {
+            name,
+            version: VERSION.into(),
+            dependencies: vec![],
+            sha256: None,
+        }],
+    )?;
+    let mut files = vec![];
+    let ignore = artifact::gitignore();
+    for (file, text) in [
+        (".gitignore", ignore.as_str()),
+        (
+            ".gitattributes",
+            "*.pnd text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
+        ),
+    ] {
+        let path = root.join(file);
+        paths::entry(&path)?;
+        if files::read(&path)?.is_none() {
+            files.push((path, text));
+        }
+    }
+
+    let src = root.join("src");
+    let samples = tree.inputs.files.is_empty();
+    let application =
+        !library && (samples || tree.inputs.files.contains_key(&src.join("main.pnd")));
+    if application {
+        check_app_name(root, app)?;
+    }
+    let mut dirs = CreatedDirectories::default();
+    if tree.src.is_none() {
+        dirs.create(&src).map_err(|e| Problem::input(&src, e))?;
+        tree.src = Some(identity(&src)?);
+    }
+    let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
+    if application {
+        manifest.push_str(&format!("[app]\nname = {}\n\n", value(app)));
+    }
+    manifest.push_str("[dependencies]\n");
+    files.push((root.join(names::MANIFEST), manifest.as_str()));
+    files.push((root.join(names::LOCKFILE), lock.as_str()));
+    if samples {
+        files.push((src.join("math.pnd"), MATH));
+        if !library {
+            files.push((src.join("main.pnd"), MAIN));
+        }
+    }
+    let changes: Vec<_> = files
+        .iter()
+        .map(|(path, text)| Change {
+            path,
+            original: None,
+            text,
+        })
+        .collect();
+    tree.install(name, &changes)?;
+    dirs.keep();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn initialization_rechecks_the_adopted_tree_before_creating_files() {
+        for action in [
+            "add",
+            "remove",
+            "replace",
+            "edit",
+            "nested",
+            "reserved",
+            "swap_src",
+            "swap_root",
+            "notes",
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().join("demo");
+            let src = root.join("src");
+            fs::create_dir_all(&src).unwrap();
+            let source = src.join("custom.pnd");
+            if matches!(action, "remove" | "replace" | "edit") {
+                fs::write(&source, MATH).unwrap();
+            }
+            let tree = InitialTree::read(&root, "demo").unwrap();
+            let other = temp.path().join("other");
+            match action {
+                "add" => fs::write(&source, MATH).unwrap(),
+                "remove" => fs::remove_file(&source).unwrap(),
+                "replace" => {
+                    fs::copy(&source, &other).unwrap();
+                    fs::rename(&other, &source).unwrap();
+                }
+                "edit" => fs::write(&source, "changed").unwrap(),
+                "nested" => fs::write(src.join(names::MANIFEST), "other").unwrap(),
+                "reserved" => fs::write(root.join("target"), "other").unwrap(),
+                "swap_src" | "swap_root" => {
+                    let dir = if action == "swap_src" { &src } else { &root };
+                    fs::rename(dir, &other).unwrap();
+                    fs::create_dir_all(&src).unwrap();
+                }
+                "notes" => fs::write(src.join("notes.txt"), "ok").unwrap(),
+                _ => unreachable!(),
+            }
+            let manifest = root.join(names::MANIFEST);
+            let paths = [
+                root.join(".gitignore"),
+                manifest.clone(),
+                root.join(names::LOCKFILE),
+            ];
+            let changes = paths.each_ref().map(|path| Change {
+                path,
+                original: None,
+                text: "planned",
+            });
+            let result = tree.install("demo", &changes);
+            if action == "notes" {
+                result.unwrap();
+                assert_eq!(fs::read(src.join("notes.txt")).unwrap(), b"ok");
+                assert!(manifest.exists());
+            } else {
+                assert!(result.is_err(), "{action}");
+                assert!(paths.iter().all(|path| !path.exists()), "{action}");
+                assert!(!other.join(names::MANIFEST).exists());
+            }
+            for dir in [&root, &src] {
+                assert!(fs::read_dir(dir).unwrap().all(|e| {
+                    !e.unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".panda-stage-")
+                }));
+            }
+        }
+    }
+}
