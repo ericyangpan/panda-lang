@@ -764,3 +764,55 @@ fn derived_decode_uses_folded_defaults_and_checks_inline_domains() {
         Some("std.json.DecodeError at $.port"),
     );
 }
+
+#[test]
+fn json_arrays_preserve_item_values_and_report_indexed_paths() {
+    let source = r#"use std.json
+
+type Config
+  pub init
+  pub ports: Array[Int]
+  pub tags: Array[String]
+
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let config = try json.decode[Config](try do read_stdin())
+  do print(try json.encode(config))
+  do print(try json.encode(try json.decode[Array[String]]("[]")))
+  do print(try json.encode(try json.decode[Array[Int]]("[1e1]")))
+"#;
+    let program = Program::new(source);
+    for wire in [
+        r#"{"ports":[],"tags":[]}"#,
+        r#"{"ports":[-9223372036854775808,9007199254740993,9223372036854775807],"tags":["🐼","","a\u0000\n","\""]}"#,
+    ] {
+        program.verify(wire.as_bytes(), &format!("{wire}\n[]\n[10]\n"), None);
+        for optimize in [true, false] {
+            let report = trace(source, "arrays.pnd", optimize)
+                .unwrap()
+                .execute_with_input(wire.as_bytes(), io::sink())
+                .unwrap();
+            assert_eq!(report["memory"]["liveBlocks"], 0);
+        }
+    }
+    for (wire, field) in [
+        (r#"{"ports":[1,1.2],"tags":[]}"#, "ports[1]"),
+        (r#"{"ports":[1,9223372036854775808],"tags":[]}"#, "ports[1]"),
+        (r#"{"ports":[],"tags":[true]}"#, "tags[0]"),
+        (r#"{"ports":[],"tags":{}}"#, "tags"),
+    ] {
+        program.verify(
+            wire.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at $.{field}")),
+        );
+    }
+}

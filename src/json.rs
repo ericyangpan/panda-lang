@@ -12,6 +12,8 @@ const DEPTH: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
     Text,
+    IntArray,
+    TextArray,
     Int,
     Float,
     Bool,
@@ -44,6 +46,10 @@ pub enum Op {
     EncodePrefix,
     DecodePath,
     EncodePath,
+    DecodeIntArray,
+    DecodeTextArray,
+    EncodeIntArray,
+    EncodeTextArray,
 }
 pub const OPS: &[Op] = &[
     Op::Validate,
@@ -65,6 +71,10 @@ pub const OPS: &[Op] = &[
     Op::EncodePrefix,
     Op::DecodePath,
     Op::EncodePath,
+    Op::DecodeIntArray,
+    Op::DecodeTextArray,
+    Op::EncodeIntArray,
+    Op::EncodeTextArray,
 ];
 impl Op {
     pub fn inputs(self) -> &'static [Lane] {
@@ -72,7 +82,9 @@ impl Op {
         use Op::*;
         match self {
             Validate | CheckEncoding | DecodeString | EncodeString | DecodeInt | DecodeBool
-            | DecodeFloat | DecodeDecimal => &[Text],
+            | DecodeFloat | DecodeDecimal | DecodeIntArray | DecodeTextArray => &[Text],
+            EncodeIntArray => &[IntArray],
+            EncodeTextArray => &[TextArray],
             Shape | Field | Concat => &[Text, Text],
             EncodeInt => &[Int],
             EncodeBool => &[Bool],
@@ -89,6 +101,8 @@ impl Op {
         use Op::*;
         match self {
             DecodeInt => Int,
+            DecodeIntArray => IntArray,
+            DecodeTextArray => TextArray,
             DecodeBool => Bool,
             DecodeFloat => Float,
             DecodeDecimal => Decimal,
@@ -102,9 +116,9 @@ impl Op {
         use Op::*;
         match self {
             Validate | Shape | Field | DecodeString | DecodeInt | DecodeBool | DecodeFloat
-            | DecodeDecimal => Some(DECODE),
+            | DecodeDecimal | DecodeIntArray | DecodeTextArray => Some(DECODE),
             CheckEncoding | Concat | EncodeString | EncodeInt | EncodeBool | EncodeFloat
-            | EncodeDecimal => Some(ENCODE),
+            | EncodeDecimal | EncodeIntArray | EncodeTextArray => Some(ENCODE),
             DecodePrefix | EncodePrefix | DecodePath | EncodePath => None,
         }
     }
@@ -291,14 +305,16 @@ impl<'a> Parser<'a> {
             self.ws();
         }
     }
-    fn array(&mut self, depth: usize) -> Parse<()> {
+    fn array(&mut self, depth: usize, mut item: impl FnMut(&str) -> Parse<()>) -> Parse<()> {
         self.ws();
         if self.take(b']') {
             return Ok(());
         }
         let mut i = 0;
         loop {
+            let start = self.pos;
             self.value(depth + 1)
+                .and_then(|_| item(&self.source[start..self.pos]))
                 .map_err(|suffix| format!("[{i}]{suffix}"))?;
             self.ws();
             if self.take(b']') {
@@ -320,7 +336,7 @@ impl<'a> Parser<'a> {
             return self.object(depth).map(Some);
         }
         if self.take(b'[') {
-            self.array(depth)?;
+            self.array(depth, |_| Ok(()))?;
         } else if self.peek() == Some(b'"') {
             self.string()?;
         } else if matches!(self.peek(), Some(b'-' | b'0'..=b'9')) {
@@ -355,6 +371,11 @@ pub struct State {
     indices: BTreeMap<String, i32>,
     cached: Option<(String, Object)>,
     pub pending: Option<String>,
+    // Array imports exchange values, never guest pointers to container layouts.
+    decoded: std::collections::VecDeque<Reply>,
+    encoded: String,
+    count: usize,
+    exceeded: bool,
 }
 
 #[derive(Default)]
@@ -439,6 +460,31 @@ impl State {
         }
     }
 
+    pub fn next_element(&mut self) -> Option<Reply> {
+        self.decoded.pop_front()
+    }
+
+    pub fn push_element(&mut self, n: i64, text: Option<&str>) {
+        if self.exceeded {
+            return;
+        }
+        let encoded = &mut self.encoded;
+        if self.count > 0 {
+            encoded.push(',');
+        }
+        self.count += 1;
+        if self.count >= MAX_ITEMS || text.is_some_and(|s| s.len() > LIMIT) {
+            self.exceeded = true;
+            return;
+        }
+        if let Some(s) = text {
+            encoded.push_str(&quote(s));
+        } else {
+            write!(encoded, "{n}").unwrap();
+        }
+        self.exceeded = encoded.len() > LIMIT - 2;
+    }
+
     fn operation(&mut self, op: Op, lo: i64, hi: i64, x: &str, y: &str) -> Parse<Reply> {
         use Op::*;
         let x = if matches!(
@@ -519,6 +565,38 @@ impl State {
                 }
                 scalar(n.to_bits() as i64)
             }
+            DecodeIntArray | DecodeTextArray => {
+                let mut p = Parser::new(x);
+                p.ws();
+                if x.len() > LIMIT || !p.take(b'[') {
+                    return Err(wrong());
+                }
+                p.items = 1;
+                let element = if op == DecodeIntArray {
+                    DecodeInt
+                } else {
+                    DecodeString
+                };
+                let mut decoded = std::collections::VecDeque::new();
+                p.array(0, |token| {
+                    decoded.push_back(self.operation(element, 0, 0, token, "")?);
+                    Ok(())
+                })?;
+                p.ws();
+                if p.pos != x.len() {
+                    return Err(wrong());
+                }
+                self.decoded = decoded;
+                scalar(self.decoded.len() as i64)
+            }
+            EncodeIntArray | EncodeTextArray => {
+                let encoded = std::mem::take(&mut self.encoded);
+                let count = std::mem::take(&mut self.count);
+                if std::mem::take(&mut self.exceeded) || lo != count as i64 {
+                    return Err(wrong());
+                }
+                text(format!("[{encoded}]"))
+            }
             EncodeInt => text(lo.to_string()),
             EncodeFloat => {
                 let f = f64::from_bits(lo as u64);
@@ -543,6 +621,37 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn array_limits_include_the_root_and_reset_after_failure() {
+        let mut state = State::default();
+        for n in 0..MAX_ITEMS {
+            state.push_element(n as i64, None);
+        }
+        assert_eq!(
+            state
+                .invoke(Op::EncodeIntArray, MAX_ITEMS as i64, 0, "", "")
+                .status,
+            ENCODE
+        );
+        let count = (MAX_ITEMS - 1) as i64;
+        for n in 0..count {
+            state.push_element(n, None);
+        }
+        let wire = state
+            .invoke(Op::EncodeIntArray, count, 0, "", "")
+            .text
+            .unwrap();
+        assert_eq!(state.invoke(Op::DecodeIntArray, 0, 0, &wire, "").lo, count);
+        for n in 0..count {
+            assert_eq!(state.next_element().unwrap().lo, n);
+        }
+        assert!(state.next_element().is_none());
+        let overflow = wire.replacen(']', ",0]", 1);
+        let error = state.invoke(Op::DecodeIntArray, 0, 0, &overflow, "").status;
+        assert_eq!(state.path(error), format!("$[{count}]"));
+        assert!(state.next_element().is_none());
+    }
+
     #[test]
     fn strict_tokens_keep_source_ranges_and_decoded_keys() {
         let mut state = State::default();

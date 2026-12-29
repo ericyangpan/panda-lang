@@ -37,6 +37,8 @@ fn abi(host: Host) -> &'static [Import] {
                 &[I64, I64, I32],
             ),
             ("copy", &[I32, I32], &[]),
+            ("next", &[], &[I64]),
+            ("push", &[I64, I32, I32], &[]),
         ],
         Host::PrintInt => &[("print", &[I64], &[])],
         Host::PrintFloat => &[("print_float", &[I64], &[])],

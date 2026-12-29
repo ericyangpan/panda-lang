@@ -1,11 +1,10 @@
-// Independent implementation of the Panda JSON scalar ABI. Object members
+// Independent implementation of the Panda JSON ABI. Object members
 // retain their raw value slices. Only a single string token uses JSON.parse.
 import { decimalText, floatText, pack } from "./decimal.mjs";
 
 const decode = 10, encode = 11;
 const limit = 16 * 1024 * 1024;
 const number = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
-const quoted = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
 const whitespace = /[ \n\r\t]*/y;
 
 class Invalid {
@@ -15,6 +14,15 @@ class Invalid {
 function keyPath(key) {
   if (Buffer.byteLength(key) > 128) return "[…]";
   return /^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key) ? "." + key : "[" + JSON.stringify(key) + "]";
+}
+
+function decodeString(token) {
+  if (token[0] !== '"') throw new Invalid();
+  let value;
+  try { value = JSON.parse(token); }
+  catch { throw new Invalid(); }
+  if (/[\ud800-\udfff]/u.test(value)) throw new Invalid();
+  return value;
 }
 
 function scan(source) {
@@ -33,9 +41,14 @@ function scan(source) {
     return true;
   }
   function string() {
-    const value = JSON.parse(match(quoted));
-    if (/[\ud800-\udfff]/u.test(value)) throw new Invalid();
-    return value;
+    const start = pos;
+    if (!take('"')) throw new Invalid();
+    while (pos < source.length) {
+      const ch = source[pos++];
+      if (ch === '"') return decodeString(source.slice(start, pos));
+      if (ch === "\\") pos++;
+    }
+    throw new Invalid();
   }
   function nested(depth, path) {
     try { value(depth + 1); }
@@ -65,14 +78,18 @@ function scan(source) {
       }
     }
     if (take("[")) {
+      const entries = [];
       match(whitespace);
       if (!take("]")) for (let i = 0; ; i++) {
+        const start = pos;
         nested(depth, "[" + i + "]");
+        if (depth === 0) entries.push(source.slice(start, pos));
         match(whitespace);
         if (take("]")) break;
         if (!take(",")) throw new Invalid("[" + i + "]");
         match(whitespace);
       }
+      return entries;
     } else if (source[pos] === '"') {
       string();
     } else if (!take("true") && !take("false") && !take("null")) {
@@ -116,6 +133,7 @@ export function errorClass(tag) {
 
 export function codec(text, memory) {
   let cached, fields, pending;
+  let decoded = [], encoded = [], size = 2;
   const paths = [], ids = new Map();
   const bits = new DataView(new ArrayBuffer(8));
   const suffix = tag => tag >= 0 ? "" : paths[(tag & 0x7fffffff) >>> 8] ?? "[…]";
@@ -142,7 +160,7 @@ export function codec(text, memory) {
       fields = scan(input);
       cached = input;
     }
-    if (!fields) throw new Invalid();
+    if (!(fields instanceof Map)) throw new Invalid();
     return fields;
   }
   function invoke(op, lo, hi, x, y) {
@@ -180,13 +198,7 @@ export function codec(text, memory) {
         if (result[2]) throw new Invalid();
         return result;
       }
-      case 10: {
-        quoted.lastIndex = 0;
-        if (!quoted.test(x) || quoted.lastIndex !== x.length) throw new Invalid();
-        const value = JSON.parse(x);
-        if (/[\ud800-\udfff]/u.test(value)) throw new Invalid();
-        return string(value);
-      }
+      case 10: return string(decodeString(x));
       case 11: return string(String(lo));
       case 12: return string(lo ? "true" : "false");
       case 13:
@@ -197,6 +209,26 @@ export function codec(text, memory) {
       case 15: return string(JSON.stringify(x));
       case 16: case 17: return scalar(tag(op === 16 ? decode : encode, keyPath(x) + suffix(Number(lo))));
       case 18: case 19: return string("$" + suffix(Number(lo)));
+      case 20: case 21: {
+        const raw = scan(x);
+        if (!Array.isArray(raw)) throw new Invalid();
+        decoded = raw.map((token, i) => {
+          try { return op === 20 ? invoke(6, 0n, 0n, token)[0] : decodeString(token); }
+          catch (e) {
+            if (e instanceof Invalid) e.path = "[" + i + "]" + e.path;
+            throw e;
+          }
+        }).reverse();
+        return scalar(decoded.length);
+      }
+      case 22: case 23: {
+        const parts = encoded;
+        const valid = size <= limit && parts.length === Number(lo);
+        encoded = [];
+        size = 2;
+        if (!valid) throw new Invalid();
+        return string("[" + parts.join(",") + "]");
+      }
       default: throw new Error("Invalid JSON operation");
     }
   }
@@ -206,9 +238,24 @@ export function codec(text, memory) {
       try { return invoke(op, lo, hi, text(a, b), text(c, d)); }
       catch (error) {
         if (!(error instanceof Invalid)) throw error;
-        const kind = op === 2 || op === 5 || op >= 11 ? encode : decode;
+        const kind = op === 2 || op === 5 || (op >= 11 && op <= 15) || op >= 22 ? encode : decode;
         return [0n, 0n, tag(kind, error.path)];
       }
+    },
+    next() {
+      const item = decoded.pop();
+      if (item === undefined) throw new Error("Missing JSON item");
+      return typeof item === "string" ? string(item)[0] : item;
+    },
+    push(n, ptr, len) {
+      if (size > limit) return;
+      if (len > limit || encoded.length >= 65535) {
+        size = limit + 1;
+        return;
+      }
+      const token = len === -1 ? String(n) : JSON.stringify(text(ptr, len));
+      size += Buffer.byteLength(token) + (encoded.length ? 1 : 0);
+      encoded.push(token);
     },
     copy(offset, length) {
       if (pending?.length !== length) throw new Error("No matching JSON output");

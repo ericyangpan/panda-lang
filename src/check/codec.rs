@@ -1,4 +1,4 @@
-//! The compiler's private scalar operations are pure and participate in the
+//! The compiler's private codec operations are pure and participate in the
 //! same value, failure and allocation checks as user-declared functions.
 use super::*;
 use crate::json::{self, Lane};
@@ -6,6 +6,8 @@ use crate::json::{self, Lane};
 fn lane(v: Lane) -> Type {
     match v {
         Lane::Text => Text,
+        Lane::IntArray => ArrayInt,
+        Lane::TextArray => ArrayText,
         Lane::Int => Int,
         Lane::Float => Float,
         Lane::Decimal => Decimal,

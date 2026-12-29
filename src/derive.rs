@@ -142,19 +142,26 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
 
 /// Primitive codecs are ordinary explicit implementations supplied by the
 /// standard module. Generic callers resolve them through the same bounds.
-pub(crate) const SCALARS: &[(&str, Type)] = &[
+pub(crate) const BUILTIN_CODECS: &[(&str, Type)] = &[
     ("Int", Type::Int),
     ("Float", Type::Float),
     ("Decimal", Type::Decimal),
     ("Bool", Type::Bool),
     ("String", Type::Text),
+    ("Array[Int]", Type::ArrayInt),
+    ("Array[String]", Type::ArrayText),
 ];
 
-fn scalar(module: &mut ast::Module, at: Span, ty: &str, encode: bool) {
+fn builtin_codec(module: &mut ast::Module, at: Span, ty: &str, encode: bool) {
     let view = name(at, if encode { ENCODABLE } else { DECODABLE });
     let owner = name(at, ty);
     let mut f = method(at, encode, owner.clone(), Some(view.clone()));
     let op = if encode { "Encode" } else { "Decode" };
+    let ty = match ty {
+        "Array[Int]" => "IntArray",
+        "Array[String]" => "TextArray",
+        _ => ty,
+    };
     let arg = load(&f.params[0].name);
     f.body
         .push(attempt(invoke(at, &format!("$json.{op}{ty}"), vec![arg])));
@@ -204,9 +211,9 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
     let Some(anchor) = anchor else { return Ok(()) };
     standard(module, anchor, true);
     standard(module, anchor, false);
-    for &(ty, _) in SCALARS {
-        scalar(module, anchor, ty, true);
-        scalar(module, anchor, ty, false);
+    for &(ty, _) in BUILTIN_CODECS {
+        builtin_codec(module, anchor, ty, true);
+        builtin_codec(module, anchor, ty, false);
     }
     if module.implementations.iter().all(|i| i.derive.is_none()) {
         return Ok(());
@@ -434,6 +441,8 @@ impl Builder<'_, '_> {
             Type::Decimal => "Decimal",
             Type::Float => "Float",
             Type::Text => "String",
+            Type::ArrayInt => "IntArray",
+            Type::ArrayText => "TextArray",
             Type::Record(_) => {
                 let owner = self.types.label(base);
                 let interface = if self.encode { ENCODABLE } else { DECODABLE };

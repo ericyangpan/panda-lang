@@ -220,6 +220,14 @@ impl<'a> Body<'a> {
             write!(code, "let j{i}={};", self.expr(arg)).unwrap();
             match lane {
                 Text => strings.push(format!("j{i}.as_str()")),
+                IntArray => {
+                    lo = format!("j{i}.0.borrow().len() as i64");
+                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for &n in j{i}.0.borrow().iter(){{s.push_element(n,None);}}}});").unwrap();
+                }
+                TextArray => {
+                    lo = format!("j{i}.len() as i64");
+                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for text in j{i}.iter(){{s.push_element(0,Some(text.as_str()));}}}});").unwrap();
+                }
                 Int => lo = format!("j{i}"),
                 Float => lo = format!("j{i}.to_bits() as i64"),
                 Decimal => {
@@ -239,6 +247,12 @@ impl<'a> Body<'a> {
         .unwrap();
         let value = match op.output() {
             Text => "Text::Owned(Rc::new(reply.text.unwrap()))",
+            IntArray => {
+                "CODEC.with(|s|{let mut s=s.borrow_mut();Data::from((0..reply.lo).map(|_|s.next_element().unwrap().lo).collect())})"
+            }
+            TextArray => {
+                "CODEC.with(|s|{let mut s=s.borrow_mut();Rc::new((0..reply.lo).map(|_|Text::Owned(Rc::new(s.next_element().unwrap().text.unwrap()))).collect::<Vec<_>>())})"
+            }
             Int => "reply.lo",
             Float => "f64::from_bits(reply.lo as u64)",
             Decimal => "decimal::Decimal((reply.lo as u64 as u128)|((reply.hi as u128)<<64))",

@@ -8,6 +8,40 @@ use wasmi::{Caller, Error, Linker};
 pub type Shared = Arc<Mutex<State>>;
 
 pub fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>, state: Shared) -> Result<(), Error> {
+    let outputs = state.clone();
+    linker.func_wrap("panda.json", "next", move || {
+        let mut outputs = outputs
+            .lock()
+            .map_err(|_| Error::new("JSON state unavailable"))?;
+        let reply = outputs
+            .next_element()
+            .ok_or_else(|| Error::new("no JSON array element"))?;
+        outputs.pending = reply.text;
+        Ok::<_, Error>(reply.lo)
+    })?;
+    let inputs = state.clone();
+    linker.func_wrap(
+        "panda.json",
+        "push",
+        move |caller: Caller<'_, Option<Console<R, W>>>, n: i64, ptr: i32, len: i32| {
+            let data = memory(&caller)?.data(&caller);
+            let text = if len == -1 {
+                None
+            } else {
+                Some(
+                    data.get(ptr as u32 as usize..)
+                        .and_then(|s| s.get(..len as u32 as usize))
+                        .and_then(|s| std::str::from_utf8(s).ok())
+                        .ok_or_else(|| Error::new("invalid JSON item range"))?,
+                )
+            };
+            inputs
+                .lock()
+                .map_err(|_| Error::new("JSON state unavailable"))?
+                .push_element(n, text);
+            Ok::<_, Error>(())
+        },
+    )?;
     let operations = state.clone();
     linker.func_wrap(
         "panda.json",

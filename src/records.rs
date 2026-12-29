@@ -73,7 +73,7 @@ impl<'a> Types<'a> {
             .any(|i| i.name.text == crate::derive::ENCODABLE)
         {
             ids.extend(
-                crate::derive::SCALARS
+                crate::derive::BUILTIN_CODECS
                     .iter()
                     .map(|&(n, t)| (n.to_owned(), t)),
             );
