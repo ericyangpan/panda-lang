@@ -204,11 +204,7 @@ impl Checker<'_, '_> {
             text: format!("#capture{}", self.locals.len()),
         };
         let slot = self.declare(&hidden, ty, false)?;
-        let capture = Place {
-            slot,
-            offset: 0,
-            ty,
-        };
+        let capture = Place::new(slot, 0, ty);
         let get = Expr::new(span, Value(ty), Kind::Get(source));
         env.setup.push(Expr::new(
             span,
@@ -216,11 +212,7 @@ impl Checker<'_, '_> {
             Kind::Set(capture, Box::new(get)),
         ));
         env.captures.push(capture);
-        let parameter = Place {
-            slot: env.parameters.len(),
-            offset: 0,
-            ty,
-        };
+        let parameter = Place::new(env.parameters.len(), 0, ty);
         env.parameters.push((name, ty));
         Ok(parameter)
     }
@@ -260,11 +252,7 @@ impl Checker<'_, '_> {
                     }),
                 ));
             } else {
-                let place = Place {
-                    slot,
-                    offset: 0,
-                    ty: self.locals[slot],
-                };
+                let place = Place::new(slot, 0, self.locals[slot]);
                 self.snapshot(&mut env, name, place)?;
             }
         }

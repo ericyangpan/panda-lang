@@ -45,7 +45,8 @@ pub(crate) struct Types<'a> {
     pub bounds: std::collections::BTreeMap<usize, String>,
     pub associated: HashMap<(Type, String), HashMap<String, Type>>,
     pub associated_effects: HashMap<(Type, String), HashMap<String, crate::effects::Effects>>,
-    pub defaults: HashMap<usize, crate::constant::Constant>,
+    /// Declaration identity is independent of shared or generated source ranges.
+    pub defaults: HashMap<(usize, usize), crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
@@ -212,7 +213,7 @@ impl<'a> Types<'a> {
         for (i, decl) in module.records.iter().enumerate() {
             let mut names = HashMap::new();
             let mut fields = vec![];
-            for field in &decl.fields {
+            for (field_id, field) in decl.fields.iter().enumerate() {
                 let (name, ty) = (&field.name, &field.ty);
                 if let Some(prev) = names.insert(&name.text, name.span) {
                     return Err(name
@@ -297,7 +298,7 @@ impl<'a> Types<'a> {
                             )
                             .note(name.span, "field declared here"));
                     }
-                    types.defaults.insert(name.span.start, value);
+                    types.defaults.insert((i, field_id), value);
                 } else if decl.init > field.visibility {
                     return Err(name
                         .span

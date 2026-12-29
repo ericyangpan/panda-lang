@@ -352,7 +352,7 @@ impl Builder<'_, '_> {
                 ));
                 body.push(assign(&raw, Assignment::Immutable, value));
                 let mut decoded = self.convert(ty, key, load(&raw))?;
-                if let Some(default) = self.types.defaults.get(&field.name.span.start) {
+                if let Some(default) = self.types.defaults.get(&(id, i)) {
                     decoded = choose(load(&raw), "", default.syntax(at), decoded);
                 } else if self.optional(ty).is_some() {
                     decoded = choose(load(&raw), "", load(&name(at, "None")), decoded);

@@ -69,7 +69,7 @@ impl Checker<'_, '_> {
             let matches = arg
                 .and_then(|a| a.label.as_ref())
                 .is_some_and(|n| n.text == field.name.text);
-            if !matches && let Some(value) = self.types.defaults.get(&field.name.span.start) {
+            if !matches && let Some(value) = self.types.defaults.get(&(id, i)) {
                 plan.push(Input::Default(value.clone()));
                 continue;
             }

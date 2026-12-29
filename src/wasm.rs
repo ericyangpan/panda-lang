@@ -895,11 +895,7 @@ impl Body<'_> {
                 self.w.local_set(self.status);
                 let success = self.program.outcomes[id].success;
                 if let Some(slot) = slot {
-                    self.store(Place {
-                        slot: *slot,
-                        offset: 0,
-                        ty: success,
-                    });
+                    self.store(Place::new(*slot, 0, success));
                 } else {
                     self.discard(success);
                 }

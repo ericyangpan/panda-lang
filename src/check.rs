@@ -787,7 +787,6 @@ struct Checker<'a, 'm> {
     active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
     view_sources: BTreeMap<usize, Place>,
-    read_only: BTreeMap<usize, Span>,
 }
 
 impl<'a, 'm> Checker<'a, 'm> {
@@ -820,7 +819,6 @@ impl<'a, 'm> Checker<'a, 'm> {
             active_reads: vec![],
             pending: BTreeMap::new(),
             view_sources: BTreeMap::new(),
-            read_only: BTreeMap::new(),
         }
     }
 
@@ -1199,7 +1197,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 )
                 .note(local.declared, "immutable binding declared here"));
         }
-        if let Some(&declaration) = self.read_only.get(&value.span.start) {
+        if let Some(declaration) = place.immutable {
             return Err(at
                 .issue(Code::MUTATION, "cannot write through an immutable field")
                 .note(declaration, "immutable field declared here"));
@@ -1781,11 +1779,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(Expr::new(
             span,
             Value(ty),
-            Kind::Get(Place {
-                slot: local.slot,
-                offset: 0,
-                ty,
-            }),
+            Kind::Get(Place::new(local.slot, 0, ty)),
         ))
     }
 
@@ -1817,18 +1811,13 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .issue(Code::PRIVATE, format!("field '{}' is private", name.text))
                 .note(decl.name.span, "field declared here"));
         }
-        if let Some(at) = self
-            .read_only
-            .get(&receiver.span.start)
-            .copied()
-            .or_else(|| (!decl.mutable).then_some(decl.name.span))
-        {
-            self.read_only.insert(name.span.start, at);
-        }
         let kind = match receiver.kind {
             Kind::Get(base) => Kind::Get(Place {
                 slot: base.slot,
                 offset: base.offset + offset,
+                immutable: base
+                    .immutable
+                    .or_else(|| (!decl.mutable).then_some(decl.name.span)),
                 ty,
             }),
             _ => {
@@ -1901,14 +1890,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             if self.types.has_view(ty) {
                 self.view_sources.insert(slot, self.origin(&rhs)?);
             }
-            (
-                Place {
-                    slot,
-                    offset: 0,
-                    ty,
-                },
-                rhs,
-            )
+            (Place::new(slot, 0, ty), rhs)
         } else {
             if mutable {
                 return Err(span.issue(Code::MUTATION, "mut declarations require a fresh name"));
@@ -2255,5 +2237,36 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Switch { value, arms } => return self.switch(value, arms, span, hint),
         };
         Ok(Expr { span, ty, kind })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn generated_fields_can_share_a_location_without_sharing_identity() {
+        let source = r#"type Pair
+  label: String = "label"
+  mut count: Int = 42
+
+fn make() -> Pair => Pair()
+
+fn update(mut _ pair: Pair)
+  let saved = pair.label
+  pair.count = 43
+  discard saved
+"#;
+        let checked = |source: &str| {
+            let unit = crate::parser::parse_mapped(source, false, |_| Span { start: 0, end: 1 })?;
+            lower(&unit.module)
+        };
+        let program = checked(source).unwrap();
+        let Kind::Call { args, .. } = &program.functions[0].body[0].kind else {
+            panic!("constructor expected")
+        };
+        assert!(matches!(&args[0].kind,Kind::Text(s) if s=="label"));
+        assert!(matches!(args[1].kind, Kind::Int(42)));
+        let blocked = source.replace("pair.count = 43", r#"pair.label = "changed""#);
+        assert_eq!(checked(&blocked).unwrap_err().code, Code::MUTATION);
     }
 }

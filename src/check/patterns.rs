@@ -87,11 +87,7 @@ impl Checker<'_, '_> {
         self.reserve_slots(self.types.width(ty), at)?;
         let slot = self.locals.len();
         self.locals.push(ty);
-        Ok(Place {
-            slot,
-            offset: 0,
-            ty,
-        })
+        Ok(Place::new(slot, 0, ty))
     }
 
     fn branch_rows(
@@ -147,14 +143,7 @@ impl Checker<'_, '_> {
             body.push(Expr::new(
                 p.name.span,
                 Value(Unit),
-                Kind::Set(
-                    Place {
-                        slot,
-                        offset: 0,
-                        ty: place.ty,
-                    },
-                    Box::new(load),
-                ),
+                Kind::Set(Place::new(slot, 0, place.ty), Box::new(load)),
             ));
         }
         body.extend(self.block_hint(row.body, hint)?);
@@ -247,11 +236,7 @@ impl Checker<'_, '_> {
                 let decl = &self.types.templates[c.template];
                 let place = |i: usize| {
                     let field = &layout.fields[i];
-                    Place {
-                        slot: subject.slot,
-                        offset: field.offset,
-                        ty: field.ty,
-                    }
+                    Place::new(subject.slot, field.offset, field.ty)
                 };
                 let tag = place(layout.fields.len() - 1);
                 let cases = decl

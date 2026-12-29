@@ -275,6 +275,20 @@ pub struct Place {
     pub slot: usize,
     pub offset: usize,
     pub ty: Type,
+    /// First immutable field along this projection. Several independent
+    /// accesses can originate at one generated declaration.
+    pub immutable: Option<Span>,
+}
+
+impl Place {
+    pub(crate) fn new(slot: usize, offset: usize, ty: Type) -> Self {
+        Self {
+            slot,
+            offset,
+            ty,
+            immutable: None,
+        }
+    }
 }
 
 #[derive(Debug)]

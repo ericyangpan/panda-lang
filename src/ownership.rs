@@ -70,7 +70,7 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
             }
             for (offset, &ty) in module.scalars(local).iter().enumerate() {
                 if ty.managed() {
-                    drops.push(ir::Place { slot, offset, ty });
+                    drops.push(ir::Place::new(slot, offset, ty));
                 }
             }
         }
