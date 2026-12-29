@@ -17,6 +17,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | What can a callee require or promise? | [Function contracts](contracts.md) · [Capabilities](effects.md) |
 | How do tools communicate and check intent? | [Style](style.md) · [Verification](../tooling/verification.md) · [Testing](../tooling/testing.md) |
 | What can cross a module or host boundary? | [Module interfaces and execution contexts](../compiler/module-interfaces.md) |
+| What must the compiler preserve across backends? | [Panda Intermediate Language](../compiler/pil.md) · [Self-hosting](../compiler/bootstrap.md) |
 
 ## Design principles
 
@@ -39,6 +40,9 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | One source of truth, multiple representations. | Derive documentation, diagnostics, machine interfaces and reports from the same declarations. |
 | Generate what can be derived. Declare what cannot. | Extract mechanical facts and require explicit information where behavior is underdetermined. |
 | One language, multiple execution contexts. | Reuse Panda syntax and types while enforcing the permissions of each execution stage. |
+| Own the semantics. Reuse the machinery. | Panda defines the intermediate language and emits Wasm directly. LLVM is the long-term native code generator. |
+| Every transformation must preserve meaning. | Check representation invariants and compare observable behavior across transformations and targets. |
+| Panda should be good enough to build Panda. | A compiler written in Panda must eventually rebuild itself. |
 
 ## Migration from 0.4
 
