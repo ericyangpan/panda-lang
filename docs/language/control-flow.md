@@ -62,20 +62,20 @@ fn first_positive(values: Array[Int], fallback: Int) -> Int
 With fallback 7, `[0, 4, 9]` yields 4. Both `[-1, 0]` and `[]` yield 7. The first positive exits immediately.
 
 ```panda
-fn last_positive(values: Array[Int], fallback: Int) -> Int
+fn find_slot(_ limit: Int, fallback: Int) -> Int
   fails Overflow
 
-  mut i = values.length()
+  mut i = limit
 
   while i > 0
     try i -= 1
-    if values[i] > 0
-      break values[i]
+    if available?(i)
+      break i
   else
     fallback
 ```
 
-Here the example assumes integer lengths and in-bounds indexing. Align `else` with the loop header. The last expression in an iteration supplies no implicit loop result or collection. Changing the break value to a string should locate both incompatible result positions.
+Assume a pure predicate `available?(_ slot: Int)`. The loop checks slots in descending order and yields the fallback if none qualify. Align `else` with the loop header. The last expression in an iteration supplies no implicit loop result or collection. Changing the break value to a string should locate both incompatible result positions.
 
 ```panda
 let answer = loop

@@ -30,9 +30,13 @@
 
 Rounding each of three `0.005` amounts to two places with ties away from zero gives a total of `0.03`. Rounding their sum once gives `0.02`. Pure code must specify rounding in the operation or a fixed contract. Mutable global settings cannot influence it. Storage capacity, failure behavior and parity between constant evaluation and runtime remain open. Units and settlement policies belong to domain types.
 
-## Text and absence
+## Collections and text
 
-The initial UTF-8 subset leaves text indexing open. Identifier normalization in the [style guide](style.md) does not decide string equality.
+**Accepted target.** Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. The [0.4 collection methods](../compiler/ownership.md#choose-a-storage-contract) describe the current implementation.
+
+**The view defines the unit. Length means the number of elements you iterate.** For a finite collection or view that exposes `length()`, count one element per step of a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero.
+
+The initial UTF-8 subset leaves the default text unit open. Identifier normalization in the [style guide](style.md) does not decide string equality.
 
 | Text | UTF-8 bytes | Unicode scalar values | Extended grapheme clusters |
 | --- | --- | --- | --- |
@@ -40,7 +44,9 @@ The initial UTF-8 subset leaves text indexing open. Identifier normalization in 
 | `"é"` (U+00E9) | 2 | 1 | 1 |
 | `"é"` (U+0065 and U+0301) | 3 | 2 | 1 |
 
-The unit of `length()` affects default behavior and complexity. Byte views, indexing, grapheme boundaries, normalization, equality and iteration need contracts. Computation uses call syntax.
+**Open.** Decide which text views support constant-time length and positional lookup. The choice of a default traversal unit, the method names and the distinction between optional and required lookup remain open.
+
+## Absence
 
 ```panda
 fn lookup(id: UserId) -> Option[User]

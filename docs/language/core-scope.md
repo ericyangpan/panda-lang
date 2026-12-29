@@ -12,6 +12,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Who can construct, read or extend a type? | [Modules, visibility and construction](namespaces.md) |
 | Which paths return a value? | [Control flow](control-flow.md) · [Recoverable failures](errors.md) |
 | What does a conversion guarantee? | [Types](types.md) · [Conversions](numeric-conversions.md) · [Arithmetic](arithmetic.md) |
+| What does a collection count and how are elements accessed? | [Collections and text](types.md#collections-and-text) |
 | When are two types interchangeable? | [Identity](type-identity.md) · [Refinements](refinements.md) · [Validation](validation-errors.md) |
 | How does a generic caller select behavior? | [Interfaces, type methods and associated declarations](interfaces.md) |
 | What can a callee require or promise? | [Function contracts](contracts.md) · [Capabilities](effects.md) |
@@ -27,6 +28,8 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Every feature must earn its place. | Require a concrete use case, a checkable rule or a measurable benefit. |
 | One concept, one idiom. One keyword, one responsibility. | The declaration selects the call form. Adding a shorthand also adds a permanent parsing and review decision. |
 | Make computation visible, and side effects explicit. | Calls have parentheses. Field access reads data. Mutation and external calls have independent markers. |
+| The view defines the unit. | The selected view determines which elements a traversal yields. Access uses methods, with no subscript syntax. |
+| Length means the number of elements you iterate. | For an unchanged finite collection or view exposing `length()`, the result equals the number of elements in one complete traversal. |
 | Expressions by default. | A value-producing construct covers every normal exit. |
 | Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
 | Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
