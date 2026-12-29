@@ -54,16 +54,10 @@ pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
 }
 
 fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
+    crate::pil::verify(module, "lowering")?;
     let mut cleanups = vec![];
     for function in &module.functions {
-        let mut flow = Flow {
-            module,
-            function,
-            nodes: vec![],
-            loops: vec![],
-        };
-        let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
-        let entry = flow.block(&function.body, end);
+        let (flow, entry) = graph(module, function);
         flow.check_views()?;
         flow.atomicity(entry)?;
         let moves = flow.moves(last_use)?;
@@ -94,8 +88,35 @@ fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
             }
         }
     }
+    crate::pil::verify(module, "ownership")
+}
+
+fn graph<'a>(module: &'a ir::Module, function: &'a Function) -> (Flow<'a>, Id) {
+    let mut flow = Flow {
+        module,
+        function,
+        nodes: vec![],
+        loops: vec![],
+    };
+    let end = flow.add(Event::Exit, Span { start: 0, end: 0 }, vec![]);
+    let entry = flow.block(&function.body, end);
+    (flow, entry)
+}
+
+/// Reconstruct the graph from the transformed tree. No decision (including
+/// last use) from the optimization pass serves as evidence for this check.
+pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
+    for f in &module.functions {
+        let (flow, entry) = graph(module, f);
+        flow.definitions(entry)?;
+        flow.check_views()?;
+        flow.atomicity(entry)?;
+        flow.moves(false)?;
+    }
     Ok(())
 }
+
+mod definitions;
 
 fn borrowed_buffer(f: &Function, slot: usize) -> bool {
     f.locals[slot].exclusive() && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))

@@ -22,6 +22,7 @@ pub(crate) fn translation(
 }
 
 fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate::Diagnostic> {
+    crate::pil::verify(module, "native")?;
     if !cfg!(any(target_os = "macos", target_os = "linux"))
         && let Some((_, at)) = module.native_calls.values().next()
     {

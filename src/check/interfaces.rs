@@ -209,7 +209,9 @@ pub(super) fn validate(
                 })?;
                 let mut needed = requirement(types, f, index, ty)?;
                 compatible(types, &needed, actual, &source.functions[index], f)?;
-                if needed.failures != actual.failures {
+                // Keep the caller's abstract requirement at the call edge.
+                // The adapter alone can use the implementation's authority.
+                if needed.failures != actual.failures || needed.effects != actual.effects {
                     let target = lifted.base + lifted.functions.len();
                     let body = forward(
                         types,
@@ -388,7 +390,9 @@ fn forward(
         result = expression(site, ast::Kind::Try(Box::new(result)));
     }
     wrapper.body = vec![result];
-    let failures = types.error_sets[required.failures.unwrap()].clone();
+    let failures = required
+        .failures
+        .map_or_else(Vec::new, |id| types.error_sets[id].clone());
     Checker::new(
         types,
         signatures,

@@ -99,6 +99,7 @@
     {"properties": {"code": {"const": "E0602"}, "kind": {"const": "invalid_propagation"}}},
     {"properties": {"code": {"const": "E0701"}, "kind": {"const": "invalid_module"}}},
     {"properties": {"code": {"const": "E0702"}, "kind": {"const": "target_limit"}}},
+    {"required": ["pass"], "properties": {"code": {"const": "E0703"}, "kind": {"const": "invalid_pil"}, "pass": {"type": "string", "minLength": 1}}},
     {"properties": {"code": {"const": "E0801"}, "kind": {"const": "use_after_move"}}},
     {"properties": {"code": {"const": "E0802"}, "kind": {"const": "borrow_conflict"}}},
     {"properties": {"code": {"const": "E0803"}, "kind": {"const": "invalid_escape"}}},

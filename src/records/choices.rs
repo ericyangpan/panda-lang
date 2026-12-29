@@ -103,6 +103,7 @@ impl Types<'_> {
                         .issue(Code::TYPE, "handle the Result before storing it in an enum"));
                 }
                 fields.push(Field {
+                    mutable: false,
                     name: field.name.text,
                     ty,
                     offset: 0,
@@ -112,6 +113,7 @@ impl Types<'_> {
         self.building.pop();
         starts.push(fields.len());
         fields.push(Field {
+            mutable: false,
             name: "$tag".into(),
             ty: Type::Enum(0),
             offset: 0,

@@ -40,6 +40,8 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 
 Each diagnostic has one registered pair of `code` and `kind`. For example, `E0301` always means `type_mismatch` and `E0903` always means `unused_import`. The [diagnostic schema](../../schemas/v1/diagnostic.schema.json) rejects unknown codes, unknown kinds and mismatched pairs. The compiler exposes the same catalog through `Code::ALL`. Tools can branch on either identifier independently of the wording of `message`.
 
+`E0703` (`invalid_pil`) identifies an internal compiler defect. The `pass` field identifies the failing [PIL boundary](../compiler/pil.md#verification). Retain the minimal input, compiler version and diagnostic together. Source edits, expanded grants and retrying with a different target cannot establish the validity of a failed transformation.
+
 Save this example as `sample.pnd`. The entry declares Console access. The call needs a `do` marker.
 
 ```panda

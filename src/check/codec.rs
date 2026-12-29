@@ -3,7 +3,7 @@
 use super::*;
 use crate::json::{self, Lane};
 
-fn lane(v: Lane) -> Type {
+pub(crate) fn lane(v: Lane) -> Type {
     match v {
         Lane::Text => Text,
         Lane::IntArray => ArrayInt,

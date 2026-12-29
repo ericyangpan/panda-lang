@@ -322,8 +322,13 @@ impl Checker<'_, '_> {
                 .issue(Code::ESCAPE, "a borrowed view cannot escape its closure"));
         }
         let function = ir::Function {
+            allowed: Effects::new(),
+            failures: None,
+            published: false,
+            no_alloc: false,
             effects: Effects::new(),
             locals: checker.locals,
+            writable: checker.writable,
             params: inputs.iter().map(|p| p.1).collect(),
             mutable_params,
             drops: vec![],

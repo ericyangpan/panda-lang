@@ -340,7 +340,7 @@ pub enum Loop {
     For(Name, Box<Expr>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Access {
     Value,
     Mut,

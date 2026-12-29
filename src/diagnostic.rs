@@ -42,6 +42,7 @@ diagnostic_codes! {
     PROPAGATION => ("E0602", "invalid_propagation"),
     BACKEND => ("E0701", "invalid_module"),
     LIMIT => ("E0702", "target_limit"),
+    PIL => ("E0703", "invalid_pil"),
     MOVE => ("E0801", "use_after_move"),
     BORROW => ("E0802", "borrow_conflict"),
     ESCAPE => ("E0803", "invalid_escape"),
@@ -60,7 +61,7 @@ diagnostic_codes! {
 }
 
 /// Half-open UTF-8 byte range within one source file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Span {
     pub start: usize,
     pub end: usize,

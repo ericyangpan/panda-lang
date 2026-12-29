@@ -4,7 +4,7 @@
 
 ## Compiler boundary
 
-**Own the semantics. Reuse the machinery.** Panda owns language analysis, transformation and direct Wasm emission. LLVM is the long-term native code generator. The 0.4 [checked expression tree](../../src/ir.rs), [ownership analysis](../../src/ownership.rs), [Wasm emitter](../../src/wasm.rs) and [Rust emitter](../../src/native.rs) are the starting point. Native builds currently invoke `rustc`. Direct LLVM integration and a complete IR rewrite are outside the prerequisites for [1.0](../roadmap.md#10--stable-supported-subset).
+**Own the semantics. Reuse the machinery.** Panda owns language analysis, transformation and direct Wasm emission. LLVM is the long-term native code generator. The [checked expression tree](../../src/ir.rs) is shared by [ownership analysis](../../src/ownership.rs), the [Wasm emitter](../../src/wasm.rs) and the [Rust emitter](../../src/native.rs). Native builds currently invoke `rustc`. Direct LLVM integration and a complete IR rewrite are outside the prerequisites for [1.0](../roadmap.md#10--stable-supported-subset).
 
 ## Verification
 
@@ -15,7 +15,9 @@
 - Check definitions, uses, branch arguments, exits and resource lifetimes. For ordinary mutable values, expose updates to the caller only on success. For an exclusive borrowed buffer, reject a possible in-place write followed by an escaping failure. See [failure atomicity](ownership.md#failure-atomicity).
 - Preserve the source locations and witness path needed for [agent diagnostics](../tooling/agent-interface.md). A verifier failure caused by a compiler transformation is a compiler defect. Report the failing transformation separately from user errors.
 
-Test valid and deliberately invalid PIL. A verifier can accept a well-typed subtraction accidentally substituted for addition. Compare expected results, errors, mutations and effects across backends and optimization settings. During [self-hosting](bootstrap.md), compare normalized dumps only at equivalent stages with the same representation version. Retain the independent corpus and deterministic rebuild checks.
+The [verifier](../../src/pil.rs) runs after lowering, after ownership and before each backend. It validates field paths and access, calls and write-backs, branch coverage, numeric interval witnesses, effect and error bounds, public allocation guarantees and host imports. After ownership it also reconstructs the control-flow graph, checks [dominance of initializers](../../src/ownership/definitions.rs), repeats move, view and failure checks, and matches cleanup against owned storage. `E0703` reports the failed pass. Source-level errors keep their own codes.
+
+[Corruption tests](../../tests/pil.rs) exercise deliberately invalid transformations. A verifier can accept a well-typed subtraction accidentally substituted for addition. Compare expected results, errors, mutations and effects across backends and optimization settings. During [self-hosting](bootstrap.md), compare normalized dumps only at equivalent stages with the same representation version. Retain the independent corpus and deterministic rebuild checks.
 
 ## Execution contexts
 

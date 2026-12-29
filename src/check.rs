@@ -1,9 +1,9 @@
 mod associated;
 mod bounds;
 mod closure;
-mod codec;
+pub(crate) mod codec;
 mod construct;
-mod costs;
+pub(crate) mod costs;
 mod domains;
 mod generics;
 pub(crate) mod interfaces;
@@ -652,6 +652,13 @@ fn lower_inner(
     bounds::verify_calls(module, &mut functions, &lifted.witnesses)?;
     test_access::check(module, &mut functions, &specializations)?;
     costs::check(module, &mut functions, &specializations)?;
+    for (i, body) in functions.iter_mut().enumerate() {
+        let decl = specializations.get(&i).copied().unwrap_or(i);
+        if let Some(f) = module.functions.get(decl) {
+            body.no_alloc = !f.forbids.is_empty();
+            body.published = module.visibility(f.name.span) != ast::Visibility::Private;
+        }
+    }
     let mut entry_errors = BTreeMap::new();
     if let Some(entry) = module.entry
         && let Some(set) = signatures[&key(&module.functions[entry])].failures
@@ -708,6 +715,22 @@ fn lower_inner(
     }
     Ok(ir::Module {
         deep: module.deep,
+        parameters: types.parameters,
+        domains: types
+            .domains
+            .into_iter()
+            .map(|d| ir::Refinement {
+                name: d.name,
+                base: d.base,
+                bounds: d.bounds,
+                nominal: d.nominal,
+            })
+            .collect(),
+        variants: types
+            .choices
+            .into_iter()
+            .map(|(id, c)| (id, c.starts))
+            .collect(),
         native_calls,
         unicode,
         specializations,
@@ -789,6 +812,7 @@ struct Checker<'a, 'm> {
     fails: Vec<usize>,
     effects: Effects,
     locals: Vec<Type>,
+    writable: std::collections::BTreeSet<usize>,
     scalar_slots: usize,
     scopes: Scopes<Local>,
     constants: BTreeMap<usize, crate::constant::Constant>,
@@ -821,6 +845,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             fails,
             effects,
             locals: vec![],
+            writable: Default::default(),
             scalar_slots: 1, // Wasm status register
             scopes: Scopes::default(),
             constants: BTreeMap::new(),
@@ -876,8 +901,13 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .note(f.name.span, "function declared here"));
         }
         Ok(ir::Function {
+            allowed: self.effects,
+            failures: sig.failures,
+            published: false,
+            no_alloc: false,
             effects: sig.effects.clone(),
             locals: self.locals,
+            writable: self.writable,
             view_sources: self.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
@@ -941,6 +971,9 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         self.reserve_slots(self.types.width(ty), name.span)?;
         self.locals.push(ty);
+        if mutable {
+            self.writable.insert(slot);
+        }
         self.scopes.insert(
             name,
             Local {

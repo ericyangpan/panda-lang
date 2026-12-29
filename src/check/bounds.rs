@@ -43,15 +43,20 @@ pub(super) fn abstract_method(
     lifted.witnesses.insert(target, decl);
     sig.target = Target::Function(target);
     let params: Vec<_> = sig.params.iter().map(|p| p.1).collect();
-    let mutable_params = params
+    let mutable_params: Vec<_> = params
         .iter()
         .enumerate()
         .filter_map(|(i, a)| (*a == Access::Mut).then_some(i))
         .collect();
     lifted.functions.push(Some(ir::Function {
+        allowed: sig.effects.clone(),
+        failures: sig.failures,
+        published: false,
+        no_alloc: false,
         effects: sig.effects.clone(),
         locals: sig.params.iter().map(|p| p.0).collect(),
         params,
+        writable: mutable_params.iter().copied().collect(),
         mutable_params,
         drops: vec![],
         view_sources: BTreeMap::new(),

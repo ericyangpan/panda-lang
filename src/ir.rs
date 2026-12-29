@@ -15,7 +15,7 @@ pub(crate) const ZLIB_ERRORS: [&str; 5] = [
 ];
 
 /// Bindings are introduced only by the trusted SDK resolver.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) enum Binding {
     Compress,
     Decompress,
@@ -30,10 +30,15 @@ impl Binding {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Module {
+    #[serde(skip)]
     pub(crate) deep: bool,
     pub(crate) native_calls: std::collections::BTreeMap<usize, (Binding, Span)>,
+    pub(crate) parameters: Vec<String>,
+    pub(crate) domains: Vec<Refinement>,
+    /// Variant boundaries as field ordinals, including a final sentinel.
+    pub(crate) variants: std::collections::BTreeMap<usize, Vec<usize>>,
     pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
@@ -48,14 +53,29 @@ pub struct Module {
     pub entry_errors: std::collections::BTreeMap<i32, String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+pub(crate) struct Refinement {
+    pub name: String,
+    pub base: Type,
+    pub bounds: Option<(i64, i64)>,
+    pub nominal: bool,
+}
+
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Function {
     /// Resolved contract after type and associated-effect substitution.
     pub effects: crate::effects::Effects,
+    /// Effective implementation ceiling for a generated dispatch body.
+    pub(crate) allowed: crate::effects::Effects,
+    pub(crate) failures: Option<usize>,
+    pub(crate) no_alloc: bool,
+    pub(crate) published: bool,
     /// Parameters occupy the first slots, followed by block-local bindings.
     pub locals: Vec<Type>,
     pub params: Vec<Access>,
     pub mutable_params: Vec<usize>,
+    /// Slots that accept writes beyond the initial definition.
+    pub(crate) writable: std::collections::BTreeSet<usize>,
     /// Managed scalar fields to release when the invocation ends.
     pub drops: Vec<Place>,
     /// Map borrowed views, including checked slices, to the owning binding.
@@ -67,7 +87,7 @@ pub struct Function {
 
 pub type Block = Vec<Expr>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Ty {
     Value(Type),
     Never,
@@ -82,7 +102,7 @@ impl fmt::Display for Ty {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Expr {
     pub span: Span,
     pub ty: Ty,
@@ -96,7 +116,7 @@ impl Expr {
 }
 
 /// Primitive runtime imports in deterministic ABI order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Host {
     PrintInt,
     PrintFloat,
@@ -113,7 +133,7 @@ pub enum Host {
     FloatToDecimal,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, PartialEq, Eq)]
 pub enum Numeric {
     FloatToInt { round: bool },
     IntToFloat { round: bool },
@@ -138,7 +158,7 @@ impl Numeric {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, PartialEq, Eq)]
 pub enum Target {
     Assert,
     Host(Host),
@@ -169,7 +189,7 @@ pub enum Target {
     Collection(Collection),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Collection {
     TextArray,
     NewBytes,
@@ -189,7 +209,7 @@ pub enum Collection {
     Fill,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub enum Kind {
     Sequence(Block),
     Int(i64),
@@ -242,14 +262,14 @@ pub enum Kind {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub enum Loop {
     Forever,
     While(Box<Expr>),
     For(usize, Box<Expr>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize)]
 pub enum Type {
     Int,
     Float,
@@ -281,7 +301,7 @@ pub enum Type {
     Outcome(usize),
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Record {
     pub tagged: bool,
     pub name: String,
@@ -289,14 +309,15 @@ pub struct Record {
     pub scalars: Vec<Type>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Field {
+    pub mutable: bool,
     pub name: String,
     pub ty: Type,
     pub offset: usize,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, PartialEq, Eq)]
 pub struct Place {
     pub slot: usize,
     pub offset: usize,
@@ -317,7 +338,7 @@ impl Place {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Enum {
     pub name: String,
     pub variants: Vec<(String, i32)>,
@@ -325,7 +346,7 @@ pub struct Enum {
 
 /// The completed result of a fallible computation. The payload may itself
 /// be a result. The final i32 tag always belongs to the outermost operation.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Outcome {
     pub name: String,
     pub success: Type,

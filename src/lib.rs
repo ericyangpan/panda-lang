@@ -20,6 +20,7 @@ pub mod native;
 mod numbers;
 mod ownership;
 mod parser;
+mod pil;
 pub mod project;
 mod records;
 mod sets;
@@ -74,8 +75,11 @@ pub fn compile_configured(
 }
 
 fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {
-    module.require_wasm()?;
-    crate::stack::run(module.deep, || validate(wasm::emit(module, profile)))
+    crate::stack::run(module.deep, || {
+        crate::pil::verify(module, "wasm")?;
+        module.require_wasm()?;
+        validate(wasm::emit(module, profile))
+    })
 }
 
 fn validate(bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {

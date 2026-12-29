@@ -26,7 +26,7 @@ fn propagate(facts: &mut [Option<Fact>], callers: &[Vec<(usize, Span)>]) {
     }
 }
 
-fn allocation(expr: &Expr) -> Option<&'static str> {
+pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
     use Collection::*;
     match &expr.kind {
         Kind::Array(_) => Some("array literal"),

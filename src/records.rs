@@ -313,6 +313,7 @@ impl<'a> Types<'a> {
                         .note(decl.name.span, "record declared here"));
                 }
                 fields.push(Field {
+                    mutable: field.mutable,
                     name: name.text.clone(),
                     ty,
                     offset: 0,

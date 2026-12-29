@@ -17,6 +17,7 @@ const PROGRAMS: &[&str] = &[
 fn compile_or_diagnose(source: &str) {
     if let Err(error) = compile(source) {
         assert_ne!(error.code, Code::BACKEND, "{source}\n{error:?}");
+        assert_ne!(error.code, Code::PIL, "{source}\n{error:?}");
         let rendered = error.render("mutated.pnd", source);
         assert!(rendered.contains("mutated.pnd:"), "{rendered}");
         let span = error.span;

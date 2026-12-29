@@ -78,6 +78,7 @@ fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
                 item["causeCode"] = json!("E0100");
                 item["causeKind"] = json!("syntax_error");
             }
+            "E0703" => item["pass"] = json!("ownership"),
             "E0806" | "E0807" => {
                 item["restriction"] = json!("HeapAlloc");
                 item["operation"] = json!("example");
