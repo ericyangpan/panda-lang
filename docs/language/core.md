@@ -1,6 +1,6 @@
 # Values, bindings and calls
 
-**Accepted design.** Examples use the target language. For the current executable subset see [0.7](../compiler/projects.md) and the [migration table](core-scope.md#migration-from-04).
+**Accepted design.** Examples use the target language. For the current executable subset see [0.8](../compiler/projects.md) and the [migration table](core-scope.md#migration-from-04).
 
 ## Bindings and value semantics
 

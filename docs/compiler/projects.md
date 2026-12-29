@@ -1,4 +1,4 @@
-# Panda 0.7 · Projects
+# Panda 0.8 · Projects
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.pnd` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 

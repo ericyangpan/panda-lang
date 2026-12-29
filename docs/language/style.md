@@ -1,6 +1,6 @@
 # Panda style guide
 
-**Accepted style for Panda 0.7.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
+**Accepted style for Panda 0.8.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
 [Countdown](../../examples/0.1/countdown.pnd) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
@@ -26,7 +26,7 @@ fn main()
 
 **One language, one style.** The formatter has no project-specific style settings. The target uses two spaces, a 100-column layout target, trailing commas in multiline lists and one pipeline stage per continuation line. Preserve comments and evaluation order. Multiline grammar and wrapping are future work.
 
-`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.7.
+`#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 0.8.
 
 ## Syntax rules
 

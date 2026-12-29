@@ -49,7 +49,7 @@ Use the [implementation brief](implementation-1.0.md) for execution order, migra
 
 ## 0.8 · Interfaces and capabilities
 
-**Deliverable.** Read a configuration through memory and file implementations, decode it, validate it and encode a public view. A second fixture models payment without contacting a real service.
+**Deliverable.** The [configuration and payment examples](../examples/README.md#08-programs) exercise both memory and file sources, typed codecs and an offline transport. The [three-host fixtures](../tests/console.rs) compare successful and refused access.
 
 - Check [instance and type-level interfaces](language/interfaces.md) with explicit implementations, two conflicting method names, interface values, constrained generics, `Self`, associated types and error sets. Reject the wrong factory result and ambiguous selection.
 - Exercise [bounded associated effects and capability interfaces](language/effects.md). Reject an implementation exceeding its ceiling, direct network access under `uses Payment`, and effects on a pure method. Check the conservative bound for unknown dispatch. A report traces an added host requirement even when the business signature is unchanged.

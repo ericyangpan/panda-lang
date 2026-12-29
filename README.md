@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.7** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.8** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -53,6 +53,19 @@ panda verify examples/0.7/word_count
 ```
 
 [Collection views](docs/language/types.md#collections-and-text) select the unit of iteration. `get` reports absence and `require` turns it into a chosen failure. A [resource contract](docs/language/memory.md#storage-cost-contracts) can rule out heap allocation at compile time. Use `python3 tools/check-numbers.py --panda target/release/panda` to compare numeric behavior on the three hosts with an independent reference.
+
+## Interfaces, capabilities and JSON
+
+The [configuration reader](examples/0.8/config/src/main.pnd) validates a port, fills in a missing default and prints a compact object. It reads from memory in a test and from a file in the application. The host grants access to an exact relative path in its current directory. The [payment example](examples/0.8/mock_payment/src/main.pnd) uses an offline response.
+
+```sh
+panda verify examples/0.8/config
+(cd examples/0.8/config && panda run --locked --allow-read config.json)
+panda inspect main --project examples/0.8/mock_payment --json
+panda run examples/0.8/mock_payment --locked --mock-network receipt
+```
+
+Use [interface values and generic bounds](docs/language/interfaces.md) to select behavior, [capability contracts](docs/language/effects.md) to bound implementations and [JSON derivation](docs/language/derivation.md) to request encoding and decoding separately.
 
 ## Projects and agent tools
 
@@ -128,7 +141,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.7 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.8 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)
