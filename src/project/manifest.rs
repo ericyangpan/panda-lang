@@ -122,7 +122,7 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
         .map_err(|e| Problem::input(&dir, e))?;
     let mut sources = vec![];
     for path in paths {
-        if path.extension().is_none_or(|ext| ext != "panda") {
+        if !super::has_source_extension(&path) {
             continue;
         }
         let module = path

@@ -21,7 +21,7 @@ match do countdown()
 
 ## Syntax rules
 
-- Write UTF-8 source in `.panda` files. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
+- Write UTF-8 source in files with the lowercase extension `.panda`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.

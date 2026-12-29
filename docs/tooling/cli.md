@@ -24,6 +24,8 @@ Each command has one responsibility. Options select a view, an output format or 
 
 The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
 
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require the exact lowercase extension `.panda`. Other extensions, including `.pd`, `.pnd` and `.PANDA`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.panda` and ignores other files.
+
 ## Initialization and packages
 
 `panda init [directory] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.

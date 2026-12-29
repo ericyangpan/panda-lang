@@ -71,9 +71,27 @@ pub struct Project {
     sources: Vec<Source>,
 }
 
+fn has_source_extension(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "panda")
+}
+
+fn require_source_path(path: &Path) -> Result<&Path> {
+    if !has_source_extension(path) {
+        return Err(Problem::input(
+            path,
+            "expected a source file with the .panda extension",
+        ));
+    }
+    Ok(path)
+}
+
 /// Read a standalone source for analysis. Project sources and edits use the
 /// stricter regular-file checks in files::required.
 pub fn read_source(input: &Path) -> Result<String> {
+    read_utf8(require_source_path(input)?)
+}
+
+fn read_utf8(input: &Path) -> Result<String> {
     let bytes = std::fs::read(input).map_err(|e| Problem::input(input, e))?;
     String::from_utf8(bytes).map_err(|e| {
         let error = Diagnostic::input(e.utf8_error().valid_up_to(), "expected UTF-8 source");
@@ -94,7 +112,7 @@ fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> R
         packages: BTreeMap::new(),
         sources: vec![Source {
             path: path.to_owned(),
-            text: read_file(path)?,
+            text: read_file(require_source_path(path)?)?,
             package: String::new(),
             module: String::new(),
             base: 0,
@@ -133,7 +151,7 @@ impl Project {
         for p in self.packages.values() {
             if [p.dir.join("Panda.toml"), p.dir.join("Panda.lock")].contains(&resolved)
                 || resolved.parent() == Some(p.dir.join("src").as_path())
-                    && resolved.extension().is_some_and(|s| s == "panda")
+                    && has_source_extension(&resolved)
             {
                 return Err(Problem::input(
                     output,

@@ -67,6 +67,46 @@ fn help_and_parser_share_the_documented_command_set() {
 }
 
 #[test]
+fn standalone_commands_and_project_discovery_use_the_same_source_extension() {
+    let temp = Temp::new();
+    let app = temp.package("adopted.pnd", false);
+    let original = "do   print(42)";
+    for name in [
+        "alternate.pd",
+        "alternate.pnd",
+        "alternate.PANDA",
+        "alternate",
+        "alternate.txt",
+    ] {
+        let path = app.join("src").join(name);
+        fs::write(&path, original).unwrap();
+        for cmd in ["check", "lint", "fmt", "fix"] {
+            let report = json_output(&app.join("src"), &[cmd, name, "--json"], 1);
+            let error = &report["diagnostics"][0];
+            assert_eq!(error["code"], "E0001");
+            assert_eq!(error["primary"]["file"], name);
+            assert!(error["message"].as_str().unwrap().contains(".panda"));
+        }
+        for cmd in ["build", "run"] {
+            let out = panda(&app.join("src"), &[cmd, name], 1);
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains(".panda"));
+        }
+        assert!(!path.with_extension("wasm").exists());
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
+    }
+    panda(&temp.0, &["verify", "adopted.pnd"], 0);
+    panda(&app, &["fmt"], 0);
+    assert_eq!(
+        fs::read_to_string(app.join("src/alternate.pnd")).unwrap(),
+        original
+    );
+    fs::write(app.join("src/valid.panda"), original).unwrap();
+    panda(&app, &["check"], 1); // A script is only valid in the root main module.
+    panda(&app, &["check", "src/valid.panda"], 0);
+}
+
+#[test]
 fn missing_option_values_never_consume_flags_or_write_files() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

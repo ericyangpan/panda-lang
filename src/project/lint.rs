@@ -20,7 +20,7 @@ pub fn lint(path: &Path, policy: Lock) -> Result<(bool, Answer)> {
     } else {
         Lock::Read
     };
-    input(path, policy, super::read_source)?.lint()
+    input(path, policy, super::read_utf8)?.lint()
 }
 
 #[derive(Clone, Copy)]
