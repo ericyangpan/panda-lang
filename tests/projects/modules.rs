@@ -807,3 +807,41 @@ fn type_only_imports_in_function_bodies_keep_precise_references() {
         assert_eq!(fs::read_to_string(&file).unwrap(), source);
     }
 }
+
+#[test]
+fn prelude_and_visible_imports_share_the_module_binding_rules() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let src = root.join("src");
+    fs::write(src.join("sibling.pnd"), "fn helper() -> Int => 1\n").unwrap();
+    fs::write(module_path(&root, "print"), "pkg fn emit() => ()\n").unwrap();
+    fs::write(module_path(&root, "values"), "pkg fn count() -> Int => 2\n").unwrap();
+    for text in [
+        "type Network\n  Offline",
+        "fn f()\n  let print = 3",
+        "use print\nfn f() => print.emit()",
+        "fn f(_ helper: Int) => ()",
+        "use values.count\nfn f()\n  let count = 3",
+        "use std.fs\nfn f(_ fs: String) => ()",
+    ] {
+        fs::write(src.join("main.pnd"), text).unwrap();
+        let issue = check_error(&root, "E0202");
+        if let Some(name) = text.find("helper") {
+            assert_eq!(issue["primary"]["startByte"], name);
+            let file = issue["related"][0]["location"]["file"].as_str().unwrap();
+            assert!(file.ends_with("sibling.pnd"));
+        }
+    }
+    // Module members are qualified. An import in another file is invisible.
+    fs::write(
+        src.join("other.pnd"),
+        "use values.count\nfn via_import() -> Int => count()\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("main.pnd"),
+        "use values\nfn f() -> Int\n  let count = values.count()\n  count\n",
+    )
+    .unwrap();
+    panda(&root, &["check"], 0);
+}

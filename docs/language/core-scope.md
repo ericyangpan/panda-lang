@@ -73,6 +73,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Test functions return `Bool` | Return `Unit` and use `assert(condition)`. Check every branch. A case without an executed assertion fails. | 0.6 |
 | `match data.get(i)` with `Ok(x)` and `Err(_)` | Use `Some(x)` and `None`. The write operation `set!` still fails with `Bounds`. | 0.7 |
 | `try data.get(i)` | Use `try data.get(i).require(Bounds)` to keep the old propagation policy. A caller may choose another error or locally handle absence. | 0.7 |
+| A binding reuses a prelude function, primitive contract, type parameter or visible declaration | Choose a distinct name or qualify the imported member through its module. The same rule applies in scripts with and without imports. | 1.0 |
 
 Refresh dependency locks with `panda pkg lock` after moving source files. Run `panda verify` on the library and each consumer. Review any change to evaluation order, failure sets or capability requirements. See the [cross-package example](../../examples/README.md#06-projects).
 

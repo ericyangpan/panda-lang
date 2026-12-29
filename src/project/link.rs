@@ -26,6 +26,19 @@ enum Declaration {
     Function,
 }
 
+impl Declaration {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Constant => "constant",
+            Self::Type => "type",
+            Self::Effects => "effect set",
+            Self::Errors => "error set",
+            Self::Restrictions => "restriction set",
+            Self::Function => "function",
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Symbol {
     id: String,
@@ -37,19 +50,30 @@ struct Symbol {
 
 type Symbols = BTreeMap<String, Symbol>;
 
+fn check_prelude_name(name: &Name) -> Result<()> {
+    let text = name.text.as_str();
+    let builtin = if matches!(text, "print" | "read_stdin" | "assert") {
+        "built-in function"
+    } else if crate::records::builtin_error(text) {
+        "built-in error"
+    } else if text == "HeapAlloc"
+        || text == "FileSystem"
+        || crate::effects::CAPABILITIES.contains(&text)
+    {
+        "built-in contract"
+    } else {
+        return Ok(());
+    };
+    Err(name.span.issue(
+        Code::DUPLICATE,
+        format!("duplicate binding '{text}' conflicts with a {builtin}"),
+    ))
+}
+
 fn declarations(owner: &str, unit: &Unit) -> Result<Symbols> {
     let mut symbols = Symbols::new();
     let mut declare = |name: &Name, variants: &[Name], kind| -> Result<()> {
-        if matches!(
-            name.text.as_str(),
-            "print" | "read_stdin" | "assert" | "Clock" | "Network" | "HeapAlloc" | "pub" | "use"
-        ) || crate::records::builtin_error(&name.text)
-        {
-            return Err(name.span.issue(
-                Code::DUPLICATE,
-                format!("'{}' is reserved in a project", name.text),
-            ));
-        }
+        check_prelude_name(name)?;
         let symbol = Symbol {
             id: if owner.is_empty() {
                 name.text.clone()
@@ -62,7 +86,20 @@ fn declarations(owner: &str, unit: &Unit) -> Result<Symbols> {
             variants: variants.to_vec(),
         };
         if let Some(prev) = symbols.insert(name.text.clone(), symbol) {
-            return Err(duplicate(name, prev.span));
+            let message = if kind == prev.kind {
+                format!("duplicate {} '{}'", kind.label(), name.text)
+            } else {
+                format!(
+                    "{} '{}' conflicts with an earlier {}",
+                    kind.label(),
+                    name.text,
+                    prev.kind.label()
+                )
+            };
+            return Err(name
+                .span
+                .issue(Code::DUPLICATE, message)
+                .note(prev.span, "first declared here"));
         }
         Ok(())
     };
@@ -119,69 +156,71 @@ pub(crate) fn standalone(unit: Unit) -> Result<ast::Module> {
 fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linked> {
     let mut unused_modules = vec![];
     let mut json = None;
-    if !unit.imports.is_empty() {
-        crate::stack::run(unit.module.deep, || {
-            let table = standard();
-            let mut symbols = declarations("", &unit)?;
-            let mut modules = BTreeMap::<String, Namespace>::new();
-            for path in &unit.imports {
-                let name = path.last().unwrap();
-                let id = path
-                    .iter()
-                    .map(|n| n.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(".");
-                if let Some(first) = symbols.get(&name.text) {
-                    return Err(duplicate(name, first.span));
-                }
-                if let Some(first) = modules.get(&name.text) {
-                    return Err(duplicate(name, first.name.span));
-                }
-                if let Some(members) = table.get(&id) {
-                    modules.insert(
-                        name.text.clone(),
-                        Namespace {
-                            name: name.clone(),
-                            symbols: members,
-                            minimum: Visibility::Public,
-                            used: Cell::new(false),
-                        },
-                    );
-                } else if let Some(member) =
-                    id.rsplit_once('.').and_then(|(m, n)| table.get(m)?.get(n))
-                {
-                    let mut member = member.clone();
-                    member.span = name.span;
-                    if let Some(refs) = &mut refs {
-                        refs.push(Reference {
-                            from: "<file>".into(),
-                            to: member.id.clone(),
-                            kind: "import",
-                            span: name.span,
-                        });
-                    }
-                    symbols.insert(name.text.clone(), member);
-                } else {
-                    return Err(name
-                        .span
-                        .issue(Code::IMPORT, format!("unknown standard import '{id}'")));
-                }
+    crate::stack::run(unit.module.deep, || {
+        let table = if unit.imports.is_empty() {
+            BTreeMap::new()
+        } else {
+            standard()
+        };
+        let mut symbols = declarations("", &unit)?;
+        let mut modules = BTreeMap::<String, Namespace>::new();
+        for path in &unit.imports {
+            let name = path.last().unwrap();
+            check_prelude_name(name)?;
+            let id = path
+                .iter()
+                .map(|n| n.text.as_str())
+                .collect::<Vec<_>>()
+                .join(".");
+            if let Some(first) = symbols.get(&name.text) {
+                return Err(duplicate(name, first.span));
             }
-            let mut scope = Scope::new(symbols, modules, refs)?;
-            scope.module("", &mut unit)?;
-            if scope.uses_json.get() {
-                json = json_import(&unit);
+            if let Some(first) = modules.get(&name.text) {
+                return Err(duplicate(name, first.name.span));
             }
-            unused_modules.extend(
-                scope
-                    .modules
-                    .values()
-                    .filter(|m| !m.used.get())
-                    .map(|m| m.name.clone()),
-            );
-            Ok(())
-        })?;
-    }
+            if let Some(members) = table.get(&id) {
+                modules.insert(
+                    name.text.clone(),
+                    Namespace {
+                        name: name.clone(),
+                        symbols: members,
+                        minimum: Visibility::Public,
+                        used: Cell::new(false),
+                    },
+                );
+            } else if let Some(member) = id.rsplit_once('.').and_then(|(m, n)| table.get(m)?.get(n))
+            {
+                let mut member = member.clone();
+                member.span = name.span;
+                if let Some(refs) = &mut refs {
+                    refs.push(Reference {
+                        from: "<file>".into(),
+                        to: member.id.clone(),
+                        kind: "import",
+                        span: name.span,
+                    });
+                }
+                symbols.insert(name.text.clone(), member);
+            } else {
+                return Err(name
+                    .span
+                    .issue(Code::IMPORT, format!("unknown standard import '{id}'")));
+            }
+        }
+        let mut scope = Scope::new(symbols, modules, refs)?;
+        scope.module("", &mut unit)?;
+        if scope.uses_json.get() {
+            json = json_import(&unit);
+        }
+        unused_modules.extend(
+            scope
+                .modules
+                .values()
+                .filter(|m| !m.used.get())
+                .map(|m| m.name.clone()),
+        );
+        Ok(())
+    })?;
     crate::derive::prepare(&mut unit.module, json)?;
     Ok(Linked {
         module: unit.module,
@@ -269,6 +308,7 @@ struct Scope<'a> {
     refs: Option<&'a mut Vec<Reference>>,
     caller: String,
     projections: std::collections::BTreeSet<String>,
+    parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
     symbols: Symbols,
     variants: BTreeMap<String, Name>,
@@ -289,17 +329,23 @@ impl<'a> Scope<'a> {
                 if let Some(module) = modules.get(&variant.text) {
                     return Err(duplicate(variant, module.name.span));
                 }
-                if crate::records::builtin_error(&variant.text) {
-                    return Err(variant
-                        .span
-                        .issue(Code::DUPLICATE, "built-in error variant is reserved"));
-                }
+                check_prelude_name(variant)?;
                 let canonical = Name {
-                    text: format!("{}.{}", sym.id, variant.text),
+                    text: if sym.id.contains('.') {
+                        format!("{}.{}", sym.id, variant.text)
+                    } else {
+                        variant.text.clone()
+                    },
                     span: variant.span,
                 };
                 if let Some(prev) = variants.insert(variant.text.clone(), canonical) {
-                    return Err(duplicate(variant, prev.span));
+                    return Err(variant
+                        .span
+                        .issue(
+                            Code::DUPLICATE,
+                            format!("duplicate variant '{}'", variant.text),
+                        )
+                        .note(prev.span, "first declared here"));
                 }
             }
         }
@@ -310,6 +356,7 @@ impl<'a> Scope<'a> {
             refs,
             caller: String::new(),
             projections: Default::default(),
+            parameters: BTreeMap::new(),
             uses_json: Cell::new(false),
         })
     }
@@ -329,9 +376,6 @@ impl<'a> Scope<'a> {
 
     fn generic(&self, n: &Name) -> Result<()> {
         self.binding(n)?;
-        if let Some(symbol) = self.symbols.get(&n.text) {
-            return Err(duplicate(n, symbol.span));
-        }
         if let Some(v) = self.variants.get(&n.text) {
             return Err(duplicate(n, v.span));
         }
@@ -339,8 +383,21 @@ impl<'a> Scope<'a> {
     }
 
     fn binding(&self, name: &Name) -> Result<()> {
+        check_prelude_name(name)?;
         if let Some(module) = self.modules.get(&name.text) {
             return Err(duplicate(name, module.name.span));
+        }
+        if let Some(span) = self.parameters.get(&name.text) {
+            return Err(duplicate(name, *span));
+        }
+        if let Some(symbol) = self.symbols.get(&name.text) {
+            return Err(name
+                .span
+                .issue(
+                    Code::DUPLICATE,
+                    format!("binding '{}' shadows a visible declaration", name.text),
+                )
+                .note(symbol.span, "declared here"));
         }
         Ok(())
     }
@@ -638,6 +695,11 @@ impl<'a> Scope<'a> {
                         .map_or(local_id.is_empty(), |(owner, _)| owner == local_id)
                 });
                 if !local {
+                    if local_id.is_empty() && !self.symbols.contains_key(&owner.text) {
+                        return Err(owner
+                            .span
+                            .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
+                    }
                     return Err(owner.span.issue(
                         Code::IMPORT,
                         "extend requires a type declared in this module",
@@ -649,6 +711,7 @@ impl<'a> Scope<'a> {
             }
             for p in &f.generics {
                 self.generic(p)?;
+                self.parameters.insert(p.text.clone(), p.span);
             }
             for bound in f.bounds.values_mut() {
                 self.type_name(bound, public)?;
@@ -672,6 +735,7 @@ impl<'a> Scope<'a> {
             }
             self.block(&mut f.body)?;
             self.projections.clear();
+            self.parameters.clear();
             self.caller.clear();
         }
         Ok(())
@@ -976,6 +1040,7 @@ impl Project {
             let mut modules = BTreeMap::<String, Namespace>::new();
             for path in &unit.imports {
                 let name = path.last().unwrap();
+                check_prelude_name(name)?;
                 let head = &path[0];
                 let spelling = path
                     .iter()

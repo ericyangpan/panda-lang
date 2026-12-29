@@ -24,19 +24,22 @@ The three files in `payment/` share private declarations. `payment.audit` has no
 **One visible name, one binding. Resolve first. Check second.** A declaration or explicit import introduces one identity. Resolve a name before considering call syntax, type compatibility or the requested contract kind. Reject ambiguous imports and shadowing of visible locals. Qualified members belong to their owners. `order.id` and `user.id` can coexist.
 
 ```panda
-use std.effects
-use std.restrictions
-  HeapAlloc
+use std.fs
+  FileError
+  read
 
-type Clock
-  ticks: Int
+effects Storage = FileSystem.Read
 
-effects Timing = effects.Clock
+fn load() -> String
+  fails FileError
+  uses Storage
+
+  try do read("config.json")
 ```
 
-The target supports module qualification, individual imports and indented groups. `Clock` resolves to the local record. `uses Clock` fails the kind check. `uses effects.Clock` selects the platform capability. `forbids Timing` fails because `Timing` names an effect set. The same visible name cannot denote two declarations according to context. Resolve alias members in their defining module. Imports introduce no executable initialization. Both scripts and applications use the [explicit entry contract](programs.md#entry-and-scripts).
+A file can import a module, a member or an indented group. In this example `read` and `FileError` enter the file's scope. A local `let read = 1` would hide the import and is rejected. With `use std.fs` instead, the call becomes `fs.read("config.json")` and the distinct local name `read` is available. Imports have no side effects. All module declarations are visible to sibling files, while imports affect only their own file. Re-exports and import renaming are outside 1.0.
 
-The 0.4 checker reserves some names such as `Clock` in projects. A parser can recognize the `effects` and `restrictions` namespace segments in import paths. Imports apply to a single file. Declarations are module-wide. Re-exports and import renaming remain open.
+The [prelude](programs.md#standard-library) supplies primitive contracts directly, including `Clock`, `Network`, `FileSystem.Read` and `HeapAlloc`. A script and a package reject the same conflicts, even in a file without imports. Neither `type Network` nor `let print = 5` can hide a preloaded name. A field `page.print` is qualified by its owner and remains independent. See the [script](../../tests/check.rs) and [module](../../tests/projects/modules.rs) checks.
 
 ## Visibility and fields
 

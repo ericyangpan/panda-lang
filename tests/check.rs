@@ -1374,3 +1374,36 @@ fn fetch[S: Source](_ source: S) -> Int
         assert!(check(&bad).is_err(), "accepted {bad}");
     }
 }
+
+#[test]
+fn prelude_and_source_bindings_have_one_visible_identity() {
+    for source in [
+        "type Network\n  Offline",
+        "type Clock\n  ticks: Int",
+        "alias FileSystem = Int",
+        "type Mode\n  Network",
+        "fn f(_ print: Int) => ()",
+        "fn f()\n  let read_stdin = 0",
+        "fn f()\n  let copy = fn(assert: Int) => assert",
+        "fn f()\n  for print in [1]\n    ()",
+        "fn f(_ n: Option[Int])\n  match n\n    Some(print) -> ()\n    None -> ()",
+        "fn helper() => ()\nfn run()\n  let helper = 4\n  helper()",
+        "fn f[Network](_ x: Network) => ()",
+        "fn f[T](_ T: T) => ()",
+        "type Meter\n  n: Int\nfn f(_ Meter: Int) => ()",
+        "errors ReadError = Bounds\nfn f(_ ReadError: Int) => ()",
+        "effects Logging = Console\nfn f()\n  let Logging = 5",
+    ] {
+        for prefix in ["", "use std.fs\n"] {
+            let text = format!("{prefix}{source}");
+            let issue = check(&text).expect_err(&text);
+            assert_eq!(issue.code, panda_lang::Code::DUPLICATE, "{text}\n{issue:?}");
+        }
+    }
+    let imported = "use std.fs.read\nfn f()\n  let read = 42";
+    assert_eq!(
+        check(imported).unwrap_err().code,
+        panda_lang::Code::DUPLICATE
+    );
+    check("type Page\n  print: Int\nextend Page\n  fn read_stdin() -> Int => @print\nfn f(_ x: Page) -> Int => x.read_stdin()").unwrap();
+}
