@@ -16,12 +16,16 @@
         {
           "type": "object",
           "required": ["symbol"],
+          "dependentSchemas": {
+            "hostRequirements": {"properties": {"checked": {"const": true}, "view": {"enum": ["declaration", "memory"]}}}
+          },
           "properties": {
             "references": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/reference"}},
             "affected": {
               "type": "array",
               "items": {"$ref": "common.schema.json#/$defs/impactReference"}
             },
+            "hostRequirements": {"$ref": "common.schema.json#/$defs/hostRequirements"},
             "bodyRequirements": {
               "type": "object",
               "required": ["effects", "calls"],
@@ -71,7 +75,7 @@
               "symbol": {"properties": {"contract": {"properties": {"kind": {"enum": ["function", "script"]}}}}}
             }
           },
-          "then": {"required": ["bodyRequirements"]},
+          "then": {"required": ["bodyRequirements", "hostRequirements"]},
           "else": {"properties": {"bodyRequirements": false}}
         }
       ]
@@ -87,6 +91,7 @@
               {"required": ["references"]},
               {"required": ["affected"]},
               {"required": ["bodyRequirements"]},
+              {"required": ["hostRequirements"]},
               {"required": ["memory"]}
             ]
           }

@@ -65,6 +65,36 @@
         "type": {"type": "string", "minLength": 1}
       }
     },
+    "hostRequirements": {
+      "type": "object",
+      "required": ["effects", "paths"],
+      "properties": {
+        "effects": {"$ref": "#/$defs/effectSet"},
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["effect", "source", "via", "locations"],
+            "properties": {
+              "effect": {"enum": ["Console", "Clock", "FileSystem.Read", "FileSystem.Write", "Network"]},
+              "source": {"enum": ["host", "ceiling", "declaration"]},
+              "via": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "locations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/location"}}
+            }
+          }
+        }
+      }
+    },
+    "hostChange": {
+      "type": "object",
+      "required": ["addedHostEffects", "removedHostEffects", "beforeHostRequirements", "afterHostRequirements"],
+      "properties": {
+        "addedHostEffects": {"$ref": "#/$defs/effectSet"},
+        "removedHostEffects": {"$ref": "#/$defs/effectSet"},
+        "beforeHostRequirements": {"$ref": "#/$defs/hostRequirements"},
+        "afterHostRequirements": {"$ref": "#/$defs/hostRequirements"}
+      }
+    },
     "effectSet": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "associated": {
       "type": "object",

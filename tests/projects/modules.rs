@@ -688,6 +688,15 @@ fn main()
         get("demo.Memory as demo.data.Source")["symbol"]["contract"]["associated"]["Access"]["effects"],
         json!([])
     );
+    assert_eq!(get("local")["hostRequirements"]["effects"], json!([]));
+    assert_eq!(
+        get("fetch")["hostRequirements"]["effects"],
+        json!(["Console", "Network"])
+    );
+    assert_eq!(
+        get("main")["hostRequirements"]["effects"],
+        json!(["Console"])
+    );
     assert_eq!(get("local")["bodyRequirements"]["effects"], json!([]));
     assert_eq!(
         get("main")["bodyRequirements"]["effects"],

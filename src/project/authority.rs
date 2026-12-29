@@ -1,0 +1,304 @@
+//! Host requirements are observations of checked call edges, never extra
+//! caller permissions. Closed views have a finite dispatch body. An opaque
+//! requirement has no body and can only be bounded by its published ceiling.
+use super::{
+    Project,
+    index::{Associated, Contract, Symbol},
+};
+use crate::{
+    Span, ast, check,
+    effects::{CAPABILITIES, Effects},
+    ir::{self, Host, Kind, Target},
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn external(host: Host) -> Option<(&'static str, &'static str)> {
+    match host {
+        Host::ReadStdin => Some(("read_stdin", "Console")),
+        Host::PrintInt | Host::PrintFloat | Host::PrintDecimal | Host::PrintText => {
+            Some(("print", "Console"))
+        }
+        Host::DecimalArithmetic
+        | Host::DecimalCompare
+        | Host::DecimalToFloat
+        | Host::DecimalToInt
+        | Host::FloatToDecimal => None,
+    }
+}
+
+struct Node {
+    name: String,
+    span: Span,
+    implementation: bool,
+    calls: Vec<(usize, Span)>,
+    hosts: Vec<(&'static str, &'static str, Span)>,
+    declared: Effects,
+    ceiling: Effects,
+}
+
+#[derive(Default)]
+pub(super) struct Graph {
+    entry: Option<String>,
+    roots: BTreeMap<String, Vec<usize>>,
+    nodes: Vec<Node>,
+}
+
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct Path {
+    effect: String,
+    via: Vec<String>,
+    source: &'static str,
+}
+
+#[derive(Default)]
+pub(super) struct Report {
+    pub effects: Effects,
+    paths: BTreeMap<Path, Vec<Span>>,
+}
+
+impl Report {
+    pub fn delta(&self, project: &Project, previous: &Self, baseline: &Project, data: &mut Value) {
+        data["addedHostEffects"] = json!(
+            self.effects
+                .difference(&previous.effects)
+                .collect::<Vec<_>>()
+        );
+        data["removedHostEffects"] = json!(
+            previous
+                .effects
+                .difference(&self.effects)
+                .collect::<Vec<_>>()
+        );
+        data["beforeHostRequirements"] = previous.json(baseline);
+        data["afterHostRequirements"] = self.json(project);
+    }
+
+    pub fn json(&self, project: &Project) -> Value {
+        let paths: Vec<_> = self
+            .paths
+            .iter()
+            .map(|(p, spans)| {
+                json!({
+                    "effect":p.effect,"via":p.via,"source":p.source,
+                    "locations":spans.iter().map(|s|project.location(*s)).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        json!({"effects":self.effects,"paths":paths})
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        self.paths
+            .keys()
+            .map(|p| format!("  {} ({})  {}", p.effect, p.source, p.via.join(" -> ")))
+    }
+
+    /// Line numbers, byte offsets and file moves have no effect on authority.
+    pub fn differs(&self, other: &Self) -> bool {
+        self.paths.keys().ne(other.paths.keys())
+    }
+}
+
+struct Visit {
+    node: usize,
+    location: Span,
+    previous: Option<usize>,
+    implementation: Option<usize>,
+}
+
+impl Graph {
+    pub fn collect(
+        source: &ast::Module,
+        program: &mut ir::Module,
+        symbols: &BTreeMap<String, Symbol>,
+    ) -> Self {
+        let mut g = Self::default();
+        for (i, body) in program.functions.iter_mut().enumerate() {
+            let decl = program.specializations.get(&i).copied().unwrap_or(i);
+            let f = source.functions.get(decl);
+            let name = f.map(check::key).unwrap_or_else(|| "<closure>".into());
+            let span = f.map(|f| f.name.span).unwrap_or_else(|| body.body[0].span);
+            if program.entry == Some(i) {
+                g.entry = Some(name.clone());
+            }
+            let mut node = Node {
+                name,
+                span,
+                implementation: f.is_some_and(|f| f.implementation.is_some()),
+                calls: vec![],
+                hosts: vec![],
+                declared: Effects::new(),
+                ceiling: Effects::new(),
+            };
+            if let Some(f) = f
+                && i == decl
+            {
+                g.roots.insert(node.name.clone(), vec![i]);
+                if let (Some(owner), Some(view)) = (&f.owner, &f.implementation) {
+                    g.roots
+                        .entry(format!("{} as {}", owner.text, view.text))
+                        .or_default()
+                        .push(i);
+                }
+            }
+            for expr in &mut body.body {
+                expr.visit_mut(&mut |e| {
+                    if let Kind::Call { target, .. } = e.kind {
+                        match target {
+                            Target::Host(host) => {
+                                if let Some((op, effect)) = external(host) {
+                                    node.hosts.push((op, effect, e.span))
+                                }
+                            }
+                            Target::Function(j) => node.calls.push((j, e.span)),
+                            _ => {}
+                        }
+                    }
+                });
+            }
+            let open = f.is_some_and(ast::Function::requirement) && node.calls.is_empty();
+            for effect in &body.effects {
+                if CAPABILITIES.contains(&effect.as_str()) {
+                    node.declared.insert(effect.clone());
+                } else if open {
+                    let view = &f.unwrap().owner.as_ref().unwrap().text;
+                    if let Some(projection) = effect.strip_prefix("$associated|") {
+                        let item = projection.rsplit('.').next().unwrap();
+                        if let Contract::Interface { associated, .. } = &symbols[view].contract
+                            && let Some(Associated::Effects {
+                                within: Some(bound),
+                                ..
+                            }) = associated.get(item)
+                        {
+                            node.ceiling.extend(bound.iter().cloned());
+                        }
+                    } else if let Some(Symbol {
+                        contract: Contract::Interface { within, .. },
+                        ..
+                    }) = symbols.get(effect)
+                    {
+                        node.ceiling.extend(within.iter().cloned());
+                    }
+                }
+            }
+            g.nodes.push(node);
+        }
+        g
+    }
+
+    pub fn entry(&self) -> Option<Report> {
+        self.report(self.entry.as_deref()?)
+    }
+
+    /// A shortest path per implementation and endpoint avoids infinite
+    /// traces through recursion while retaining distinct capability routes.
+    pub fn report(&self, id: &str) -> Option<Report> {
+        let roots = self.roots.get(id)?;
+        let mut queue = Vec::new();
+        let mut visited = BTreeSet::new();
+        let mut report = Report::default();
+        let mut fallback = BTreeMap::new();
+        for &i in roots {
+            let node = &self.nodes[i];
+            let implementation = node.implementation.then_some(i);
+            visited.insert((i, implementation));
+            queue.push(Visit {
+                node: i,
+                location: node.span,
+                previous: None,
+                implementation,
+            });
+        }
+        let mut cursor = 0;
+        while cursor < queue.len() {
+            let i = cursor;
+            cursor += 1;
+            let visit = &queue[i];
+            let node = &self.nodes[visit.node];
+            let route = visit.implementation;
+            let mut record = |effect: &str, source, host| {
+                let (p, spans) = self.trace(&queue, i, effect, source, host);
+                report.effects.insert(p.effect.clone());
+                report.paths.entry(p).or_insert(spans);
+            };
+            for &(op, effect, at) in &node.hosts {
+                record(effect, "host", Some((op, at)))
+            }
+            for effect in &node.ceiling {
+                record(effect, "ceiling", None)
+            }
+            for effect in &node.declared {
+                // Leaf declarations remain requirements even on a platform
+                // without a callable host implementation for that category.
+                if node.hosts.iter().any(|h| h.1 == effect)
+                    || node
+                        .calls
+                        .iter()
+                        .any(|&(j, _)| self.nodes[j].declared.contains(effect))
+                {
+                    fallback.entry(effect).or_insert(i);
+                } else {
+                    record(effect, "declaration", None)
+                }
+            }
+            for &(j, at) in &node.calls {
+                let implementation = route.or_else(|| self.nodes[j].implementation.then_some(j));
+                if visited.insert((j, implementation)) {
+                    queue.push(Visit {
+                        node: j,
+                        location: at,
+                        previous: Some(i),
+                        implementation,
+                    });
+                }
+            }
+        }
+        // A recursive cycle can forward a requirement without a leaf.
+        for (effect, i) in fallback {
+            if report.effects.insert(effect.clone()) {
+                let (p, spans) = self.trace(&queue, i, effect, "declaration", None);
+                report.paths.insert(p, spans);
+            }
+        }
+        Some(report)
+    }
+
+    fn trace(
+        &self,
+        queue: &[Visit],
+        mut i: usize,
+        effect: &str,
+        source: &'static str,
+        host: Option<(&str, Span)>,
+    ) -> (Path, Vec<Span>) {
+        let mut via = vec![];
+        let mut spans = vec![];
+        loop {
+            let current = &queue[i];
+            let name = &self.nodes[current.node].name;
+            if via.last() != Some(name) {
+                via.push(name.clone());
+                spans.push(current.location);
+            }
+            let Some(parent) = current.previous else {
+                break;
+            };
+            i = parent;
+        }
+        via.reverse();
+        spans.reverse();
+        if let Some((name, at)) = host {
+            via.push(name.to_owned());
+            spans.push(at);
+        }
+        (
+            Path {
+                effect: effect.to_owned(),
+                source,
+                via,
+            },
+            spans,
+        )
+    }
+}

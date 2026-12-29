@@ -49,7 +49,7 @@ pub(super) fn abstract_method(
         .filter_map(|(i, a)| (*a == Access::Mut).then_some(i))
         .collect();
     lifted.functions.push(Some(ir::Function {
-        effects: effects::display(&sig.effects),
+        effects: sig.effects.clone(),
         locals: sig.params.iter().map(|p| p.0).collect(),
         params,
         mutable_params,

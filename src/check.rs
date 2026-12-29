@@ -830,7 +830,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .note(f.name.span, "function declared here"));
         }
         Ok(ir::Function {
-            effects: effects::display(&sig.effects),
+            effects: sig.effects.clone(),
             locals: self.locals,
             view_sources: self.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),

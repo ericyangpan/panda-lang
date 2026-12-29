@@ -765,3 +765,114 @@ fn declaration_docs_share_one_source_and_keep_hidden_state_private() {
     fs::write(&file, formatted.replace("in pixels", "in points")).unwrap();
     assert_eq!(change(&app, false)["changes"], json!([]));
 }
+
+#[test]
+fn host_effect_paths_follow_closed_dispatch_and_bound_open_witnesses() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    let source = r#"pub interface Payment
+  within Network, Clock
+
+  fn charge() -> Int
+    uses Payment
+
+pub type Wallet
+  amount: Int
+
+fn send() -> Int
+  uses Network
+
+  3
+
+extend Wallet as Payment
+  fn charge() -> Int => @amount
+
+pub fn checkout(_ p: Payment) -> Int
+  uses Payment
+
+  do p.charge()
+
+pub fn generic[T: Payment](_ p: T) -> Int
+  uses Payment
+
+  do p.charge()
+
+fn main()
+  uses Payment, Console
+
+  do print(do checkout(Wallet(amount: 1) as Payment))
+"#;
+    fs::write(&main, source).unwrap();
+    let inspect = |id| json_output(&app, &["inspect", id, "--json"], 0);
+    assert_eq!(
+        inspect("Payment")["symbol"]["contract"]["within"],
+        json!(["Clock", "Network"])
+    );
+    assert_eq!(
+        inspect("main")["hostRequirements"]["effects"],
+        json!(["Console"])
+    );
+    let conservative = inspect("generic");
+    assert_eq!(
+        conservative["hostRequirements"]["effects"],
+        json!(["Clock", "Network"])
+    );
+    assert_eq!(
+        conservative["hostRequirements"]["paths"][0]["source"],
+        "ceiling"
+    );
+    snapshot(&temp, &app);
+    let remote = source.replace(" => @amount", "\n    uses Network\n\n    do send()");
+    fs::write(&main, &remote).unwrap();
+    let now = inspect("main");
+    assert_eq!(
+        now["symbol"]["contract"]["effects"],
+        json!(["Console", "demo.Payment"])
+    );
+    let host = &now["hostRequirements"];
+    assert_eq!(host["effects"], json!(["Console", "Network"]));
+    let network = host["paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["effect"] == "Network")
+        .unwrap();
+    assert_eq!(
+        network["via"],
+        json!([
+            "demo.main",
+            "demo.checkout",
+            "demo.Payment.charge",
+            "demo.Wallet as demo.Payment.charge",
+            "demo.send"
+        ])
+    );
+    assert_eq!(network["locations"].as_array().unwrap().len(), 5);
+    let diff = change(&app, true);
+    assert_eq!(
+        diff["entryHostChange"]["addedHostEffects"],
+        json!(["Network"])
+    );
+    let checkout = diff["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "demo.checkout")
+        .unwrap();
+    assert_eq!(checkout["addedEffects"], json!([]));
+    assert_eq!(checkout["addedHostEffects"], json!(["Network"]));
+    assert_eq!(
+        checkout["afterHostRequirements"]["paths"][0]["source"],
+        "declaration"
+    );
+    assert_eq!(checkout["before"], checkout["after"]);
+    fs::write(
+        &main,
+        remote.replace("within Network, Clock", "within Clock"),
+    )
+    .unwrap();
+    let partial = inspect("main");
+    assert_eq!(partial["checked"], false);
+    assert!(partial.get("hostRequirements").is_none());
+}

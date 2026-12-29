@@ -9,6 +9,9 @@
         {
           "type": "object",
           "required": ["changes"],
+          "dependentSchemas": {
+            "entryHostChange": {"properties": {"checked": {"const": true}, "entryHostChange": {"$ref": "common.schema.json#/$defs/hostChange"}}}
+          },
           "properties": {"changes": {"type": "array", "items": {"$ref": "#/$defs/change"}}}
         }
       ]
@@ -34,6 +37,12 @@
         "beforeSites",
         "afterSites"
       ],
+      "dependentSchemas": {
+        "addedHostEffects": {"$ref": "common.schema.json#/$defs/hostChange"},
+        "removedHostEffects": {"$ref": "common.schema.json#/$defs/hostChange"},
+        "beforeHostRequirements": {"$ref": "common.schema.json#/$defs/hostChange"},
+        "afterHostRequirements": {"$ref": "common.schema.json#/$defs/hostChange"}
+      },
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "kind": {"enum": ["added", "removed", "changed"]},

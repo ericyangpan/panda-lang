@@ -50,6 +50,14 @@ fn list(set: &BTreeSet<String>) -> String {
         .join(", ")
 }
 
+fn effect_bindings(
+    map: &std::collections::BTreeMap<String, Associated>,
+) -> Vec<(&String, &Associated)> {
+    map.iter()
+        .filter(|(_, v)| matches!(v, Associated::Effects { .. }))
+        .collect()
+}
+
 impl Contract {
     fn exported(&self) -> Self {
         match self {
@@ -379,6 +387,24 @@ impl Project {
                     };
                     writeln!(out, "Required by calls  {label}").unwrap();
                 }
+                if index.problem.is_none()
+                    && let Some(host) = index.authority.report(id)
+                {
+                    data["hostRequirements"] = host.json(self);
+                    writeln!(
+                        out,
+                        "Host requirements  {}",
+                        if host.effects.is_empty() {
+                            "none".to_owned()
+                        } else {
+                            list(&host.effects)
+                        }
+                    )
+                    .unwrap();
+                    for path in host.lines() {
+                        writeln!(out, "{path}").unwrap();
+                    }
+                }
                 if query == Query::Memory {
                     let analysis = index.memory.get(id).ok_or_else(|| {
                         Problem::input(&self.root, "memory inspection requires a function")
@@ -505,14 +531,42 @@ impl Project {
                 .filter(|s| s.visibility == Visibility::Public)
                 .map(|s| s.contract.exported());
             let (before, after) = (before.as_ref(), after.as_ref());
-            if before == after {
+            let host = |c: Option<&Contract>| match c {
+                Some(Contract::Function {
+                    effects: Some(set), ..
+                }) => set
+                    .iter()
+                    .any(|e| !crate::effects::CAPABILITIES.contains(&e.as_str())),
+                Some(Contract::Implementation { .. }) => true,
+                _ => false,
+            };
+            let compare_hosts = new.problem.is_none() && (host(before) || host(after));
+            let old_host = if compare_hosts && before.is_some() {
+                old.authority.report(id)
+            } else {
+                None
+            }
+            .unwrap_or_default();
+            let new_host = if compare_hosts && after.is_some() {
+                new.authority.report(id)
+            } else {
+                None
+            }
+            .unwrap_or_default();
+            let host_changed = old_host.differs(&new_host);
+            let ceilings_changed = matches!((before,after),
+                (Some(Contract::Interface{within:a,associated:x,..}),Some(Contract::Interface{within:b,associated:y,..}))
+                    if a!=b || effect_bindings(x)!=effect_bindings(y))
+                || matches!((before,after),
+                (Some(Contract::Implementation{associated:x,..}),Some(Contract::Implementation{associated:y,..})) if effect_bindings(x)!=effect_bindings(y));
+            if before == after && !host_changed {
                 continue;
             }
             let empty = Effects::new();
             let a = before.and_then(Contract::effects).unwrap_or(&empty);
             let b = after.and_then(Contract::effects).unwrap_or(&empty);
             let known = !after.is_some_and(Contract::unresolved);
-            if effects_only && known && a == b {
+            if effects_only && known && a == b && !host_changed && !ceilings_changed {
                 continue;
             }
             let added = known.then(|| b.difference(a).collect::<Vec<_>>());
@@ -541,16 +595,37 @@ impl Project {
             for name in &affected {
                 writeln!(out, "  affects {name}").unwrap();
             }
-            changes.push(json!({
+            let mut change = json!({
                 "name":id,"kind":kind,"before":before,"after":after,
                 "addedEffects":added,"removedEffects":removed,"affected":affected,
                 "beforeSites":previous.iter().map(|(r,_)|old.reference(r)).collect::<Vec<_>>(),
                 "afterSites":current.iter().map(|(r,_)|new.reference(r)).collect::<Vec<_>>(),
-            }));
+            });
+            if compare_hosts {
+                new_host.delta(self, &old_host, baseline, &mut change);
+                for line in new_host.lines() {
+                    writeln!(out, "{line}").unwrap();
+                }
+            }
+            changes.push(change);
         }
         if changes.is_empty() {
             out.push_str("No public contract changes.");
         }
-        Ok(new.answer(out, json!({"changes":changes})))
+        let mut data = json!({"changes":changes});
+        if new.problem.is_none()
+            && let (Some(a), Some(b)) = (old.authority.entry(), new.authority.entry())
+            && a.differs(&b)
+        {
+            b.delta(self, &a, baseline, &mut data["entryHostChange"]);
+            writeln!(out, "\nEntry host requirements changed").unwrap();
+            for line in a.lines() {
+                writeln!(out, "- {line}").unwrap();
+            }
+            for line in b.lines() {
+                writeln!(out, "+ {line}").unwrap();
+            }
+        }
+        Ok(new.answer(out, data))
     }
 }

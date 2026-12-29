@@ -140,6 +140,7 @@ pub(super) struct Index<'a> {
     pub unused_modules: Vec<Name>,
     pub memory: BTreeMap<String, Value>,
     pub requirements: BTreeMap<String, Requirements>,
+    pub authority: super::authority::Graph,
 }
 
 fn names(items: &[Name]) -> BTreeSet<String> {
@@ -533,6 +534,7 @@ impl Project {
         let documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
+        let mut authority = super::authority::Graph::default();
         let mut sites = vec![];
         let checked = check::index(&linked.module, &mut sites, markers)
             .and_then(|p| self.validate(&linked, p, true));
@@ -550,7 +552,7 @@ impl Project {
                 let declared: Vec<_> = program
                     .functions
                     .iter()
-                    .map(|f| f.effects.clone())
+                    .map(|f| crate::effects::display(&f.effects))
                     .collect();
                 for (id, required) in ids.iter().zip(&declared) {
                     if let Some(Symbol {
@@ -561,7 +563,8 @@ impl Project {
                         *effects = Some(required.clone());
                     }
                 }
-                let console = crate::effects::console();
+                authority =
+                    super::authority::Graph::collect(&linked.module, &mut program, &symbols);
                 let managed = |ty: ir::Type| match ty {
                     ir::Type::Record(id) | ir::Type::Choice(id) => {
                         program.records[id].scalars.iter().any(|t| t.managed())
@@ -579,11 +582,10 @@ impl Project {
                         expr.visit_mut(&mut |e| {
                             if let ir::Kind::Call{target,..}=e.kind {
                                 let callee=match target {
-                                    ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintFloat | ir::Host::PrintDecimal | ir::Host::PrintText)=>Some(("print",&console)),
-                                    ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
+                                    ir::Target::Host(h)=>super::authority::external(h).map(|(name,eff)|(name,Effects::from([eff.to_owned()]))),
                                     ir::Target::Function(i)=>{
                                         let decl=program.specializations.get(&i).copied().unwrap_or(i);
-                                        ids.get(decl).filter(|_|!declared[i].is_empty()).map(|id|(id.as_str(),&declared[i]))
+                                        ids.get(decl).filter(|_|!declared[i].is_empty()).map(|id|(id.as_str(),declared[i].clone()))
                                     },
                                     _=>None,
                                 };
@@ -648,6 +650,7 @@ impl Project {
             unused_modules: linked.unused_modules,
             memory: analyses,
             requirements,
+            authority,
         };
         index.annotate();
         if !partial && let Some(error) = index.problem.take() {
