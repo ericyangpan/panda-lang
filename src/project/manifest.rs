@@ -4,6 +4,10 @@ use super::{
     Problem, Project, Result, Source,
     files::{self, Change},
 };
+use icu_properties::{
+    CodePointSetData,
+    props::{DefaultIgnorableCodePoint, VariationSelector},
+};
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -416,24 +420,27 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
-// Unicode Variation_Selector characters also satisfy XID_Continue.
-fn is_variation_selector(c: char) -> bool {
-    matches!(c, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
-}
-
 fn package_name(app: &str) -> String {
+    let ignorable = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    let selectors = CodePointSetData::new::<VariationSelector>();
+    // Classify whole emoji sequences before dropping invisible joiners.
+    // Other default-ignorables must not hide a case boundary or erase a letter.
+    let mut visible = String::new();
+    for cluster in app.graphemes(true) {
+        if cluster.chars().any(|c| {
+            selectors.contains(c) || (!ignorable.contains(c) && !unicode_ident::is_xid_continue(c))
+        }) {
+            visible.push(' ');
+        } else {
+            visible.extend(cluster.chars().filter(|&c| !ignorable.contains(c)));
+        }
+    }
     let mut package = String::new();
     let mut previous: Option<char> = None;
-    let mut clusters = app.graphemes(true).peekable();
+    let mut clusters = visible.graphemes(true).peekable();
     while let Some(cluster) = clusters.next() {
         let first = cluster.chars().next().unwrap();
-        // Treat the whole sequence as a separator even when its base (e.g. ℹ)
-        // is itself an identifier character.
-        if first == '_'
-            || cluster
-                .chars()
-                .any(|c| is_variation_selector(c) || !unicode_ident::is_xid_continue(c))
-        {
+        if matches!(first, '_' | ' ') {
             previous = None;
             continue;
         }
@@ -456,7 +463,7 @@ fn package_name(app: &str) -> String {
         package.push_str(cluster);
         previous = Some(first);
     }
-    if app.starts_with('_') {
+    if visible.starts_with('_') {
         package.insert(0, '_');
     }
     package.to_lowercase()

@@ -39,7 +39,8 @@ name = "DemoApp"
 ```
 
 - `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. The generated name must be a valid identifier.
-  - `panda init` keeps combining marks with their base characters. It treats each grapheme containing a Unicode variation selector as a separator, even if its base is a valid identifier character. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
+  - `panda init` treats each grapheme containing a Unicode variation selector as a separator. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
+  - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. Ordinary combining accents stay with their base letters. The application name retains the original directory spelling.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
 - `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.

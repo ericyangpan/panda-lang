@@ -947,6 +947,13 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
         ("JSON解析器v2", "json解析器v2"),
         ("My❤️App", "my_app"),
         ("Fooℹ️Bar", "foo_bar"),
+        ("Foo\u{200d}Bar", "foo_bar"),
+        ("Demo\u{200c}App", "demo_app"),
+        ("Cafe\u{301}\u{34f}Tools", "cafe\u{301}_tools"),
+        ("Http\u{3164}Client", "http_client"),
+        ("HTT\u{200b}PClient", "http_client"),
+        ("\u{2060}_data", "_data"),
+        ("raw\u{200c}data", "rawdata"),
         ("Aℹ\u{fe0e}B", "a_b"),
         ("X字\u{e0100}Y", "x_y"),
         ("Demo👩‍💻App", "demo_app"),
@@ -965,9 +972,13 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
 }
 
 #[test]
-fn emoji_separators_leave_an_importable_package_name() {
+fn generated_package_names_are_importable_without_invisible_characters() {
     let temp = Temp::new();
-    for (directory, package) in [("My❤️App", "my_app"), ("Fooℹ️Bar", "foo_bar")] {
+    for (directory, package) in [
+        ("My❤️App", "my_app"),
+        ("Fooℹ️Bar", "foo_bar"),
+        ("Data\u{200d}Set", "data_set"),
+    ] {
         panda(&temp.0, &["init", directory, "--lib"], 0);
         let app = temp.package(&format!("consumer_{package}"), false);
         panda(
@@ -987,6 +998,8 @@ fn emoji_separators_leave_an_importable_package_name() {
     assert!(!temp.0.join("👩‍💻").exists());
     panda(&temp.0, &["init", "ℹ️"], 1);
     assert!(!temp.0.join("ℹ️").exists());
+    panda(&temp.0, &["init", "\u{3164}"], 1);
+    assert!(!temp.0.join("\u{3164}").exists());
 }
 
 #[test]
