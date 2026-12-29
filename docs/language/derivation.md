@@ -1,0 +1,48 @@
+# Derived implementations
+
+**Accepted design. Derive mechanics. Declare intent.** A type implements an interface only through an explicit [implementation declaration](interfaces.md). The sole body item `derive` asks the compiler to supply a complete implementation. No type acquires an interface by matching its shape.
+
+```panda
+use std.json
+
+pub type Config
+  pub init
+  pub host: String
+  pub port: Int = 8080
+
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+```
+
+Encoding is instance behavior. Decoding constructs `Self` through a type-level interface. Each declaration stands alone. A program may implement one direction, both, or neither. A manual implementation replaces the whole corresponding body and preserves the same interface identity.
+
+## Rules for 1.0
+
+- Recognize `derive` in the implementation body of `extend T as I` or `extend type T as I`. An empty body never requests synthesis. Reject mixed generated and handwritten members, duplicate implementations, a bare `derive` in a data declaration and a request with the wrong receiver kind.
+- Resolve the exact interface identity before looking for compiler support. A user interface named `Encodable` cannot acquire the official rule. A type alias cannot acquire a second implementation. Reject unsupported interfaces even when every field happens to match.
+- No field selections, rename or skip attributes, user-defined generators or arbitrary code execution during derivation. Use a dedicated transfer type or implement the interface explicitly for custom behavior.
+- Check all required fields and associated bindings. Generated operations obey ordinary visibility, construction, validation, ownership, failure, effect and resource rules. Do not hide a missing field, add a permission or bypass a refined constructor. Apply normal [PIL verification](../compiler/pil.md#verification).
+- For a rejected derivation, point to the requesting declaration, the offending field or requirement and the missing contract. Preserve that origin through generated calls. Never repair a failure by changing visibility, adding `pub init` or introducing a new external representation.
+- Include the resolved implementation and observable contract in the [module interface](../compiler/module-interfaces.md#one-interface-model). Consumers must see the same behavior with and without private source. A generated implementation cannot bypass duplicate checks against a handwritten one.
+
+## JSON eligibility
+
+**Accepted design.** Check each declared field, including ones with defaults. Ordinary visibility and the explicit implementation declaration are separate requirements. Being public alone never opts a type into JSON.
+
+| Record | Derive encoding | Derive decoding |
+| --- | --- | --- |
+| All fields `pub`, all required codecs available, `pub init` | Allowed | Allowed |
+| Same fields, module-only or `pkg init` constructor | Allowed | Reject |
+| Any module-only or `pkg` field, even with a default | Reject | Reject |
+| A public field supports encoding alone, all others support both | Allowed | Reject |
+
+A handwritten implementation can select a public representation, use a permitted factory or translate errors. Check the handwritten body normally. Field remapping or filtering belongs there or in a separate transfer type. Never silently select fewer fields during synthesis.
+
+## Supported cases and evidence
+
+The [JSON contract](programs.md#json) specifies the implementation target for the first pair of official interfaces. Test a valid record, an encode-only type rejected by the decoder, a decode-only type rejected by the encoder and an unsupported nested field. An omitted field with a declared constant default exercises construction. Changing the fields in an externally visible wire type must be observable in contract comparison, even when the interface name is unchanged.
+
+**Candidate extensions.** Structural equality and hashing can share one field policy. Require equal values to hash equally. Never synthesize a structural hash alongside custom equality without evidence that they agree. The exact supported interface list beyond the JSON pair is open. Ordering, debug output and general metaprogramming are outside the initial derivation scope.

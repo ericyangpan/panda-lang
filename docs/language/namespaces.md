@@ -34,7 +34,7 @@ type Clock
 effects Timing = effects.Clock
 ```
 
-The target supports module qualification, individual imports and indented groups. `Clock` resolves to the local record. `uses Clock` fails the kind check. `uses effects.Clock` selects the platform capability. `forbids Timing` fails because `Timing` names an effect set. The same visible name cannot denote two declarations according to context. Resolve alias members in their defining module. Imports introduce no executable initialization.
+The target supports module qualification, individual imports and indented groups. `Clock` resolves to the local record. `uses Clock` fails the kind check. `uses effects.Clock` selects the platform capability. `forbids Timing` fails because `Timing` names an effect set. The same visible name cannot denote two declarations according to context. Resolve alias members in their defining module. Imports introduce no executable initialization. Both scripts and applications use the [explicit entry contract](programs.md#entry-and-scripts).
 
 The 0.4 checker reserves some names such as `Clock` in projects. A parser can recognize the `effects` and `restrictions` namespace segments in import paths. Exact import scope across sibling files, re-exports and import renaming remain open.
 

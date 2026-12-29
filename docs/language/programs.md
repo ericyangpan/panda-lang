@@ -1,0 +1,71 @@
+# Programs, standard library and JSON
+
+The [0.4 project guide](../compiler/projects.md) describes the executable compiler. This page defines the target for implementation and distinguishes working defaults from confirmed rules. Examples use post-migration syntax.
+
+## Entry and scripts
+
+**Accepted design.** Use one explicit `fn main()` for executable source. A single file needs no manifest. A package uses its root module, conventionally `src/main.pnd`. The 0.5 package entry lives in `src/main.pnd`. In the 0.6 directory model the root module owns the declaration, so moving it between sibling source files preserves its identity. An imported module cannot supply an implicit entry.
+
+```panda
+fn main()
+  uses Console
+
+  do print("Hello, Panda!")
+```
+
+- The entry returns `Unit` on success and can declare `fails` and `uses`. The 1.0 implementation profile uses a private, zero-argument, non-generic function. A program needs exactly one entry. Reject unsupported signatures, duplicate roots, executable statements outside functions and runtime global `let` or `mut` bindings. Permit imports, declarations and compile-time `const` values at module level.
+- A library can be checked, documented, tested and consumed without an entry. Trying to run a library must diagnose a missing entry. Checking, importing, deriving, generating documentation and running tests never start the application. A test entry is selected only by the test runner.
+- Apply the same `fails`, `uses`, `forbids`, `try` and `do` rules as for ordinary functions. [Entry requirements](effects.md#entry-points-and-reporting) are explicit. There is no `within` on `main` and no permission list in `Panda.toml`. A visible name grants no authority.
+- The proposed CLI mapping returns zero on success and nonzero on an escaping declared failure. Keep application stdout intact. Report a safe error identity on stderr without automatically printing payloads. A handled failure can end normally. Host reports distinguish an escaping error, a denied operation and a runtime trap. A backend must never silently convert them into a successful empty run.
+- The [0.5 reference program](../compiler/first-programs.md) handles its own input failures. Other entries can propagate declared failures. Migrate earlier scripts, templates and generated source with the removal of top-level execution.
+
+## Standard library
+
+**Working defaults.** Resolve `std` through the toolchain using the ordinary [module and import rules](namespaces.md). The initial implementation can supply intrinsics through checked platform interfaces. Keep package-specific additions explicit. No project can redefine the prelude or shadow a preloaded binding.
+
+| Surface | Target responsibility |
+| --- | --- |
+| `std.core`, `std.collections` | Value types, `Option`, `Result`, collection types and common failures |
+| `std.text`, `std.math` | Explicit text views, normalization and numeric helpers |
+| `std.io`, `std.fs`, `std.path` | Standard streams, file access and pure path operations |
+| `std.process`, `std.time` | Host arguments, environment and clock through explicit capabilities |
+| `std.json` | Pure typed codecs and a candidate dynamic value model |
+| `std.testing` | Assertions, properties and replay support |
+| `std.effects`, `std.restrictions` | Trusted primitive identities and resource restrictions |
+
+Start with core types and variants, common collection types, `Overflow`, `Bounds`, `Console` and `print` in the prelude. Make `assert` available in test contexts. Use explicit imports for additional modules and capabilities. The 0.5 example's `read_stdin()` is a provisional API. Expose one canonical spelling per operation at stabilization. Agree on an exact tested export list before marking the prelude stable. Module names do not imply a complete library in 1.0.
+
+## JSON
+
+**Accepted direction.** Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).
+
+**Accepted derivation boundary.** Both directions require records with all fields declared `pub`, even inside the defining module. Derived decoding also requires `pub init`. Reject the whole derivation if any field is unsupported. Use a dedicated transfer type or a manual implementation for special mappings. A manual decoder must still respect the type’s construction and validation rules.
+
+**Working defaults.** `json.decode[T](text)` checks the type-level decoding contract and returns `T` on success. `json.encode(value)` checks the instance encoding contract and returns UTF-8 text on success. Keep error identities and the path of the failing field or array element available without exposing raw input.
+
+```panda
+use std.json
+
+fn read_config(_ text: String) -> Config
+  fails json.DecodeError
+
+  try json.decode[Config](text)
+```
+
+Assume the [derived Config](derivation.md) is in the same module. Test the following cases against the same declaration.
+
+| Input or change | Expected behavior under the working defaults |
+| --- | --- |
+| `{"host":"local"}` | Construct `Config(host: "local", port: 8080)`. |
+| `{"port":9000,"host":"local"}` | Decode by key, then construct in field declaration order. |
+| `{}` or `{"host":null}` | Report a required or non-nullable field failure at `host`. |
+| `{"host":"a","host":"b"}` | Reject duplicate keys before materializing a map. |
+| `{"host":"a","extra":1}` | Reject the unknown key `extra`. |
+| `{"host":"a","port":null}` | Reject null at `port` even though the field has a default. |
+| `{"host":"a","port":9007199254740993}` | Preserve the exact integer, including when re-encoding. A domain-specific port bound requires a refined type. |
+| Replace `port` with a refined field and supply an invalid value | Fail validation at the field path. Never bypass its constructor. |
+| Add a private field or remove `pub init` | Reject automatic decoding. Check encoding independently. |
+
+For a missing field use its declared default first, then `None` for an optional field without a default. Explicit JSON null maps to `None` only for an optional field. Never use a missing-field default for a present invalid value. Decode numbers directly into the selected representation. Reject overflow, unrequested loss of precision for exact types and nonfinite output. The example uses an unconstrained `Int` to test numeric transport.
+
+**Open.** Dynamic `json.parse` and `json.Value`, the outgoing representation of optional fields, schema evolution policies and exact error payloads still need published contracts. Preserve absent keys versus explicit null when exposing dynamic objects. A typed mapping that merges those states is unsuitable for partial updates.

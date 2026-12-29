@@ -48,7 +48,7 @@ fn parse_value[T: Parsable](_ text: String) -> T
 
 `Self` denotes the concrete implementing type. The compiler binds it. Returning `String` from the implementation above violates the contract even if the underlying representation of `Color` is a string. `parse_value[Color]` returns `Color` and can fail with `ColorError`. Generic code checks the declared bound before specialization.
 
-An encoder can use an instance contract such as `to_json()`. A decoder can require a type-level `from_json(...) -> Self`. Encoding and decoding are separate opt-ins. JSON field order does not relax the declaration order of Panda construction. Codec names, error translation and schema policies remain library design choices.
+Encoding uses an instance interface. Decoding uses a type-level interface that constructs `Self`. Each direction requires its own explicit implementation, either handwritten or [derived](derivation.md). The [JSON contract](programs.md#json) preserves field labels, constructor order and validation independently of incoming key order.
 
 ## Associated declarations
 

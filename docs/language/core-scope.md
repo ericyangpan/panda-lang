@@ -2,12 +2,13 @@
 
 Panda is a statically typed, general-purpose language for people to read, agents to write and compilers to verify. A reader should be able to locate a call's inputs, mutation, failures and external effects without reading its implementation.
 
-**Accepted** means a language decision. **Draft** marks a proposed rule or spelling. **Open** identifies a choice that still needs a decision. The [versioned compiler guides](../compiler/projects.md) describe runnable subsets. The [roadmap](../roadmap.md) assigns acceptance tests to future releases. Examples in the language guides may use the target syntax before it ships.
+**Accepted** means a language decision. **Draft** marks a proposed rule or spelling. **Open** identifies a choice that still needs a decision. The [versioned compiler guides](../compiler/projects.md) describe runnable subsets. The [roadmap](../roadmap.md) assigns acceptance tests to future releases. See the [1.0 design freeze](../freeze-1.0.md) for the implementation boundary. Examples may use target syntax before it ships. Statements shown without an enclosing function are function-body fragments.
 
 ## Where to find a rule
 
 | Question | Design reference |
 | --- | --- |
+| How does a program start? | [Entry, scripts and standard library](programs.md) |
 | How are values declared, changed and passed? | [Bindings, functions and calls](core.md) · [Ownership and failure atomicity](memory.md) |
 | Who can construct, read or extend a type? | [Modules, visibility and construction](namespaces.md) |
 | Which paths return a value? | [Control flow](control-flow.md) · [Recoverable failures](errors.md) |
@@ -15,6 +16,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | What does a collection count and how are elements accessed? | [Collections and text](types.md#collections-and-text) |
 | When are two types interchangeable? | [Identity](type-identity.md) · [Refinements](refinements.md) · [Validation](validation-errors.md) |
 | How does a generic caller select behavior? | [Interfaces, type methods and associated declarations](interfaces.md) |
+| Which implementations can be generated? | [Derivation](derivation.md) · [JSON](programs.md#json) |
 | What can a callee require or promise? | [Function contracts](contracts.md) · [Capabilities](effects.md) |
 | How do tools communicate and check intent? | [Style](style.md) · [Verification](../tooling/verification.md) · [Testing](../tooling/testing.md) |
 | What can cross a module or host boundary? | [Module interfaces and execution contexts](../compiler/module-interfaces.md) |
@@ -46,6 +48,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | One language, one style. One language, one project model. | A canonical formatter and package layout require no per-project dialect. |
 | One source of truth, multiple representations. | Derive documentation, diagnostics, machine interfaces and reports from the same declarations. |
 | Generate what can be derived. Declare what cannot. | Extract mechanical facts and require explicit information where behavior is underdetermined. |
+| Derive mechanics. Declare intent. | Only an explicit `derive` body requests a compiler-generated interface implementation. |
 | One language, multiple execution contexts. | Reuse Panda syntax and types while enforcing the permissions of each execution stage. |
 | Own the semantics. Reuse the machinery. | Panda defines the intermediate language and emits Wasm directly. LLVM is the long-term native code generator. |
 | Every transformation must preserve meaning. | Check representation invariants and compare observable behavior across transformations and targets. |
@@ -61,7 +64,8 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Direct source files under `src/` are modules. | Each source directory is one module. Files share the module's private declarations. |
 | Public records expose their fields and construction. | Type, constructor and field visibility are independent. Fields also carry write permission. |
 | `data.get(i)` returns `Result[Int, Bounds]`. | Use `data.get(i)` for optional access and `try data.get(i).require(Bounds)` to preserve bounds propagation. See [collection access](types.md#collection-access). |
-| Top-level script code is the entry. | The 0.5 entry proposal adds explicit `main` and defines coexistence with scripts. |
+| Top-level script code is the entry. | Require an explicit `fn main()` for scripts and applications. Declare any escaping failures and external requirements. |
+| Ordinary enum matches can end in `_`. | Name every outer variant of a closed enum. Payload wildcards remain legal. |
 | Tests return `Bool`. | Migrate the runner, templates and cases together to `Unit` and `assert`. |
 | The checker knows a fixed set of effect names. | Resolve platform identities and distinguish abstract calls from underlying requirements. |
 

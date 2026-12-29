@@ -93,4 +93,4 @@ Reject implicit discard of non-`Unit` values. `discard try parse_int(text)` prop
 
 An unproved assumption must retain a checked path. A compiled exhaustive match needs no user-written fallback. A missing case is a compile error. Test-only assertions cannot justify eliminating production checks.
 
-Application code can translate a typed failure into an exit status at its outer boundary. A library cannot silently turn that failure into termination. An interrupted execution carries no general guarantee of stack unwinding, cleanup or rollback. An embedding host should discard affected state before serving another request. External effects may already have occurred.
+An explicit [`main`](programs.md#entry-and-scripts) can handle a failure locally or propagate it under its own `fails` declaration. The host maps the final outcome to its exit protocol. A library cannot silently turn that failure into termination. An interrupted execution carries no general guarantee of stack unwinding, cleanup or rollback. An embedding host should discard affected state before serving another request. External effects may already have occurred.
