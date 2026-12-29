@@ -708,7 +708,7 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
         text,
         format!(
             "FAILED app.test_wrong\n  assertion failed at {}:6:3\nok app.math.test_square\nok app.math.test_overflow\n2 passed, 1 failed\n",
-            Path::new(".").join("src/main.pnd").display()
+            Path::new(".").join("src").join("main.pnd").display()
         )
     );
     for invalid in [

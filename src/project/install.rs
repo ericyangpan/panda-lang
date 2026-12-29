@@ -48,15 +48,17 @@ impl Drop for CreatedDirectories {
     }
 }
 
-// Unix batches must work even when the file count exceeds the descriptor limit.
-// On Windows keep the native handle for a stable volume and file index.
+// Keep revision data without holding a descriptor per file. Open handles
+// can prevent atomic replacement of a Windows destination.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Snapshot {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     id: (u64, u64),
     #[cfg(unix)]
     changed: (i64, i64),
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    created: Option<u64>,
+    #[cfg(not(any(unix, windows)))]
     file: Handle,
     length: u64,
     modified: Option<SystemTime>,
@@ -69,12 +71,18 @@ impl Snapshot {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
         let meta = file.as_file().metadata()?;
+        #[cfg(windows)]
+        let info = winapi_util::file::information(file.as_file())?;
         Ok(Self {
             #[cfg(unix)]
             id: (meta.dev(), meta.ino()),
             #[cfg(unix)]
             changed: (meta.ctime(), meta.ctime_nsec()),
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            id: (info.volume_serial_number(), info.file_index()),
+            #[cfg(windows)]
+            created: info.creation_time(),
+            #[cfg(not(any(unix, windows)))]
             file,
             length: meta.len(),
             modified: meta.modified().ok(),
@@ -85,11 +93,11 @@ impl Snapshot {
 
     // File identity alone groups hard links, independently of contents.
     pub fn file_id(&self) -> impl Eq + std::hash::Hash + '_ {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.id
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             &self.file
         }
@@ -102,7 +110,13 @@ impl Snapshot {
             let meta = path.metadata().map_err(|e| Problem::input(path, e))?;
             Ok(self.id == (meta.dev(), meta.ino()))
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            let info = winapi_util::file::information(identity(path)?.as_file())
+                .map_err(|e| Problem::input(path, e))?;
+            Ok(self.id == (info.volume_serial_number(), info.file_index()))
+        }
+        #[cfg(not(any(unix, windows)))]
         Ok(identity(path)? == self.file)
     }
 
@@ -360,6 +374,14 @@ mod tests {
         assert_eq!(fs::read(dest).unwrap(), b"new");
     }
 
+    // A competing writer can move an open file aside on Windows even when
+    // replacing it directly is denied.
+    fn replace_open(other: &Path, dest: &Path) -> io::Result<()> {
+        #[cfg(windows)]
+        fs::rename(dest, dest.with_extension("displaced"))?;
+        fs::rename(other, dest)
+    }
+
     #[test]
     fn failed_copy_removes_only_its_own_partial_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -374,7 +396,7 @@ mod tests {
                     "replace" => {
                         let other = dir.path().join("other");
                         fs::write(&other, "first")?;
-                        fs::rename(other, &path)?;
+                        replace_open(&other, &path)?;
                     }
                     "edit" => fs::OpenOptions::new()
                         .write(true)
@@ -409,7 +431,7 @@ mod tests {
             let copied = io::copy(from, to)?;
             let other = dir.path().join("other");
             fs::write(&other, "new")?;
-            fs::rename(other, &path)?;
+            replace_open(&other, &path)?;
             Ok(copied)
         });
         assert!(result.is_err());

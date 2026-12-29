@@ -639,6 +639,7 @@ dependencies = [
  "unicode-width",
  "wasm-encoder",
  "wasmi",
+ "winapi-util",
  "windows-sys",
 ]
 
