@@ -1369,3 +1369,41 @@ fn main()
   do print(try word.require(Bounds))"#;
     all_targets(source, "0\n7\n9\n42\n-1\n-1\n0\n9\n你好\n");
 }
+
+#[test]
+fn parametric_calls_share_source_but_specialize_value_layouts() {
+    all_targets(
+        r#"fn identity[T](_ value: T) -> T => value
+
+fn select[T](_ item: Option[T], fallback: T) -> T
+  match item
+    Some(x) -> identity(x)
+    None -> fallback
+
+fn swap[T](mut _ a: T, mut _ b: T)
+  let value = a
+  a = b
+  b = value
+
+fn absent[T]() -> Option[T] => None
+
+fn main()
+  uses Console
+
+  let saved: Option[String] = None
+  do print(select(saved, fallback: "unknown"))
+  do print(select(Some(42), fallback: 99))
+  do print(select(absent[Int](), fallback: 6))
+  do print(identity[String]("text"))
+  mut first = "a"
+  mut second = "b"
+  swap(mut first, mut second)
+  do print(first)
+  do print(second)
+  let answer: Result[Int, Bounds] = Ok(7)
+  match answer
+    Ok(n) -> do print(n)
+    Err(_) -> do print(-1)"#,
+        "unknown\n42\n6\ntext\nb\na\n7\n",
+    );
+}

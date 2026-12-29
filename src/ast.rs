@@ -87,6 +87,7 @@ pub struct Field {
 
 #[derive(Debug, Clone)]
 pub struct Function {
+    pub generics: Vec<Name>,
     pub owner: Option<Name>,
     pub name: Name,
     pub params: Vec<Parameter>,
@@ -174,6 +175,7 @@ pub enum Kind {
     Name(Name),
     Field(Box<Expr>, Name),
     Call {
+        type_args: Vec<Type>,
         receiver: Option<Box<Expr>>,
         marker: Option<Span>,
         /// Offset immediately after the closing parenthesis.
@@ -194,6 +196,7 @@ pub enum Kind {
     Discard(Box<Expr>),
     Fail(Box<Expr>),
     Assign {
+        annotation: Option<Box<Type>>,
         mode: Assignment,
         target: Box<Expr>,
         value: Box<Expr>,

@@ -276,3 +276,63 @@ fn generic_variants_cross_their_declared_module_boundary() {
     .unwrap();
     check_error(&root, "E0203");
 }
+
+#[test]
+fn specialized_calls_retain_visibility_effects_and_test_boundaries() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let data = module_path(&root, "data");
+    fs::write(
+        &data,
+        r#"pkg type Box
+  pkg init
+  pkg id: Int
+
+extend Box
+  fn private_value[T](_ x: T) -> T => x
+
+pkg fn announce[T](_ value: T) -> T
+  uses Console
+
+  do print("hello")
+  value
+"#,
+    )
+    .unwrap();
+    let main = root.join("src/main.pnd");
+    let program = r#"use data
+  Box
+  announce
+
+fn check_value[T](_ value: T)
+  let saved: Option[T] = Some(value)
+  match saved
+    Some(_) -> assert(true)
+    None -> assert(false)
+
+fn test_box()
+  check_value(Box(id: 1))
+
+fn main()
+  uses Console
+
+  let box: Box = do announce[Box](Box(id: 7))
+  do print(box.id)
+"#;
+    fs::write(&main, program).unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"hello\n7\n");
+    panda(&root, &["verify"], 0);
+    let info = json_output(&root, &["inspect", "announce", "--json"], 0);
+    assert!(
+        info.to_string().contains("\"typeParameters\":[\"T\"]"),
+        "{info}"
+    );
+    fs::write(&main, program.replace("box.id", "box.private_value(1)")).unwrap();
+    check_error(&root, "E0203");
+    fs::write(
+        &main,
+        program.replace("  do print(box.id)", "  check_value(box)"),
+    )
+    .unwrap();
+    check_error(&root, "E0206");
+}

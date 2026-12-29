@@ -132,6 +132,11 @@ impl Checker<'_, '_> {
                     return Err(self.mismatch(at, first, Value(actual)));
                 }
             }
+            ast::Type::Result(_, success, _) => {
+                if let Outcome(id) = actual {
+                    self.infer_arguments(vars, success, self.types.outcomes[id].success, sub, at)?;
+                }
+            }
             ast::Type::Applied(n, args) => {
                 if let Choice(id) = actual {
                     let c = &self.types.choices[&id];

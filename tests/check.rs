@@ -754,3 +754,31 @@ fn optional_lookup_does_not_grant_a_failure_policy() {
         "unhandled",
     );
 }
+
+#[test]
+fn generic_contracts_are_checked_before_instantiation() {
+    rejected("fn invalid[T](_ input: T) -> T => 42", "must return");
+    rejected(
+        "fn invalid[T](_ x: T) -> Int\n  fails Overflow\n  try (x + 1)",
+        "operand",
+    );
+    rejected(
+        "fn first[T](_ a: T, _ b: T) -> T => a\nfn bad() -> Int => first(1, true)",
+        "Int",
+    );
+    rejected(
+        "fn id[T](_ a: T) -> T => a\nfn f() -> Bool => id[Bool](1)",
+        "Bool",
+    );
+    rejected(
+        "fn id[T](_ a: T) -> T => a\nfn f() -> Int => id[Int, Bool](1)",
+        "type argument",
+    );
+    rejected(
+        "fn id(_ a: Int) -> Int => a\nfn f() -> Int => id[Int](1)",
+        "type argument",
+    );
+    rejected("fn main[T]() => ()", "fn main");
+    rejected("fn f()\n  let x: Option[Int] = Some(true)", "expected Int");
+    rejected("fn f[T, T](_ a: T) -> T => a", "duplicate type");
+}

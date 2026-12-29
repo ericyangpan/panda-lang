@@ -64,7 +64,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Unit => "()".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
-        Type::Enum(_) | Type::Errors(_) => "i32".into(),
+        Type::Parameter(_) | Type::Enum(_) | Type::Errors(_) => "i32".into(),
         Type::Record(i) | Type::Choice(i) => format!("R{i}"),
         Type::Outcome(i) => format!(
             "Result<{},i32>",

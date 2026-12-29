@@ -6,8 +6,10 @@ use ast::Kind as A;
 use std::sync::Arc;
 
 pub(super) struct Lifted {
-    base: usize,
-    pub functions: Vec<ir::Function>,
+    pub base: usize,
+    pub functions: Vec<Option<ir::Function>>,
+    pub instantiated: HashMap<(usize, Vec<Type>), Signature>,
+    pub queue: std::collections::VecDeque<generics::Instance>,
 }
 
 impl Lifted {
@@ -15,6 +17,8 @@ impl Lifted {
         Self {
             base,
             functions: vec![],
+            instantiated: HashMap::new(),
+            queue: Default::default(),
         }
     }
 }
@@ -63,7 +67,10 @@ impl Checker<'_, '_> {
                     .note(outer.declared, "already bound here"));
             }
             if !matches!(p.ty, ast::Type::Infer(_)) {
-                known.insert(p.name.text.clone(), self.types.signature_type(&p.ty)?);
+                known.insert(
+                    p.name.text.clone(),
+                    self.types.signature_type(&p.ty, &self.substitutions)?,
+                );
             }
         }
         // Only uniquely constrained inputs are inferred. The call sites
@@ -266,6 +273,7 @@ impl Checker<'_, '_> {
             self.redundant.as_deref_mut(),
             self.sites.as_mut().map(|(i, sites)| (*i, &mut **sites)),
         );
+        checker.substitutions.clone_from(&self.substitutions);
         let mut inputs = Vec::new();
         let mut labels = Vec::new();
         let mut spans = Vec::new();
@@ -332,7 +340,7 @@ impl Checker<'_, '_> {
             param_spans: spans,
         };
         sig.check_layout(self.types, name.span)?;
-        self.lifted.functions.push(function);
+        self.lifted.functions.push(Some(function));
         let slot = self.declare(name, Unit, false)?;
         self.closures.insert(
             slot,

@@ -28,6 +28,7 @@ pub(crate) fn builtin_error(name: &str) -> bool {
 
 pub(crate) struct Types<'a> {
     pub source: &'a ast::Module,
+    pub parameters: Vec<String>,
     pub defaults: HashMap<usize, crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
@@ -131,6 +132,7 @@ impl<'a> Types<'a> {
         }
         let mut types = Self {
             source: module,
+            parameters: vec![],
             defaults: HashMap::new(),
             constants,
             ids,
@@ -299,15 +301,15 @@ impl<'a> Types<'a> {
         })
     }
 
-    pub fn signature_type(&mut self, ty: &ast::Type) -> Result<Type> {
+    pub fn signature_type(&mut self, ty: &ast::Type, sub: &HashMap<String, Type>) -> Result<Type> {
         if let ast::Type::Result(_, success, errors) = ty {
-            let inner = self.signature_type(success)?;
+            let inner = self.signature_type(success, sub)?;
             let set = self
                 .errors(errors)?
                 .expect("parser requires a failure type");
             return Ok(self.outcome(inner, set));
         }
-        self.resolve(ty)
+        self.substitute(ty, sub)
     }
 
     pub fn outcome(&mut self, success: Type, errors: usize) -> Type {
@@ -350,6 +352,7 @@ impl<'a> Types<'a> {
 
     pub fn label(&self, ty: Type) -> &str {
         match ty {
+            Type::Parameter(i) => &self.parameters[i],
             Type::Int => "Int",
             Type::Text => "String",
             Type::Bool => "Bool",

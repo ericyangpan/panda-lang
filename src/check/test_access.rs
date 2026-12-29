@@ -4,7 +4,11 @@
 use super::*;
 use std::collections::VecDeque;
 
-pub(super) fn check(module: &ast::Module, functions: &mut [ir::Function]) -> Result<()> {
+pub(super) fn check(
+    module: &ast::Module,
+    functions: &mut [ir::Function],
+    specializations: &BTreeMap<usize, usize>,
+) -> Result<()> {
     let mut edges = vec![vec![]; functions.len()];
     let mut callers = vec![vec![]; functions.len()];
     let mut assertion = vec![None; functions.len()];
@@ -29,6 +33,10 @@ pub(super) fn check(module: &ast::Module, functions: &mut [ir::Function]) -> Res
                 _ => {}
             });
         }
+    }
+    for (&id, &decl) in specializations {
+        edges[id].push((decl, module.functions[decl].name.span));
+        callers[decl].push(id);
     }
     if work.is_empty() {
         return Ok(());

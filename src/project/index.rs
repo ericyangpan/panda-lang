@@ -40,6 +40,8 @@ pub(super) enum Contract {
         value: String,
     },
     Function {
+        #[serde(skip_serializing_if = "Vec::is_empty", rename = "typeParameters")]
+        generics: Vec<String>,
         parameters: Vec<Parameter>,
         returns: String,
         fails: BTreeSet<String>,
@@ -53,6 +55,8 @@ pub(super) enum Contract {
         fields: Vec<Field>,
     },
     Enum {
+        #[serde(skip_serializing_if = "Vec::is_empty", rename = "typeParameters")]
+        generics: Vec<String>,
         variants: Vec<String>,
     },
 }
@@ -238,7 +242,10 @@ fn contracts(
         add(
             e.name.text.clone(),
             e.name.span,
-            Contract::Enum { variants },
+            Contract::Enum {
+                generics: e.generics.iter().map(|p| p.text.clone()).collect(),
+                variants,
+            },
         );
     }
     for f in &ast.functions {
@@ -273,6 +280,7 @@ fn contracts(
             id,
             f.name.span,
             Contract::Function {
+                generics: f.generics.iter().map(|p| p.text.clone()).collect(),
                 parameters,
                 returns,
                 fails: names(&f.fails),
@@ -362,9 +370,12 @@ impl Project {
                                 let callee=match target {
                                     ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintText)=>Some(("print",&console)),
                                     ir::Target::Host(ir::Host::ReadStdin)=>Some(("read_stdin",&console)),
-                                    ir::Target::Function(i) if i < ids.len()=>match &symbols[&ids[i]].contract {
-                                        Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((ids[i].as_str(),effects)),
-                                        _=>None,
+                                    ir::Target::Function(i)=>{
+                                        let decl=program.specializations.get(&i).copied().unwrap_or(i);
+                                        ids.get(decl).and_then(|id| match &symbols[id].contract {
+                                            Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((id.as_str(),effects)),
+                                            _=>None,
+                                        })
                                     },
                                     _=>None,
                                 };

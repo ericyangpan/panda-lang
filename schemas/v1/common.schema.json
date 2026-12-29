@@ -72,6 +72,7 @@
           "required": ["kind", "parameters", "returns", "fails", "effects"],
           "properties": {
             "kind": {"const": "function"},
+            "typeParameters": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
             "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
             "returns": {"type": "string", "minLength": 1},
             "fails": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -113,6 +114,7 @@
           "required": ["kind", "variants"],
           "properties": {
             "kind": {"const": "enum"},
+            "typeParameters": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
             "variants": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
           }
         },

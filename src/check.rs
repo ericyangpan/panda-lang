@@ -1,5 +1,6 @@
 mod closure;
 mod construct;
+mod generics;
 mod patterns;
 mod test_access;
 mod variants;
@@ -19,6 +20,7 @@ use crate::{
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Clone)]
 struct Signature {
     target: Target,
     params: Vec<(Type, Access)>,
@@ -316,6 +318,8 @@ fn lower_inner(
             },
         );
     }
+    let mut lifted = closure::Lifted::new(module.functions.len());
+    let mut substitutions = vec![];
     for (index, f) in module.functions.iter().enumerate() {
         if let Some(owner) = &f.owner
             && types.named(&owner.text).is_none()
@@ -324,44 +328,24 @@ fn lower_inner(
                 .span
                 .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
         }
-        let result = types.signature_type(&f.result)?;
-        if types.has_view(result) {
-            return Err(f
-                .name
-                .span
-                .issue(Code::ESCAPE, "a borrowed view cannot escape its function"));
+        let mut sub = HashMap::new();
+        for p in &f.generics {
+            if types.named(&p.text).is_some() || types.variants.contains_key(&p.text) {
+                return Err(p
+                    .span
+                    .issue(Code::DUPLICATE, "type parameter shadows a declaration"));
+            }
+            let id = types.parameters.len();
+            types.parameters.push(p.text.clone());
+            sub.insert(p.text.clone(), Parameter(id));
         }
-        if f.name.text.ends_with('?') && result != Bool {
-            return Err(f
-                .name
-                .span
-                .issue(Code::TYPE, "a predicate must return Bool"));
+        let signature =
+            generics::signature(&mut types, f, index, &sub, aliases.expand(&f.effects)?)?;
+        if !f.generics.is_empty() {
+            let key = (index, f.generics.iter().map(|p| sub[&p.text]).collect());
+            lifted.instantiated.insert(key, signature.clone());
         }
-        let failures = types.errors(&f.fails)?;
-        let signature = Signature {
-            target: Target::Function(index),
-            params: f
-                .params
-                .iter()
-                .map(|p| Ok((types.signature_type(&p.ty)?, p.access)))
-                .collect::<Result<_>>()?,
-            failures,
-            success: result,
-            result: failures.map_or(result, |set| types.outcome(result, set)),
-            effects: aliases.expand(&f.effects)?,
-            span: Some(f.name.span),
-            labels: f
-                .params
-                .iter()
-                .map(|p| p.label.as_ref().map(|n| n.text.clone()))
-                .collect(),
-            param_spans: f
-                .params
-                .iter()
-                .map(|p| p.label.as_ref().unwrap_or(&p.name).span)
-                .collect(),
-        };
-        signature.check_layout(&types, f.name.span)?;
+        substitutions.push(sub);
         if let Some(previous) = signatures.insert(key(f), signature) {
             let error = f.name.span.issue(
                 Code::DUPLICATE,
@@ -385,14 +369,13 @@ fn lower_inner(
         }
     }
     let mut functions = Vec::new();
-    let mut lifted = closure::Lifted::new(module.functions.len());
     let mut first_error = None;
     for (index, f) in module.functions.iter().enumerate() {
         let sig = &signatures[&key(f)];
         let failures = sig
             .failures
             .map_or_else(Vec::new, |id| types.error_sets[id].clone());
-        let checker = Checker::new(
+        let mut checker = Checker::new(
             &mut types,
             &signatures,
             failures,
@@ -401,6 +384,7 @@ fn lower_inner(
             redundant.as_deref_mut(),
             sites.as_deref_mut().map(|s| (index, s)),
         );
+        checker.substitutions = std::mem::take(&mut substitutions[index]);
         match checker
             .function(f, sig)
             .map_err(|e| e.enclosing(key(f), f.name.span))
@@ -415,8 +399,39 @@ fn lower_inner(
     if let Some(e) = first_error {
         return Err(e);
     }
-    functions.extend(lifted.functions);
-    test_access::check(module, &mut functions)?;
+    let mut specializations = BTreeMap::new();
+    while let Some(work) = lifted.queue.pop_front() {
+        let f = &module.functions[work.decl];
+        let sig = &work.signature;
+        let Target::Function(id) = sig.target else {
+            unreachable!()
+        };
+        let failures = sig
+            .failures
+            .map_or_else(Vec::new, |set| types.error_sets[set].clone());
+        let mut checker = Checker::new(
+            &mut types,
+            &signatures,
+            failures,
+            sig.effects.clone(),
+            &mut lifted,
+            None,
+            None,
+        );
+        checker.substitutions = work.sub;
+        let checked = checker
+            .function(f, sig)
+            .map_err(|e| e.enclosing(key(f), f.name.span))?;
+        specializations.insert(id, work.decl);
+        lifted.functions[id - lifted.base] = Some(checked);
+    }
+    functions.extend(
+        lifted
+            .functions
+            .into_iter()
+            .map(|f| f.expect("specialization queue drained")),
+    );
+    test_access::check(module, &mut functions, &specializations)?;
     let mut entry_errors = BTreeMap::new();
     if let Some(entry) = module.entry
         && let Some(set) = signatures[&key(&module.functions[entry])].failures
@@ -442,6 +457,7 @@ fn lower_inner(
         }
     }
     Ok(ir::Module {
+        specializations,
         hosts,
         records: types.records,
         enums: types.enums,
@@ -499,6 +515,7 @@ struct Local {
 }
 
 struct Checker<'a, 'm> {
+    substitutions: generics::Substitution,
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
@@ -530,6 +547,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         sites: Option<(usize, &'a mut Vec<MethodSite>)>,
     ) -> Self {
         Self {
+            substitutions: HashMap::new(),
             lifted,
             closures: BTreeMap::new(),
             redundant,
@@ -1155,15 +1173,21 @@ impl<'a, 'm> Checker<'a, 'm> {
         })
     }
 
-    fn call(
-        &mut self,
-        site: Span,
-        receiver: Option<&ast::Expr>,
-        name: &Name,
-        marker: Option<Span>,
-        chain_end: Option<usize>,
-        args: &[ast::Argument],
-    ) -> Result<Expr> {
+    fn call(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
+        let ast::Kind::Call {
+            receiver,
+            name,
+            marker,
+            chain_end,
+            args,
+            type_args,
+            ..
+        } = &source.kind
+        else {
+            unreachable!()
+        };
+        let (site, receiver, marker, chain_end) =
+            (source.span, receiver.as_deref(), *marker, *chain_end);
         let before = self.active_writes.len();
         let reads = self.active_reads.len();
         let mut values = Vec::new();
@@ -1175,6 +1199,9 @@ impl<'a, 'm> Checker<'a, 'm> {
         {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "Option.require does not require do"));
+            }
+            if !type_args.is_empty() {
+                return Err(site.issue(Code::ARITY, "Option.require accepts no type arguments"));
             }
             let payload = self.types.choices[&id].args[0];
             return self.require(site, payload, values.pop().unwrap(), args);
@@ -1202,6 +1229,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .span
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
+        let mut generic = self.application(sig, type_args, site)?;
         if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
             self.call_effects(sig, &key, name, site, marker, chain_end)?;
             return self.construct(id, sig, site, name, args);
@@ -1252,13 +1280,19 @@ impl<'a, 'm> Checker<'a, 'm> {
                 continue;
             }
             let mutable = access == Access::Mut;
-            let mut value = self.expect(&arg.value, ty).map_err(|e| {
+            let checked = if let Some(g) = &mut generic {
+                g.argument(self, i + receiver_count, &arg.value)
+            } else {
+                self.expect(&arg.value, ty)
+            };
+            let mut value = checked.map_err(|e| {
                 if e.code == Code::TYPE && e.related.is_none() {
                     parameter(e)
                 } else {
                     e
                 }
             })?;
+            let Value(ty) = value.ty else { unreachable!() };
             if mutable {
                 self.borrow(&value, arg.value.span).map_err(parameter)?;
                 if ty == BufferInt {
@@ -1271,6 +1305,13 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             values.push(value);
         }
+        let result = if let Some(g) = generic {
+            let specialized = g.finish(self, sig, hint, site)?;
+            target = specialized.target;
+            specialized.result
+        } else {
+            sig.result
+        };
         if let Target::Collection(op) = sig.target {
             match op {
                 Collection::New if !matches!(values[0].kind, Kind::Int(0..=16_777_216)) => {
@@ -1295,7 +1336,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             .collect();
         Ok(Expr {
             span: site,
-            ty: Value(sig.result),
+            ty: Value(result),
             kind: Kind::Call {
                 target,
                 args: values,
@@ -1398,18 +1439,25 @@ impl<'a, 'm> Checker<'a, 'm> {
         &mut self,
         span: Span,
         mode: ast::Assignment,
+        annotation: Option<&ast::Type>,
         target: &ast::Expr,
         value: &ast::Expr,
     ) -> Result<Expr> {
         let mutable = mode == ast::Assignment::Mutable;
         let (place, rhs) = if let Some(name) = self.scopes.declaration(mode, target) {
+            if annotation.is_some() && matches!(value.kind, ast::Kind::Closure { .. }) {
+                return Err(name
+                    .span
+                    .issue(Code::TYPE, "a closure requires an inferred binding"));
+            }
             if let ast::Kind::Closure { params, body } = &value.kind {
                 if mode != ast::Assignment::Immutable {
                     return Err(span.issue(Code::TYPE, "declare a closure with 'let'"));
                 }
                 return self.closure(name, params, body);
             }
-            if mode == ast::Assignment::Immutable
+            if annotation.is_none()
+                && mode == ast::Assignment::Immutable
                 && let ast::Kind::Name(source) = &value.kind
                 && let Some(local) = self.scopes.lookup(source)
                 && let Some(closure) = self.closures.get(&local.slot).cloned()
@@ -1431,6 +1479,12 @@ impl<'a, 'm> Checker<'a, 'm> {
             };
             let rhs = match &constant {
                 Some(c) => c.literal(value.span),
+                None if annotation.is_some() => {
+                    let ty = self
+                        .types
+                        .signature_type(annotation.unwrap(), &self.substitutions)?;
+                    self.expect(value, ty)?
+                }
                 None => self.expr(value)?,
             };
             let Value(ty) = rhs.ty else {
@@ -1641,17 +1695,19 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Field(source, name) => return self.field(source, name),
             A::Assign {
                 mode,
+                annotation,
                 target,
                 value,
-            } => return self.assign(span, *mode, target, value),
+            } => return self.assign(span, *mode, annotation.as_deref(), target, value),
             A::Binary { op, left, right } => return self.binary(span, *op, left, right),
             A::Call {
                 receiver,
-                marker,
-                end,
-                chain_end,
                 name,
+                marker,
                 args,
+                type_args,
+                end,
+                ..
             } => {
                 if receiver.is_none()
                     && (matches!(name.text.as_str(), "Ok" | "Err")
@@ -1662,10 +1718,14 @@ impl<'a, 'm> Checker<'a, 'm> {
                             at.issue(Code::PURE, "constructing a variant does not require do")
                         );
                     }
+                    if !type_args.is_empty() {
+                        return Err(name
+                            .span
+                            .issue(Code::ARITY, "use a typed binding for a variant"));
+                    }
                     return self.variant(name, Some(args), hint);
                 }
-                let mut call =
-                    self.call(span, receiver.as_deref(), name, *marker, *chain_end, args)?;
+                let mut call = self.call(source, hint)?;
                 if matches!(
                     call.kind,
                     Kind::Call {

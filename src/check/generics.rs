@@ -1,0 +1,197 @@
+//! Validate each declaration with distinct opaque parameters first. A FIFO
+//! work list interns calls before checking their bodies, including recursion.
+use super::*;
+pub(super) type Substitution = HashMap<String, Type>;
+pub(super) struct Instance {
+    pub decl: usize,
+    pub signature: Signature,
+    pub sub: Substitution,
+}
+
+pub(super) fn signature(
+    types: &mut Types,
+    f: &ast::Function,
+    index: usize,
+    sub: &Substitution,
+    effects: Effects,
+) -> Result<Signature> {
+    let result = types.signature_type(&f.result, sub)?;
+    if types.has_view(result) {
+        return Err(f
+            .name
+            .span
+            .issue(Code::ESCAPE, "a borrowed view cannot escape its function"));
+    }
+    if f.name.text.ends_with('?') && result != Bool {
+        return Err(f
+            .name
+            .span
+            .issue(Code::TYPE, "a predicate must return Bool"));
+    }
+    let failures = types.errors(&f.fails)?;
+    let signature = Signature {
+        target: Target::Function(index),
+        params: f
+            .params
+            .iter()
+            .map(|p| Ok((types.signature_type(&p.ty, sub)?, p.access)))
+            .collect::<Result<_>>()?,
+        failures,
+        success: result,
+        result: failures.map_or(result, |set| types.outcome(result, set)),
+        effects,
+        span: Some(f.name.span),
+        labels: f
+            .params
+            .iter()
+            .map(|p| p.label.as_ref().map(|n| n.text.clone()))
+            .collect(),
+        param_spans: f
+            .params
+            .iter()
+            .map(|p| p.label.as_ref().unwrap_or(&p.name).span)
+            .collect(),
+    };
+    signature.check_layout(types, f.name.span)?;
+    Ok(signature)
+}
+
+pub(super) struct Application<'m> {
+    index: usize,
+    decl: &'m ast::Function,
+    sub: Substitution,
+}
+
+impl Application<'_> {
+    fn needs_inference(&self, ty: &ast::Type) -> bool {
+        match ty {
+            ast::Type::Named(n) => {
+                self.decl.generics.iter().any(|p| p.text == n.text)
+                    && !self.sub.contains_key(&n.text)
+            }
+            ast::Type::Applied(_, args) => args.iter().any(|a| self.needs_inference(a)),
+            ast::Type::Result(_, inner, _) => self.needs_inference(inner),
+            _ => false,
+        }
+    }
+
+    pub(super) fn argument(
+        &mut self,
+        checker: &mut Checker<'_, '_>,
+        index: usize,
+        arg: &ast::Expr,
+    ) -> Result<Expr> {
+        let ty = &self.decl.params[index].ty;
+        if self.needs_inference(ty) {
+            let actual = checker.expr(arg)?;
+            let Value(t) = actual.ty else {
+                return Err(arg.span.issue(Code::TYPE, "argument requires a value"));
+            };
+            checker.infer_arguments(&self.decl.generics, ty, t, &mut self.sub, arg.span)?;
+            let expected = checker.types.signature_type(ty, &self.sub)?;
+            if t != expected {
+                return Err(checker.mismatch(arg.span, expected, actual.ty));
+            }
+            Ok(actual)
+        } else {
+            let expected = checker.types.signature_type(ty, &self.sub)?;
+            checker.expect(arg, expected)
+        }
+    }
+
+    pub(super) fn finish(
+        mut self,
+        checker: &mut Checker<'_, '_>,
+        sig: &Signature,
+        hint: Option<Type>,
+        site: Span,
+    ) -> Result<Signature> {
+        if let Some(t) = hint
+            && self.needs_inference(&self.decl.result)
+        {
+            checker.infer_arguments(
+                &self.decl.generics,
+                &self.decl.result,
+                t,
+                &mut self.sub,
+                site,
+            )?;
+        }
+        let args = self
+            .decl
+            .generics
+            .iter()
+            .map(|p| {
+                self.sub.get(&p.text).copied().ok_or_else(|| {
+                    site.issue(
+                        Code::TYPE,
+                        format!(
+                            "cannot infer '{}', supply an explicit type argument",
+                            p.text
+                        ),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let key = (self.index, args);
+        if let Some(existing) = checker.lifted.instantiated.get(&key) {
+            return Ok(existing.clone());
+        }
+        if checker.lifted.instantiated.len() >= 2048 {
+            return Err(site.issue(Code::LIMIT, "generic specialization limit exceeded"));
+        }
+        let id = checker.lifted.base + checker.lifted.functions.len();
+        let specialized = signature(checker.types, self.decl, id, &self.sub, sig.effects.clone())?;
+        checker.lifted.instantiated.insert(key, specialized.clone());
+        checker.lifted.functions.push(None);
+        checker.lifted.queue.push_back(Instance {
+            decl: self.index,
+            signature: specialized.clone(),
+            sub: self.sub,
+        });
+        Ok(specialized)
+    }
+}
+
+impl<'m> Checker<'_, 'm> {
+    pub(super) fn application(
+        &mut self,
+        sig: &Signature,
+        arguments: &[ast::Type],
+        site: Span,
+    ) -> Result<Option<Application<'m>>> {
+        let Some((index, decl)) = (match sig.target {
+            Target::Function(i) => self
+                .types
+                .source
+                .functions
+                .get(i)
+                .map(|d| (i, d))
+                .filter(|(_, d)| !d.generics.is_empty()),
+            _ => None,
+        }) else {
+            if !arguments.is_empty() {
+                return Err(site.issue(Code::ARITY, "this call accepts no type arguments"));
+            }
+            return Ok(None);
+        };
+        if !arguments.is_empty() && arguments.len() != decl.generics.len() {
+            return Err(site.issue(
+                Code::ARITY,
+                format!(
+                    "expected {} type argument(s), found {}",
+                    decl.generics.len(),
+                    arguments.len()
+                ),
+            ));
+        }
+        let mut sub = HashMap::new();
+        for (p, arg) in decl.generics.iter().zip(arguments) {
+            sub.insert(
+                p.text.clone(),
+                self.types.signature_type(arg, &self.substitutions)?,
+            );
+        }
+        Ok(Some(Application { index, decl, sub }))
+    }
+}

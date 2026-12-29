@@ -47,7 +47,8 @@ impl Project {
             if !f.test_entry() || self.locate(f.name.span).0.package != self.name {
                 continue;
             }
-            if !f.params.is_empty()
+            if !f.generics.is_empty()
+                || !f.params.is_empty()
                 || f.result != ast::Type::Unit
                 || !f.fails.is_empty()
                 || !f.effects.is_empty()

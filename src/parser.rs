@@ -95,6 +95,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             if f.name.text == "main" {
                 if access.contains_key(&f.name.span.start)
                     || !f.params.is_empty()
+                    || !f.generics.is_empty()
                     || f.result != Type::Unit
                 {
                     return Err(f.name.span.issue(crate::Code::ENTRY,
@@ -558,6 +559,7 @@ impl<'s> Parser<'s> {
 
     fn function(&mut self, owner: Option<Name>, type_level: bool) -> Result<Function> {
         let name = self.name()?;
+        let generics = self.generics()?;
         self.expect(Symbol("("))?;
         let mut params = vec![];
         if let Some(target) = &owner
@@ -599,6 +601,7 @@ impl<'s> Parser<'s> {
         if self.eat(Symbol("=>")).is_some() {
             let body = vec![self.expression_line()?];
             return Ok(Function {
+                generics,
                 owner,
                 name,
                 params,
@@ -628,6 +631,7 @@ impl<'s> Parser<'s> {
         };
         let body = self.block()?;
         Ok(Function {
+            generics,
             owner,
             name,
             params,
@@ -730,6 +734,13 @@ impl<'s> Parser<'s> {
         {
             return Err(target.span.error("a declaration requires a plain name"));
         }
+        let annotation = if matches!(mode, Assignment::Immutable | Assignment::Mutable)
+            && self.eat(Symbol(":")).is_some()
+        {
+            Some(Box::new(self.ty()?))
+        } else {
+            None
+        };
         let operator = self.current();
         let value = match operator.kind {
             Symbol("=") if propagate.is_none() => {
@@ -776,6 +787,7 @@ impl<'s> Parser<'s> {
         Ok(Expr {
             span: target.span,
             kind: Kind::Assign {
+                annotation,
                 mode: if propagate.is_some() {
                     Assignment::Update
                 } else {
@@ -1030,6 +1042,7 @@ impl<'s> Parser<'s> {
         let binding = Expr {
             span: at,
             kind: Kind::Assign {
+                annotation: None,
                 mode: Assignment::Immutable,
                 target: Box::new(Expr {
                     span,
@@ -1075,12 +1088,12 @@ impl<'s> Parser<'s> {
 
     fn member(&mut self, start: Span, receiver: Expr, name: Name, depth: usize) -> Result<Expr> {
         // A missing do belongs before the entire call, including its receiver.
-        let span = if self.peek() == Symbol("(") {
+        let span = if matches!(self.peek(), Symbol("(" | "[")) {
             start.through(name.span)
         } else {
             name.span
         };
-        let kind = if self.peek() == Symbol("(") {
+        let kind = if matches!(self.peek(), Symbol("(" | "[")) {
             self.call(Some(Box::new(receiver)), name, depth)?
         } else {
             Kind::Field(Box::new(receiver), name)
@@ -1089,6 +1102,11 @@ impl<'s> Parser<'s> {
     }
 
     fn call(&mut self, receiver: Option<Box<Expr>>, name: Name, depth: usize) -> Result<Kind> {
+        let type_args = if self.peek() == Symbol("[") {
+            self.type_arguments()?
+        } else {
+            vec![]
+        };
         self.expect(Symbol("("))?;
         let mut args = vec![];
         if self.peek() != Symbol(")") {
@@ -1126,6 +1144,7 @@ impl<'s> Parser<'s> {
         }
         let end = self.expect(Symbol(")"))?.end;
         Ok(Kind::Call {
+            type_args,
             receiver,
             end,
             chain_end: (self.peek() == Symbol(".")).then_some(end),
@@ -1197,7 +1216,7 @@ impl<'s> Parser<'s> {
             Symbol("@") => return self.receiver(span, depth),
             Word(_) => {
                 let name = self.name()?;
-                if self.peek() == Symbol("(") {
+                if matches!(self.peek(), Symbol("(" | "[")) {
                     self.call(None, name, depth)?
                 } else {
                     Kind::Name(name)

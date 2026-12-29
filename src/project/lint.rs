@@ -117,6 +117,7 @@ impl Bindings {
                 mode,
                 target,
                 value,
+                ..
             } => {
                 self.line(value);
                 if let Some(name) = self.scopes.declaration(*mode, target) {

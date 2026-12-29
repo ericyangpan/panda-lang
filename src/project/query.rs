@@ -84,14 +84,22 @@ impl Contract {
     }
 
     fn signature(&self, id: &str) -> String {
+        let name = |vars: &Vec<String>| {
+            if vars.is_empty() {
+                id.to_string()
+            } else {
+                format!("{id}[{}]", vars.join(", "))
+            }
+        };
         match self {
             Self::Function {
+                generics,
                 parameters: params,
                 returns,
                 fails,
                 effects,
             } => {
-                let mut s = format!("fn {id}({}) -> {returns}", parameters(params));
+                let mut s = format!("fn {}({}) -> {returns}", name(generics), parameters(params));
                 if !fails.is_empty() {
                     write!(s, " fails {}", list(fails)).unwrap();
                 }
@@ -119,7 +127,9 @@ impl Contract {
                 }
                 format!("type {id}({})", parts.join(", "))
             }
-            Self::Enum { variants } => format!("type {id} = {}", variants.join(" | ")),
+            Self::Enum { generics, variants } => {
+                format!("type {} = {}", name(generics), variants.join(" | "))
+            }
             Self::Effects { effects } => format!(
                 "effects {id} = {}",
                 effects

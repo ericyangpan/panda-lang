@@ -49,6 +49,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Text
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::Parameter(_)
             | Type::Enum(_)
             | Type::Errors(_) => Some(I32),
             Type::Unit => None,
@@ -72,6 +73,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             | Type::Text
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::Parameter(_)
             | Type::Enum(_)
             | Type::Errors(_),
         ) => BlockType::Result(I32),

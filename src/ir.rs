@@ -14,6 +14,8 @@ pub struct Module {
     pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
     pub functions: Vec<Function>,
+    /// Specialized targets keep the contract and visibility of their declaration.
+    pub specializations: std::collections::BTreeMap<usize, usize>,
     pub entry: Option<usize>,
     /// Only declared entry failures can cross the program boundary.
     pub entry_errors: std::collections::BTreeMap<i32, String>,
@@ -173,6 +175,8 @@ pub enum Type {
     ViewInt,
     Record(usize),
     Choice(usize),
+    /// An opaque type used only when checking a generic declaration.
+    Parameter(usize),
     Enum(usize),
     Errors(usize),
     Outcome(usize),

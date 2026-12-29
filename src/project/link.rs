@@ -177,6 +177,17 @@ impl<'a> Scope<'a> {
         Ok(symbol)
     }
 
+    fn generic(&self, n: &Name) -> Result<()> {
+        self.binding(n)?;
+        if let Some(symbol) = self.symbols.get(&n.text) {
+            return Err(duplicate(n, symbol.span));
+        }
+        if let Some(v) = self.variants.get(&n.text) {
+            return Err(duplicate(n, v.span));
+        }
+        Ok(())
+    }
+
     fn binding(&self, name: &Name) -> Result<()> {
         if let Some(module) = self.modules.get(&name.text) {
             return Err(duplicate(name, module.name.span));
@@ -329,7 +340,7 @@ impl<'a> Scope<'a> {
                 .unwrap_or_default();
             self.qualify(&mut decl.name);
             for param in &decl.generics {
-                self.binding(param)?;
+                self.generic(param)?;
             }
             for payload in decl.payloads.iter_mut().flatten() {
                 self.ty(&mut payload.ty, scope)?;
@@ -362,6 +373,9 @@ impl<'a> Scope<'a> {
                 self.type_name(owner, public)?;
             } else {
                 self.qualify(&mut f.name);
+            }
+            for p in &f.generics {
+                self.generic(p)?;
             }
             for p in &mut f.params {
                 self.binding(&p.name)?;
@@ -444,8 +458,12 @@ impl<'a> Scope<'a> {
                 receiver,
                 name,
                 args,
+                type_args,
                 ..
             } => {
+                for t in type_args {
+                    self.ty(t, Visibility::Private)?;
+                }
                 if let Some(r) = receiver.as_ref()
                     && let Kind::Name(n) = &r.kind
                     && self.modules.contains_key(&n.text)
@@ -497,9 +515,18 @@ impl<'a> Scope<'a> {
             | Kind::Take(x)
             | Kind::Break(Some(x)) => self.expr(x)?,
             Kind::Assign { target, .. } if matches!(&target.kind, Kind::Name(_)) => {
-                let Kind::Assign { target, value, .. } = &mut expr.kind else {
+                let Kind::Assign {
+                    target,
+                    value,
+                    annotation,
+                    ..
+                } = &mut expr.kind
+                else {
                     unreachable!()
                 };
+                if let Some(t) = annotation {
+                    self.ty(t, Visibility::Private)?;
+                }
                 if let Kind::Name(n) = &target.kind {
                     self.binding(n)?;
                 }
@@ -741,6 +768,11 @@ impl Project {
                         ..
                     } = e.kind
                     {
+                        let index = checked
+                            .specializations
+                            .get(&index)
+                            .copied()
+                            .unwrap_or(index);
                         let Some(f) = linked.module.functions.get(index) else {
                             return;
                         };
