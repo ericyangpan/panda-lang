@@ -1,0 +1,7 @@
+format = 1
+root = "calculator"
+
+[[package]]
+name = "calculator"
+version = "0.1.0"
+dependencies = []

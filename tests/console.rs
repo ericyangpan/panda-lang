@@ -247,3 +247,53 @@ fn word_count_agrees_across_runners() {
     }
     program.verify(&[0xff], "", Some("main failed: InputError"));
 }
+
+#[test]
+fn calculator_checks_every_operand_operation_and_exit_on_each_host() {
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.7/calculator");
+    let program = Program::build(tempfile::tempdir().unwrap(), package);
+    for (input, output) in [
+        ("+3 + -4", "-1\n"),
+        ("2 - -3", "5\n"),
+        ("123 * 456", "56088\n"),
+        ("6 / -2", "-3\n"),
+        ("-5 // 2", "-3\n"),
+        ("5 // -2", "-3\n"),
+        ("5 % -2", "-1\n"),
+        ("-9223372036854775808 % -1", "0\n"),
+        ("  5　decimal\t2\n", "2.5\n"),
+        ("1 round2 8", "0.12\n"),
+        ("3 round2 8", "0.38\n"),
+        ("-1 round2 3", "-0.33\n"),
+        ("-9223372036854775808 decimal -1", "9223372036854775808\n"),
+    ] {
+        program.verify(input.as_bytes(), output, None);
+    }
+    for (input, error) in [
+        ("", "ExpectedExpression"),
+        ("1+2", "ExpectedExpression"),
+        ("1 + 2 3", "ExpectedExpression"),
+        ("1 ^ 2", "UnknownOperator"),
+        ("🐼 / 2", "InvalidInteger"),
+        ("1 + -", "InvalidInteger"),
+    ] {
+        program.verify(
+            input.as_bytes(),
+            "",
+            Some(&format!("main failed: calculator.ExpressionError.{error}")),
+        );
+    }
+    for (input, error) in [
+        ("5 / 2", "InexactDivision"),
+        ("1 decimal 3", "InexactDivision"),
+        ("5 / 0", "DivisionByZero"),
+        ("1 round2 0", "DivisionByZero"),
+        ("-9223372036854775808 // -1", "Overflow"),
+        ("9223372036854775807 + 1", "Overflow"),
+        ("9223372036854775808 - 1", "Overflow"),
+        ("-9223372036854775809 * 0", "Overflow"),
+    ] {
+        program.verify(input.as_bytes(), "", Some(&format!("main failed: {error}")));
+    }
+    program.verify(&[0xff], "", Some("main failed: InputError"));
+}

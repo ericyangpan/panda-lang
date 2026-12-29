@@ -104,3 +104,22 @@ The [word counter](0.7/word_count/src/main.pnd) splits UTF-8 input at Unicode wh
 panda verify examples/0.7/word_count
 printf 'red blue red\n' | panda run examples/0.7/word_count --locked
 ```
+
+The [checked calculator](0.7/calculator/src/main.pnd) reads one expression from standard input. Separate two signed base-ten integers and the operator with whitespace. The parser accumulates the signed value one digit at a time so the entire `Int` range is usable. The calculator emits one result on success. On failure it exits unsuccessfully, with an empty standard output and the failure name on standard error.
+
+```sh
+panda verify examples/0.7/calculator
+printf '5 decimal 2\n' | panda run examples/0.7/calculator --locked
+```
+
+| Input | Result or failure |
+| --- | --- |
+| `+3 + -4`, `2 - -3`, `123 * 456` | `-1`, `5`, `56088` |
+| `6 / -2`, `5 / 2` | `-3`, `InexactDivision` |
+| `-5 // 2`, `5 % -2` | `-3`, `-1` |
+| `5 decimal 2`, `1 decimal 3` | `2.5`, `InexactDivision` |
+| `1 round2 8`, `3 round2 8` | `0.12`, `0.38` with ties to even |
+| `9223372036854775807 + 1`, `5 / 0` | `Overflow`, `DivisionByZero` |
+| `1+2`, `a + 2`, `1 ^ 2` | `ExpectedExpression`, `InvalidInteger`, `UnknownOperator` |
+
+See the [CLI input matrix](../tests/console.rs) and [rational reference](../tools/check-numbers.py).

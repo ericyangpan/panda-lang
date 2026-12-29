@@ -1,0 +1,107 @@
+type ExpressionError
+  ExpectedExpression
+  InvalidInteger
+  UnknownOperator
+
+type Operator
+  Add
+  Subtract
+  Multiply
+  Divide
+  Floor
+  Modulo
+  DecimalDivide
+  RoundedDivide
+
+fn integer(_ text: String) -> Int
+  fails ExpressionError, Overflow
+
+  mut first = true
+  mut negative = false
+  mut digits = false
+  mut value = 0
+  for byte in text.bytes()
+    if first
+      first = false
+      if byte == 45
+        negative = true
+        continue
+      if byte == 43
+        continue
+    if byte < 48
+      fail InvalidInteger
+    if byte > 57
+      fail InvalidInteger
+    let digit = try (byte - 48)
+    digits = true
+    let shifted = try (value * 10)
+    if negative
+      value = try (shifted - digit)
+    else
+      value = try (shifted + digit)
+  if digits
+    value
+  else
+    fail InvalidInteger
+
+fn operator(_ symbol: String) -> Operator
+  fails ExpressionError
+
+  loop
+    if symbol == "+"
+      break Add
+    if symbol == "-"
+      break Subtract
+    if symbol == "*"
+      break Multiply
+    if symbol == "/"
+      break Divide
+    if symbol == "//"
+      break Floor
+    if symbol == "%"
+      break Modulo
+    if symbol == "decimal"
+      break DecimalDivide
+    if symbol == "round2"
+      break RoundedDivide
+    fail UnknownOperator
+
+fn main()
+  fails InputError, ExpressionError, Overflow, DivisionByZero, InexactDivision
+  uses Console
+
+  let input = try do read_stdin()
+  let parts = input.words()
+  if parts.length() == 3
+    let a = try integer(try parts.get(0).require(ExpectedExpression))
+    let op = try operator(try parts.get(1).require(ExpectedExpression))
+    let b = try integer(try parts.get(2).require(ExpectedExpression))
+    match op
+      Add -> do print(try (a + b))
+      Subtract -> do print(try (a - b))
+      Multiply -> do print(try (a * b))
+      Divide -> do print(try (a / b))
+      Floor -> do print(try (a // b))
+      Modulo -> do print(try (a % b))
+      DecimalDivide -> do print(try (Decimal(a) / b))
+      RoundedDivide -> do print(try Decimal(a).divide(b, scale: 2, rounding: HalfEven))
+  else
+    fail ExpectedExpression
+
+fn test_minimum_integer()
+  match integer("-9223372036854775808")
+    Ok(n) -> assert(n == Int.min)
+    Err(_) -> assert(false)
+
+fn test_bad_integer()
+  match integer("--1")
+    Ok(_) -> assert(false)
+    Err(InvalidInteger) -> assert(true)
+    Err(Overflow) -> assert(false)
+    Err(UnknownOperator) -> assert(false)
+    Err(ExpectedExpression) -> assert(false)
+
+fn test_half_even()
+  match 1d.divide(8, scale: 2, rounding: HalfEven)
+    Ok(n) -> assert(n == 0.12d)
+    Err(_) -> assert(false)
