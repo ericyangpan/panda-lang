@@ -137,6 +137,10 @@ fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> R
     if path.is_dir() {
         return Project::open(path, policy);
     }
+    single_file(path, read_file)
+}
+
+fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> Result<Project> {
     Ok(Project {
         root: path.to_owned(),
         name: String::new(),

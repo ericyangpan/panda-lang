@@ -3,20 +3,20 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
 use super::{
     Problem, Result,
-    install::{Mode, Staging},
+    install::{Snapshot, Staging},
     paths,
 };
 
-pub(super) fn read(path: &Path) -> Result<Option<String>> {
+fn open(path: &Path) -> Result<Option<fs::File>> {
     match path.symlink_metadata() {
         Ok(meta) if !meta.is_file() => Err(Problem::input(path, "expected a regular file")),
-        Ok(_) => fs::read_to_string(path)
+        Ok(_) => fs::File::open(path)
             .map(Some)
             .map_err(|e| Problem::input(path, e)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -24,83 +24,209 @@ pub(super) fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
+fn contents(path: &Path, file: &mut fs::File) -> Result<String> {
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|e| Problem::input(path, e))?;
+    Ok(text)
+}
+
+pub(super) fn read(path: &Path) -> Result<Option<String>> {
+    open(path)?
+        .map(|mut file| contents(path, &mut file))
+        .transpose()
+}
+
 pub(super) fn required(path: &Path) -> Result<String> {
     read(path)?.ok_or_else(|| Problem::input(path, "file not found"))
 }
 
+// The text and identity come from the same open file, even if its name is reused.
+pub(super) struct Revision {
+    pub text: String,
+    pub snapshot: Snapshot,
+}
+
+impl Revision {
+    pub fn read(path: &Path) -> Result<Option<Self>> {
+        let Some(mut file) = open(path)? else {
+            return Ok(None);
+        };
+        let text = contents(path, &mut file)?;
+        let handle = same_file::Handle::from_file(file).map_err(|e| Problem::input(path, e))?;
+        let snapshot = Snapshot::for_text(path, handle, &text)?;
+        Ok(Some(Self { text, snapshot }))
+    }
+
+    pub fn required(path: &Path) -> Result<Self> {
+        Self::read(path)?.ok_or_else(|| Problem::input(path, "file not found"))
+    }
+
+    pub fn original(&self) -> (&str, &Snapshot) {
+        (&self.text, &self.snapshot)
+    }
+}
+
 pub(super) struct Change<'a> {
     pub path: &'a Path,
-    pub original: Option<&'a str>,
+    pub original: Option<(&'a str, &'a Snapshot)>,
     pub text: &'a str,
 }
 
+fn stage(
+    staging: &Staging,
+    id: usize,
+    text: &str,
+    original: Option<&Snapshot>,
+) -> io::Result<PathBuf> {
+    let path = staging.path().join(id.to_string());
+    let mut file = fs::File::create_new(&path)?;
+    file.write_all(text.as_bytes())?;
+    if let Some(original) = original {
+        file.set_permissions(original.permissions.clone())?;
+    }
+    Ok(path)
+}
+
 impl Change<'_> {
-    fn verify(&self) -> Result<()> {
-        if read(self.path)?.as_deref() != self.original {
-            return Err(Problem::input(self.path, "file changed since it was read"));
-        }
-        Ok(())
+    fn expected(&self) -> Option<&Snapshot> {
+        self.original.map(|(_, snapshot)| snapshot)
     }
 
-    fn stage(&self, staging: &Staging, id: usize) -> io::Result<PathBuf> {
-        let path = staging.path().join(id.to_string());
-        let mut file = fs::File::create_new(&path)?;
-        file.write_all(self.text.as_bytes())?;
-        if self.original.is_some() {
-            file.set_permissions(self.path.metadata()?.permissions())?;
-        }
-        Ok(path)
-    }
-
-    fn install(&self, staging: &Staging, stage: &Path) -> Result<()> {
-        self.verify()?;
-        let mode = if self.original.is_some() {
-            Mode::Replace
+    fn rollback(&self, staging: &Staging, id: usize, installed: &Snapshot) -> Result<()> {
+        if let Some((text, original)) = self.original {
+            let tmp = stage(staging, id, text, Some(original))
+                .map_err(|e| Problem::input(self.path, e))?;
+            staging.publish(&tmp, self.path, Some(installed)).map(drop)
         } else {
-            Mode::Create
-        };
-        staging.publish(stage, self.path, mode)
+            staging.remove_created(self.path, installed)
+        }
     }
 }
 
 pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
+    apply_with(changes, |_| {})
+}
+
+fn apply_with(changes: &[Change<'_>], mut published: impl FnMut(usize)) -> Result<()> {
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
     let mut dirs = BTreeMap::new();
     let mut staged = vec![];
     for (i, change) in changes.iter().enumerate() {
-        change.verify()?;
-        if change.original != Some(change.text) {
-            let parent = change.path.parent().unwrap();
-            if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
-                slot.insert(Staging::new(parent)?);
+        if let Some((text, original)) = change.original {
+            original.verify(change.path)?;
+            if text == change.text {
+                continue;
             }
-            let stage = change
-                .stage(&dirs[parent], i)
-                .map_err(|e| Problem::input(change.path, e))?;
-            staged.push((change, parent, stage));
         }
+        let parent = change.path.parent().unwrap();
+        if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
+            slot.insert(Staging::new(parent)?);
+        }
+        let tmp = stage(&dirs[parent], i, change.text, change.expected())
+            .map_err(|e| Problem::input(change.path, e))?;
+        staged.push((change, parent, tmp));
+    }
+    if staged.is_empty() {
+        return Ok(());
     }
     check_names()?;
-    for (i, (change, parent, stage)) in staged.iter().enumerate() {
-        if let Err(e) = change.install(&dirs[parent], stage) {
-            // Best-effort rollback, leaving any concurrent edits untouched.
-            for (done, parent, _) in staged[..i].iter().rev() {
-                if let Some(text) = done.original {
-                    let undo = Change {
-                        path: done.path,
-                        original: Some(done.text),
-                        text,
-                    };
-                    if let Ok(tmp) = undo.stage(&dirs[parent], changes.len()) {
-                        let _ = undo.install(&dirs[parent], &tmp);
-                    }
-                } else if read(done.path).ok().flatten().as_deref() == Some(done.text) {
-                    let _ = fs::remove_file(done.path);
-                }
-            }
-            return Err(e);
+    let mut installed = Vec::new();
+    let result = (|| {
+        for (i, (change, parent, tmp)) in staged.iter().enumerate() {
+            let file = dirs[*parent].publish(tmp, change.path, change.expected())?;
+            installed.push(Snapshot::for_text(change.path, file, change.text)?);
+            published(i);
+        }
+        // A sibling can appear after preflight on case-sensitive volumes.
+        // One final scan per directory preserves linear batch behaviour.
+        check_names()
+    })();
+    if result.is_err() {
+        for (i, snapshot) in installed.iter().enumerate().rev() {
+            let (change, parent, _) = &staged[i];
+            // Best effort, never restore over another writer's replacement.
+            let _ = change.rollback(&dirs[*parent], changes.len() + i, snapshot);
         }
     }
-    Ok(())
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_batches_only_undo_their_own_revisions() {
+        for create in [false, true] {
+            for replace_first in [false, true] {
+                let dir = tempfile::tempdir().unwrap();
+                let first = dir.path().join("first");
+                if !create {
+                    fs::write(&first, "before").unwrap();
+                }
+                let second = dir.path().join("second");
+                fs::write(&second, "old").unwrap();
+                let a = Revision::read(&first).unwrap();
+                let b = Revision::required(&second).unwrap();
+                let changes = [
+                    Change {
+                        path: &first,
+                        original: a.as_ref().map(Revision::original),
+                        text: "after",
+                    },
+                    Change {
+                        path: &second,
+                        original: Some(b.original()),
+                        text: "updated",
+                    },
+                ];
+                let swap = |path: &Path, text: &str| {
+                    let tmp = dir.path().join("other");
+                    fs::write(&tmp, text).unwrap();
+                    fs::rename(tmp, path).unwrap();
+                };
+                let mut replacement = None;
+                let result = apply_with(&changes, |index| {
+                    assert_eq!(index, 0);
+                    if replace_first {
+                        swap(&first, "after");
+                        replacement = Some(Revision::required(&first).unwrap());
+                    }
+                    swap(&second, "old");
+                });
+                assert!(result.unwrap_err().rendered.contains("changed"));
+                if let Some(other) = replacement {
+                    other.snapshot.verify(&first).unwrap();
+                } else if create {
+                    assert!(!first.exists());
+                } else {
+                    assert_eq!(required(&first).unwrap(), "before");
+                }
+                assert_eq!(required(&second).unwrap(), "old");
+            }
+        }
+    }
+
+    #[test]
+    fn late_sibling_collision_rolls_back_on_case_sensitive_volumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("main.pnd");
+        let alias = dir.path().join("MAIN.PND");
+        fs::write(&path, "before").unwrap();
+        if alias.exists() {
+            return;
+        }
+        let revision = Revision::required(&path).unwrap();
+        let change = Change {
+            path: &path,
+            original: Some(revision.original()),
+            text: "after",
+        };
+        let result = apply_with(&[change], |_| fs::write(&alias, "other").unwrap());
+        assert!(result.unwrap_err().rendered.contains("conflicts"));
+        assert_eq!(required(&path).unwrap(), "before");
+        assert_eq!(required(&alias).unwrap(), "other");
+    }
 }

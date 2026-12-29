@@ -108,16 +108,19 @@ fn revisions_are_checked_before_a_batch_is_installed() {
     let first = root.join("a");
     let second = root.join("b");
     std::fs::write(&first, "old").unwrap();
+    std::fs::write(&second, "old").unwrap();
+    let a = files::Revision::required(&first).unwrap();
+    let b = files::Revision::required(&second).unwrap();
     std::fs::write(&second, "new").unwrap();
     let result = files::apply(&[
         files::Change {
             path: &first,
-            original: Some("old"),
+            original: Some(a.original()),
             text: "replacement",
         },
         files::Change {
             path: &second,
-            original: Some("old"),
+            original: Some(b.original()),
             text: "old",
         },
     ]);
@@ -129,7 +132,7 @@ fn revisions_are_checked_before_a_batch_is_installed() {
 }
 
 #[test]
-fn batch_name_checks_scan_each_parent_twice_regardless_of_file_count() {
+fn batch_name_checks_scan_each_parent_three_times_regardless_of_file_count() {
     let temp = tempfile::tempdir().unwrap();
     let mut files = vec![];
     for dir in ["a", "b"] {
@@ -141,17 +144,22 @@ fn batch_name_checks_scan_each_parent_twice_regardless_of_file_count() {
             files.push(path);
         }
     }
+    let revisions: Vec<_> = files
+        .iter()
+        .map(|path| files::Revision::required(path).unwrap())
+        .collect();
     let changes = files
         .iter()
-        .map(|path| files::Change {
+        .zip(&revisions)
+        .map(|(path, revision)| files::Change {
             path,
-            original: Some("old"),
+            original: Some(revision.original()),
             text: "new",
         })
         .collect::<Vec<_>>();
     paths::SCANS.set(0);
     files::apply(&changes).unwrap();
-    assert_eq!(paths::SCANS.get(), 4);
+    assert_eq!(paths::SCANS.get(), 6);
     assert!(
         files
             .iter()

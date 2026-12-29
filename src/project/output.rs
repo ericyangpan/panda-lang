@@ -1,6 +1,6 @@
 //! One installation path for all artifacts. Validate before staging, then
 //! recheck the spelling and file identity after the producer finishes.
-use super::install::{Mode, Snapshot, Staging, identity};
+use super::install::{Snapshot, Staging, identity};
 use super::{Problem, Project, Result, names, paths};
 use same_file::Handle;
 use std::{
@@ -38,20 +38,22 @@ pub(super) fn check_filename(output: &Path) -> Result<()> {
 }
 
 impl Destination {
-    fn inspect(output: &Path) -> Result<Self> {
+    fn check_path(output: &Path) -> Result<(Handle, Option<fs::FileType>)> {
         check_filename(output)?;
         let parent = paths::directory(output.parent().unwrap());
         paths::check_directory(parent)?;
         super::layout::check_destination(output)?;
-        let file = match paths::entry(output)? {
+        Ok((identity(parent)?, paths::entry(output)?))
+    }
+
+    fn inspect(output: &Path) -> Result<Self> {
+        let (directory, kind) = Self::check_path(output)?;
+        let file = match kind {
             Some(ty) if ty.is_file() => Some(Snapshot::read(output)?),
             Some(_) => return Err(Problem::input(output, "output must be a regular file")),
             None => None,
         };
-        Ok(Self {
-            directory: identity(parent)?,
-            file,
-        })
+        Ok(Self { directory, file })
     }
 }
 
@@ -73,7 +75,7 @@ impl Output {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                     Err(e) => return Err(Problem::input(&input, e)),
                 }
-                if identity(&input)? == dest.file {
+                if dest.same_file(&input)? {
                     return Err(Problem::input(
                         path,
                         format!("output must be distinct from '{}'", input.display()),
@@ -111,18 +113,15 @@ impl Output {
             .path()
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
         produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
-        if Destination::inspect(&self.path)? != self.original {
+        if Destination::check_path(&self.path)?.0 != self.original.directory {
             return Err(Problem::input(
                 &self.path,
                 "output changed during generation",
             ));
         }
-        let mode = if self.original.file.is_some() {
-            Mode::Replace
-        } else {
-            Mode::Create
-        };
-        staging.publish(&stage, &self.path, mode)
+        staging
+            .publish(&stage, &self.path, self.original.file.as_ref())
+            .map(drop)
     }
 }
 

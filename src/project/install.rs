@@ -1,5 +1,5 @@
-//! Installation shared by project edits and generated artifacts. The caller
-//! decides whether replacement is permitted and verifies its original snapshot.
+//! Installation shared by project edits and generated artifacts. Every
+//! replacement and rollback checks the originally observed revision.
 use super::{Problem, Result, paths};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
@@ -10,29 +10,73 @@ pub(super) fn identity(path: &Path) -> Result<Handle> {
     Handle::from_path(path).map_err(|e| Problem::input(path, e))
 }
 
-// Keep an open handle to distinguish replacement from in-place editing.
-// The digest also detects same-size edits on coarse timestamp filesystems.
+// Unix batches must work even when the file count exceeds the descriptor limit.
+// On Windows keep the native handle for a stable volume and file index.
 #[derive(PartialEq, Eq)]
 pub(super) struct Snapshot {
-    pub file: Handle,
+    #[cfg(unix)]
+    id: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(not(unix))]
+    file: Handle,
     length: u64,
     modified: Option<SystemTime>,
+    pub permissions: fs::Permissions,
     digest: [u8; 32],
 }
 
 impl Snapshot {
-    pub fn read(path: &Path) -> Result<Self> {
-        let fail = |e| Problem::input(path, e);
-        let mut file = fs::File::open(path).map_err(fail)?;
-        let meta = file.metadata().map_err(fail)?;
-        let mut hash = Sha256::new();
-        io::copy(&mut file, &mut hash).map_err(fail)?;
+    fn capture(file: Handle, digest: [u8; 32]) -> io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        let meta = file.as_file().metadata()?;
         Ok(Self {
-            file: Handle::from_file(file).map_err(fail)?,
+            #[cfg(unix)]
+            id: (meta.dev(), meta.ino()),
+            #[cfg(unix)]
+            changed: (meta.ctime(), meta.ctime_nsec()),
+            #[cfg(not(unix))]
+            file,
             length: meta.len(),
             modified: meta.modified().ok(),
-            digest: hash.finalize().into(),
+            permissions: meta.permissions(),
+            digest,
         })
+    }
+
+    pub fn same_file(&self, path: &Path) -> Result<bool> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let meta = path.metadata().map_err(|e| Problem::input(path, e))?;
+            Ok(self.id == (meta.dev(), meta.ino()))
+        }
+        #[cfg(not(unix))]
+        Ok(identity(path)? == self.file)
+    }
+
+    pub fn for_text(path: &Path, file: Handle, text: &str) -> Result<Self> {
+        Self::capture(file, Sha256::digest(text.as_bytes()).into())
+            .map_err(|e| Problem::input(path, e))
+    }
+
+    pub fn read(path: &Path) -> Result<Self> {
+        let fail = |e| Problem::input(path, e);
+        if !path.symlink_metadata().map_err(fail)?.is_file() {
+            return Err(Problem::input(path, "expected a regular file"));
+        }
+        let mut file = Handle::from_file(fs::File::open(path).map_err(fail)?).map_err(fail)?;
+        let mut hash = Sha256::new();
+        io::copy(file.as_file_mut(), &mut hash).map_err(fail)?;
+        Self::capture(file, hash.finalize().into()).map_err(fail)
+    }
+
+    pub fn verify(&self, path: &Path) -> Result<()> {
+        if Self::read(path)? != *self {
+            return Err(Problem::input(path, "file changed since it was read"));
+        }
+        Ok(())
     }
 }
 
@@ -63,20 +107,43 @@ impl Staging {
         self.dir.path()
     }
 
-    pub fn publish(&self, stage: &Path, dest: &Path, mode: Mode) -> Result<()> {
+    fn check_parent(&self, dest: &Path) -> Result<()> {
+        if self.parent != identity(paths::directory(dest.parent().unwrap()))? {
+            return Err(Problem::input(dest, "destination directory changed"));
+        }
+        Ok(())
+    }
+
+    pub fn remove_created(&self, dest: &Path, installed: &Snapshot) -> Result<()> {
+        self.check_parent(dest)?;
+        installed.verify(dest)?;
+        fs::remove_file(dest).map_err(|e| Problem::input(dest, e))
+    }
+
+    // Return the actual published handle, including on exclusive-copy volumes.
+    // A later lookup by name could identify a different writer's file.
+    pub fn publish(
+        &self,
+        stage: &Path,
+        dest: &Path,
+        expected: Option<&Snapshot>,
+    ) -> Result<Handle> {
+        self.check_parent(dest)?;
         let fail = |e| Problem::input(dest, e);
         if self.original != identity(self.path())?
-            || self.parent != identity(paths::directory(dest.parent().unwrap()))?
             || stage.parent() != Some(self.path())
             || !stage.symlink_metadata().map_err(fail)?.is_file()
         {
             return Err(Problem::input(dest, "staging file or directory changed"));
         }
-        match mode {
-            Mode::Replace => fs::rename(stage, dest),
-            Mode::Create => create(stage, dest),
+        let file = identity(stage)?;
+        if let Some(original) = expected {
+            original.verify(dest)?;
+            fs::rename(stage, dest).map_err(fail)?;
+            Ok(file)
+        } else {
+            create(stage, dest, file).map_err(fail)
         }
-        .map_err(fail)
     }
 }
 
@@ -88,16 +155,11 @@ impl Drop for Staging {
     }
 }
 
-pub(super) enum Mode {
-    Create,
-    Replace,
-}
-
-fn create(stage: &Path, dest: &Path) -> io::Result<()> {
+fn create(stage: &Path, dest: &Path, file: Handle) -> io::Result<Handle> {
     // tempfile uses a no-replace move where supported, with a hard-link
     // implementation on some Unix filesystems. Neither is required.
     match TempPath::try_from_path(stage)?.persist_noclobber(dest) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(file),
         Err(e)
             if matches!(
                 e.error.kind(),
@@ -118,7 +180,7 @@ fn copy_new(
     source: &mut impl io::Read,
     dest: &Path,
     permissions: fs::Permissions,
-) -> io::Result<()> {
+) -> io::Result<Handle> {
     let mut file = Handle::from_file(fs::File::create_new(dest)?)?;
     let result = io::copy(source, file.as_file_mut()).and_then(|_| {
         if file.as_file().metadata()?.permissions() != permissions {
@@ -129,7 +191,7 @@ fn copy_new(
     if result.is_err() && Handle::from_path(dest).is_ok_and(|current| current == file) {
         let _ = fs::remove_file(dest);
     }
-    result
+    result.map(|()| file)
 }
 
 #[cfg(test)]

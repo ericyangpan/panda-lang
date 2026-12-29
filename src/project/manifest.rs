@@ -2,7 +2,7 @@
 //! Only relative paths from the declaring manifest are accepted.
 use super::{
     Problem, Project, Result, Source,
-    files::{self, Change},
+    files::{self, Change, Revision},
     names::{artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
@@ -99,7 +99,11 @@ pub enum Lock {
     Read,
 }
 
-fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
+fn load_sources(
+    dir: &Path,
+    name: &str,
+    read: &mut dyn FnMut(&Path) -> Result<String>,
+) -> Result<Vec<Source>> {
     let dir = dir.join("src");
     let meta = dir
         .symlink_metadata()
@@ -144,7 +148,7 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
         sources.push(Source {
             package: name.to_owned(),
             module: module.to_owned(),
-            text: files::required(&path)?,
+            text: read(&path)?,
             path,
             base: 0,
         });
@@ -179,6 +183,7 @@ impl Project {
         proposed: Option<&str>,
         expected: Option<(&str, &str)>,
         stack: &mut Vec<String>,
+        read: &mut dyn FnMut(&Path) -> Result<String>,
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
         super::layout::check_layout(path)?;
@@ -259,11 +264,12 @@ impl Project {
                 None,
                 Some((dep, &spec.version)),
                 stack,
+                read,
             )?;
             height = height.max(1 + child_height);
         }
         stack.pop();
-        let sources = load_sources(path, &name)?;
+        let sources = load_sources(path, &name, read)?;
         if sources.is_empty() {
             return Err(Problem::input(&path.join("src"), "no .pnd source files"));
         }
@@ -282,7 +288,11 @@ impl Project {
         Ok(height)
     }
 
-    fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
+    pub(super) fn resolve(
+        root: &Path,
+        proposed: Option<&str>,
+        read: &mut dyn FnMut(&Path) -> Result<String>,
+    ) -> Result<Self> {
         super::paths::check_directory(root)?;
         let mut project = Self {
             root: root.to_owned(),
@@ -290,7 +300,7 @@ impl Project {
             packages: BTreeMap::new(),
             sources: vec![],
         };
-        project.visit(root, proposed, None, &mut vec![])?;
+        project.visit(root, proposed, None, &mut vec![], read)?;
         project
             .sources
             .sort_by(|a, b| (&a.package, &a.module).cmp(&(&b.package, &b.module)));
@@ -326,7 +336,7 @@ impl Project {
     }
 
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
-        let project = Self::resolve(root, None)?;
+        let project = Self::resolve(root, None, &mut files::required)?;
         match policy {
             Lock::Read => (),
             Lock::Update => project.update_lock()?,
@@ -346,10 +356,10 @@ impl Project {
     /// Refresh the lock for this resolved graph after build preflight.
     pub fn update_lock(&self) -> Result<()> {
         let path = self.root.join("Panda.lock");
-        let original = files::read(&path)?;
+        let original = Revision::read(&path)?;
         files::apply(&[Change {
             path: &path,
-            original: original.as_deref(),
+            original: original.as_ref().map(Revision::original),
             text: &self.lock_text()?,
         }])
     }
@@ -365,8 +375,11 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
             "invalid package name '{name}', expected a portable ASCII identifier"
         )));
     }
-    let original = files::required(&path)?;
+    let original = Revision::required(&path)?;
+    let lock = root.join("Panda.lock");
+    let previous = Revision::read(&lock)?;
     let mut doc = original
+        .text
         .parse::<DocumentMut>()
         .map_err(|e| fail(e.to_string()))?;
     let deps = doc
@@ -388,18 +401,16 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         return Err(fail(format!("unknown dependency '{name}'")));
     }
     let text = doc.to_string();
-    let project = Project::resolve(root, Some(&text))?;
-    let lock = root.join("Panda.lock");
-    let previous = files::read(&lock)?;
+    let project = Project::resolve(root, Some(&text), &mut files::required)?;
     files::apply(&[
         Change {
             path: &path,
-            original: Some(&original),
+            original: Some(original.original()),
             text: &text,
         },
         Change {
             path: &lock,
-            original: previous.as_deref(),
+            original: previous.as_ref().map(Revision::original),
             text: &project.lock_text()?,
         },
     ])
@@ -526,7 +537,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     let sources = if created {
         vec![]
     } else {
-        load_sources(root, name)?
+        load_sources(root, name, &mut files::required)?
     };
     let application =
         !library && (sources.is_empty() || sources.iter().any(|s| s.module == "main"));

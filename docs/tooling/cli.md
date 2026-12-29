@@ -34,7 +34,7 @@ The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` requ
 
 Every named directory component and existing filename must match its spelling on disk. For example, `doc -o TARGET/demo.wasm` fails when the directory is `target`. A sibling differing only in case or Unicode normalization blocks creation on every host. After changing an application name from `Demo` to `demo`, move the old `target/wasm/Demo.wasm` aside or select a different file with `-o`. An exact match permits replacement.
 
-Panda stages output beside the destination. Before replacement it rechecks the directory and file identities, length, modification time when available, and content digest. A detected change cancels replacement. These checks do not lock out concurrent writers. Generated outputs and project edits use the same installation rules.
+Panda stages output beside the destination. Before replacement it rechecks the directory and file identities, length, permissions, available modification time and content digest. A detected change cancels replacement. These checks do not lock out concurrent writers. Generated outputs and project edits use the same installation rules.
 
 New files use a no-replace move or a hard link when supported. On filesystems such as exFAT, Panda can instead create the file exclusively and copy the staged data. Readers can see a partial file during that copy. A failed copy triggers best-effort cleanup. Existing files are replaced by rename after validation. The initial output checks run before refreshing the lockfile.
 

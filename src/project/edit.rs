@@ -139,7 +139,19 @@ fn edit_with<T>(
     preview: bool,
     prepare: impl FnOnce(Vec<Edit>) -> Result<T>,
 ) -> Result<T> {
-    let mut project = input(path, Lock::Read, files::required)?;
+    let mut revisions = BTreeMap::new();
+    let mut read = |path: &Path| {
+        let revision = files::Revision::required(path)?;
+        revisions.insert(path.to_owned(), revision.snapshot);
+        Ok(revision.text)
+    };
+    let mut project = if preview {
+        input(path, Lock::Read, files::required)?
+    } else if path.is_dir() {
+        Project::resolve(path, None, &mut read)?
+    } else {
+        super::single_file(path, read)?
+    };
     let mut planned = BTreeMap::new();
     let before = if mode == EditMode::Safe {
         Some(project.repairs(&mut planned)?)
@@ -217,7 +229,10 @@ fn edit_with<T>(
             .enumerate()
             .map(|(i, file)| Change {
                 path: &file.path,
-                original: Some(originals.get(&i).unwrap_or(&file.text)),
+                original: Some((
+                    originals.get(&i).unwrap_or(&file.text),
+                    &revisions[&file.path],
+                )),
                 text: &file.text,
             })
             .collect::<Vec<_>>();
@@ -248,5 +263,29 @@ mod tests {
             assert_eq!(fs::read_to_string(&path).unwrap(), source);
         }
         fs::remove_file(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn same_text_replacement_during_edit_planning_is_preserved() {
+    for mode in [EditMode::Format, EditMode::Safe] {
+        for package in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("demo");
+            super::init(&root, false).unwrap();
+            let source = root.join("src/main.pnd");
+            std::fs::write(&source, "do   print(1)").unwrap();
+            let input = if package { &root } else { &source };
+            let error = edit_with(input, mode, false, |_| {
+                let tmp = root.join("other");
+                std::fs::copy(&source, &tmp).unwrap();
+                std::fs::rename(tmp, &source).unwrap();
+                Ok(())
+            })
+            .unwrap_err();
+            assert!(error.rendered.contains("changed"), "{error:?}");
+            assert_eq!(files::required(&source).unwrap(), "do   print(1)");
+        }
     }
 }
