@@ -229,6 +229,16 @@ fn outputs_cannot_occupy_reserved_slots_or_traverse_misspelled_directories() {
 }
 
 #[test]
+fn hard_links_to_a_stale_lock_cannot_be_outputs() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    let lock = app.join("Panda.lock");
+    fs::write(&lock, "# stale\n").unwrap();
+    fs::hard_link(&lock, app.join("alias")).unwrap();
+    reject_outputs(&app, "alias");
+}
+
+#[test]
 fn output_collisions_do_not_depend_on_the_host_or_lock_freshness() {
     let temp = Temp::new();
     let app = output_project(&temp, "Demo");
@@ -250,8 +260,6 @@ fn output_collisions_do_not_depend_on_the_host_or_lock_freshness() {
     .unwrap();
     let lock = app.join("Panda.lock");
     fs::write(&lock, "# stale\n").unwrap();
-    fs::hard_link(&lock, app.join("alias")).unwrap();
-    reject_outputs(&app, "alias");
     for target in ["wasm", "native"] {
         rejected(&app, &["build", "--target", target]);
     }
@@ -263,8 +271,12 @@ fn output_collisions_do_not_depend_on_the_host_or_lock_freshness() {
         ("K.txt", "K.txt"),
         ("data", "DATA"),
     ] {
-        fs::write(app.join(existing), "original").unwrap();
+        let original = app.join(existing);
+        fs::write(&original, "original").unwrap();
         reject_outputs(&app, requested);
+        // exFAT can list a decomposed spelling but require the spelling
+        // passed to create when unlinking a file.
+        fs::remove_file(original).unwrap();
     }
     panda(&app, &["build", "-o", "selected.wasm"], 0);
     panda(&app, &["verify"], 0);
@@ -497,6 +509,7 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
         fs::create_dir(&foreign).unwrap();
         let dest = foreign.join("demo.wasm");
         fs::write(&dest, "keep").unwrap();
+        let before = snapshot(&foreign);
         let dir = root.join(component);
         fs::create_dir_all(dir.parent().unwrap()).unwrap();
         symlink(&foreign, &dir).unwrap();
@@ -511,8 +524,7 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
             let error = panda(root, &["build", "demo.pnd", "-o", &path], 1);
             assert!(String::from_utf8_lossy(&error.stderr).contains("build directory"));
         }
-        assert_eq!(fs::read(dest).unwrap(), b"keep");
-        assert_eq!(fs::read_dir(&foreign).unwrap().count(), 1);
+        assert_eq!(snapshot(&foreign), before);
         // Ordinary explicit paths outside Panda's build tree still follow host rules.
         symlink(&foreign, root.join("export")).unwrap();
         panda(root, &["build", "demo.pnd", "-o", "export/ok"], 0);
@@ -665,7 +677,7 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
 
 #[cfg(unix)]
 #[test]
-fn standalone_sources_must_resolve_to_regular_files() {
+fn unix_socket_cannot_be_a_standalone_source() {
     use std::os::unix::net::UnixListener;
     let temp = tempfile::tempdir().unwrap();
     let source = temp.path().join("input.pnd");

@@ -255,9 +255,9 @@ fn reserved_directories_must_have_the_exact_spelling_before_writes() {
         let dir = temp.0.join(name);
         fs::create_dir(&dir).unwrap();
         fs::write(dir.join("keep"), "safe").unwrap();
+        let before = super::paths::snapshot(&temp.0);
         panda(&temp.0, &["init", "--name", "demo"], 1);
-        assert_eq!(fs::read_dir(&temp.0).unwrap().count(), 1);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(super::paths::snapshot(&temp.0), before);
 
         let app = temp.package("demo", false);
         if name == "SRC" {
@@ -353,7 +353,7 @@ fn standalone_inputs_share_exact_spelling_and_artifact_limits() {
 }
 
 #[test]
-fn output_aliases_and_invisible_names_cannot_replace_inputs() {
+fn hard_links_to_inputs_cannot_be_outputs() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let dep = temp.package("numbers", true);
@@ -385,6 +385,12 @@ fn output_aliases_and_invisible_names_cannot_replace_inputs() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
         assert!(same_file::is_same_file(&alias, &standalone).unwrap());
     }
+}
+
+#[test]
+fn reserved_and_invisible_output_names_are_rejected() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
     for name in [
         ".pnd",
         ".PND",

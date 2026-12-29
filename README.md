@@ -64,7 +64,11 @@ panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 
-Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. After a release build, `python3 tools/test-filesystems.py target/release/panda` runs the shared filesystem tests on the host. On Windows use `python tools/test-filesystems.py target/release/panda.exe`. The matrix checks initialization, edits, dependency and output paths, builds and directory links (junctions on Windows). On macOS it also runs on temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes, with additional tests for failed copies, concurrent builds and batch rollback. exFAT and FAT32 skip directory links and test operation without hard links.
+Node.js is needed for the independent host and the full test suite. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
+
+After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.
+
+Additional volumes run the shared Rust tests for names, paths, interrupted copies, concurrent builds and rollback. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm

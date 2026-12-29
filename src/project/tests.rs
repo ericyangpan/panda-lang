@@ -103,8 +103,14 @@ fn project_nesting_stays_within_the_same_parser_limits_as_a_file() {
 
 #[test]
 fn revisions_are_checked_before_a_batch_is_installed() {
-    let root = std::env::temp_dir().join(format!("panda-stale-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let entries = || {
+        std::fs::read_dir(root)
+            .unwrap()
+            .map(|file| file.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
     let first = root.join("a");
     let second = root.join("b");
     std::fs::write(&first, "old").unwrap();
@@ -112,6 +118,7 @@ fn revisions_are_checked_before_a_batch_is_installed() {
     let a = files::Revision::required(&first).unwrap();
     let b = files::Revision::required(&second).unwrap();
     std::fs::write(&second, "new").unwrap();
+    let before = entries();
     let result = files::apply(&[
         files::Change {
             path: &first,
@@ -127,8 +134,7 @@ fn revisions_are_checked_before_a_batch_is_installed() {
     assert!(result.unwrap_err().rendered.contains("changed"));
     assert_eq!(files::required(&first).unwrap(), "old");
     assert_eq!(files::required(&second).unwrap(), "new");
-    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
-    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!(entries(), before);
 }
 
 #[test]

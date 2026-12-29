@@ -1,13 +1,16 @@
-"""Run shared CLI cases on the host and disposable macOS volumes."""
+"""Run shared CLI and file mutation cases on the host and extra test volumes."""
 
 import errno
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
+
+MAC_VOLUMES = ("Case-sensitive APFS", "HFS+", "ExFAT", "MS-DOS FAT32")
 
 
 @contextmanager
@@ -45,7 +48,7 @@ def linked_directory(link, target):
             link.unlink()
 
 
-def check_roles(panda, app, links):
+def check_roles(panda, app):
     # Include a loose source outside src/ to exercise destination checks
     # independently of package loading.
     scripts = app / "scripts"
@@ -80,25 +83,24 @@ def check_roles(panda, app, links):
         assert conflict.read_bytes() == b"keep"
         conflict.unlink()
 
-    if links:
-        foreign = app.parent / "outside"
-        panda(app.parent, "init", "outside")
-        (foreign / "keep").write_bytes(b"keep")
-        (foreign / "input.pnd").write_bytes(b"do   print(1)")
-        (foreign / "Panda.lock").write_bytes(b"other lock")
-        for prefix in ("src/target", "scripts/target"):
-            slot = prefix + "/standalone/wasm"
-            with linked_directory(app / slot, foreign):
-                for command in producers:
-                    panda(app, *command, "-o", slot + "/keep", expect=1)
-                for command in ("fmt", "fix", "check", "build", "run"):
-                    panda(app, command, slot + "/input.pnd", expect=1)
-                    panda(app, command, slot, expect=1)
-                panda(app, "pkg", "lock", slot, expect=1)
-                assert (foreign / "input.pnd").read_bytes() == b"do   print(1)"
-                assert (foreign / "Panda.lock").read_bytes() == b"other lock"
-                assert (foreign / "keep").read_bytes() == b"keep"
-                assert not (foreign / "target").exists()
+    foreign = app.parent / "outside"
+    panda(app.parent, "init", "outside")
+    (foreign / "keep").write_bytes(b"keep")
+    (foreign / "input.pnd").write_bytes(b"do   print(1)")
+    (foreign / "Panda.lock").write_bytes(b"other lock")
+    for prefix in ("src/target", "scripts/target"):
+        slot = prefix + "/standalone/wasm"
+        with linked_directory(app / slot, foreign):
+            for command in producers:
+                panda(app, *command, "-o", slot + "/keep", expect=1)
+            for command in ("fmt", "fix", "check", "build", "run"):
+                panda(app, command, slot + "/input.pnd", expect=1)
+                panda(app, command, slot, expect=1)
+            panda(app, "pkg", "lock", slot, expect=1)
+            assert (foreign / "input.pnd").read_bytes() == b"do   print(1)"
+            assert (foreign / "Panda.lock").read_bytes() == b"other lock"
+            assert (foreign / "keep").read_bytes() == b"keep"
+            assert not (foreign / "target").exists()
 
     panda(app, "verify")
 
@@ -119,8 +121,14 @@ def check_spelling(panda, mount, decomposes):
     before = report.read_bytes()
     panda(app, "build", "-o", "RÉSUMÉ", expect=1)
     assert report.read_bytes() == before
-    # A spelling-preserving volume must refuse both directions of an alias.
-    if not decomposes:
+    if decomposes:
+        panda(app, "build", "-o", "Re\u0301sume\u0301")
+        assert report.read_bytes().startswith(b"\0asm")
+        panda(app, "doc", "-o", "Résumé")
+        assert report.read_bytes() == before
+        assert os.listdir(app).count("Re\u0301sume\u0301") == 1
+    else:
+        # A spelling-preserving volume must refuse both directions of an alias.
         panda(app, "build", "-o", "Re\u0301sume\u0301", expect=1)
         (app / "cafe\u0301.txt").write_bytes(b"keep")
         panda(app, "build", "-o", "café.txt", expect=1)
@@ -139,22 +147,12 @@ def exercise(compiler, root, mount, filesystem):
     probe = mount / "Probe"
     probe.write_bytes(b"probe")
     sensitive = not (mount / "probe").exists()
-    if filesystem != "host":
+    if filesystem in MAC_VOLUMES:
         assert sensitive == (filesystem == "Case-sensitive APFS")
-    supports_links = filesystem not in ("ExFAT", "MS-DOS FAT32")
-    if not supports_links:
-        try:
-            os.link(probe, mount / "alias")
-        except OSError as error:
-            if error.errno not in (errno.ENOTSUP, errno.EPERM):
-                raise
-        else:
-            raise AssertionError("expected a volume without hard links")
-
     probe = mount / "é"
     probe.write_bytes(b"probe")
     decomposes = "e\u0301" in os.listdir(mount)
-    if filesystem != "host":
+    if filesystem in MAC_VOLUMES:
         assert decomposes == (filesystem != "Case-sensitive APFS")
     check_spelling(panda, mount, decomposes)
     marked = "Foo_\u0301Bar"
@@ -182,7 +180,7 @@ def exercise(compiler, root, mount, filesystem):
     main.write_text("do   print(42)", encoding="utf-8")
     panda(app, "fmt")
     assert main.read_bytes() == b"do print(42)\n"
-    check_roles(panda, app, supports_links)
+    check_roles(panda, app)
     panda(app, "build")
     wasm = app / "target/wasm/气象站.wasm"
     original = wasm.read_bytes()
@@ -204,6 +202,44 @@ def exercise(compiler, root, mount, filesystem):
         panda(app, "verify", expect=1)
 
 
+def volume_cases(compiler, root, mount, filesystem):
+    exercise(compiler, root, mount, filesystem)
+    # Probe each fixture independently. A volume without hard links can still
+    # support directory symlinks, and a noexec mount can still build binaries.
+    skip = []
+    try:
+        os.link(mount / "Probe", mount / "alias")
+    except OSError as error:
+        if error.errno not in (errno.ENOTSUP, errno.EPERM):
+            raise
+        skip.append("hard_links_")
+    else:
+        if filesystem in ("ExFAT", "MS-DOS FAT32"):
+            raise AssertionError("expected a volume without hard links")
+    with socket.socket(socket.AF_UNIX) as sock:
+        try:
+            sock.bind(str(mount / "socket"))
+        except OSError as error:
+            if error.errno != errno.ENOTSUP:
+                raise
+            skip.append("unix_socket_")
+    if sys.platform == "linux" and os.statvfs(mount).f_flag & os.ST_NOEXEC:
+        skip.append("default_artifacts_are_disjoint_across_scopes_and_targets")
+
+    cases = [
+        "names::", "paths::", "publication::", "project::files::tests",
+        "project::install::tests", "project::tests::revisions_are_checked",
+        "project::tests::batch_name_checks",
+    ]
+    print(f"{filesystem} unavailable fixtures: {', '.join(skip) or 'none'}", flush=True)
+    subprocess.run(
+        ["cargo", "test", "--locked", "--lib", "--test", "projects", "--quiet",
+         "--", *cases, *(arg for name in skip for arg in ("--skip", name))],
+        env=dict(os.environ, TMPDIR=str(mount)), check=True,
+    )
+    print(f"{filesystem} passed", flush=True)
+
+
 if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as scratch:
@@ -212,17 +248,15 @@ if __name__ == "__main__":
         host.mkdir()
         exercise(binary, directory, host, "host")
     print("Host filesystem passed", flush=True)
-    if sys.platform != "darwin":
-        sys.exit(0)
-    for kind in ("Case-sensitive APFS", "HFS+", "ExFAT", "MS-DOS FAT32"):
-        with tempfile.TemporaryDirectory() as scratch:
-            directory = Path(scratch)
-            with volume(directory, kind) as mounted:
-                exercise(binary, directory, mounted, kind)
-                # Use the same deterministic mid-write interleavings as host CI.
-                subprocess.run(
-                    ["cargo", "test", "--locked", "--lib", "--test", "projects", "--",
-                     "project::files::tests", "project::install::tests", "publication::"],
-                    env=dict(os.environ, TMPDIR=str(mounted)), check=True,
-                )
-        print(f"{kind} passed")
+    if sys.platform == "darwin":
+        for kind in MAC_VOLUMES:
+            with tempfile.TemporaryDirectory() as scratch:
+                directory = Path(scratch)
+                with volume(directory, kind) as mounted:
+                    volume_cases(binary, directory, mounted, kind)
+    if sys.platform == "linux":
+        shared = Path("/dev/shm")
+        if os.path.ismount(shared) and os.access(shared, os.W_OK | os.X_OK):
+            with tempfile.TemporaryDirectory() as scratch:
+                with tempfile.TemporaryDirectory(dir=shared) as mounted:
+                    volume_cases(binary, Path(scratch), Path(mounted), "/dev/shm")
