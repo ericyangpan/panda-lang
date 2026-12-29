@@ -26,7 +26,15 @@ The 13 commands above form the top-level command set. Help groups them by task. 
 
 Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts only `src/*.pnd`, rejects case variants of the extension and ignores unrelated extensions.
 
-The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. Standalone builds also require the exact directory name `target` for default output. `build` and `doc` reserve both names and the `.pnd` extension as output destinations regardless of ASCII case. This includes `.pnd` itself, Unicode canonical equivalents such as `Panda.locK` and hard links to project inputs. Existing output filenames require exact spelling. [Portable filename rules](../compiler/projects.md#package-and-application-names) apply to default and explicit destinations.
+The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. Standalone builds also reserve `target` beside the source. A file cannot occupy a reserved directory slot even before that directory exists.
+
+### Output paths
+
+`build` and `doc` apply the same [portable filename rules](../compiler/projects.md#package-and-application-names) to default and explicit destinations. The full output filename, including its extension, must fit in 255 UTF-8 bytes. `Panda.toml`, `Panda.lock` and all names ending in `.pnd` are reserved, including `.pnd` itself, case variants and canonical equivalents such as `Panda.locK`. Existing outputs must be regular files distinct from the inputs, including their hard links.
+
+Every named directory component and existing filename must match its spelling on disk. For example, `doc -o TARGET/demo.wasm` fails when the directory is `target`. A sibling differing only in case or Unicode normalization blocks creation on every host. After changing an application name from `Demo` to `demo`, move the old `target/Demo.wasm` aside or select a different file with `-o`. An exact match permits replacement.
+
+Panda generates output in a temporary directory beside the destination and rechecks the destination before installation. Replacing an existing file uses a rename. Installing a new file uses a hard link and requires filesystem support for hard links. A rejected destination leaves the lockfile unchanged.
 
 Without `-o`, `build` puts artifacts in a real `target/` directory beside a standalone source or under the project root. For example, `panda build scripts/demo.pnd` writes `scripts/target/demo.wasm`. A native build writes `scripts/target/demo` with the host executable suffix. An explicit `-o` is relative to the working directory unless absolute.
 

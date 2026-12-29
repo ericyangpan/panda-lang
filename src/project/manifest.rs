@@ -325,26 +325,31 @@ impl Project {
 
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
         let project = Self::resolve(root, None)?;
-        if policy != Lock::Read {
-            let path = root.join("Panda.lock");
-            let original = files::read(&path)?;
-            let text = project.lock_text()?;
-            if policy == Lock::Locked {
-                if original.as_deref() != Some(text.as_str()) {
+        match policy {
+            Lock::Read => (),
+            Lock::Update => project.update_lock()?,
+            Lock::Locked => {
+                let path = root.join("Panda.lock");
+                if files::read(&path)?.as_deref() != Some(project.lock_text()?.as_str()) {
                     return Err(Problem::input(
                         &path,
                         "missing or stale lockfile, run 'panda pkg lock' to review a new resolution",
                     ));
                 }
-            } else {
-                files::apply(&[Change {
-                    path: &path,
-                    original: original.as_deref(),
-                    text: &text,
-                }])?;
             }
         }
         Ok(project)
+    }
+
+    /// Refresh the lock for this resolved graph after build preflight.
+    pub fn update_lock(&self) -> Result<()> {
+        let path = self.root.join("Panda.lock");
+        let original = files::read(&path)?;
+        files::apply(&[Change {
+            path: &path,
+            original: original.as_deref(),
+            text: &self.lock_text()?,
+        }])
     }
 }
 

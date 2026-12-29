@@ -18,10 +18,11 @@ fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     tree
 }
 
-fn rejected(root: &Path, args: &[&str]) {
+fn rejected(root: &Path, args: &[&str]) -> String {
     let before = snapshot(root);
-    panda(root, args, 1);
+    let result = panda(root, args, 1);
     assert_eq!(snapshot(root), before, "{args:?}");
+    String::from_utf8(result.stderr).unwrap()
 }
 
 #[test]
@@ -156,4 +157,184 @@ fn host_only_directories_are_allowed_outside_persisted_paths() {
             &["pkg", "add", "sensors", "--path", &format!("../{name}")],
         );
     }
+}
+
+fn output_project(temp: &Temp, name: &str) -> PathBuf {
+    let app = temp.package(name, false);
+    // The generated math module uses pub and cannot be compiled standalone.
+    fs::write(app.join("standalone.pnd"), "do print(42)\n").unwrap();
+    panda(&app, &["check", "standalone.pnd"], 0);
+    panda(&app, &["check"], 0);
+    app
+}
+
+// Exercise each policy through every producer. Invalid native destinations
+// must fail before invoking rustc, just like Wasm and documentation.
+fn reject_outputs(app: &Path, output: &str) {
+    for args in [
+        &["doc", "-o", output][..],
+        &["build", "-o", output],
+        &["build", "--target", "native", "-o", output],
+        &["build", "standalone.pnd", "-o", output],
+        &[
+            "build",
+            "standalone.pnd",
+            "--target",
+            "native",
+            "-o",
+            output,
+        ],
+    ] {
+        let msg = rejected(app, args);
+        assert!(
+            ["reserved", "conflicts", "portable output", "distinct"]
+                .iter()
+                .any(|reason| msg.contains(reason)),
+            "{args:?}: {msg}"
+        );
+    }
+}
+
+#[test]
+fn outputs_cannot_occupy_reserved_slots_or_traverse_misspelled_directories() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    for name in ["target", "TARGET", "src/../Target", "SRC", "./src"] {
+        reject_outputs(&app, name);
+    }
+    panda(&app, &["build"], 0);
+    fs::create_dir_all(app.join("target/Docs/Api")).unwrap();
+    fs::write(app.join("target/Docs/Api/report"), "keep").unwrap();
+    for output in [
+        "TARGET/demo.wasm",
+        "./TARGET/no_file",
+        "target/docs/Api/report",
+        "target/Docs/API/new",
+        "target/Docs/Api/REPORT",
+        "target/docs/../demo.wasm",
+        "target/Docs/Api/report/",
+        "target/Docs/Api/report/.",
+    ] {
+        reject_outputs(&app, output);
+    }
+    reject_outputs(&app, app.join("TARGET/demo.wasm").to_str().unwrap());
+    panda(&app, &["doc", "-o", "target/Docs/Api/report"], 0);
+    assert!(
+        fs::read_to_string(app.join("target/Docs/Api/report"))
+            .unwrap()
+            .contains("demo.math.square")
+    );
+    // A reserved root name remains an ordinary leaf outside a package.
+    panda(&app, &["doc", "-o", "target/Docs/target"], 0);
+}
+
+#[test]
+fn output_collisions_do_not_depend_on_the_host_or_lock_freshness() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "Demo");
+    panda(&app, &["build"], 0);
+    let exe = std::env::consts::EXE_SUFFIX;
+    fs::write(app.join(format!("target/Demo{exe}")), "existing native").unwrap();
+    let manifest = app.join("Panda.toml");
+    fs::write(
+        &manifest,
+        fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("Demo", "demo"),
+    )
+    .unwrap();
+    let lock = app.join("Panda.lock");
+    fs::write(&lock, "# stale\n").unwrap();
+    fs::hard_link(&lock, app.join("alias")).unwrap();
+    reject_outputs(&app, "alias");
+    for target in ["wasm", "native"] {
+        rejected(&app, &["build", "--target", target]);
+    }
+    let error = panda(&app, &["build"], 1);
+    assert!(String::from_utf8_lossy(&error.stderr).contains("Demo.wasm"));
+    for (existing, requested) in [
+        ("Résumé", "RÉSUMÉ"),
+        ("Straße", "STRASSE"),
+        ("K.txt", "K.txt"),
+        ("data", "DATA"),
+    ] {
+        fs::write(app.join(existing), "original").unwrap();
+        reject_outputs(&app, requested);
+    }
+    panda(&app, &["build", "-o", "selected.wasm"], 0);
+    panda(&app, &["verify"], 0);
+}
+
+#[test]
+fn output_limits_measure_bytes_and_include_the_complete_suffix() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    for name in [
+        "a".repeat(256),
+        "气".repeat(86),
+        format!("{}.txt", "a".repeat(252)),
+    ] {
+        reject_outputs(&app, &name);
+    }
+    for name in ["a".repeat(255), "气".repeat(85)] {
+        panda(&app, &["build", "-o", &name], 0);
+        panda(&app, &["doc", "-o", &name], 0);
+        assert!(
+            fs::read_to_string(app.join(&name))
+                .unwrap()
+                .contains("demo.math.square")
+        );
+    }
+}
+
+#[test]
+fn standalone_defaults_check_both_artifact_names_and_build_directory_slots() {
+    let temp = Temp::new();
+    let root = &temp.0;
+    fs::write(root.join("demo.pnd"), "do print(7)\n").unwrap();
+    for name in ["target", "TARGET"] {
+        rejected(root, &["build", "demo.pnd", "-o", name]);
+    }
+    fs::create_dir(root.join("target")).unwrap();
+    for (target, ext) in [("native", std::env::consts::EXE_SUFFIX), ("wasm", ".wasm")] {
+        fs::write(root.join(format!("target/Demo{ext}")), "previous").unwrap();
+        rejected(root, &["build", "demo.pnd", "--target", target]);
+    }
+}
+
+#[test]
+fn installation_revalidates_changed_or_new_destinations() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    let project = Project::open(&app, Lock::Locked).unwrap();
+    let output = app.join("report");
+    for existing in [false, true] {
+        let pending = project.output(&output).unwrap();
+        let result = pending.write_with(|stage| {
+            fs::write(stage, "new artifact")?;
+            if existing {
+                fs::rename(&output, app.join("original"))?;
+            }
+            fs::write(&output, "other writer")
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&output).unwrap(), b"other writer");
+    }
+    let pending = project.output(&output).unwrap();
+    assert!(
+        pending
+            .write_with(|stage| {
+                fs::write(stage, "partial")?;
+                Err(std::io::Error::other("producer failed"))
+            })
+            .is_err()
+    );
+    assert_eq!(fs::read(&output).unwrap(), b"other writer");
+    assert!(fs::read_dir(&app).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".panda-output-")
+    }));
 }

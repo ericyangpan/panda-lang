@@ -219,7 +219,9 @@ fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected()
             assert!(String::from_utf8_lossy(&result.stderr).contains(original));
             assert_eq!(fs::read(app.join(alias)).unwrap(), before);
         }
-        panda(&app, &["build", "src/math.pnd", "-o", alias], 1);
+        fs::write(app.join("standalone.pnd"), "do print(7)\n").unwrap();
+        let out = panda(&app, &["build", "standalone.pnd", "-o", alias], 1);
+        assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
         assert_eq!(fs::read(app.join(alias)).unwrap(), before);
         let empty = temp.0.join("empty");
         fs::create_dir(&empty).unwrap();
@@ -1058,7 +1060,9 @@ fn reserved_device_names_cannot_be_modules_sources_or_outputs() {
     fs::write(&file, "do print(7)\n").unwrap();
     panda(&app, &["verify"], 1);
     panda(&app, &["run", "src/CoN.pnd"], 1);
-    panda(&app, &["build", "src/math.pnd", "-o", "nul.txt"], 1);
+    fs::write(app.join("standalone.pnd"), "do print(7)\n").unwrap();
+    let out = panda(&app, &["build", "standalone.pnd", "-o", "nul.txt"], 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("portable output"));
     assert!(!app.join("nul.txt").exists());
 }
 

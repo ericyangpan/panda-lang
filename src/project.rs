@@ -11,7 +11,7 @@ pub use query::{Answer, Query};
 mod manifest;
 mod names;
 mod paths;
-use names::{has_source_extension, reserved_output};
+use names::has_source_extension;
 mod test;
 mod verify;
 pub use test::Test;
@@ -80,88 +80,8 @@ pub fn has_manifest(root: &Path) -> bool {
     !matches!(paths::entry(&root.join("Panda.toml")), Ok(None))
 }
 
-/// Validate the reserved spelling before creating or reusing the build directory.
-pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    paths::check_directory(root)?;
-    paths::check_build_directory(root)?;
-    let dir = root.join("target");
-    match std::fs::create_dir(&dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(Problem::input(&dir, e)),
-    }
-    if !dir
-        .symlink_metadata()
-        .map_err(|e| Problem::input(&dir, e))?
-        .is_dir()
-    {
-        return Err(Problem::input(&dir, "expected a build directory"));
-    }
-    Ok(dir)
-}
-
-/// Keep build artifacts and generated documentation out of Panda input paths,
-/// even for standalone builds that have no package graph.
-pub fn validate_output_path(output: &Path) -> Result<()> {
-    if !output
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(names::portable_filename)
-    {
-        return Err(Problem::input(
-            output,
-            "expected a portable output filename",
-        ));
-    }
-    // Check existing destinations using their on-disk spelling as well.
-    let resolved = match output.canonicalize() {
-        Ok(path) => Some(path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-                parent
-                    .canonicalize()
-                    .map_err(|e| Problem::input(parent, e))?;
-            }
-            None
-        }
-        Err(e) => return Err(Problem::input(output, e)),
-    };
-    if reserved_output(output) || resolved.as_deref().is_some_and(reserved_output) {
-        return Err(Problem::input(
-            output,
-            "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
-        ));
-    }
-    if resolved.is_some() {
-        paths::required(output)?;
-        let parent = output.parent().unwrap();
-        protect_inputs(output, names::PROJECT_FILES.map(|name| parent.join(name)))?;
-    }
-    Ok(())
-}
-
-fn protect_inputs(output: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<()> {
-    use same_file::Handle;
-    if !output.is_file() {
-        return Ok(());
-    }
-    let dest = Handle::from_path(output).map_err(|e| Problem::input(output, e))?;
-    for path in inputs {
-        match path.symlink_metadata() {
-            Ok(meta) if meta.is_file() => (),
-            Ok(_) => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(Problem::input(&path, e)),
-        }
-        if Handle::from_path(&path).map_err(|e| Problem::input(&path, e))? == dest {
-            return Err(Problem::input(
-                output,
-                format!("output must be distinct from '{}'", path.display()),
-            ));
-        }
-    }
-    Ok(())
-}
+mod output;
+pub use output::{Output, build_directory, validate_output_path};
 
 fn require_source_path(path: &Path) -> Result<&Path> {
     let invalid = || Problem::input(path, "expected a source file with the .pnd extension");
@@ -240,18 +160,6 @@ impl Project {
         self.sources.iter().map(|s| s.path.as_path())
     }
 
-    /// Protect all inputs in the resolved graph, including hard-linked aliases.
-    pub fn validate_output(&self, output: &Path) -> Result<()> {
-        validate_output_path(output)?;
-        let manifests = self
-            .packages
-            .values()
-            .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-        protect_inputs(output, self.files().map(Path::to_owned).chain(manifests))
-    }
-}
-
-impl Project {
     fn locate(&self, span: Span) -> (&Source, Span) {
         let i = self.sources.partition_point(|f| f.base <= span.start) - 1;
         let file = &self.sources[i];

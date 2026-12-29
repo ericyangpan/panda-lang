@@ -367,10 +367,20 @@ fn output_aliases_and_invisible_names_cannot_replace_inputs() {
             panda(&app, &[cmd, "-o", "alias"], 1);
             assert!(same_file::is_same_file(&alias, &input).unwrap());
         }
-        if input == app.join("src/math.pnd") {
-            panda(&app, &["build", "src/math.pnd", "-o", "alias"], 1);
-        }
         fs::remove_file(alias).unwrap();
+    }
+    let standalone = app.join("standalone.pnd");
+    fs::write(&standalone, "do print(7)\n").unwrap();
+    let alias = app.join("alias");
+    fs::hard_link(&standalone, &alias).unwrap();
+    for target in ["wasm", "native"] {
+        let out = panda(
+            &app,
+            &["build", "standalone.pnd", "--target", target, "-o", "alias"],
+            1,
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
+        assert!(same_file::is_same_file(&alias, &standalone).unwrap());
     }
     for name in [
         ".pnd",

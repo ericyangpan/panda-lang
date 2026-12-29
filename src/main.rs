@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    env, fs,
+    env,
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{self, Command, ExitCode, Stdio},
+    process::{Command, ExitCode, Stdio},
 };
 
 mod cli;
@@ -15,77 +15,37 @@ use panda_lang::{
 };
 use serde_json::json;
 
-// Write only after validation. Rename in the same directory to preserve any
-// existing module on a failed write and avoid truncating hard-linked files.
-fn validate_output(input: &Path, output: &Path) -> io::Result<()> {
-    if let Ok(meta) = output.symlink_metadata()
-        && (!meta.is_file() || input.is_file() && same_file::is_same_file(input, output)?)
-    {
-        return Err(io::Error::other(
-            "output must be a regular file distinct from the source",
-        ));
+// The native tool sees only a staged file. All destinations are installed
+// through the same output policy as Wasm modules and generated documentation.
+fn compile_native(binary: &Path, unit: &str) -> io::Result<()> {
+    let mut child = Command::new("rustc")
+        .args([
+            "--edition=2021",
+            "--crate-name",
+            "panda_program",
+            "-C",
+            "opt-level=2",
+            "-C",
+            "panic=abort",
+            "-o",
+        ])
+        .arg(binary)
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| io::Error::other(format!("cannot start rustc for native build: {err}")))?;
+    let sent = child.stdin.take().unwrap().write_all(unit.as_bytes());
+    let out = child.wait_with_output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        return Err(io::Error::other(format!(
+            "native build failed: {}",
+            stderr.trim()
+        )));
     }
-    Ok(())
-}
-
-fn write_module(input: &Path, output: &Path, bytes: &[u8]) -> io::Result<()> {
-    validate_output(input, output)?;
-    let temp = output.with_file_name(format!(".panda-{}.tmp", process::id()));
-    let mut file = fs::File::create_new(&temp)?;
-    let result = file.write_all(bytes).and_then(|()| {
-        drop(file);
-        fs::rename(&temp, output)
-    });
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
-}
-
-// Feed only the generated translation unit to rustc and install the
-// executable in one rename. Do not create the destination on tool failure.
-fn write_native(input: &Path, output: &Path, unit: &str) -> io::Result<()> {
-    validate_output(input, output)?;
-    let directory = output.with_file_name(format!(".panda-native-{}", process::id()));
-    fs::create_dir(&directory)?;
-    let result = (|| {
-        let binary = directory
-            .canonicalize()?
-            .join(format!("program{}", env::consts::EXE_SUFFIX));
-        let mut child = Command::new("rustc")
-            .args([
-                "--edition=2021",
-                "--crate-name",
-                "panda_program",
-                "-C",
-                "opt-level=2",
-                "-C",
-                "panic=abort",
-                "-o",
-            ])
-            .arg(&binary)
-            .arg("-")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|err| {
-                io::Error::other(format!("cannot start rustc for native build: {err}"))
-            })?;
-        let sent = child.stdin.take().unwrap().write_all(unit.as_bytes());
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            return Err(io::Error::other(format!(
-                "native build failed: {}",
-                stderr.trim()
-            )));
-        }
-        sent?;
-        fs::rename(binary, output)
-    })();
-    let _ = fs::remove_dir_all(directory);
-    result
+    sent
 }
 
 // Both single files and projects use the same targets, host and exit codes.
@@ -137,7 +97,7 @@ impl Input {
         }
     }
 
-    fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<PathBuf> {
+    fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<project::Output> {
         let output = if let Some(output) = requested {
             output
         } else {
@@ -156,10 +116,9 @@ impl Input {
             project::build_directory(root)?.join(filename)
         };
         match self {
-            Self::File(..) => project::validate_output_path(&output)?,
-            Self::Project(project) => project.validate_output(&output)?,
+            Self::File(source, _) => project::Output::standalone(source, &output),
+            Self::Project(project) => project.output(&output),
         }
-        Ok(output)
     }
 }
 
@@ -216,15 +175,22 @@ fn perform(request: Request) -> Result<bool> {
             }
         }
         Action::Build { native, output } => {
-            let program = Input::read(&input, policy)?;
+            // Check the destination before refreshing a stale lock. In particular,
+            // an output may itself be a hard link to that lock.
+            let program = Input::read(&input, if locked { Lock::Locked } else { Lock::Read })?;
+            let destination = || -> Result<project::Output> {
+                let dest = program.output(output, native)?;
+                if !locked && let Input::Project(project) = &program {
+                    project.update_lock()?;
+                }
+                Ok(dest)
+            };
             if native {
                 let unit = panda_lang::native::emit(&program.check()?);
-                let dest = program.output(output, true)?;
-                write_native(&input, &dest, &unit).map_err(|e| Problem::input(&dest, e))?;
+                destination()?.write_with(|binary| compile_native(binary, &unit))?;
             } else {
                 let bytes = program.compile()?;
-                let dest = program.output(output, false)?;
-                write_module(&input, &dest, &bytes).map_err(|e| Problem::input(&dest, e))?;
+                destination()?.write(&bytes)?;
             }
         }
         Action::Run { profile, last_use } => {
@@ -265,9 +231,9 @@ fn perform(request: Request) -> Result<bool> {
                 answer.text
             };
             if let Some(dest) = output {
-                project.validate_output(&dest)?;
-                write_module(&input, &dest, format!("{body}\n").as_bytes())
-                    .map_err(|e| Problem::input(&dest, e))?;
+                project
+                    .output(&dest)?
+                    .write(format!("{body}\n").as_bytes())?;
             } else {
                 print_line(body)?;
             }
