@@ -117,14 +117,16 @@ fn load_sources(dir: &Path, name: &str) -> Result<Vec<Source>> {
     let mut sources = vec![];
     let mut spellings = BTreeMap::new();
     for path in paths {
-        if super::names::source_suffix(&path) && !super::has_source_extension(&path) {
+        if !super::names::source_suffix(&path)
+            || super::layout::apple_double(&path).map_err(|e| Problem::input(&path, e))?
+        {
+            continue;
+        }
+        if !super::has_source_extension(&path) {
             return Err(Problem::input(
                 &path,
                 "expected a source filename with the exact lowercase .pnd extension",
             ));
-        }
-        if !super::has_source_extension(&path) {
-            continue;
         }
         let module = path
             .file_stem()
@@ -179,7 +181,7 @@ impl Project {
         stack: &mut Vec<String>,
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
-        super::paths::check_layout(path)?;
+        super::layout::check_layout(path)?;
         let manifest_path = path.join("Panda.toml");
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;
@@ -453,6 +455,7 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     let package = initial_package(root, app, name)?;
     super::paths::check_parents(root)?;
     super::paths::entry(root)?;
+    super::layout::check_package_slot(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
     let result = scaffold(root, &package, app, library);
     if result.is_err() {
@@ -477,14 +480,16 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
+    super::layout::check_package_slot(root)?;
+    super::layout::check_package_slot(&dir)?;
     let app = directory_name(&dir)?;
     let package = initial_package(root, app, name)?;
     scaffold(root, &package, app, library)
 }
 
 fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
-    super::paths::check_layout(root)?;
-    for file in ["Panda.toml", "Panda.lock"] {
+    super::layout::check_layout(root)?;
+    for file in super::names::PROJECT_FILES {
         let path = root.join(file);
         if files::read(&path)?.is_some() {
             return Err(Problem::input(&path, "already exists"));

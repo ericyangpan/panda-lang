@@ -42,7 +42,7 @@ Without `-o`, `build` puts artifacts in a real `target/` directory beside a stan
 
 ## Initialization and packages
 
-`panda init [directory] [--name <package>] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.
+`panda init [directory] [--name <package>] [--lib]` uses the current directory when the path is omitted. It creates a missing directory and can adopt an existing directory. A nested project cannot occupy a parent package's `src`, `target`, `Panda.toml` or `Panda.lock` slot, including case variants and currently absent entries. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.
 
 `panda init DemoApp` writes [`package.name = "demo_app"` and `app.name = "DemoApp"`](../compiler/projects.md#package-and-application-names). Use the package name in imports and the application name for the default build output.
 

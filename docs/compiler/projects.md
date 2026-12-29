@@ -55,7 +55,7 @@ Changing `app.name` leaves imports, public contracts and the lockfile unchanged.
 
 Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from `--name` when supplied and otherwise from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
 
-A case variant of `.pnd` in `src/` is an input error during discovery and initialization. For example, `MAIN.PND` would conflict with `main.pnd` on a case-insensitive filesystem. Other extensions, including `.pd` and `.panda`, are ignored.
+A case variant of `.pnd` in `src/` is an input error during discovery and initialization. For example, `MAIN.PND` would conflict with `main.pnd` on a case-insensitive filesystem. Other extensions, including `.pd` and `.panda`, are ignored. Discovery skips `._` metadata files with an AppleDouble v2 header and valid entry bounds. A plain source named `._main.pnd` still fails name validation.
 
 If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.pnd` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
 

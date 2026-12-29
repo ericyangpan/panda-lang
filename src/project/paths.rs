@@ -135,25 +135,3 @@ pub(super) fn dependency(root: &Path, relative: &str) -> Result<PathBuf> {
     }
     walk(root, Path::new(relative), true)
 }
-
-pub(super) fn check_build_directory(root: &Path) -> Result<()> {
-    let target = root.join("target");
-    if entry(&target)?.is_some_and(|ty| !ty.is_dir()) {
-        return Err(Problem::input(&target, "expected a build directory"));
-    }
-    Ok(())
-}
-
-pub(super) fn check_layout(root: &Path) -> Result<()> {
-    for file in names::PROJECT_FILES {
-        let path = root.join(file);
-        if entry(&path)?.is_some_and(|ty| !ty.is_file()) {
-            return Err(Problem::input(&path, "expected a regular file"));
-        }
-    }
-    let src = root.join("src");
-    if entry(&src)?.is_some_and(|ty| !ty.is_dir()) {
-        return Err(Problem::input(&src, "expected a source directory"));
-    }
-    check_build_directory(root)
-}

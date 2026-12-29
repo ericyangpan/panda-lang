@@ -4,6 +4,7 @@ pub use edit::{Edit, EditMode, edit, edit_json};
 mod files;
 mod index;
 mod install;
+mod layout;
 mod link;
 mod lint;
 pub use lint::lint;

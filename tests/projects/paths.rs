@@ -358,3 +358,55 @@ fn in_place_edits_are_detected_even_at_the_same_length_and_timestamp() {
     assert!(result.unwrap_err().rendered.contains("changed"));
     assert_eq!(fs::read(&dest).unwrap(), b"two");
 }
+
+#[test]
+fn nested_initialization_preserves_the_parent_layout() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::remove_file(app.join("Panda.lock")).unwrap();
+    for name in [
+        "TARGET",
+        "target",
+        "src",
+        "SRC",
+        "Panda.lock",
+        "PANDA.LOCK",
+        "src/../Target",
+    ] {
+        rejected(&app, &["init", name, "--lib", "--name", "child"]);
+    }
+    fs::create_dir(app.join("target")).unwrap();
+    for name in ["src", "target"] {
+        rejected(&app.join(name), &["init", "--lib"]);
+    }
+    panda(&app, &["init", "child", "--lib"], 0);
+    panda(&app, &["pkg", "lock"], 0);
+    panda(&app, &["verify"], 0);
+}
+
+#[test]
+fn discovery_skips_only_structurally_valid_apple_double_metadata() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let sidecar = app.join("src/._math.pnd");
+    let mut metadata = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
+    metadata.extend_from_slice(b"Mac OS X        ");
+    metadata.extend_from_slice(&1u16.to_be_bytes());
+    for field in [9u32, 38, 32] {
+        metadata.extend_from_slice(&field.to_be_bytes());
+    }
+    metadata.resize(70, 0);
+    fs::write(&sidecar, &metadata).unwrap();
+    for cmd in ["check", "fmt", "fix", "verify"] {
+        panda(&app, &[cmd], 0);
+        assert_eq!(fs::read(&sidecar).unwrap(), metadata);
+    }
+    rejected(&app, &["check", "src/._math.pnd"]);
+    for invalid in [&metadata[..69], &metadata[..8], b"do print(1)\n"] {
+        fs::write(&sidecar, invalid).unwrap();
+        rejected(&app, &["check"]);
+    }
+    metadata[29] = 1;
+    fs::write(&sidecar, metadata).unwrap();
+    rejected(&app, &["verify"]);
+}

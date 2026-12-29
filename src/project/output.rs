@@ -11,11 +11,13 @@ use std::{
 
 pub fn build_directory(root: &Path) -> Result<PathBuf> {
     paths::check_directory(root)?;
-    paths::check_build_directory(root)?;
+    super::layout::check_build_directory(root)?;
     let dir = root.join("target");
     match fs::create_dir(&dir) {
         Ok(()) => {}
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => paths::check_build_directory(root)?,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            super::layout::check_build_directory(root)?
+        }
         Err(e) => return Err(Problem::input(&dir, e)),
     }
     Ok(dir)
@@ -49,9 +51,7 @@ impl Destination {
         }
         let parent = paths::directory(output.parent().unwrap());
         paths::check_directory(parent)?;
-        if matches!(names::collision_key(name).as_str(), "src" | "target")
-            && super::has_manifest(parent)
-        {
+        if super::layout::reserved_directory(name) && super::has_manifest(parent) {
             return Err(Problem::input(
                 output,
                 "src and target are reserved project directories",

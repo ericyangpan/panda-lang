@@ -18,11 +18,14 @@ pub(super) fn reserved_output(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
+    source_suffix(path) || project_file(name)
+}
+
+pub(super) fn project_file(name: &str) -> bool {
     let name = collision_key(name);
-    source_suffix(path)
-        || PROJECT_FILES
-            .iter()
-            .any(|file| name.eq_ignore_ascii_case(file))
+    PROJECT_FILES
+        .iter()
+        .any(|file| name.eq_ignore_ascii_case(file))
 }
 
 // Match canonical equivalents and Unicode case variants without rewriting
