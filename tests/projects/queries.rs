@@ -586,7 +586,9 @@ if 读数.below_zero?()
 fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
     let temp = Temp::new();
     let app = temp.package("DemoApp", false);
+    rename_package(&app, "DemoApp");
     let dep = temp.package("DepLib", true);
+    rename_package(&dep, "DepLib");
     fs::write(dep.join("src/Other.panda"), "pub fn badName()\n  ()").unwrap();
     edit_dependency(&app, "DepLib", Some(("../DepLib", "*"))).unwrap();
     fs::write(

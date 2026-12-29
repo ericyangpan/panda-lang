@@ -160,7 +160,12 @@ impl Input {
                     {
                         return Err(Problem::input(&dir, "expected a build directory"));
                     }
-                    dir.join(project.name()).with_extension(ext)
+                    let mut filename = project.app_name().to_owned();
+                    if !ext.is_empty() {
+                        filename.push('.');
+                        filename.push_str(ext);
+                    }
+                    dir.join(filename)
                 };
                 project.validate_output(&output)?;
                 Ok(output)

@@ -27,6 +27,18 @@ impl Temp {
     }
 }
 
+// Nonconforming manifests can still be authored by hand.
+fn rename_package(root: &Path, name: &str) {
+    let path = root.join("Panda.toml");
+    let mut doc = fs::read_to_string(&path)
+        .unwrap()
+        .parse::<toml_edit::DocumentMut>()
+        .unwrap();
+    doc["package"]["name"] = toml_edit::value(name);
+    fs::write(path, doc.to_string()).unwrap();
+    Project::open(root, Lock::Update).unwrap();
+}
+
 impl Drop for Temp {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
@@ -783,8 +795,14 @@ fn project_guide_commands_and_source_snippets_stay_executable() {
             .unwrap()
             .contains("demo.math.square")
     );
+    let mut manifests = blocks("toml");
+    panda(&temp.0, &["init", "DemoApp"], 0);
     assert_eq!(
-        blocks("toml").next().unwrap(),
+        manifests.next().unwrap(),
+        fs::read_to_string(temp.0.join("DemoApp/Panda.toml")).unwrap()
+    );
+    assert_eq!(
+        manifests.next().unwrap(),
         include_str!("../examples/0.4/report/Panda.toml")
     );
     assert_eq!(
@@ -866,4 +884,68 @@ fn init_rejects_linked_source_directories_before_writing() {
     panda(&temp.0, &["init"], 1);
     assert!(!temp.0.join("Panda.toml").exists());
     assert_eq!(fs::read_dir(&other.0).unwrap().count(), 0);
+}
+
+#[test]
+fn app_name_selects_artifacts_and_package_name_selects_contracts() {
+    let temp = Temp::new();
+    panda(&temp.0, &["init", "DemoApp"], 0);
+    let app = temp.0.join("DemoApp");
+    let project = Project::open(&app, Lock::Locked).unwrap();
+    assert_eq!(project.name(), "demo_app");
+    assert_eq!(project.app_name(), "DemoApp");
+    panda(&app, &["verify"], 0);
+    panda(&app, &["build", "--locked"], 0);
+    let original = fs::read(app.join("target/DemoApp.wasm")).unwrap();
+    let lock = fs::read(app.join("Panda.lock")).unwrap();
+    let manifest = app.join("Panda.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, text.replace("DemoApp", "Demo.App 2")).unwrap();
+    panda(&app, &["build", "--locked"], 0);
+    assert_eq!(
+        fs::read(app.join("target/Demo.App 2.wasm")).unwrap(),
+        original
+    );
+    assert_eq!(fs::read(app.join("Panda.lock")).unwrap(), lock);
+    let info = json_output(&app, &["inspect", "square", "--json"], 0);
+    assert_eq!(info["symbol"]["name"], "demo_app.math.square");
+    panda(&app, &["build", "--target", "native", "--locked"], 0);
+    assert!(
+        app.join(format!("target/Demo.App 2{}", std::env::consts::EXE_SUFFIX))
+            .is_file()
+    );
+    for invalid in ["", " ", "..", "../outside", "/abs", "bad:name", "a\\\\b"] {
+        fs::write(&manifest, text.replace("DemoApp", invalid)).unwrap();
+        panda(&app, &["build"], 1);
+    }
+    assert!(!app.join("outside.wasm").exists());
+}
+
+#[test]
+fn libraries_use_only_package_identity_and_acronyms_stay_together() {
+    let temp = Temp::new();
+    panda(&temp.0, &["init", "HTTPClient", "--lib"], 0);
+    let lib = temp.0.join("HTTPClient");
+    let project = Project::open(&lib, Lock::Locked).unwrap();
+    assert_eq!(project.name(), "http_client");
+    assert_eq!(project.app_name(), "http_client");
+    assert!(
+        !fs::read_to_string(lib.join("Panda.toml"))
+            .unwrap()
+            .contains("[app]")
+    );
+    let app = temp.package("DemoApp", false);
+    panda(
+        &app,
+        &["pkg", "add", "http_client", "--path", "../HTTPClient"],
+        0,
+    );
+    fs::write(app.join("src/main.panda"), MAIN_FROM_LIB).unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"144\n");
+    panda(&app, &["verify"], 0);
+    assert_eq!(
+        Project::open(&app, Lock::Locked).unwrap().app_name(),
+        "DemoApp"
+    );
+    const MAIN_FROM_LIB: &str = "use http_client.math.square\n\nmatch square(12)\n  Ok(value) -> do print(value)\n  Err(_) -> do print(-1)\n";
 }

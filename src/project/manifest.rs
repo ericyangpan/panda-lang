@@ -4,6 +4,7 @@ use super::{
     Problem, Project, Result, Source,
     files::{self, Change},
 };
+use heck::ToSnakeCase;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -20,6 +21,7 @@ const MAX_PACKAGES_PER_PATH: usize = 64;
 #[serde(deny_unknown_fields)]
 struct Manifest {
     package: Identity,
+    app: Option<Application>,
     #[serde(default)]
     dependencies: BTreeMap<String, Dependency>,
 }
@@ -29,6 +31,19 @@ struct Manifest {
 struct Identity {
     name: String,
     version: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Application {
+    name: String,
+}
+
+fn valid_app_name(name: &str) -> bool {
+    !name.trim().is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains(['/', '\\', ':'])
+        && !name.contains(char::is_control)
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq)]
@@ -41,6 +56,7 @@ struct Dependency {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Package {
     pub dir: PathBuf,
+    app_name: Option<String>,
     version: Version,
     dependencies: BTreeMap<String, Dependency>,
     checksum: Option<String>,
@@ -138,6 +154,14 @@ fn checksum(sources: &[Source]) -> String {
 }
 
 impl Project {
+    /// The artifact stem is independent of the import and lockfile identity.
+    pub fn app_name(&self) -> &str {
+        self.packages
+            .get(&self.name)
+            .and_then(|p| p.app_name.as_deref())
+            .unwrap_or(&self.name)
+    }
+
     fn visit(
         &mut self,
         path: &Path,
@@ -157,6 +181,13 @@ impl Project {
             }
         })
         .map_err(|e| fail(e.to_string()))?;
+        let app_name = manifest.app.map(|app| app.name);
+        if app_name
+            .as_deref()
+            .is_some_and(|name| !valid_app_name(name))
+        {
+            return Err(fail("app.name must be a single nonempty filename".into()));
+        }
         let Identity { name, version } = manifest.package;
         let version: Version = version
             .parse()
@@ -228,6 +259,7 @@ impl Project {
         self.packages.insert(
             name,
             Package {
+                app_name,
                 version,
                 dir,
                 dependencies: manifest.dependencies,
@@ -384,18 +416,32 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
-fn package_name(root: &Path) -> Result<String> {
-    root.file_name()
+fn names(dir: &Path) -> Result<(&str, String)> {
+    let invalid = || {
+        Problem::input(
+            dir,
+            "expected a directory name that yields a package identifier",
+        )
+    };
+    let app = dir
+        .file_name()
         .and_then(|n| n.to_str())
-        .map(|s| s.replace('-', "_"))
-        .filter(|n| identifier(n))
-        .ok_or_else(|| Problem::input(root, "expected a project directory name"))
+        .filter(|n| valid_app_name(n))
+        .ok_or_else(invalid)?;
+    let mut package = app.to_snake_case();
+    if app.starts_with('_') {
+        package.insert(0, '_');
+    }
+    if !identifier(&package) {
+        return Err(invalid());
+    }
+    Ok((app, package))
 }
 
 pub fn create(root: &Path, library: bool) -> Result<()> {
-    let name = package_name(root)?;
+    let (app, package) = names(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
-    scaffold(root, &name, library)
+    scaffold(root, &package, app, library)
 }
 
 /// Create a directory or adopt an existing source tree.
@@ -407,10 +453,11 @@ pub fn init(root: &Path, library: bool) -> Result<()> {
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
-    scaffold(root, &package_name(&dir)?, library)
+    let (app, package) = names(&dir)?;
+    scaffold(root, &package, app, library)
 }
 
-fn scaffold(root: &Path, name: &str, library: bool) -> Result<()> {
+fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     for file in ["Panda.toml", "Panda.lock"] {
         let path = root.join(file);
         if files::read(&path)?.is_some() {
@@ -418,8 +465,6 @@ fn scaffold(root: &Path, name: &str, library: bool) -> Result<()> {
         }
     }
     const VERSION: &str = "0.1.0";
-    let manifest =
-        format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n[dependencies]\n");
     let lock = encode_lock(
         root,
         name,
@@ -430,10 +475,7 @@ fn scaffold(root: &Path, name: &str, library: bool) -> Result<()> {
             sha256: None,
         }],
     )?;
-    let mut files = vec![
-        (root.join("Panda.toml"), manifest.as_str()),
-        (root.join("Panda.lock"), lock.as_str()),
-    ];
+    let mut files = vec![];
     for (file, text) in [
         (".gitignore", "/target/\n"),
         (
@@ -453,7 +495,21 @@ fn scaffold(root: &Path, name: &str, library: bool) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
         Err(e) => return Err(Problem::input(&src, e)),
     };
-    if created || load_sources(root, name)?.is_empty() {
+    let sources = if created {
+        vec![]
+    } else {
+        load_sources(root, name)?
+    };
+    let application =
+        !library && (sources.is_empty() || sources.iter().any(|s| s.module == "main"));
+    let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
+    if application {
+        manifest.push_str(&format!("[app]\nname = {}\n\n", value(app)));
+    }
+    manifest.push_str("[dependencies]\n");
+    files.push((root.join("Panda.toml"), manifest.as_str()));
+    files.push((root.join("Panda.lock"), lock.as_str()));
+    if sources.is_empty() {
         files.push((src.join("math.panda"), MATH));
         if !library {
             files.push((src.join("main.panda"), MAIN));

@@ -268,6 +268,7 @@ fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
 fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() {
     let temp = Temp::new();
     let app = temp.package("DemoApp", false);
+    rename_package(&app, "DemoApp");
     let dep = temp.package("dep", true);
     fs::write(dep.join("src/math.panda"), "fn badDep()\n    ()\n").unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();

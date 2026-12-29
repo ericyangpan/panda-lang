@@ -19,9 +19,30 @@ panda doc -o API.md
 
 The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
 
-`panda init demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts. A hyphen in the directory name becomes an underscore in the package name.
+`panda init demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts.
 
 [`panda verify`](../tooling/verification.md#aggregate-verification) checks the locked program, lints root sources and runs root tests without updating the lockfile.
+
+### Package and application names
+
+`panda init DemoApp` keeps the directory name and writes this `Panda.toml`.
+
+```toml
+[package]
+name = "demo_app"
+version = "0.1.0"
+
+[app]
+name = "DemoApp"
+
+[dependencies]
+```
+
+- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. Initialization converts the directory name to `snake_case`. For example, `HTTPClient` becomes `http_client` and `my-app` becomes `my_app`. The result must be a valid identifier.
+- `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
+- `--lib` omits `[app]`, as does adopting sources without a `main.panda`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
+
+Changing `app.name` leaves imports, public contracts and the lockfile unchanged. Moving the project directory preserves both manifest names.
 
 ### Initialize an existing directory
 
