@@ -21,6 +21,28 @@ fn key(name: &OsStr) -> OsString {
         .map_or_else(|| name.to_owned(), |s| names::collision_key(s).into())
 }
 
+// Some macOS drivers return decomposed names even when the caller created a
+// composed spelling. APFS preserves spelling, so it must keep the exact check.
+fn spelling_matches(parent: &Path, requested: &OsStr, actual: &OsStr) -> bool {
+    if requested == actual {
+        return true;
+    }
+    #[cfg(target_os = "macos")]
+    if let (Some(name), Some(stored)) = (requested.to_str(), actual.to_str())
+        && names::decomposed_spelling(name, stored)
+        && let Ok(info) = rustix::fs::statfs(parent)
+    {
+        let bytes = info.f_fstypename.map(|c| c as u8);
+        return matches!(
+            bytes.split(|&c| c == 0).next(),
+            Some(b"hfs" | b"exfat" | b"msdos")
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = parent;
+    false
+}
+
 #[cfg(test)]
 thread_local! {
     pub(super) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -49,8 +71,8 @@ fn inspect<'a>(
     SCANS.set(SCANS.get() + 1);
     for item in fs::read_dir(parent).map_err(|e| Problem::input(parent, e))? {
         let actual = item.map_err(|e| Problem::input(parent, e))?.file_name();
-        if let Some((path, name, exact)) = wanted.get_mut(&key(&actual)) {
-            if actual != *name {
+        if let Some((path, name, found)) = wanted.get_mut(&key(&actual)) {
+            if *found || !spelling_matches(parent, name, &actual) {
                 return Err(Problem::input(
                     path,
                     format!(
@@ -59,14 +81,14 @@ fn inspect<'a>(
                     ),
                 ));
             }
-            *exact = true;
+            *found = true;
         }
     }
     let mut entries = BTreeMap::new();
-    for (_, (path, _, exact)) in wanted {
+    for (_, (path, _, found)) in wanted {
         let kind = match path.symlink_metadata() {
-            Ok(meta) if exact => Some(meta.file_type()),
-            Err(e) if !exact && e.kind() == io::ErrorKind::NotFound => None,
+            Ok(meta) if found => Some(meta.file_type()),
+            Err(e) if !found && e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(Problem::input(path, e)),
             Ok(_) => return Err(Problem::input(path, "expected the exact filename on disk")),
         };

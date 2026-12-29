@@ -626,6 +626,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "jsonschema",
+ "rustix",
  "same-file",
  "semver",
  "serde",

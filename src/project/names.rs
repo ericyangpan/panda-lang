@@ -39,6 +39,28 @@ pub(super) fn collision_key(name: &str) -> String {
     crate::nfc(&folded).into_owned()
 }
 
+// Admit only decompositions of the requested graphemes. Canonical singleton
+// aliases such as the Kelvin sign are distinct spellings, even inside a word.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn decomposed_spelling(requested: &str, actual: &str) -> bool {
+    use icu_normalizer::{
+        DecomposingNormalizer,
+        properties::{CanonicalDecompositionBorrowed, Decomposed},
+    };
+    let nfd = DecomposingNormalizer::new_nfd();
+    let raw = CanonicalDecompositionBorrowed::new();
+    let mut stored = actual.graphemes(true);
+    requested.graphemes(true).all(|part| {
+        stored.next().is_some_and(|entry| {
+            part == entry
+                || (nfd.normalize(part) == entry
+                    && !part
+                        .chars()
+                        .any(|c| matches!(raw.decompose(c), Decomposed::Singleton(_))))
+        })
+    }) && stored.next().is_none()
+}
+
 pub(super) fn source_suffix(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.as_encoded_bytes().last_chunk::<4>())
@@ -178,4 +200,27 @@ fn infer_package(app: &str) -> Option<String> {
         package.insert(0, '_');
     }
     Some(package.to_ascii_lowercase())
+}
+
+#[test]
+fn decomposed_entries_do_not_admit_case_or_singleton_aliases() {
+    for (requested, stored) in [
+        ("Café", "Cafe\u{301}"),
+        ("e\u{301}+é", "e\u{301}+e\u{301}"),
+        ("가", "\u{1100}\u{1161}"),
+        ("Ångström", "Ångstro\u{308}m"),
+    ] {
+        assert!(decomposed_spelling(requested, stored));
+        assert!(!decomposed_spelling(stored, requested));
+    }
+    for (requested, stored) in [
+        ("Café", "cafe\u{301}"),
+        ("Kä", "Ka\u{308}"),
+        ("Å", "A\u{30a}"),
+        ("straße", "strasse"),
+        ("a", "ab"),
+        ("ab", "a"),
+    ] {
+        assert!(!decomposed_spelling(requested, stored));
+    }
 }

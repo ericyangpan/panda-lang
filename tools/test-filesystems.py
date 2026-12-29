@@ -103,6 +103,33 @@ def check_roles(panda, app, links):
     panda(app, "verify")
 
 
+def check_spelling(panda, mount, decomposes):
+    name = "Café"
+    panda(mount, "init", name, "--name", "cafe")
+    app = mount / name
+    panda(mount, "verify", name)
+    panda(mount, "init", "측정", "--name", "sensor", "--lib")
+    panda(app, "pkg", "add", "sensor", "--path", "../측정")
+    panda(app, "verify")
+    for _ in range(2):
+        panda(mount, "build", name)
+        panda(app, "doc", "-o", "Résumé")
+    assert (app / "target/wasm/Café.wasm").read_bytes().startswith(b"\0asm")
+    report = app / "Résumé"
+    before = report.read_bytes()
+    panda(app, "build", "-o", "RÉSUMÉ", expect=1)
+    assert report.read_bytes() == before
+    # A spelling-preserving volume must refuse both directions of an alias.
+    if not decomposes:
+        panda(app, "build", "-o", "Re\u0301sume\u0301", expect=1)
+        (app / "cafe\u0301.txt").write_bytes(b"keep")
+        panda(app, "build", "-o", "café.txt", expect=1)
+        assert (app / "cafe\u0301.txt").read_bytes() == b"keep"
+    (app / "Kä").write_bytes(b"keep")
+    panda(app, "build", "-o", "Kä", expect=1)
+    assert (app / "Kä").read_bytes() == b"keep"
+
+
 def exercise(compiler, root, mount, filesystem):
     def panda(cwd, *args, expect=0):
         result = subprocess.run([compiler, *args], cwd=cwd, capture_output=True)
@@ -114,7 +141,8 @@ def exercise(compiler, root, mount, filesystem):
     sensitive = not (mount / "probe").exists()
     if filesystem != "host":
         assert sensitive == (filesystem == "Case-sensitive APFS")
-    if filesystem == "ExFAT":
+    supports_links = filesystem not in ("ExFAT", "MS-DOS FAT32")
+    if not supports_links:
         try:
             os.link(probe, mount / "alias")
         except OSError as error:
@@ -123,6 +151,12 @@ def exercise(compiler, root, mount, filesystem):
         else:
             raise AssertionError("expected a volume without hard links")
 
+    probe = mount / "é"
+    probe.write_bytes(b"probe")
+    decomposes = "e\u0301" in os.listdir(mount)
+    if filesystem != "host":
+        assert decomposes == (filesystem != "Case-sensitive APFS")
+    check_spelling(panda, mount, decomposes)
     marked = "Foo_\u0301Bar"
     panda(mount, "init", marked, expect=1)
     assert not (mount / marked).exists()
@@ -142,7 +176,7 @@ def exercise(compiler, root, mount, filesystem):
     main.write_text("do   print(42)", encoding="utf-8")
     panda(app, "fmt")
     assert main.read_bytes() == b"do print(42)\n"
-    check_roles(panda, app, filesystem != "ExFAT")
+    check_roles(panda, app, supports_links)
     panda(app, "build")
     wasm = app / "target/wasm/气象站.wasm"
     original = wasm.read_bytes()
@@ -174,7 +208,7 @@ if __name__ == "__main__":
     print("Host filesystem passed", flush=True)
     if sys.platform != "darwin":
         sys.exit(0)
-    for kind in ("Case-sensitive APFS", "ExFAT"):
+    for kind in ("Case-sensitive APFS", "HFS+", "ExFAT", "MS-DOS FAT32"):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
             with volume(directory, kind) as mounted:
