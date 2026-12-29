@@ -2,6 +2,7 @@
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
 mod storage;
+mod text;
 mod values;
 use crate::Span;
 pub(crate) use storage::{COUNTERS, site_counters};
@@ -10,7 +11,7 @@ use storage::{HEADER, Op as HeapOp, Storage};
 
 use crate::{
     ast::Op,
-    ir::{self, Expr, Kind, Place, Ty, Type},
+    ir::{self, Expr, Host, Kind, Place, Ty, Type},
 };
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection,
@@ -19,12 +20,9 @@ use wasm_encoder::{
     ValType::{I32, I64},
 };
 
-// Function indices. The import precedes three private arithmetic helpers.
-const PRINT: u32 = 0;
-const ADD: u32 = 1;
-const SUB: u32 = 2;
-const MUL: u32 = 3;
-const FIRST_USER: u32 = 4;
+// Only import the host operations used by the program. Private arithmetic
+// helpers immediately follow the imports, before user-defined functions.
+const ARITHMETIC: [Op; 3] = [Op::Add, Op::Sub, Op::Mul];
 
 // Record constructors concatenate the fields on the operand stack. Locals,
 // call parameters and multiple results use the same declaration order.
@@ -34,23 +32,31 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
         .iter()
         .filter_map(|t| match t {
             Type::Int | Type::ViewInt => Some(I64),
-            Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_) => {
-                Some(I32)
-            }
+            Type::Bool
+            | Type::Text
+            | Type::ArrayInt
+            | Type::BufferInt
+            | Type::Enum(_)
+            | Type::Errors(_) => Some(I32),
             Type::Unit => None,
             Type::Record(_) | Type::Outcome(_) => unreachable!("record layout must be flat"),
         })
         .collect()
 }
 
-const FIRST_RECORD_TYPE: u32 = 2;
+const FIRST_RECORD_TYPE: u32 = 1;
 
 fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
     match ty {
         Ty::Value(Type::Record(id)) => BlockType::FunctionType(FIRST_RECORD_TYPE + id as u32),
         Ty::Value(Type::Int | Type::ViewInt) => BlockType::Result(I64),
         Ty::Value(
-            Type::Bool | Type::ArrayInt | Type::BufferInt | Type::Enum(_) | Type::Errors(_),
+            Type::Bool
+            | Type::Text
+            | Type::ArrayInt
+            | Type::BufferInt
+            | Type::Enum(_)
+            | Type::Errors(_),
         ) => BlockType::Result(I32),
         Ty::Value(Type::Unit) | Ty::Never => BlockType::Empty,
         Ty::Value(Type::Outcome(id)) => {
@@ -88,12 +94,9 @@ fn module(
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
 
-    types.ty().function([I64], []);
-    imports.import("panda", "print", EntityType::Function(0));
-
     types.ty().function([I64, I64], [I64, I32]);
-    for op in [Op::Add, Op::Sub, Op::Mul] {
-        funcs.function(1);
+    for op in ARITHMETIC {
+        funcs.function(0);
         code.function(&arithmetic(op));
     }
     debug_assert_eq!(types.len(), FIRST_RECORD_TYPE);
@@ -104,14 +107,28 @@ fn module(
     for id in 0..program.outcomes.len() {
         types.ty().function([], fields(Type::Outcome(id)));
     }
-    let entry = FIRST_USER + program.functions.len() as u32;
+    for host in &program.hosts {
+        let index = types.len();
+        let (name, params): (&str, &[ValType]) = match host {
+            Host::PrintInt => ("print", &[I64]),
+            Host::PrintText => ("print_text", &[I32, I32]),
+        };
+        types.ty().function(params.iter().copied(), []);
+        imports.import("panda", name, EntityType::Function(index));
+    }
+    if program.hosts.contains(&Host::PrintText) {
+        exports.export("memory", ExportKind::Memory, 0);
+    }
+    let first_user = imports.len() + ARITHMETIC.len() as u32;
+    let entry = first_user + program.functions.len() as u32;
     let storage = Storage {
         base: entry + 1,
+        imports: imports.len(),
         profile,
     };
     exports.export("_start", ExportKind::Func, entry);
     for &(index, name) in tests {
-        exports.export(name, ExportKind::Func, FIRST_USER + index as u32);
+        exports.export(name, ExportKind::Func, first_user + index as u32);
     }
     for f in program.functions.iter().chain([&program.script]) {
         let params: Vec<_> = f.locals[..f.params.len()]
@@ -465,6 +482,7 @@ impl Body<'_> {
             Kind::Int(n) => {
                 self.w.i64_const(*n);
             }
+            Kind::Text(text) => self.text_literal(text),
             Kind::Bool(b) => {
                 self.w.i32_const(i32::from(*b));
             }
@@ -501,9 +519,10 @@ impl Body<'_> {
                 self.expr(left);
                 self.expr(right);
                 match op {
-                    Op::Add => self.w.call(ADD),
-                    Op::Sub => self.w.call(SUB),
-                    Op::Mul => self.w.call(MUL),
+                    Op::Add | Op::Sub | Op::Mul => {
+                        let index = ARITHMETIC.iter().position(|item| item == op).unwrap();
+                        self.w.call(self.storage.imports + index as u32)
+                    }
                     Op::LessEqual => self.w.i64_le_s(),
                     Op::GreaterEqual => self.w.i64_ge_s(),
                     Op::Less => self.w.i64_lt_s(),

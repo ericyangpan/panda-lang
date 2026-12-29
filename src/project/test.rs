@@ -76,6 +76,15 @@ fn run_tests(root: &Path, bytes: &[u8], tests: &[(usize, &str)]) -> Result<Vec<T
             },
         )
         .map_err(|e| fail(e.into()))?;
+    linker
+        .func_wrap(
+            "panda",
+            "print_text",
+            |_: i32, _: i32| -> std::result::Result<(), Error> {
+                Err(Error::new("unexpected Console effect in a pure test"))
+            },
+        )
+        .map_err(|e| fail(e.into()))?;
     let mut results = vec![];
     for &(_, name) in tests {
         let mut store = Store::new(&engine, ());

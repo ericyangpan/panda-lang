@@ -2,7 +2,7 @@
 //! the checker explicitly marked the expression as a borrow. A consuming
 //! operation transfers that reference. A discarded value releases it.
 
-use super::{Body, FIRST_USER, HEADER, HeapOp, I32, PRINT, layout, storage};
+use super::{ARITHMETIC, Body, HEADER, HeapOp, I32, layout, storage};
 use crate::Span;
 use crate::ir::{Collection, Expr, Kind, Place, Target, Ty, Type};
 use wasm_encoder::BlockType;
@@ -14,7 +14,7 @@ impl Body<'_> {
         }
     }
 
-    fn heap(&mut self, op: HeapOp) {
+    pub(super) fn heap(&mut self, op: HeapOp) {
         self.ensure_memory();
         self.w.call(self.storage.id(op));
     }
@@ -129,12 +129,17 @@ impl Body<'_> {
         self.pending.truncate(saved);
         let conditional = match target {
             Target::Constructor => return,
-            Target::Print => {
-                self.w.call(PRINT);
+            Target::Host(host) => {
+                self.host_call(host);
+                return;
+            }
+            Target::TextCompare { exact } => {
+                self.compare_text(exact);
                 return;
             }
             Target::Function(i) => {
-                self.w.call(FIRST_USER + i as u32);
+                self.w
+                    .call(self.storage.imports + ARITHMETIC.len() as u32 + i as u32);
                 !writes.is_empty() && self.program.functions[i].fails
             }
             Target::Collection(_) => unreachable!(),
@@ -144,7 +149,7 @@ impl Body<'_> {
         }
         for &place in writes.iter().rev() {
             for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
-                if *scalar == Type::ArrayInt {
+                if scalar.managed() && *scalar != Type::BufferInt {
                     if conditional {
                         self.w
                             .local_get(self.status)

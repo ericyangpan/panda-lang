@@ -16,7 +16,7 @@ const REFS: MemArg = field(4);
 const NEXT: MemArg = field(8);
 pub(super) const ELEMENT: MemArg = field(0);
 
-const fn field(offset: u64) -> MemArg {
+pub(super) const fn field(offset: u64) -> MemArg {
     MemArg {
         offset,
         align: 2,
@@ -44,6 +44,7 @@ pub(super) enum Op {
     Read,
     Write,
     Slice,
+    CompareText,
 }
 
 #[derive(Clone, Copy)]
@@ -104,6 +105,7 @@ pub(crate) const COUNTERS: &[&str] = &[
 #[derive(Clone, Copy)]
 pub(super) struct Storage {
     pub base: u32,
+    pub imports: u32,
     pub profile: bool,
 }
 
@@ -146,7 +148,7 @@ impl Storage {
         code: &mut CodeSection,
     ) {
         let mut add = |op, params: &[ValType], results: &[ValType], body: Function| {
-            debug_assert_eq!(funcs.len() + 1, self.id(op)); // one import
+            debug_assert_eq!(funcs.len() + self.imports, self.id(op));
             funcs.function(types.len());
             types
                 .ty()
@@ -162,6 +164,12 @@ impl Storage {
         add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
         add(Op::Write, &[I32, I64, I64], &[I32, I32], self.write());
         add(Op::Slice, &[I64, I64, I64], &[I64, I32], self.slice());
+        add(
+            Op::CompareText,
+            &[I32, I32, I32],
+            &[I32],
+            super::text::compare(),
+        );
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {

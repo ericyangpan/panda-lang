@@ -122,6 +122,7 @@ impl Types {
                 return Err(span.issue(Code::TYPE, "Result fields are not supported in records"));
             }
             ast::Type::Int => Type::Int,
+            ast::Type::Text => Type::Text,
             ast::Type::Bool => Type::Bool,
             ast::Type::Unit => Type::Unit,
             ast::Type::ArrayInt => Type::ArrayInt,
@@ -186,6 +187,7 @@ impl Types {
     pub fn label(&self, ty: Type) -> &str {
         match ty {
             Type::Int => "Int",
+            Type::Text => "String",
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",

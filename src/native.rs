@@ -4,7 +4,7 @@
 
 use crate::{
     ast::Op,
-    ir::{self, Block, Collection, Expr, Kind, Loop, Place, Target, Ty, Type},
+    ir::{self, Block, Collection, Expr, Host, Kind, Loop, Place, Target, Ty, Type},
     records::BOUNDS_TAG,
 };
 use std::fmt::Write;
@@ -30,6 +30,7 @@ pub fn emit(module: &ir::Module) -> String {
 fn rust_type(module: &ir::Module, ty: Type) -> String {
     match ty {
         Type::Int => "i64".into(),
+        Type::Text => "Text".into(),
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
@@ -136,13 +137,25 @@ impl<'a> Body<'a> {
         if let Target::Collection(op) = target {
             return self.collection(op, args, writes);
         }
+        if let Target::TextCompare { exact } = target {
+            let left = self.expr(&args[0]);
+            let right = self.expr(&args[1]);
+            return if exact {
+                format!("(({left}).as_str()==({right}).as_str())")
+            } else {
+                format!("({left}).as_str().contains(({right}).as_str())")
+            };
+        }
         let args = args
             .iter()
             .map(|a| self.expr(a))
             .collect::<Vec<_>>()
             .join(",");
         let index = match target {
-            Target::Print => return format!("print({args})"),
+            Target::Host(Host::PrintInt) => return format!("print({args})"),
+            Target::Host(Host::PrintText) => {
+                return format!("println!(\"{{}}\",({args}).as_str())");
+            }
             Target::Constructor => {
                 let Ty::Value(Type::Record(id)) = ty else {
                     unreachable!()
@@ -150,7 +163,7 @@ impl<'a> Body<'a> {
                 return format!("R{id}({args})");
             }
             Target::Function(i) => i,
-            Target::Collection(_) => unreachable!(),
+            Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };
         let call = format!("f{index}({args})");
         if writes.is_empty() {
@@ -248,6 +261,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
     fn expr(&mut self, expr: &Expr) -> String {
         match &expr.kind {
             Kind::Int(n) => format!("({n}i64)"),
+            Kind::Text(text) => format!("Text::Literal({text:?})"),
             Kind::Bool(b) => b.to_string(),
             Kind::Unit => "()".into(),
             Kind::Array(values) => format!("Data::from(vec!{values:?})"),

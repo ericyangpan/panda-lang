@@ -42,6 +42,7 @@ pub enum Type {
     BufferInt,
     ViewInt,
     Int,
+    Text,
     Bool,
     Unit,
 }
@@ -63,6 +64,7 @@ pub struct Expr {
 #[derive(Debug, Clone)]
 pub enum Kind {
     Int(i64),
+    Text(String),
     Bool(bool),
     Array(Vec<i64>),
     Unit,

@@ -7,7 +7,7 @@ use crate::{
     ast::{self, Access, Name, Op},
     bindings::Scopes,
     diagnostic::Result,
-    ir::{self, Collection, Expr, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
+    ir::{self, Collection, Expr, Host, Kind, Place, Target, Ty, Ty::*, Type, Type::*},
     records::Types,
 };
 use serde_json::json;
@@ -186,12 +186,25 @@ fn lower_inner(
     signatures.insert(
         "print".into(),
         Signature {
-            target: Target::Print,
+            target: Target::Host(Host::PrintInt),
             params: vec![(Int, Access::Value)],
             result: Unit,
             success: Unit,
             failures: None,
             effects: effects::console(),
+            span: None,
+            param_spans: vec![],
+        },
+    );
+    signatures.insert(
+        "String.contains?".into(),
+        Signature {
+            target: Target::TextCompare { exact: false },
+            params: vec![(Text, Access::Value); 2],
+            result: Bool,
+            success: Bool,
+            failures: None,
+            effects: Effects::new(),
             span: None,
             param_spans: vec![],
         },
@@ -305,8 +318,23 @@ fn lower_inner(
     if let Some(e) = first_error {
         return Err(e);
     }
-    let script = script?;
+    let mut script = script?;
+    let mut hosts = std::collections::BTreeSet::new();
+    for f in functions.iter_mut().chain([&mut script]) {
+        for e in &mut f.body {
+            e.visit_mut(&mut |expr| {
+                if let Kind::Call {
+                    target: Target::Host(host),
+                    ..
+                } = expr.kind
+                {
+                    hosts.insert(host);
+                }
+            });
+        }
+    }
     Ok(ir::Module {
+        hosts,
         records: types.records,
         enums: types.enums,
         outcomes: types.outcomes,
@@ -1081,6 +1109,7 @@ impl<'a> Checker<'a> {
                 .with(json!({"expected":params.len(),"actual":args.len()})));
         }
         self.call_effects(sig, &key, name, site, marker, chain_end)?;
+        let mut target = sig.target;
         let receiver_count = values.len();
         for (i, (arg, &(ty, access))) in args.iter().zip(params).enumerate() {
             let parameter = |issue: crate::Diagnostic| match sig.param_spans.get(i + receiver_count)
@@ -1089,6 +1118,26 @@ impl<'a> Checker<'a> {
                 None => issue,
             };
             self.argument_access(arg, access, i).map_err(parameter)?;
+            if matches!(target, Target::Host(Host::PrintInt)) {
+                let value = self.value(&arg.value)?;
+                target = match value.ty {
+                    Value(Int) => Target::Host(Host::PrintInt),
+                    Value(Text) => Target::Host(Host::PrintText),
+                    other => {
+                        let actual = self.types.describe(other);
+                        return Err(arg
+                            .value
+                            .span
+                            .issue(
+                                Code::TYPE,
+                                format!("expected Int or String, found {actual}"),
+                            )
+                            .with(json!({"expected":"Int or String","actual":actual})));
+                    }
+                };
+                values.push(value);
+                continue;
+            }
             let mutable = access == Access::Mut;
             let mut value = self.expect(&arg.value, ty).map_err(|e| {
                 if e.code == Code::TYPE && e.related.is_none() {
@@ -1135,7 +1184,7 @@ impl<'a> Checker<'a> {
             span: site,
             ty: Value(sig.result),
             kind: Kind::Call {
-                target: sig.target,
+                target,
                 args: values,
                 writes,
             },
@@ -1243,6 +1292,18 @@ impl<'a> Checker<'a> {
 
     fn binary(&mut self, span: Span, op: Op, left: &ast::Expr, right: &ast::Expr) -> Result<Expr> {
         let left = self.value(left)?;
+        if op == Op::Equal && left.ty == Value(Text) {
+            let right = self.expect(right, Text)?;
+            return Ok(Expr::new(
+                span,
+                Value(Bool),
+                Kind::Call {
+                    target: Target::TextCompare { exact: true },
+                    args: vec![left, right],
+                    writes: vec![],
+                },
+            ));
+        }
         let (operand, output) = match op {
             Op::Equal if left.ty == Value(Bool) => (Bool, Value(Bool)),
             Op::Less | Op::Greater | Op::LessEqual | Op::GreaterEqual | Op::Equal => {
@@ -1415,6 +1476,7 @@ impl<'a> Checker<'a> {
         let span = source.span;
         let (ty, kind) = match &source.kind {
             A::Int(n) => (Value(Int), Kind::Int(*n)),
+            A::Text(s) => (Value(Text), Kind::Text(s.clone())),
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),

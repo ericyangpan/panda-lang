@@ -251,7 +251,12 @@ impl Flow<'_> {
                 }
             }
             Kind::Continue => self.loops.last().unwrap().0,
-            Kind::Int(_) | Kind::Bool(_) | Kind::Unit | Kind::Tag(_) | Kind::Array(_) => next,
+            Kind::Int(_)
+            | Kind::Text(_)
+            | Kind::Bool(_)
+            | Kind::Unit
+            | Kind::Tag(_)
+            | Kind::Array(_) => next,
         }
     }
 

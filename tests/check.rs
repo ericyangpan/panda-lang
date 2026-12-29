@@ -41,7 +41,7 @@ fn names_and_types() {
         ("mut x = 1\nx = false", "expected Int, found Bool"),
         ("mut x = 1\nif true\n  mut x = 2", "duplicate binding"),
         ("if true\n  a = 1\ndo print(a)", "unknown binding"),
-        ("do print(false)", "expected Int, found Bool"),
+        ("do print(false)", "expected Int or String, found Bool"),
         ("while 1\n  ()", "expected Bool"),
         ("if true\n  2", "requires else"),
         ("if false\n  true\nelse\n  1", "incompatible branch"),

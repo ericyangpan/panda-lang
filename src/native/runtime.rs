@@ -8,6 +8,21 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 #[derive(Clone)]
+enum Text {
+    Literal(&'static str),
+    Owned(Rc<str>),
+}
+
+impl Text {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Literal(text) => text,
+            Self::Owned(text) => text,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Data(Rc<RefCell<Vec<i64>>>);
 
 #[derive(Clone)]

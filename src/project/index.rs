@@ -88,6 +88,7 @@ fn reference(refs: &mut Vec<Reference>, from: &str, name: &Name, kind: &'static 
 fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>) -> String {
     match ty {
         Type::Int => "Int".into(),
+        Type::Text => "String".into(),
         Type::Bool => "Bool".into(),
         Type::Unit => "Unit".into(),
         Type::ArrayInt => "Array[Int]".into(),
@@ -296,7 +297,7 @@ impl Project {
                         expr.visit_mut(&mut |e| {
                             if let ir::Kind::Call{target,..}=e.kind {
                                 let callee=match target {
-                                    ir::Target::Print=>Some(("print",&console)),
+                                    ir::Target::Host(ir::Host::PrintInt | ir::Host::PrintText)=>Some(("print",&console)),
                                     ir::Target::Function(i)=>match &symbols[&ids[i]].contract {
                                         Contract::Function{effects:Some(effects),..} if !effects.is_empty()=>Some((ids[i].as_str(),effects)),
                                         _=>None,

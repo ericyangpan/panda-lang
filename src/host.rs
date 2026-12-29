@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Write};
 use wasmi::{Caller, Engine, Error, Linker, Module, Store};
 
-/// Validate and run a trusted Panda module. The host provides only integer
-/// printing. Resource use is unbounded, including the number of output lines.
+/// Validate and run a trusted Panda module. Resource use is unbounded,
+/// including the number of output lines.
 pub fn execute<W: Write>(bytes: &[u8], output: W) -> Result<(), Error> {
     run(bytes, output, false, &mut []).map(|_| ())
 }
@@ -61,6 +61,26 @@ fn run<W: Write>(
         writeln!(caller.data_mut(), "{value}")
             .map_err(|e| Error::new(format!("console output: {e}")))
     })?;
+    linker.func_wrap(
+        "panda",
+        "print_text",
+        |mut caller: Caller<'_, W>, offset: i32, length: i32| {
+            let memory = caller
+                .get_export("memory")
+                .and_then(|e| e.into_memory())
+                .ok_or_else(|| Error::new("missing Panda memory"))?;
+            let (data, output) = memory.data_and_store_mut(&mut caller);
+            let text = data
+                .get(offset as u32 as usize..)
+                .and_then(|s| s.get(..length as u32 as usize))
+                .ok_or_else(|| Error::new("text outside Panda memory"))?;
+            std::str::from_utf8(text).map_err(|_| Error::new("invalid UTF-8 from Panda"))?;
+            output
+                .write_all(text)
+                .and_then(|()| output.write_all(b"\n"))
+                .map_err(|e| Error::new(format!("console output: {e}")))
+        },
+    )?;
     let instance = linker
         .instantiate(&mut store, &module)?
         .ensure_no_start(&mut store)?;

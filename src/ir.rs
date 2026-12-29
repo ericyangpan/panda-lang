@@ -8,6 +8,7 @@ use std::fmt;
 
 #[derive(Debug)]
 pub struct Module {
+    pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
@@ -61,9 +62,17 @@ impl Expr {
     }
 }
 
+/// Primitive runtime imports in deterministic ABI order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Host {
+    PrintInt,
+    PrintText,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum Target {
-    Print,
+    Host(Host),
+    TextCompare { exact: bool },
     Constructor,
     Function(usize),
     Collection(Collection),
@@ -85,6 +94,7 @@ pub enum Collection {
 #[derive(Debug)]
 pub enum Kind {
     Int(i64),
+    Text(String),
     Bool(bool),
     Array(Vec<i64>),
     Unit,
@@ -138,6 +148,7 @@ pub enum Loop {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Type {
     Int,
+    Text,
     Bool,
     Unit,
     ArrayInt,
@@ -188,7 +199,7 @@ pub struct Outcome {
 
 impl Type {
     pub fn managed(self) -> bool {
-        matches!(self, Type::ArrayInt | Type::BufferInt)
+        matches!(self, Type::ArrayInt | Type::BufferInt | Type::Text)
     }
 }
 
@@ -260,6 +271,7 @@ impl Expr {
                 block(fallback, visit);
             }
             Kind::Int(_)
+            | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Array(_)
             | Kind::Unit

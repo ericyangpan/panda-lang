@@ -337,6 +337,7 @@ impl<'a> Scope<'a> {
                 self.block(err);
             }
             Kind::Int(_)
+            | Kind::Text(_)
             | Kind::Bool(_)
             | Kind::Unit
             | Kind::Array(_)

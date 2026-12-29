@@ -163,6 +163,25 @@ fn all_targets(source: &str, expected: &str) {
 }
 
 #[test]
+fn string_literals_use_exact_utf8_on_all_hosts() {
+    all_targets(
+        r#"fn describe(text: String) -> String
+  if text.contains?("🐼\0")
+    text
+  else
+    "other"
+
+do print(describe("熊猫🐼\0#t\"\\\r\n\t{not_code}"))
+if "é" == "é"
+  do print(-1)
+do print("﻿👩‍💻")
+do print(describe("🐼"))
+do print("")"#,
+        "熊猫🐼\0#t\"\\\r\n\t{not_code}\n\u{feff}👩‍💻\nother\n\n",
+    );
+}
+
+#[test]
 fn acceptance_01_examples_and_recompilation() {
     all_targets(SQUARE, "144\n");
     all_targets(FIBONACCI, "0\n1\n55\n");
@@ -259,7 +278,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     assert_eq!(d["related"][0]["location"]["startByte"], 0);
     fs::write(&file, "do print(false)").unwrap();
     let d = &check(false)[0];
-    assert_eq!(d["expected"], "Int");
+    assert_eq!(d["expected"], "Int or String");
     assert_eq!(d["actual"], "Bool");
     fs::write(&file, b"12\xff").unwrap();
     assert_eq!(check(false)[0]["primary"]["startByte"], 2);

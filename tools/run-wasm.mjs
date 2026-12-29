@@ -16,6 +16,11 @@ const instance = await WebAssembly.instantiate(module, {
       if (typeof value !== "bigint") throw new Error("Expected an i64 argument");
       process.stdout.write(value.toString() + "\n");
     },
+    print_text(offset, length) {
+      const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
+      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+      process.stdout.write(text + "\n");
+    },
   },
 });
 

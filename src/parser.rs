@@ -201,6 +201,7 @@ impl<'s> Parser<'s> {
                 | "true"
                 | "false"
                 | "Int"
+                | "String"
                 | "Bool"
                 | "Unit"
                 | "Ok"
@@ -242,12 +243,13 @@ impl<'s> Parser<'s> {
         }
         let ty = match self.peek() {
             Word("Int") => Type::Int,
+            Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
             Word(_) => return Ok(Type::Named(self.name()?)),
             other => {
                 return Err(self.current().span.error(format!(
-                    "expected Int, Bool, Unit or Array[Int], found {other}"
+                    "expected Int, String, Bool, Unit or Array[Int], found {other}"
                 )));
             }
         };
@@ -770,6 +772,10 @@ impl<'s> Parser<'s> {
             Word("Int") => return self.int_limit(span),
             Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),
+            Quoted(raw) => {
+                self.pos += 1;
+                Kind::Text(crate::lexer::unquote(raw))
+            }
             Symbol("-") => return self.negate(span, depth),
             Symbol("(") => return self.group(span, depth),
             Word("do") => return self.effectful(span, depth),

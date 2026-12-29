@@ -7,6 +7,7 @@ use unicode_ident::{is_xid_continue, is_xid_start};
 pub enum Kind<'s> {
     Word(&'s str),
     Number(&'s str),
+    Quoted(&'s str),
     Symbol(&'s str),
     Newline,
     Indent,
@@ -18,6 +19,7 @@ impl fmt::Display for Kind<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Word(s) | Self::Number(s) | Self::Symbol(s) => write!(f, "'{s}'"),
+            Self::Quoted(_) => write!(f, "a string literal"),
             Self::Newline => write!(f, "end of line"),
             Self::Indent => write!(f, "an indented block"),
             Self::Dedent => write!(f, "end of block"),
@@ -32,6 +34,48 @@ pub struct Token<'s> {
     pub span: Span,
 }
 
+/// '#' begins a comment only between tokens. Keep the literal spelling
+/// (including escapes) in the lexer so formatting never rewrites data.
+pub(crate) fn split_comment(line: &str) -> (&str, Option<&str>) {
+    let mut quoted = false;
+    let mut chars = line.char_indices();
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '"' => quoted = !quoted,
+            '\\' if quoted => {
+                chars.next();
+            }
+            '#' if !quoted => return (&line[..i], Some(&line[i + 1..])),
+            _ => {}
+        }
+    }
+    (line, None)
+}
+
+fn escape(ch: char) -> Option<char> {
+    Some(match ch {
+        '"' | '\\' => ch,
+        'n' => '\n',
+        't' => '\t',
+        'r' => '\r',
+        '0' => '\0',
+        _ => return None,
+    })
+}
+
+pub(crate) fn unquote(raw: &str) -> String {
+    let mut text = String::with_capacity(raw.len() - 2);
+    let mut chars = raw[1..raw.len() - 1].chars();
+    while let Some(ch) = chars.next() {
+        text.push(if ch == '\\' {
+            chars.next().and_then(escape).expect("validated escape")
+        } else {
+            ch
+        });
+    }
+    text
+}
+
 pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
     use Kind::*;
     let mut tokens = Vec::new();
@@ -44,18 +88,7 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
             .strip_suffix("\r\n")
             .or_else(|| raw.strip_suffix('\n'))
             .unwrap_or(raw);
-        let code = line.split('#').next().unwrap().trim_end_matches(' ');
-        if let Some((index, c)) = crate::identifier::ignorable(code) {
-            let start = base + index;
-            return Err(Span {
-                start,
-                end: start + c.len_utf8(),
-            }
-            .error(format!(
-                "default-ignorable character U+{:04X} is not allowed in identifiers",
-                c as u32
-            )));
-        }
+        let code = split_comment(line).0.trim_end_matches(' ');
         if code.is_empty() {
             continue;
         }
@@ -100,6 +133,46 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
             }
             let kind = match ch {
                 ' ' => continue,
+                '"' => {
+                    let end = loop {
+                        match chars.next() {
+                            Some((i, '"')) => break i + 1,
+                            Some((i, '\\')) => {
+                                let at = base + i;
+                                let Some((_, c)) = chars.next() else {
+                                    return Err(Span {
+                                        start: at,
+                                        end: at + 1,
+                                    }
+                                    .error("incomplete string escape"));
+                                };
+                                if escape(c).is_none() {
+                                    return Err(Span {
+                                        start: at,
+                                        end: at + 1 + c.len_utf8(),
+                                    }
+                                    .error("unknown string escape"));
+                                }
+                            }
+                            Some((i, c)) if c.is_ascii_control() => {
+                                return Err(Span {
+                                    start: base + i,
+                                    end: base + i + 1,
+                                }
+                                .error("escape control characters in a string"));
+                            }
+                            Some(_) => {}
+                            None => {
+                                return Err(Span {
+                                    start,
+                                    end: base + code.len(),
+                                }
+                                .error("unterminated string literal"));
+                            }
+                        }
+                    };
+                    Quoted(&code[i..end])
+                }
                 '\t' => {
                     return Err(Span {
                         start,
@@ -114,7 +187,11 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 c if c == '_' || is_xid_start(c) => {
                     while chars.next_if(|(_, c)| is_xid_continue(*c)).is_some() {}
                     chars.next_if(|(_, c)| matches!(c, '?' | '!'));
-                    Word(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
+                    let name = &code[i..chars.peek().map_or(code.len(), |p| p.0)];
+                    if let Some((index, c)) = crate::identifier::ignorable(name) {
+                        return Err(invisible(start + index, c));
+                    }
+                    Word(name)
                 }
                 '|' | '@' | '(' | ')' | '[' | ']' | ',' | ':' | '+' | '-' | '*' | '<' | '>'
                 | '=' | '.' => {
@@ -130,6 +207,9 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                     Symbol(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 _ => {
+                    if crate::identifier::ignorable(&code[i..i + ch.len_utf8()]).is_some() {
+                        return Err(invisible(start, ch));
+                    }
                     return Err(Span {
                         start,
                         end: start + ch.len_utf8(),
@@ -158,6 +238,17 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
     }
     tokens.push(Token { kind: Eof, span });
     Ok(tokens)
+}
+
+fn invisible(start: usize, c: char) -> crate::Diagnostic {
+    Span {
+        start,
+        end: start + c.len_utf8(),
+    }
+    .error(format!(
+        "default-ignorable character U+{:04X} is not allowed in identifiers",
+        c as u32
+    ))
 }
 
 #[cfg(test)]

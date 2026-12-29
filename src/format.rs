@@ -13,7 +13,7 @@ fn ends_operand(kind: Option<Kind<'_>>) -> bool {
             "if" | "while" | "for" | "in" | "match" | "fail" | "do" | "try" | "take" | "break"
             | "mut",
         )) => false,
-        Some(Word(_) | Number(_) | Symbol(")" | "]" | "@")) => true,
+        Some(Word(_) | Number(_) | Quoted(_) | Symbol(")" | "]" | "@")) => true,
         _ => false,
     }
 }
@@ -38,9 +38,7 @@ pub(crate) fn format(text: &str) -> Result<String> {
     let mut blank = false;
     let mut levels = vec![0];
     for line in text.lines() {
-        let (code, comment) = line
-            .split_once('#')
-            .map_or((line, None), |(a, b)| (a, Some(b)));
+        let (code, comment) = crate::lexer::split_comment(line);
         if code.trim().is_empty() && comment.is_none() {
             blank = !result.is_empty();
             continue;
@@ -64,7 +62,7 @@ pub(crate) fn format(text: &str) -> Result<String> {
             let mut unary = false;
             while tokens[cursor].kind != Newline {
                 let kind = tokens[cursor].kind;
-                let (Word(word) | Symbol(word) | Number(word)) = kind else {
+                let (Word(word) | Symbol(word) | Number(word) | Quoted(word)) = kind else {
                     unreachable!()
                 };
                 if space(previous, kind, unary) {
@@ -105,6 +103,14 @@ pub(crate) fn format(text: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::format;
+
+    #[test]
+    fn comment_markers_and_escaped_quotes_are_data_in_strings() {
+        let input = "do  print( \"a\\\" # tag 🐼\" ) # keep\n";
+        let expected = "do print(\"a\\\" # tag 🐼\")  # keep\n";
+        assert_eq!(format(input).unwrap(), expected);
+        assert_eq!(format(expected).unwrap(), expected);
+    }
 
     #[test]
     fn preserves_layout_signs_suffixes_and_comments() {
