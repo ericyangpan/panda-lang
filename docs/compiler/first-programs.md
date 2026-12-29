@@ -2,11 +2,9 @@
 
 **Implementation brief.** Deliver a UTF-8 command-line tool using Panda source, standard input and an explicit entry point. The API names and entry rules below are proposed defaults for this milestone. [0.4](projects.md) supports integer printing and top-level scripts. Its checker accepts an ordinary function named `main` without invoking it.
 
-## Start a persistent task
+## First milestone of the continuous task
 
-> Implement [0.5](../roadmap.md#05--text-and-standard-input) in the current Panda checkout. Complete the milestones below in order, keep earlier programs working and run the acceptance matrix. Fix regressions and deliver the working example, commands and evidence. Continue through the release checks when the example first runs. Stop at the 0.5 boundary. Keep later migrations separate.
-
-Read the repository instructions, check the branch and worktree, and preserve unrelated edits. Establish the current test baseline before changing code. Use focused Conventional Commits for independently working changes. Do not push, publish, change release tags or start a second task.
+Follow the [continuous task through 1.0](../roadmap.md#continuous-task-through-10). Complete the [0.5 gate](../roadmap.md#05--text-and-standard-input), including the acceptance matrix and shared checks. Then continue directly to the [0.6 migration](../roadmap.md#06--source-contracts-and-modules) in a separate set of commits.
 
 ## Reference program
 

@@ -1,6 +1,6 @@
 # Panda roadmap
 
-**Start here for the next implementation task.** [0.5 implementation brief](compiler/first-programs.md) · [Language decisions](language/core-scope.md) · [Self-hosting criteria](compiler/bootstrap.md)
+**Implementation target through 1.0.** [Continuous task](#continuous-task-through-10) · [0.5 first program](compiler/first-programs.md) · [Language decisions](language/core-scope.md) · [Self-hosting criteria](compiler/bootstrap.md)
 
 The [0.4 compiler](compiler/projects.md) is the working baseline. The following release scopes and example names are a proposed sequence. A decision about the language does not imply that a feature ships in a given release. Each milestone depends on the previous one and needs both its specific evidence and the [shared checks](#shared-release-checks). A blocked or untested requirement stays open.
 
@@ -13,6 +13,15 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 | 0.9 | A reusable external library | Consumer builds without implementation source and rejects invalid bindings |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
+
+## Continuous task through 1.0
+
+> Work toward all 0.5–1.0 gates in this checkout. Start at the earliest unmet gate. Use the [0.5 brief](compiler/first-programs.md) for the first milestone. Continue through each subsequent milestone without waiting for another prompt. Deliver the working programs, rejection tests and reproducible evidence for every stage.
+
+- Establish the branch, worktree and baseline tests. Preserve unrelated edits. Use focused Conventional Commits. Keep release tags, publication and pushes outside this task.
+- Use the [accepted design](language/core-scope.md) for semantics and the [PIL design](compiler/pil.md) for compiler boundaries. Keep proposed spellings and mechanisms distinguishable from accepted language rules. Choose reversible implementation details locally. If an unresolved public contract blocks one feature, identify the decision and continue independent work.
+- Check each milestone against its examples, negative cases and [shared checks](#shared-release-checks). Migrate earlier fixtures together with intentional language changes. Keep testing their original behavior. Distinguish a passed check, a failure and a check that could not run.
+- The 1.0 target requires all preceding gates and the clean-checkout checks below. Keep the last verified milestone visible if time expires. Report the revision, verified targets, outstanding gates and next executable check. A version bump, a passing demo or a reduced test matrix cannot establish completion.
 
 ## 0.5 · Text and standard input
 
