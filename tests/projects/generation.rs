@@ -39,6 +39,8 @@ fn generation_is_explicit_reproducible_and_checked_across_targets() {
     let again = json_output(&dir, COMMAND, 0);
     assert_eq!(again["changed"], false);
     assert_eq!(before, same_file::Handle::from_path(&output).unwrap());
+    // Release the observation handle before the later replacement on Windows.
+    drop(before);
     let second = Temp::new();
     let other = app(&second);
     assert_eq!(json_output(&other, COMMAND, 0), plan);
