@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 pub(super) struct Lifted {
     pub base: usize,
+    pub selections: HashMap<usize, String>,
+    pub witnesses: BTreeMap<usize, usize>,
     pub functions: Vec<Option<ir::Function>>,
     pub instantiated: HashMap<(usize, Vec<Type>), Signature>,
     pub queue: std::collections::VecDeque<generics::Instance>,
@@ -16,6 +18,8 @@ impl Lifted {
     pub fn new(base: usize) -> Self {
         Self {
             base,
+            selections: HashMap::new(),
+            witnesses: BTreeMap::new(),
             functions: vec![],
             instantiated: HashMap::new(),
             queue: Default::default(),

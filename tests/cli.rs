@@ -2064,3 +2064,85 @@ fn main()
         "42\n42\n41\n41\n",
     );
 }
+
+#[test]
+fn constrained_calls_keep_the_declared_view_and_use_static_factories() {
+    all_targets(
+        r#"interface Printable
+  fn text() -> String
+
+interface type Make
+  fn make(_ text: String) -> Self
+
+type Item
+  label: String
+
+extend Item
+  fn text() -> String => "ordinary"
+
+extend Item as Printable
+  fn text() -> String => @label
+
+extend type Item as Make
+  fn make(_ text: String) -> Self => Item(label: text)
+
+fn create[T: Make](_ name: String) -> T => T.make(name)
+fn show[T: Printable](_ value: T) -> String => value.text()
+fn nested[U: Printable](_ first: U) -> String => show(first)
+
+fn main()
+  uses Console
+
+  let item = create[Item]("ok")
+  do print(show(item))
+  do print(nested(item))
+  do print(item.text())
+  do print(show[Item](create("nested")))
+"#,
+        "ok\nok\nordinary\nnested\n",
+    );
+}
+
+#[test]
+fn narrowed_implementations_adapt_to_both_static_and_dynamic_failure_contracts() {
+    all_targets(
+        r#"interface Read
+  fn load() -> Int
+    fails Bounds, Overflow
+
+type Fixed
+  value: Int
+
+extend Fixed as Read
+  fn load() -> Int => @value
+
+type Computed
+  value: Int
+
+extend Computed as Read
+  fn load() -> Int
+    fails Overflow
+
+    try (@value + 1)
+
+fn read[T: Read](_ value: T) -> Int
+  fails Bounds, Overflow
+
+  try value.load()
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  let item = Fixed(value: 5)
+  do print(try read(item))
+  do print(try (item as Read).load())
+  do print(try read(Computed(value: 6)))
+  match read(Computed(value: Int.max))
+    Ok(n) -> do print(n)
+    Err(Overflow) -> do print("overflow")
+    Err(Bounds) -> do print("wrong")
+"#,
+        "5\n5\n7\noverflow\n",
+    );
+}

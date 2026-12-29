@@ -92,17 +92,40 @@ impl Contract {
             }
         };
         match self {
-            Self::Interface { methods } => format!("interface {id} ({})", list(methods)),
-            Self::Implementation { .. } => format!("extend {id}"),
+            Self::Interface {
+                methods,
+                type_level,
+            } => {
+                let prefix = if *type_level {
+                    "interface type"
+                } else {
+                    "interface"
+                };
+                format!("{prefix} {id} ({})", list(methods))
+            }
+            Self::Implementation { type_level, .. } => {
+                let prefix = if *type_level { "extend type" } else { "extend" };
+                format!("{prefix} {id}")
+            }
             Self::Function {
                 generics,
+                bounds,
+                requirement: _,
                 parameters: params,
                 returns,
                 fails,
                 effects,
                 forbids,
             } => {
-                let mut s = format!("fn {}({}) -> {returns}", name(generics), parameters(params));
+                let vars = generics
+                    .iter()
+                    .map(|n| {
+                        bounds
+                            .get(n)
+                            .map_or_else(|| n.clone(), |v| format!("{n}: {v}"))
+                    })
+                    .collect();
+                let mut s = format!("fn {}({}) -> {returns}", name(&vars), parameters(params));
                 if !fails.is_empty() {
                     write!(s, " fails {}", list(fails)).unwrap();
                 }
@@ -164,6 +187,9 @@ impl Index<'_> {
     fn id(&self, name: &str) -> Result<&str> {
         let normalized = crate::nfc(name);
         let accepts = |id: &str| {
+            if id.contains(" as ") && !name.contains(" as ") {
+                return false;
+            }
             let file = self.project.locate(self.symbols[id].span).0;
             let components = if self.project.packages.is_empty() {
                 0

@@ -322,6 +322,7 @@ impl Project {
             }
             let Contract::Function {
                 effects: Some(declared),
+                requirement: false,
                 ..
             } = &symbol.contract
             else {

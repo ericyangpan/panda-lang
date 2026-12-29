@@ -597,6 +597,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
                     .unwrap_or_else(|| "()".into());
                 format!("break 'l{} {val}", self.loops.last().unwrap())
             }
+            Kind::Unreachable => "unreachable!()".into(),
             Kind::Continue => format!("continue 'l{}", self.loops.last().unwrap()),
         }
     }

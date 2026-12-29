@@ -250,6 +250,7 @@ impl Flow<'_> {
                 }
             }
             Kind::Continue => self.loops.last().unwrap().0,
+            Kind::Unreachable => self.add(Event::Exit, expr.span, vec![]),
             Kind::Int(_)
             | Kind::Float(_)
             | Kind::Decimal(_)

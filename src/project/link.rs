@@ -449,6 +449,9 @@ impl<'a> Scope<'a> {
             for p in &f.generics {
                 self.generic(p)?;
             }
+            for bound in f.bounds.values_mut() {
+                self.type_name(bound, public)?;
+            }
             for p in &mut f.params {
                 self.binding(&p.name)?;
                 self.value_name(&mut p.name);
@@ -888,6 +891,7 @@ impl Project {
                             return;
                         };
                         if f.owner.is_some()
+                            && f.implementation.is_none()
                             && linked.module.visibility(f.name.span)
                                 < linked.module.boundary(e.span, f.name.span)
                             && error.is_none()

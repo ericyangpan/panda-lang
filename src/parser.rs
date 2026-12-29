@@ -117,7 +117,14 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                     "visibility requires fn, interface, type, alias, effects, errors, restrictions or const",
                 ));
             }
-            access.insert(parser.tokens[parser.pos + 1].span.start, visibility);
+            let offset = if parser.peek() == Word("interface")
+                && parser.tokens[parser.pos + 1].kind == Word("type")
+            {
+                2
+            } else {
+                1
+            };
+            access.insert(parser.tokens[parser.pos + offset].span.start, visibility);
         }
         if parser.eat(Word("fn")).is_some() {
             let f = parser.function(None, false, false)?;
@@ -160,7 +167,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 domains.push(parser.domain(name, true)?);
                 continue;
             }
-            let generics = parser.generics()?;
+            let generics = parser.generics(None)?;
             parser.expect(Newline)?;
             parser.expect(Indent)?;
             if matches!(parser.tokens[parser.pos + 1].kind, Newline | Symbol("(")) {
@@ -211,6 +218,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Dedent)?;
             records.push(Record { name, init, fields });
         } else if parser.eat(Word("interface")).is_some() {
+            let type_level = parser.eat(Word("type")).is_some();
             let name = parser.name()?;
             let visibility = access.get(&name.span.start).copied().unwrap_or_default();
             parser.expect(Newline)?;
@@ -218,16 +226,17 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             while parser.peek() != Dedent {
                 parser.expect(Word("fn"))?;
                 access.insert(parser.current().span.start, visibility);
-                functions.push(parser.function(Some(name.clone()), false, true)?);
+                functions.push(parser.function(Some(name.clone()), type_level, true)?);
             }
             parser.expect(Dedent)?;
-            interfaces.push(Interface { name });
+            interfaces.push(Interface { name, type_level });
         } else if parser.eat(Word("extend")).is_some() {
             let type_level = parser.eat(Word("type")).is_some();
             let owner = parser.name()?;
             let implementation = if parser.eat(Word("as")).is_some() {
                 let interface = parser.type_name()?;
                 implementations.push(Implementation {
+                    type_level,
                     owner: owner.clone(),
                     interface: interface.clone(),
                 });
@@ -346,6 +355,7 @@ impl<'s> Parser<'s> {
                 | "type"
                 | "extend"
                 | "interface"
+                | "Self"
                 | "as"
                 | "if"
                 | "else"
@@ -422,7 +432,10 @@ impl<'s> Parser<'s> {
         Ok(name)
     }
 
-    fn generics(&mut self) -> Result<Vec<Name>> {
+    fn generics(
+        &mut self,
+        mut bounds: Option<&mut std::collections::BTreeMap<String, Name>>,
+    ) -> Result<Vec<Name>> {
         let mut parameters: Vec<Name> = vec![];
         if self.eat(Symbol("[")).is_some() {
             loop {
@@ -432,6 +445,11 @@ impl<'s> Parser<'s> {
                         .span
                         .issue(crate::Code::DUPLICATE, "duplicate type parameter")
                         .note(previous.span, "first declared here"));
+                }
+                if let Some(map) = bounds.as_mut()
+                    && self.eat(Symbol(":")).is_some()
+                {
+                    map.insert(p.text.clone(), self.type_name()?);
                 }
                 parameters.push(p);
                 if self.eat(Symbol(",")).is_none() {
@@ -602,6 +620,10 @@ impl<'s> Parser<'s> {
             Word("String") => Type::Text,
             Word("Bool") => Type::Bool,
             Word("Unit") => Type::Unit,
+            Word("Self") => Type::Named(Name {
+                text: "Self".into(),
+                span: self.current().span,
+            }),
             Word(_) => {
                 let n = self.type_name()?;
                 return Ok(if self.peek() == Symbol("[") {
@@ -756,7 +778,8 @@ impl<'s> Parser<'s> {
         requirement: bool,
     ) -> Result<Function> {
         let name = self.name()?;
-        let generics = self.generics()?;
+        let mut bounds = Default::default();
+        let generics = self.generics(Some(&mut bounds))?;
         self.expect(Symbol("("))?;
         let mut params = vec![];
         if let Some(target) = &owner
@@ -797,6 +820,7 @@ impl<'s> Parser<'s> {
         };
         let mut function = Function {
             generics,
+            bounds,
             owner,
             implementation: None,
             name,

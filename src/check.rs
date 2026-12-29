@@ -1,3 +1,4 @@
+mod bounds;
 mod closure;
 mod construct;
 mod costs;
@@ -450,6 +451,7 @@ fn lower_inner(
                 .issue(Code::TYPE, "a transparent alias cannot own methods"));
         }
         if let Some(owner) = &f.owner
+            && !f.requirement()
             && types.named(&owner.text).is_none()
         {
             return Err(owner
@@ -465,7 +467,25 @@ fn lower_inner(
             }
             let id = types.parameters.len();
             types.parameters.push(p.text.clone());
+            if let Some(bound) = f.bounds.get(&p.text) {
+                if !module.interfaces.iter().any(|i| i.name.text == bound.text) {
+                    return Err(bound.span.issue(
+                        Code::TYPE,
+                        format!("expected interface bound, found '{}'", bound.text),
+                    ));
+                }
+                types.bounds.insert(id, bound.text.clone());
+            }
             sub.insert(p.text.clone(), Parameter(id));
+        }
+        if let Some(owner) = &f.owner {
+            if f.requirement() && f.type_method() {
+                let id = types.parameters.len();
+                types.parameters.push("Self".into());
+                sub.insert("Self".into(), Parameter(id));
+            } else if !f.requirement() {
+                sub.insert("Self".into(), types.named(&owner.text).unwrap());
+            }
         }
         let signature =
             generics::signature(&mut types, f, index, &sub, aliases.expand(&f.effects)?)?;
@@ -488,7 +508,7 @@ fn lower_inner(
             });
         }
     }
-    interfaces::validate(&types, &signatures)?;
+    interfaces::validate(&mut types, &mut signatures, &mut lifted)?;
     domains::validators(&types, &signatures)?;
     for (name, (span, _)) in &types.constants {
         if signatures.contains_key(name) {
@@ -536,7 +556,7 @@ fn lower_inner(
     if let Some(e) = first_error {
         return Err(e);
     }
-    let mut specializations = BTreeMap::new();
+    let mut specializations = lifted.witnesses.clone();
     while let Some(work) = lifted.queue.pop_front() {
         let f = &module.functions[work.decl];
         let sig = &work.signature;
@@ -568,6 +588,7 @@ fn lower_inner(
             .into_iter()
             .map(|f| f.expect("specialization queue drained")),
     );
+    bounds::verify_calls(module, &mut functions, &lifted.witnesses)?;
     test_access::check(module, &mut functions, &specializations)?;
     costs::check(module, &mut functions, &specializations)?;
     let mut entry_errors = BTreeMap::new();
@@ -749,10 +770,14 @@ impl<'a, 'm> Checker<'a, 'm> {
                 mutable_params.push(slot);
             }
         }
-        let body = self.block_hint(&f.body, Some(result))?;
+        let body = if f.requirement() {
+            vec![Expr::new(f.name.span, Never, Kind::Unreachable)]
+        } else {
+            self.block_hint(&f.body, Some(result))?
+        };
         let ty = tail(&body);
         self.finish()?;
-        if !matches!(result, Outcome(_)) {
+        if ty != Never && !matches!(result, Outcome(_)) {
             self.require_handled(ty, f.body.last().unwrap().span)?;
         }
         if ty != Never && ty != Value(result) {
@@ -1283,7 +1308,11 @@ impl<'a, 'm> Checker<'a, 'm> {
     ) -> Result<String> {
         Ok(if let Some(source) = receiver {
             let static_owner = match &source.kind {
-                ast::Kind::Name(n) if self.scopes.lookup(n).is_none() => self.types.named(&n.text),
+                ast::Kind::Name(n) if self.scopes.lookup(n).is_none() => self
+                    .substitutions
+                    .get(&n.text)
+                    .copied()
+                    .or_else(|| self.types.named(&n.text)),
                 _ => None,
             };
             let mut receiver = if static_owner.is_none() {
@@ -1297,7 +1326,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             }) else {
                 return Err(source.span.issue(Code::TYPE, "missing receiver value"));
             };
-            let mut key = format!("{}.{}", self.types.label(ty), name.text);
+            let mut key = self.selected_method(ty, name);
             if args.last().is_some_and(|arg| arg.range_end) {
                 key.push_str("..");
             }
@@ -1307,12 +1336,17 @@ impl<'a, 'm> Checker<'a, 'm> {
             {
                 sites.push(MethodSite {
                     caller: *caller,
-                    target,
+                    target: self
+                        .lifted
+                        .witnesses
+                        .get(&target)
+                        .copied()
+                        .unwrap_or(target),
                     span: site,
                 });
             }
             let type_method = self.signatures.get(&key).is_some_and(|s| {
-                matches!(s.target, Target::Function(i) if self.types.source.functions[i].type_method())
+                matches!(s.target, Target::Function(i) if self.types.source.functions[*self.lifted.witnesses.get(&i).unwrap_or(&i)].type_method())
             });
             if static_owner.is_some() != type_method && self.signatures.contains_key(&key) {
                 let expected = if type_method { "a type" } else { "an instance" };

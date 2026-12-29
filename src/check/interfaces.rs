@@ -27,7 +27,24 @@ fn variant(i: &Implementation) -> Name {
 }
 
 pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
-    let names: BTreeSet<_> = source.interfaces.iter().map(|i| &i.name.text).collect();
+    let mut names = BTreeSet::new();
+    for view in &source.interfaces {
+        let name = &view.name.text;
+        if !names.insert(name)
+            || source.records.iter().any(|r| r.name.text == *name)
+            || source.domains.iter().any(|d| d.name.text == *name)
+            || source.enums.iter().any(|e| e.name.text == *name)
+            || source
+                .functions
+                .iter()
+                .any(|f| f.owner.is_none() && f.name.text == *name)
+        {
+            return Err(view
+                .name
+                .span
+                .issue(Code::DUPLICATE, "duplicate interface or type name"));
+        }
+    }
     let mut seen = BTreeMap::new();
     for i in &source.implementations {
         if !names.contains(&i.interface.text) {
@@ -35,6 +52,16 @@ pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
                 Code::TYPE,
                 format!("'{}' is not an interface", i.interface.text),
             ));
+        }
+        if source
+            .interfaces
+            .iter()
+            .any(|v| v.name.text == i.interface.text && v.type_level != i.type_level)
+        {
+            return Err(i
+                .interface
+                .span
+                .issue(Code::TYPE, "implementation has the wrong receiver kind"));
         }
         if names.contains(&i.owner.text) {
             return Err(i
@@ -53,6 +80,7 @@ pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
     Ok(source
         .interfaces
         .iter()
+        .filter(|view| !view.type_level)
         .map(|view| {
             let (variants, payloads) = implementations(source, &view.name.text)
                 .map(|i| {
@@ -127,13 +155,18 @@ fn compatible(
     Ok(())
 }
 
-pub(super) fn validate(types: &Types, signatures: &Signatures) -> Result<()> {
+pub(super) fn validate(
+    types: &mut Types,
+    signatures: &mut Signatures,
+    lifted: &mut closure::Lifted,
+) -> Result<()> {
     let source = types.source;
     let views: BTreeSet<_> = source.interfaces.iter().map(|i| &i.name.text).collect();
     if views.is_empty() {
         return Ok(());
     }
-    for f in &source.functions {
+    let bounded = types.bounds.clone();
+    for (decl, f) in source.functions.iter().enumerate() {
         if (f.requirement() || f.implementation.is_some()) && !f.generics.is_empty() {
             return Err(f
                 .name
@@ -150,7 +183,13 @@ pub(super) fn validate(types: &Types, signatures: &Signatures) -> Result<()> {
             }
         } else if f.requirement() {
             let view = &f.owner.as_ref().unwrap().text;
-            let needed = &signatures[&key(f)];
+            let effects = signatures[&key(f)].effects.clone();
+            for (&id, _) in bounded.iter().filter(|(_, v)| *v == view) {
+                let ty = Parameter(id);
+                let mut sig = requirement(types, f, decl, ty, effects.clone())?;
+                bounds::abstract_method(&mut sig, lifted, decl)?;
+                signatures.insert(bounds::resolved_key(ty, types, view, &f.name.text), sig);
+            }
             for i in implementations(source, view) {
                 let method = member(&i.owner.text, view, &f.name.text);
                 let actual = signatures.get(&method).ok_or_else(|| {
@@ -165,7 +204,28 @@ pub(super) fn validate(types: &Types, signatures: &Signatures) -> Result<()> {
                 let Target::Function(index) = actual.target else {
                     unreachable!()
                 };
-                compatible(types, needed, actual, &source.functions[index], f)?;
+                let ty = types.named(&i.owner.text).ok_or_else(|| {
+                    i.owner
+                        .span
+                        .issue(Code::UNKNOWN, "unknown implementation type")
+                })?;
+                let mut needed = requirement(types, f, index, ty, effects.clone())?;
+                compatible(types, &needed, actual, &source.functions[index], f)?;
+                if needed.failures != actual.failures {
+                    let target = lifted.base + lifted.functions.len();
+                    let body = forward(
+                        types,
+                        signatures,
+                        lifted,
+                        &source.functions[index],
+                        &needed,
+                        actual,
+                    )?;
+                    lifted.functions.push(Some(body));
+                    lifted.witnesses.insert(target, index);
+                    needed.target = Target::Function(target);
+                }
+                signatures.insert(bounds::resolved_key(ty, types, view, &f.name.text), needed);
             }
         } else if let Some(owner) = &f.owner
             && views.contains(&owner.text)
@@ -297,6 +357,57 @@ fn call(at: Span, name: String, args: Vec<Argument>, effectful: bool) -> ast::Ex
     )
 }
 
+fn requirement(
+    types: &mut Types,
+    f: &Function,
+    index: usize,
+    receiver: Type,
+    effects: Effects,
+) -> Result<Signature> {
+    let sub = HashMap::from([("Self".to_owned(), receiver)]);
+    let mut sig = generics::signature(types, f, index, &sub, effects)?;
+    if !f.type_method() {
+        sig.params[0].0 = receiver;
+        sig.check_layout(types, f.name.span)?;
+    }
+    Ok(sig)
+}
+
+// When an implementation accepts fewer failures than the generic contract,
+// adapt its call once. The generic body still observes the declared Result.
+fn forward(
+    types: &mut Types,
+    signatures: &Signatures,
+    lifted: &mut closure::Lifted,
+    implementation: &Function,
+    required: &Signature,
+    actual: &Signature,
+) -> Result<ir::Function> {
+    let mut wrapper = implementation.clone();
+    let site = wrapper.name.span;
+    let args = wrapper
+        .params
+        .iter()
+        .map(|p| argument(load(&p.name), p.label.clone(), p.access))
+        .collect();
+    let mut result = call(site, key(implementation), args, !actual.effects.is_empty());
+    if actual.failures.is_some() {
+        result = expression(site, ast::Kind::Try(Box::new(result)));
+    }
+    wrapper.body = vec![result];
+    let failures = types.error_sets[required.failures.unwrap()].clone();
+    Checker::new(
+        types,
+        signatures,
+        failures,
+        actual.effects.clone(),
+        lifted,
+        None,
+        None,
+    )
+    .function(&wrapper, required)
+}
+
 pub(super) fn dispatch(
     f: &Function,
     source: &ast::Module,
@@ -304,7 +415,7 @@ pub(super) fn dispatch(
 ) -> Result<Function> {
     let view = &f.owner.as_ref().unwrap().text;
     let mut arms = vec![];
-    for imp in implementations(source, view) {
+    for imp in implementations(source, view).filter(|_| !f.type_method()) {
         let key = member(&imp.owner.text, view, &f.name.text);
         let sig = &signatures[&key];
         let site = sig.span.unwrap();
@@ -365,19 +476,14 @@ pub(super) fn dispatch(
     }
     let mut dynamic = f.clone();
     let site = f.name.span;
-    let body = if arms.is_empty() {
-        // An uninhabited view has no source-level constructor.
-        ast::Kind::Loop {
-            control: ast::Loop::Forever,
-            body: vec![expression(site, ast::Kind::Continue)],
-            otherwise: vec![],
-        }
-    } else {
-        ast::Kind::Switch {
-            value: Box::new(load(&f.params[0].name)),
-            arms,
-        }
-    };
-    dynamic.body.push(expression(site, body));
+    if !arms.is_empty() {
+        dynamic.body.push(expression(
+            site,
+            ast::Kind::Switch {
+                value: Box::new(load(&f.params[0].name)),
+                arms,
+            },
+        ));
+    }
     Ok(dynamic)
 }

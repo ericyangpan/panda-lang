@@ -185,6 +185,8 @@ pub enum Kind {
     },
     Break(Option<Box<Expr>>),
     Continue,
+    /// A declaration-only call target, unreachable from any concrete invocation.
+    Unreachable,
     If {
         condition: Box<Expr>,
         then: Block,
@@ -402,7 +404,8 @@ impl Expr {
             | Kind::Borrow(_)
             | Kind::Tag(_)
             | Kind::Break(None)
-            | Kind::Continue => {}
+            | Kind::Continue
+            | Kind::Unreachable => {}
         }
     }
 }

@@ -35,9 +35,13 @@ pub(super) struct Field {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(super) enum Contract {
     Interface {
+        #[serde(rename = "typeLevel")]
+        type_level: bool,
         methods: BTreeSet<String>,
     },
     Implementation {
+        #[serde(rename = "typeLevel")]
+        type_level: bool,
         owner: String,
         interface: String,
     },
@@ -49,6 +53,10 @@ pub(super) enum Contract {
     Function {
         #[serde(skip_serializing_if = "Vec::is_empty", rename = "typeParameters")]
         generics: Vec<String>,
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        bounds: BTreeMap<String, String>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        requirement: bool,
         parameters: Vec<Parameter>,
         returns: String,
         fails: BTreeSet<String>,
@@ -205,7 +213,10 @@ fn contracts(
         add(
             view.name.text.clone(),
             view.name.span,
-            Contract::Interface { methods },
+            Contract::Interface {
+                methods,
+                type_level: view.type_level,
+            },
         );
     }
     for imp in &ast.implementations {
@@ -216,6 +227,7 @@ fn contracts(
             id,
             imp.interface.span,
             Contract::Implementation {
+                type_level: imp.type_level,
                 owner: imp.owner.text.clone(),
                 interface: imp.interface.text.clone(),
             },
@@ -370,6 +382,9 @@ fn contracts(
             })
             .collect();
         let returns = ty(&f.result, &id, refs, &sets);
+        for view in f.bounds.values() {
+            reference(refs, &id, view, "type");
+        }
         for n in &f.fails {
             reference(refs, &id, n, "type");
         }
@@ -384,6 +399,12 @@ fn contracts(
             f.name.span,
             Contract::Function {
                 generics: f.generics.iter().map(|p| p.text.clone()).collect(),
+                bounds: f
+                    .bounds
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.text.clone()))
+                    .collect(),
+                requirement: f.requirement(),
                 parameters,
                 returns,
                 fails: names(&sets.expand(&f.fails)),

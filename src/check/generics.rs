@@ -133,6 +133,7 @@ impl Application<'_> {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        bounds::require(checker.types, self.decl, &self.sub, site)?;
         let key = (self.index, args);
         if let Some(existing) = checker.lifted.instantiated.get(&key) {
             return Ok(existing.clone());

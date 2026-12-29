@@ -35,6 +35,7 @@ pub(crate) fn builtin_error(name: &str) -> bool {
 pub(crate) struct Types<'a> {
     pub source: &'a ast::Module,
     pub parameters: Vec<String>,
+    pub bounds: std::collections::BTreeMap<usize, String>,
     pub defaults: HashMap<usize, crate::constant::Constant>,
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
@@ -144,6 +145,7 @@ impl<'a> Types<'a> {
             domains: vec![],
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
+            bounds: Default::default(),
             defaults: HashMap::new(),
             constants,
             ids,

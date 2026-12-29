@@ -75,6 +75,23 @@ fn parse_value[T: Parsable](_ text: String) -> T
 
 `Self` denotes the concrete implementing type. The compiler binds it. Returning `String` from the implementation above violates the contract even if the underlying representation of `Color` is a string. `parse_value[Color]` returns `Color` and can fail with `ColorError`. Generic code checks the declared bound before specialization.
 
+`T: Factory` binds one interface to a type parameter. An argument may supply the concrete type or the call can select it with `make[User](...)`. The compiler checks the generic body with an opaque `T`, then specializes the selected interface calls. A narrower implementation failure set preserves the result expected by the generic body. Supplying a type with an ordinary method of the same name does not satisfy the bound.
+
+```panda
+interface type Factory
+  fn make(_ text: String) -> Self
+
+type Name
+  text: String
+
+extend type Name as Factory
+  fn make(_ text: String) -> Self => Name(text: text)
+
+fn from_text[T: Factory](_ text: String) -> T => T.make(text)
+```
+
+The [project tests](../../tests/projects/modules.rs) exercise `from_text[Name]("Ada")` across a module boundary. `inspect` reports the qualified `bounds` on the function and `typeLevel` on both the interface and its implementation.
+
 Encoding uses an instance interface. Decoding uses a type-level interface that constructs `Self`. Each direction requires its own explicit implementation, either handwritten or [derived](derivation.md). The [JSON contract](programs.md#json) preserves field labels, constructor order and validation independently of incoming key order.
 
 ## Associated declarations

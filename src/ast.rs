@@ -68,10 +68,12 @@ pub struct Module {
 #[derive(Debug, Clone)]
 pub struct Interface {
     pub name: Name,
+    pub type_level: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct Implementation {
+    pub type_level: bool,
     pub owner: Name,
     pub interface: Name,
 }
@@ -112,6 +114,7 @@ pub struct Field {
 #[derive(Debug, Clone)]
 pub struct Function {
     pub generics: Vec<Name>,
+    pub bounds: BTreeMap<String, Name>,
     pub owner: Option<Name>,
     pub implementation: Option<Name>,
     pub name: Name,

@@ -779,6 +779,9 @@ impl Body<'_> {
             Kind::Continue => {
                 self.w.br(self.depth);
             }
+            Kind::Unreachable => {
+                self.w.unreachable();
+            }
             Kind::If {
                 condition,
                 then,

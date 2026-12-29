@@ -1164,3 +1164,42 @@ fn interface_members_do_not_create_ordinary_methods_or_grant_write_access() {
     check("interface Abstract\n  fn get() -> Int\nfn read(_ v: Abstract) -> Int => v.get()")
         .unwrap();
 }
+
+#[test]
+fn only_an_explicit_implementation_satisfies_a_generic_bound() {
+    let base = "interface Read\n  fn get() -> Int\ntype Row\n  value: Int\nextend Row\n  fn get() -> Int => @value\nfn value[T: Read](_ x: T) -> Int => x.get()\n";
+    check(base).unwrap();
+    rejected(
+        &format!("{base}fn bad() -> Int => value(Row(value: 1))"),
+        "does not implement",
+    );
+    rejected(&base.replace("T: Read", "T: Row"), "interface");
+    rejected(&base.replace("x.get()", "x.secret()"), "unknown");
+    rejected(&base.replace("x.get()", "x.value"), "field");
+    assert!(
+        check(
+            &base
+                .replace("x.get()", "Row(value: 0)")
+                .replace("-> Int => Row", "-> T => Row")
+        )
+        .is_err()
+    );
+    let factory = "interface type Factory\n  fn make() -> Self\ntype Row\n  value: Int\nextend type Row as Factory\n  fn make() -> Row => Row(value: 7)\nfn new[T: Factory]() -> T => T.make()\n";
+    check(factory).unwrap();
+    for invalid in [
+        factory.replace("-> Row => Row(value: 7)", "-> Int => 1"),
+        factory.replace("extend type", "extend"),
+        factory.replace("interface type", "interface"),
+        factory.replace("T.make()", "Factory.make()"),
+        format!("{factory}fn bad(_ value: Factory) => ()"),
+        format!("{factory}fn bad() -> Int => new[Int]()"),
+        format!("{factory}fn bad(_ value: Self) => ()"),
+        format!("{factory}type Factory\n  x: Int"),
+        format!(
+            "type Other\n  value: Int\n{}",
+            factory.replace("-> Row => Row(value: 7)", "-> Other => Other(value: 7)")
+        ),
+    ] {
+        assert!(check(&invalid).is_err(), "accepted {invalid}");
+    }
+}

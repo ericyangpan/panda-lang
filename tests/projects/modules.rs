@@ -499,3 +499,51 @@ fn main()
     .unwrap();
     check_error(&app, "E0201");
 }
+
+#[test]
+fn constrained_generics_and_type_interfaces_keep_qualified_public_contracts() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "build"),
+        r#"pub interface type Factory
+  fn make(_ text: String) -> Self
+
+pub fn from_text[T: Factory](_ text: String) -> T => T.make(text)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        r#"use build
+  Factory
+  from_text
+
+pub type Name
+  pub text: String
+
+extend type Name as Factory
+  fn make(_ text: String) -> Name => Name(text: text)
+
+fn main()
+  uses Console
+
+  do print(from_text[Name]("Ada").text)
+"#,
+    )
+    .unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"Ada\n");
+    json_output(&app, &["verify", "--json"], 0);
+    let get =
+        |name| json_output(&app, &["inspect", name, "--json"], 0)["symbol"]["contract"].clone();
+    assert_eq!(get("Factory")["typeLevel"], true);
+    assert_eq!(
+        get("from_text")["bounds"],
+        json!({"T":"demo.build.Factory"})
+    );
+    assert_eq!(get("Factory.make")["returns"], "Self");
+    assert!(
+        String::from_utf8_lossy(&panda(&app, &["doc"], 0).stdout)
+            .contains("from_text[T: demo.build.Factory]")
+    );
+}
