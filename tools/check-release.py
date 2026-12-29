@@ -1,0 +1,317 @@
+"""Build the release corpus twice, compare artifacts and check each host.
+
+Only temporary copies are modified. The optional reference is an independently
+built compiler of the same revision. No package registry or network is used.
+"""
+import argparse
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+NODE = ROOT / "tools/run-wasm.mjs"
+EXE = ".exe" if os.name == "nt" else ""
+
+
+@dataclass(frozen=True)
+class Case:
+    output: str = ""
+    stdin: bytes = b""
+    failure: str = ""
+    grants: tuple = ()
+
+
+REPORT = "42\n1\n-2\n7\n9223372036854775807\n-1\n-5\n"
+STATEMENT = "小熊猫\n0\n120\nCNY\n"
+CONFIG = '{"host":"local","port":8080,"enabled":true}\n'
+SCRIPTS = {
+    "0.1/square.pnd": "144\n",
+    "0.1/countdown.pnd": "3\n2\n1\n",
+    "0.1/fibonacci.pnd": "0\n1\n55\n",
+    "0.2/readings.pnd": "42\n-1\n-2\n1\n",
+    "design/rectangle.pnd": "12\n48\n",
+    "design/first_positive.pnd": "4\n7\n7\n",
+    "design/transfer.pnd": "0\n1000\n500\n",
+    "0.3/views.pnd": "3\n5\n-1\n4\n",
+    "0.3/exclusive.pnd": "1\n-1\n0\n42\n0\n",
+}
+PROGRAMS = {
+    "0.4/report": [Case(REPORT)],
+    "0.5/log_check": [
+        Case("正常\n"),
+        Case("发现错误\n", "🐼 ERROR\n".encode()),
+        Case("输入错误\n", b"\xff"),
+    ],
+    "0.6/statement": [Case(STATEMENT)],
+    "0.7/word_count": [
+        Case("0\n", b"  \n"),
+        Case("4\n熊猫\n2\n🐼\n1\ncafé\n1\ncafe\u0301\n1\n",
+             "熊猫　🐼 熊猫 café cafe\u0301".encode()),
+        Case(stdin=b"\xff", failure="InputError"),
+    ],
+    "0.7/calculator": [
+        Case("-3\n", b"-5 // 2"),
+        Case("-1\n", b"5 % -2"),
+        Case("0.12\n", b"1 round2 8"),
+        Case("0.38\n", b"3 round2 8"),
+        Case("2.5\n", b"5 decimal 2"),
+        Case(stdin=b"5 / 2", failure="InexactDivision"),
+        Case(stdin=b"1 decimal 3", failure="InexactDivision"),
+        Case(stdin=b"-9223372036854775808 / -1", failure="Overflow"),
+        Case(stdin=b"5 / 0", failure="DivisionByZero"),
+        Case(stdin=b"1 ^ 1", failure="calculator.ExpressionError.UnknownOperator"),
+    ],
+    "0.8/config": [
+        Case(failure="std.fs.FileError"),
+        Case(CONFIG, grants=("--allow-read", "config.json")),
+    ],
+    "0.8/mock_payment": [
+        Case(failure="std.net.NetworkError"),
+        Case("receipt\n", grants=("--mock-network", "receipt")),
+    ],
+    "0.9/features": [Case("logging enabled\n")],
+}
+LIBRARIES = [("0.4", "calibration", "report"), ("0.6", "bank", "statement")]
+NATIVE_ONLY = "0.9/compression"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def run(cwd, *command, data=b"", code=0):
+    result = subprocess.run(command, cwd=cwd, input=data, capture_output=True, timeout=180)
+    if result.returncode != code or (code == 0 and result.stderr):
+        raise RuntimeError(f"{command!r} exited {result.returncode} in {cwd}\n"
+                           f"stdout: {result.stdout[:1400]!r}\nstderr: {result.stderr[:1400]!r}")
+    return result
+
+
+def report(cwd, *command, code=0):
+    result = run(cwd, *command, "--json", code=code)
+    doc = json.loads(result.stdout)
+    require(not result.stderr and doc["version"] == 1 and doc["ok"] == (code == 0),
+            f"invalid CLI report for {command}: {result!r}")
+    require(bool(doc["diagnostics"]) == bool(code), f"unexpected diagnostics: {doc}")
+    return doc
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def same(first, second):
+    require(first.read_bytes() == second.read_bytes(),
+            f"artifact mismatch: {first} ({digest(first)}) and {second} ({digest(second)})")
+    return digest(first)
+
+
+def check_case(cwd, command, case):
+    result = run(cwd, *command, *case.grants, data=case.stdin, code=int(bool(case.failure)))
+    expected = case.output.encode()
+    require(result.stdout == expected,
+            f"{command} {case}: expected {expected!r}, got {result.stdout[:300]!r}")
+    if case.failure:
+        message = f"main failed: {case.failure}\n".encode()
+        require(result.stderr.endswith(message) and result.stderr.count(b"\n") == 1,
+                f"{command}: expected {message!r}, got {result.stderr[:300]!r}")
+
+
+def verify(cwd, cli):
+    doc = report(cwd, cli, "verify")
+    require(doc["stages"]["check"]["status"] == doc["stages"]["lint"]["status"] == "passed",
+            f"check or lint did not run for {cwd}")
+    status = doc["stages"]["test"]
+    require((status["status"] == "passed" and doc["tests"] and
+             all(t["passed"] and t["assertions"] > 0 for t in doc["tests"]))
+            or (status == {"status": "skipped", "reason": "no root-package tests"}
+                and not doc["tests"]), f"unexpected test report: {doc}")
+    for _ in range(2):
+        require(not run(cwd, cli, "fmt", "--dry-run").stdout, f"format drift: {cwd}")
+
+
+def generate(cwd, cli):
+    source = cwd / "src/generated.pnd"
+    expected = source.read_bytes()
+    source.unlink()
+    command = (cli, "pkg", "generate", "--input")
+    first = report(cwd, *command, "options.json")
+    repeat = report(cwd, *command, "options.json")
+    require(first["changed"] and not repeat["changed"] and
+            dict(first, changed=False) == repeat and source.read_bytes() == expected,
+            "generated source is not reproducible")
+    shutil.copyfile(cwd / "options.json", cwd / "other.json")
+    denied = report(cwd, *command, "other.json", code=1)
+    require("undeclared input" in denied["diagnostics"][0]["message"] and
+            source.read_bytes() == expected, "undeclared build input changed source")
+    return repeat
+
+
+def upgrade(root, cli):
+    old = root / "upgrade"
+    shutil.copytree(ROOT / "tests/fixtures/0.4", old)
+    for name, diagnostic, start, end in (
+            ("report", "E0205", 18, 20), ("calibration", "E0307", 193, 196)):
+        cwd = old / name
+        lock = (cwd / "Panda.lock").read_bytes()
+        issue = report(cwd, cli, "check", "--locked", code=1)["diagnostics"][0]
+        span = issue["primary"]
+        require((issue["code"], span["startByte"], span["endByte"]) ==
+                (diagnostic, start, end), f"unexpected legacy diagnostic: {issue}")
+        require((cwd / "Panda.lock").read_bytes() == lock, "legacy check changed lock")
+        current = root / "examples/0.4" / name
+        same(cwd / "Panda.toml", current / "Panda.toml")
+        # Apply the reviewed source migration while retaining the original
+        # manifests and locks. Only the dependency update may change a lock.
+        shutil.rmtree(cwd / "src")
+        shutil.copytree(current / "src", cwd / "src")
+    stale = old / "report/Panda.lock"
+    original = stale.read_bytes()
+    report(old / "report", cli, "check", "--locked", code=1)
+    require(stale.read_bytes() == original, "failed locked check changed lock")
+    for name in ("calibration", "report"):
+        cwd = old / name
+        run(cwd, cli, "pkg", "lock")
+        same(cwd / "Panda.lock", root / "examples/0.4" / name / "Panda.lock")
+        verify(cwd, cli)
+
+
+def package(root, cli, version, producer, consumer):
+    base = root / "packages" / version
+    base.mkdir(parents=True)
+    for name in (producer, consumer):
+        shutil.copytree(root / "examples" / version / name, base / name)
+    lib, app = base / producer, base / consumer
+    run(lib, cli, "pkg", "pack", "-o", "../object")
+    shutil.rmtree(lib)
+    (base / "object").rename(lib)
+    require({p.name for p in lib.iterdir()} == {"Panda.pndi", "Panda.pndo"},
+            f"unexpected package output in {lib}")
+    before = digest(app / "Panda.lock")
+    report(app, cli, "check", "--locked", code=1)
+    require(digest(app / "Panda.lock") == before, "invalidated lock was overwritten")
+    run(app, cli, "pkg", "lock")
+    require(digest(app / "Panda.lock") != before, "object dependency did not change lock")
+    verify(app, cli)
+
+
+def prepare(root, cli):
+    root.mkdir()
+    for path in ("examples", "sdk/zlib"):
+        shutil.copytree(ROOT / path, root / path,
+                        ignore=shutil.ignore_patterns("target", ".DS_Store"))
+    examples = root / "examples"
+    known = set(PROGRAMS) | {f"{version}/{name}" for version, name, _ in LIBRARIES}
+    known.add(NATIVE_ONLY)
+    found = {p.parent.relative_to(examples).as_posix() for p in examples.rglob("Panda.toml")}
+    scripts = {p.relative_to(examples).as_posix() for p in examples.glob("*/*.pnd")}
+    require(known == found, f"missing package coverage: {known ^ found}")
+    require(set(SCRIPTS) == scripts, f"missing script coverage: {set(SCRIPTS) ^ scripts}")
+    run(root, cli, "init", "hello")
+    verify(root / "hello", cli)
+    for key in sorted(known):
+        verify(examples / key, cli)
+    for key in SCRIPTS:
+        for command in ("check", "lint"):
+            report(examples, cli, command, key)
+    run(examples, cli, "lint", "0.9/features/generate.pnd")
+    receipt = generate(examples / "0.9/features", cli)
+    upgrade(root, cli)
+    for args in LIBRARIES:
+        package(root, cli, *args)
+    (root / "out").mkdir()
+    return receipt
+
+
+def build(root, cli, key, target):
+    path = root / key
+    cwd, args = (path.parent, [path.name]) if path.is_file() else (path, ["--locked"])
+    suffix = ".wasm" if target == "wasm" else EXE
+    out = root / "out" / (key.replace("/", "-").removesuffix(".pnd") + suffix)
+    run(cwd, cli, "build", *args, "--target", target, "-o", out)
+    require(out.is_file() and out.stat().st_size > 0, f"missing {out}")
+    return cwd, args, out
+
+
+def compression(root, cli):
+    path = root / "examples" / NATIVE_ONLY
+    old = root / "out/rejected.wasm"
+    old.write_bytes(b"prior artifact")
+    bad = run(path, cli, "build", "--locked", "--target", "wasm", "-o", old, code=1)
+    require(b"zlib" in bad.stderr and old.read_bytes() == b"prior artifact",
+            "unsupported target replaced artifact or omitted dependency")
+    if sys.platform not in ("darwin", "linux"):
+        rejected = run(path, cli, "build", "--locked", "--target", "native", "-o",
+                       root / "out/unsupported.exe", code=1)
+        require(b"zlib" in rejected.stderr, "missing platform limitation")
+        return "unsupported target rejected"
+    _, _, native = build(root, cli, "examples/" + NATIVE_ONLY, "native")
+    text = "Panda 🐼".encode()
+    check_case(path, [native], Case(f"{len(text)}\n" + "".join(f"{b}\n" for b in text)))
+    return "native passed"
+
+
+def check_release(root, cli, reference):
+    a, b = root / "first", root / "separate-checkout"
+    label = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+    for binary in (cli, reference):
+        require(run(root, binary, "--version").stdout == f"panda {label}\n".encode(),
+                f"compiler does not match this checkout: {binary}")
+    require(prepare(a, cli) == prepare(b, reference), "generator receipts differ")
+    objects = {}
+    programs = {f"examples/{key}": [Case(value)] for key, value in SCRIPTS.items()}
+    programs.update({f"examples/{key}": cases for key, cases in PROGRAMS.items()})
+    programs["hello"] = [Case("144\n")]
+    programs["upgrade/report"] = [Case(REPORT)]
+    for version, lib, app in LIBRARIES:
+        programs[f"packages/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
+        for part in ("Panda.pndi", "Panda.pndo"):
+            key = f"packages/{version}/{lib}/{part}"
+            objects[key] = same(a / key, b / key)
+    wasm = {}
+    runs = 0
+    for key, cases in programs.items():
+        cwd, args, first = build(a, cli, key, "wasm")
+        _, _, second = build(b, reference, key, "wasm")
+        wasm[key] = same(first, second)
+        _, _, native = build(a, cli, key, "native")
+        for case in cases:
+            for command in ([cli, "run", *args], ["node", NODE, first], [native]):
+                check_case(cwd, command, case)
+                runs += 1
+    require(wasm["upgrade/report"] == wasm["examples/0.4/report"],
+            "migrated application differs from clean source")
+    return {"compiler": label, "compilerSha256": digest(cli),
+            "referenceSha256": digest(reference), "platform": sys.platform,
+            "hostRuns": runs, "zlib": compression(a, cli),
+            "wasmSha256": wasm, "packageSha256": objects}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panda", type=Path, default=ROOT / "target/release" / ("panda" + EXE))
+    parser.add_argument("--reference", type=Path, help="compiler built in an independent checkout")
+    parser.add_argument("--json", action="store_true", help="print the complete digest report")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="panda-release-") as directory:
+        result = check_release(Path(directory).resolve(), args.panda.resolve(),
+                               (args.reference or args.panda).resolve())
+    if args.json:
+        print(json.dumps(result, sort_keys=True, indent=2))
+    else:
+        print(f"Panda {result['compiler']} passed {result['hostRuns']} host runs, "
+              f"{len(result['wasmSha256'])} matching Wasm builds, "
+              f"{len(result['packageSha256'])} matching package files, "
+              f"zlib {result['zlib']}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+use permissions.Output
+use batch.normalize
+use calibration.sensor.ReadingError
+
+effects Report = Output
+
+pub fn show(values: Array[Int])
+  uses Report
+
+  mut data = values
+  match normalize(mut data)
+    Ok(_) -> ()
+    Err(error) ->
+      match error
+        Negative -> do print(-1)
+        Overflow -> do print(-2)
+        Bounds -> do print(-3)
+  for value in data
+    do print(value)

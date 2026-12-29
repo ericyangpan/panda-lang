@@ -41,3 +41,23 @@ jobs:
       - name: Verify the native zlib adapter
         if: runner.os != 'Windows'
         run: python tools/check-zlib.py --panda target/release/panda
+      - name: Check a second installation and compare the release corpus
+        run: |
+          cargo install --path . --locked --root target/seed --target-dir target/seed-build
+          python tools/check-release.py --reference target/seed/bin/panda${{ runner.os == 'Windows' && '.exe' || '' }} --json
+      - name: Check numeric boundaries and storage costs
+        run: |
+          python tools/check-numbers.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 4096 --seed 9
+          node tools/memory-workloads.mjs target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} 16384
+
+  minimum-rust:
+    name: Minimum Rust toolchain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the locked workspace
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          cargo +1.88.0 check --locked --all-targets

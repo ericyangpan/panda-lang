@@ -76,4 +76,6 @@ Panda is a statically typed, general-purpose language for people to read, agents
 
 Refresh dependency locks with `panda pkg lock` after moving source files. Run `panda verify` on the library and each consumer. Review any change to evaluation order, failure sets or capability requirements. See the [cross-package example](../../examples/README.md#06-projects).
 
-The [collection design](types.md#collection-access) distinguishes a missing value from a failed update. Platform capabilities remain fixed until the [interface stage](../roadmap.md#08--interfaces-and-capabilities).
+### Upgrade fixture
+
+The [0.4 input](../../tests/fixtures/0.4) and the [current report](../../examples/0.4) have the same manifests. The [release check](../../tools/check-release.py) requires `E0205` at the old top-level `do` and `E0307` at the unlabeled calibration call. It applies the reviewed source changes above to a temporary copy, checks that the old lock is rejected without modification and runs `panda pkg lock` and `panda verify` in dependency order. The migrated program must produce the same lockfiles, Wasm bytes and observable results as a fresh copy. Repackage precompiled dependencies with the selected compiler and refresh downstream locks when moving across compiler versions.

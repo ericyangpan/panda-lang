@@ -105,7 +105,7 @@ panda verify examples/0.7/word_count
 printf 'red blue red\n' | panda run examples/0.7/word_count --locked
 ```
 
-The [checked calculator](0.7/calculator/src/main.pnd) reads one expression from standard input. Separate two signed base-ten integers and the operator with whitespace. The parser accumulates the signed value one digit at a time so the entire `Int` range is usable. The calculator emits one result on success. On failure it exits unsuccessfully, with an empty standard output and the failure name on standard error.
+The [checked calculator](0.7/calculator/src/main.pnd) reads one expression from standard input. Separate two signed base-ten integers and the operator with whitespace. The parser accumulates the signed value one digit at a time so the entire `Int` range is usable. The calculator emits one result on success. On failure it exits unsuccessfully, with an empty standard output and the failure name on standard error. User-defined failures include their package and type. For example, `1 ^ 2` reports `calculator.ExpressionError.UnknownOperator`.
 
 ```sh
 panda verify examples/0.7/calculator
