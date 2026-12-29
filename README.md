@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.9** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 1.0** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -20,7 +20,7 @@ fn main()
 
 The program prints `144`. Multiplication is pure, but the square of a signed 64-bit integer can overflow. `try` propagates that failure. The caller chooses how to handle it. `do` marks the console interaction.
 
-**Toward Panda 1.0** · [Design freeze](docs/freeze-1.0.md) · [Continuous implementation brief](docs/implementation-1.0.md) · [Release criteria](docs/roadmap.md) · [Self-hosting plan](docs/compiler/bootstrap.md)
+**[Panda 1.0 supported profile](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 
 ## Quick start
 
@@ -133,6 +133,8 @@ node tools/memory-workloads.mjs
 
 The [example programs](examples/README.md) cover recursion, loops, transfers between local accounts and continued processing after overflow. See the [0.1 core](docs/compiler/wasm-mvp.md), [0.2 function contracts](docs/compiler/contracts.md), [0.3 ownership and native targets](docs/compiler/ownership.md) and [projects](docs/compiler/projects.md) for the exact language subset and acceptance cases.
 
+The [Panda layout scanner](examples/README.md#10-layout-scanner) reads a source file and writes binary token positions under separate read and create grants. Its [conformance test](src/lexer/layout_tests.rs) compares those records with the Rust compiler.
+
 ## Design principles
 
 **A small language with powerful composition.** Prefer ordinary types, functions and library code. A new rule should enforce a guarantee that existing mechanisms cannot reliably provide or remove a measurable cost.
@@ -154,7 +156,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.9 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [1.0 implementation](docs/release-1.0.md). See the [design freeze](docs/freeze-1.0.md), [roadmap](docs/roadmap.md), [implementation brief](docs/implementation-1.0.md) and [self-hosting plan](docs/compiler/bootstrap.md). **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)

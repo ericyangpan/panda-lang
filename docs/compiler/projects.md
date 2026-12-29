@@ -1,8 +1,8 @@
-# Panda 0.9 · Projects
+# Panda 1.0 · Projects
 
 A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.pnd` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
-See the [CLI reference](../tooling/cli.md) for the complete command set. See [directory modules](../language/namespaces.md#packages-and-modules) and the [migration table](../language/core-scope.md#migration-from-04) when upgrading a package.
+See the [supported profile](../release-1.0.md) for the target matrix and compatibility policy. See the [CLI reference](../tooling/cli.md) for the complete command set. See [directory modules](../language/namespaces.md#packages-and-modules) and the [migration table](../language/core-scope.md#migration-from-04) when upgrading a package.
 
 A [precompiled dependency](module-interfaces.md#portable-libraries) supplies a generated `Panda.pndi` and `Panda.pndo` in its own directory. Use the same dependency key, path syntax, version constraint and import as for source. The lock covers both artifacts. Run `panda pkg generate --input options.json` for [bounded generation](module-interfaces.md#bounded-source-generation) if a project supplies a generator. It runs only on an explicit request.
 
