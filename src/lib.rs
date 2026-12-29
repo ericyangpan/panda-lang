@@ -75,7 +75,7 @@ pub fn compile_configured(
 
 fn emit_checked(module: &ir::Module, profile: bool) -> Result<Vec<u8>, Diagnostic> {
     module.require_wasm()?;
-    validate(wasm::emit(module, profile))
+    crate::stack::run(module.deep, || validate(wasm::emit(module, profile)))
 }
 
 fn validate(bytes: Vec<u8>) -> Result<Vec<u8>, Diagnostic> {

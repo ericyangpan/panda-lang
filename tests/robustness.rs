@@ -215,6 +215,8 @@ fn deep_checking_is_independent_of_the_callers_stack() {
             let bytes = compile(&source).unwrap();
             panda_lang::execute(&bytes, std::io::sink()).unwrap();
             panda_lang::native::emit(&checked).unwrap();
+            let trace = panda_lang::trace(&source, "deep.pnd", true).unwrap();
+            trace.execute(std::io::sink()).unwrap();
         })
         .unwrap()
         .join()

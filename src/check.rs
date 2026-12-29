@@ -707,6 +707,7 @@ fn lower_inner(
         }
     }
     Ok(ir::Module {
+        deep: module.deep,
         native_calls,
         unicode,
         specializations,

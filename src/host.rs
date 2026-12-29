@@ -74,7 +74,9 @@ impl MemoryTrace {
         module.require_entry()?;
         module.require_wasm()?;
         let mut sites = vec![];
-        let bytes = crate::validate(crate::wasm::instrument(module, &mut sites))?;
+        let bytes = crate::stack::run(module.deep, || {
+            crate::validate(crate::wasm::instrument(module, &mut sites))
+        })?;
         let sites = sites
             .into_iter()
             .map(|(span, operation)| json!({"operation":operation,"location":location(span)}))

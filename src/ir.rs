@@ -32,6 +32,7 @@ impl Binding {
 
 #[derive(Debug)]
 pub struct Module {
+    pub(crate) deep: bool,
     pub(crate) native_calls: std::collections::BTreeMap<usize, (Binding, Span)>,
     pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,

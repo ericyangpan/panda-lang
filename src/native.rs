@@ -18,6 +18,10 @@ pub(crate) fn translation(
     module: &ir::Module,
     entry: Option<usize>,
 ) -> Result<String, crate::Diagnostic> {
+    crate::stack::run(module.deep, || translate(module, entry))
+}
+
+fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate::Diagnostic> {
     if !cfg!(any(target_os = "macos", target_os = "linux"))
         && let Some((_, at)) = module.native_calls.values().next()
     {

@@ -151,7 +151,10 @@ impl Project {
         }
         let exports: Vec<_> = tests.iter().map(|t| (t.index, t.name)).collect();
         checked.require_wasm().map_err(|e| self.problem(e))?;
-        let bytes = wasm::emit_with_tests(&checked, false, &exports);
+        let bytes = crate::stack::run(checked.deep, || {
+            Ok(wasm::emit_with_tests(&checked, false, &exports))
+        })
+        .map_err(|e| self.problem(e))?;
         let results = run_tests(&self.root, &bytes, &tests, seed, input.as_deref())?;
         Ok(tests
             .into_iter()

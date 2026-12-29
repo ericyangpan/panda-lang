@@ -50,6 +50,10 @@ struct Flow<'a> {
 }
 
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
+    crate::stack::run(module.deep, || analyze(module, last_use))
+}
+
+fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
     let mut cleanups = vec![];
     for function in &module.functions {
         let mut flow = Flow {
