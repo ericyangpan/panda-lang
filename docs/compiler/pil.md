@@ -17,9 +17,11 @@
 
 Test valid and deliberately invalid PIL. A verifier can accept a well-typed subtraction accidentally substituted for addition. Compare expected results, errors, mutations and effects across backends and optimization settings. During [self-hosting](bootstrap.md), compare normalized dumps only at equivalent stages with the same representation version. Retain the independent corpus and deterministic rebuild checks.
 
-## Execution contexts · Draft
+## Execution contexts
 
-The proposed 1.0 design uses a small constant evaluator and the existing Wasm execution path. A general PIL interpreter remains open. Verifying an instruction does not require executing arbitrary user code.
+**Accepted scope.** Defer a standalone PIL interpreter beyond 1.0. Verifying an instruction does not require executing arbitrary user code.
+
+**Draft.** The proposed 1.0 design uses a small constant evaluator and the existing Wasm execution path.
 
 | Context | Execution | Acceptance example |
 | --- | --- | --- |

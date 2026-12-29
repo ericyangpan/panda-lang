@@ -70,6 +70,8 @@ The [0.4 compiler](compiler/projects.md) is the working baseline. The following 
 
 ## 1.0 · Stable supported subset
 
+**1.0 is a promise of stability, not completeness.** The compatibility commitment covers the documented stable subset. Experimental features must be clearly identified. All preceding acceptance gates still apply.
+
 **Deliverable.** An independent checkout can install or build a pinned toolchain, create a package, consume a library, verify it and run a real program using published documentation.
 
 - Publish the supported syntax, standard library surface, target matrix, limitations and compatibility policy for source, interfaces, artifacts and versioned CLI JSON. Mark experimental features explicitly. Every stable rule has a conformance test or a linked executable example.
