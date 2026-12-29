@@ -379,3 +379,34 @@ fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
         assert!(!temp.0.join("target").exists());
     }
 }
+
+#[test]
+fn competing_publications_cannot_both_replace_the_same_revision() {
+    use std::{sync::Barrier, thread};
+    for existing in [false, true] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let dest = app.join("report");
+        if existing {
+            fs::write(&dest, "original").unwrap();
+        }
+        let project = Project::open(&app, Lock::Read).unwrap();
+        let first = project.output(&dest).unwrap();
+        let second = project.output(&dest).unwrap();
+        let start = Barrier::new(2);
+        let (a, b) = thread::scope(|scope| {
+            let left = scope.spawn(|| {
+                start.wait();
+                first.write(b"first")
+            });
+            start.wait();
+            let right = second.write(b"second");
+            (left.join().unwrap(), right)
+        });
+        assert_ne!(a.is_ok(), b.is_ok(), "{a:?} {b:?}");
+        assert_eq!(
+            fs::read_to_string(&dest).unwrap(),
+            if a.is_ok() { "first" } else { "second" }
+        );
+    }
+}

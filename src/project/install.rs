@@ -1,5 +1,7 @@
 //! Installation shared by project edits and generated artifacts. Every
 //! replacement and rollback checks the originally observed revision.
+mod guard;
+
 use super::{Problem, Result, paths};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
@@ -153,15 +155,17 @@ impl Staging {
         self.dir.path()
     }
 
-    fn check_parent(&self, dest: &Path) -> Result<()> {
-        if self.parent != identity(paths::directory(dest.parent().unwrap()))? {
+    fn guard_parent(&self, dest: &Path) -> Result<Option<fs::File>> {
+        let parent = paths::directory(dest.parent().unwrap());
+        let guard = guard::acquire(parent).map_err(|e| Problem::input(dest, e))?;
+        if self.parent != identity(parent)? {
             return Err(Problem::input(dest, "destination directory changed"));
         }
-        Ok(())
+        Ok(guard)
     }
 
     pub fn remove_created(&self, dest: &Path, installed: &Snapshot) -> Result<()> {
-        self.check_parent(dest)?;
+        let _guard = self.guard_parent(dest)?;
         installed.verify(dest)?;
         fs::remove_file(dest).map_err(|e| Problem::input(dest, e))
     }
@@ -174,7 +178,7 @@ impl Staging {
         dest: &Path,
         expected: Option<&Snapshot>,
     ) -> Result<Handle> {
-        self.check_parent(dest)?;
+        let _guard = self.guard_parent(dest)?;
         let fail = |e| Problem::input(dest, e);
         if self.original != identity(self.path())?
             || stage.parent() != Some(self.path())

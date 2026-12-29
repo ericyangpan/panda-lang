@@ -639,6 +639,7 @@ dependencies = [
  "unicode-width",
  "wasm-encoder",
  "wasmi",
+ "windows-sys",
 ]
 
 [[package]]

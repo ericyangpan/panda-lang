@@ -22,8 +22,11 @@ unicode-width = "0.2"
 wasm-encoder = { version = "0.264", default-features = false }
 wasmi = { version = "0.46", default-features = false, features = ["std"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [[bin]]
 name = "panda"

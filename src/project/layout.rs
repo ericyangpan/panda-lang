@@ -68,7 +68,7 @@ fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
         let meta = path
             .symlink_metadata()
             .map_err(|e| Problem::input(path, e))?;
