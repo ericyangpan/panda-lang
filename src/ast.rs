@@ -192,7 +192,7 @@ impl Function {
     }
 
     pub(crate) fn type_method(&self) -> bool {
-        self.owner.is_some() && !self.params.first().is_some_and(|p| p.name.text == "@")
+        self.owner.is_some() && self.params.first().is_none_or(|p| p.name.text != "@")
     }
 }
 

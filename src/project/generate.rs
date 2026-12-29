@@ -98,10 +98,10 @@ fn generate_with(root: &Path, name: &str, before_install: impl FnOnce()) -> Resu
         .map(|_| Revision::required(&destination))
         .transpose()?;
     if let Some(old) = &previous {
-        if !old
+        if old
             .text
             .split_once('\n')
-            .is_some_and(|(_, body)| stamp(body) == old.text)
+            .is_none_or(|(_, body)| stamp(body) != old.text)
         {
             return Err(Problem::input(
                 &destination,
