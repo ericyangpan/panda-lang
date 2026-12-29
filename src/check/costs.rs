@@ -54,6 +54,10 @@ fn allocation(expr: &Expr) -> Option<&'static str> {
             ..
         } => Some("read_stdin"),
         Kind::Call {
+            target: Target::Json(_),
+            ..
+        } => Some("JSON codec workspace"),
+        Kind::Call {
             target: Target::Host(Host::ReadFile),
             ..
         } => Some("std.fs.read"),

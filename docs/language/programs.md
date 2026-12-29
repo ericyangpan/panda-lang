@@ -54,7 +54,7 @@ The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable
 
 **Accepted derivation boundary.** Both directions require records with all fields declared `pub`, even inside the defining module. Derived decoding also requires `pub init`. Reject the whole derivation if any field is unsupported. Use a dedicated transfer type or a manual implementation for special mappings. A manual decoder must still respect the type’s construction and validation rules.
 
-**Working defaults.** `json.decode[T](text)` checks the type-level decoding contract and returns `T` on success. `json.encode(value)` checks the instance encoding contract and returns UTF-8 text on success. Keep error identities and the path of the failing field or array element available without exposing raw input.
+`json.decode[T](text)` checks the type-level decoding contract and returns `T` on success. `json.encode(value)` checks the instance encoding contract and returns UTF-8 text on success. Handle `json.DecodeError` or `json.EncodeError` respectively. In an `Err(e)` arm, `e.path()` returns the location as text. An unhandled entry failure reports the same path, for example `main failed: std.json.DecodeError at $.server.port`. A stored result retains its own error identity and path.
 
 ```panda
 use std.json
@@ -65,7 +65,7 @@ fn read_config(_ text: String) -> Config
   try json.decode[Config](text)
 ```
 
-Assume the [derived Config](derivation.md) is in the same module. Test the following cases against the same declaration.
+The [Config declaration](derivation.md) and the [three-host matrix](../../tests/console.rs) use the following wire contract.
 
 | Input or change | Expected behavior under the working defaults |
 | --- | --- |
@@ -81,4 +81,12 @@ Assume the [derived Config](derivation.md) is in the same module. Test the follo
 
 For a missing field use its declared default first, then `None` for an optional field without a default. Explicit JSON null maps to `None` only for an optional field. Never use a missing-field default for a present invalid value. Decode numbers directly into the selected representation. Reject overflow, unrequested loss of precision for exact types and nonfinite output. The example uses an unconstrained `Int` to test numeric transport.
 
-**Open.** Dynamic `json.parse` and `json.Value`, the outgoing representation of optional fields, schema evolution policies and exact error payloads still need published contracts. Preserve absent keys versus explicit null when exposing dynamic objects. A typed mapping that merges those states is unsuitable for partial updates.
+### Wire policy
+
+- The standard module supplies `Int`, `Float`, `Decimal`, `String` and `Bool` implementations. Record fields can also use an explicitly supported nested record, a single optional layer, an integer interval or a nominal integer or string domain. Decode the base value and check the declared constructor. A failed validation identifies the field. An absent optional and explicit `null` both become `None`. Encoding `None` emits the key with `null`. This mapping cannot represent partial updates.
+- Read numbers from their original tokens. Accept integral exponent and fraction forms such as `1.25e2` for `Int`. The value must be an exact signed 64-bit integer. `Decimal` must fit the [decimal limits](types.md#decimals) without rounding. `Float` uses binary64 rounding. Reject nonfinite inputs and outputs. Emit locale-independent numbers without quotes.
+- Require a single UTF-8 JSON value. Reject unpaired surrogate escapes, invalid control characters, duplicate decoded keys at any depth and trailing non-whitespace. Compare keys exactly. No case conversion or Unicode normalization occurs. Derived records reject unknown fields and emit compact objects in declaration order. Handwritten decoders receive validated JSON text and choose their own representation. Validate a manual encoder's output before returning it.
+- Report `$` at the root, `.name` for a simple field, a quoted bracket segment for other keys and `[i]` for an array index during syntax validation. Keys longer than 128 UTF-8 bytes use `[…]`. Error text excludes field values. The codec limits a document to 16 MiB, 65,536 values including the root and 64 nesting steps from the root. The path pool belongs to one execution. It abbreviates new paths after 8,388,607 distinct entries.
+- Derivation does not support arbitrary enums, maps, nested optionals or implicit codecs. Dynamic `json.parse` and `json.Value` are outside this profile.
+
+See [the configuration reader](../../examples/0.8/config/src/main.pnd) for memory and file sources using one generic decoder. The [codec tests](../../tests/console.rs) cover scalar values, explicit implementations, paths preserved through multiple failures and invocation under different grants.

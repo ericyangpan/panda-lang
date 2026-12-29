@@ -25,6 +25,19 @@ pub(crate) enum Constant {
 pub(crate) type Constants = BTreeMap<String, (Span, Constant)>;
 
 impl Constant {
+    pub(crate) fn syntax(&self, span: Span) -> Expr {
+        let kind = match self {
+            Self::Int(n) => Kind::Int(*n),
+            Self::Float(n) => Kind::Float(*n),
+            Self::Decimal(n) => Kind::Decimal(*n),
+            Self::Bool(b) => Kind::Bool(*b),
+            Self::Text(s) => Kind::Text(s.to_string()),
+            Self::Array(a) => Kind::Array(a.to_vec()),
+            Self::Unit => Kind::Unit,
+        };
+        Expr { span, kind }
+    }
+
     pub(crate) fn literal(&self, span: Span) -> ir::Expr {
         use ir::Kind as K;
         let (ty, kind) = match self {

@@ -1,6 +1,7 @@
 mod associated;
 mod bounds;
 mod closure;
+mod codec;
 mod construct;
 mod costs;
 mod domains;
@@ -352,6 +353,7 @@ fn lower_inner(
     let mut types = Types::collect(module)?;
     associated::collect(&mut types)?;
     let mut signatures = Signatures::new();
+    codec::signatures(&mut types, &mut signatures);
     signatures.insert(
         "assert".into(),
         Signature {
@@ -679,6 +681,12 @@ fn lower_inner(
                 } = expr.kind
                 {
                     hosts.insert(host);
+                } else if let Kind::Call {
+                    target: Target::Json(_),
+                    ..
+                } = expr.kind
+                {
+                    hosts.insert(Host::Json);
                 } else if let Kind::Call {
                     target: Target::Numeric(op),
                     ..

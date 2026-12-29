@@ -21,7 +21,8 @@ pub(super) fn external(host: Host) -> Option<(&'static str, &'static str)> {
         Host::PrintInt | Host::PrintFloat | Host::PrintDecimal | Host::PrintText => {
             Some(("print", "Console"))
         }
-        Host::DecimalArithmetic
+        Host::Json
+        | Host::DecimalArithmetic
         | Host::DecimalCompare
         | Host::DecimalToFloat
         | Host::DecimalToInt

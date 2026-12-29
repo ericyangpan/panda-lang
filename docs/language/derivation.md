@@ -17,7 +17,7 @@ extend type Config as json.Decodable
   derive
 ```
 
-Encoding is instance behavior. Decoding constructs `Self` through a type-level interface. Each declaration stands alone. A program may implement one direction, both, or neither. A manual implementation replaces the whole corresponding body and preserves the same interface identity.
+Encoding is instance behavior. The required method is `fn encode() -> String` with `fails json.EncodeError`. Decoding constructs `Self` through a type-level interface with `fn decode(_ text: String) -> Self` and `fails json.DecodeError`. Each declaration stands alone. A program may implement one direction, both, or neither. A manual implementation replaces the whole corresponding body and preserves the same interface identity.
 
 ## Rules for 1.0
 
@@ -43,6 +43,8 @@ A handwritten implementation can select a public representation, use a permitted
 
 ## Supported cases and evidence
 
-The [JSON contract](programs.md#json) specifies the implementation target for the first pair of official interfaces. Test a valid record, an encode-only type rejected by the decoder, a decode-only type rejected by the encoder and an unsupported nested field. An omitted field with a declared constant default exercises construction. Changing the fields in an externally visible wire type must be observable in contract comparison, even when the interface name is unchanged.
+The [JSON contract](programs.md#json) lists supported fields and value rules. A missing field with a constant expression uses the evaluated default. A present value always goes through its codec. The [three-host tests](../../tests/console.rs) cover a public record, a manual mapping with private state, independent directions, failed validators and unsupported fields.
+
+`panda inspect` exposes `derived: true` and ordered `wireFields` on the generated implementation. Each field contributes its name, type, access mode, visibility and default. Changing a field or default appears in `panda diff` even if the implemented interface name stays the same. [Query tests](../../tests/projects/queries.rs) check the public view, changed defaults and locations of inaccessible fields.
 
 **Candidate extensions.** Structural equality and hashing can share one field policy. Require equal values to hash equally. Never synthesize a structural hash alongside custom equality without evidence that they agree. The exact supported interface list beyond the JSON pair is open. Ordering, debug output and general metaprogramming are outside the initial derivation scope.

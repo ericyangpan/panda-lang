@@ -80,8 +80,14 @@ impl Types<'_> {
             domain.invalid = Some(id);
         }
         let id = self.domains.len();
+        let ty = Type::Domain { id, text };
+        // The codec generator can call the same checked constructor as
+        // a named interval. Brackets cannot occur in a user identifier.
+        if domain.name.starts_with("Int[") {
+            self.ids.insert(domain.name.clone(), ty);
+        }
         self.domains.push(domain);
-        Type::Domain { id, text }
+        ty
     }
 
     fn domain_type(&mut self, decl: &ast::Domain) -> Result<Type> {

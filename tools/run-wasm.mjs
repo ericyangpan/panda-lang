@@ -2,7 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
-import { decimalText, math } from "./decimal.mjs";
+import { decimalText, floatText, math } from "./decimal.mjs";
+import { codec, errorClass } from "./json.mjs";
 
 const inputLimit = 16 * 1024 * 1024;
 let pending;
@@ -85,7 +86,9 @@ const bytes = await readFile(process.argv[2]);
 if (!WebAssembly.validate(bytes)) throw new Error("Invalid WebAssembly module");
 
 const module = await WebAssembly.compile(bytes);
+const json = codec(text, () => instance.exports.memory.buffer);
 const instance = await WebAssembly.instantiate(module, {
+  "panda.json": json,
   "panda.math": math,
   panda: {
     print_decimal(lo, hi) {
@@ -115,18 +118,7 @@ const instance = await WebAssembly.instantiate(module, {
       const raw = new DataView(new ArrayBuffer(8));
       raw.setBigInt64(0, bits);
       const value = raw.getFloat64(0);
-      let text = String(value);
-      if (Object.is(value, -0)) text = "-0";
-      if (!Number.isFinite(value)) text = text.replace("Infinity", "inf");
-      if (text.includes("e")) {
-        const [mantissa, exponent] = text.replace(/^-/, "").split("e");
-        const digits = mantissa.replace(".", "");
-        const point = 1 + Number(exponent);
-        text = (value < 0 ? "-" : "") + (point <= 0
-          ? "0." + "0".repeat(-point) + digits
-          : digits.padEnd(point, "0"));
-      }
-      process.stdout.write(text + "\n");
+      process.stdout.write(floatText(value) + "\n");
     },
     print_text(offset, length) {
       process.stdout.write(text(offset, length) + "\n");
@@ -137,8 +129,8 @@ const instance = await WebAssembly.instantiate(module, {
 const result = instance.exports._start();
 if (result !== undefined && result !== 0) {
   const [section] = WebAssembly.Module.customSections(module, "panda.failures");
-  const name = section && JSON.parse(new TextDecoder().decode(section))[result];
+  const name = section && JSON.parse(new TextDecoder().decode(section))[errorClass(result)];
   if (typeof name !== "string") throw new Error("Unknown Panda failure tag");
-  console.error("main failed: " + name);
+  console.error("main failed: " + json.describe(result, name));
   process.exitCode = 1;
 }

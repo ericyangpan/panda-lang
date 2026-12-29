@@ -231,6 +231,9 @@ impl Project {
             check(UpperCamel, "type", d.name.span);
         }
         for view in &module.interfaces {
+            if view.name.text.starts_with("std.") {
+                continue;
+            }
             check(UpperCamel, "interface", view.name.span);
         }
         for member in module
@@ -252,7 +255,17 @@ impl Project {
         }
         let mut bindings = Bindings::default();
         for f in &module.functions {
-            if self.locate(f.name.span).0.package != self.name {
+            if f.name.text.starts_with("std.")
+                || f.owner.as_ref().is_some_and(|o| o.text.starts_with("std."))
+                || f.implementation
+                    .as_ref()
+                    .is_some_and(|v| v.text.starts_with("std.") && v.span == f.name.span)
+                || module
+                    .implementations
+                    .iter()
+                    .any(|i| i.derive == Some(f.name.span))
+                || self.locate(f.name.span).0.package != self.name
+            {
                 continue;
             }
             for param in &f.params {

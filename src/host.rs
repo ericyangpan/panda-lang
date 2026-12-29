@@ -2,6 +2,7 @@
 use crate::Grants;
 
 mod decimal;
+mod json;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -116,9 +117,11 @@ fn memory<T>(caller: &Caller<'_, T>) -> Result<wasmi::Memory, Error> {
 
 pub(crate) fn linker<R: Read, W: Write>(
     engine: &Engine,
+    codec: json::Shared,
 ) -> Result<Linker<Option<Console<R, W>>>, Error> {
     let mut linker = Linker::new(engine);
     decimal::link(&mut linker)?;
+    json::link(&mut linker, codec)?;
     linker.func_wrap(
         "panda",
         "print_decimal",
@@ -237,7 +240,8 @@ fn run<R: Read, W: Write>(
             grants,
         }),
     );
-    let linker = linker(&engine)?;
+    let codec = json::Shared::default();
+    let linker = linker(&engine, codec.clone())?;
     let instance = linker
         .instantiate(&mut store, &module)?
         .ensure_no_start(&mut store)?;
@@ -248,9 +252,13 @@ fn run<R: Read, W: Write>(
                 .custom_sections()
                 .find(|s| s.name() == "panda.failures")
                 .and_then(|s| serde_json::from_slice::<BTreeMap<i32, String>>(s.data()).ok())
-                .and_then(|mut names| names.remove(&tag))
+                .and_then(|mut names| names.remove(&crate::json::class(tag)))
                 .ok_or_else(|| Error::new("unknown Panda failure tag"))?;
-            return Err(Error::host(EntryFailure(name)));
+            let description = codec
+                .lock()
+                .map_err(|_| Error::new("JSON state unavailable"))?
+                .describe(tag, &name);
+            return Err(Error::host(EntryFailure(description)));
         }
     } else {
         instance

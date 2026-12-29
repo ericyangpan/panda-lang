@@ -19,7 +19,7 @@ function decimal(lo, hi) {
   return [(raw & sign) ? -n : n, d];
 }
 
-function pack(n, scale, loss = precision) {
+export function pack(n, scale, loss = precision) {
   if (abs(n) > (limit - 1n) * power(scale)) return error(overflow);
   while (scale && n % 10n === 0n) {
     n /= 10n;
@@ -104,3 +104,18 @@ export const math = {
   },
   float_to_decimal: binary,
 };
+
+export function floatText(value) {
+  let text = String(value);
+  if (Object.is(value, -0)) text = "-0";
+  if (!Number.isFinite(value)) text = text.replace("Infinity", "inf");
+  if (text.includes("e")) {
+    const [mantissa, exponent] = text.replace(/^-/, "").split("e");
+    const digits = mantissa.replace(".", "");
+    const point = 1 + Number(exponent);
+    text = (value < 0 ? "-" : "") + (point <= 0
+      ? "0." + "0".repeat(-point) + digits
+      : digits.padEnd(point, "0"));
+  }
+  return text;
+}

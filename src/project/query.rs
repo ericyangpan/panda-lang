@@ -148,10 +148,26 @@ impl Contract {
             Self::Implementation {
                 type_level,
                 associated,
+                derived,
+                wire_fields,
                 ..
             } => {
                 let prefix = if *type_level { "extend type" } else { "extend" };
-                format!("{prefix} {id}{}", bindings(associated))
+                let mut s = format!("{prefix} {id}{}", bindings(associated));
+                if *derived {
+                    let fields = wire_fields
+                        .iter()
+                        .map(|field| {
+                            let default = field
+                                .default
+                                .as_ref()
+                                .map_or(String::new(), |v| format!(" = {v}"));
+                            format!("{}: {}{default}", field.parameter.name, field.parameter.ty)
+                        })
+                        .collect::<Vec<_>>();
+                    write!(s, " derive [{}]", fields.join(", ")).unwrap();
+                }
+                s
             }
             Self::Function {
                 generics,

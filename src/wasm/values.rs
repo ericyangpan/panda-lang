@@ -182,6 +182,10 @@ impl Body<'_> {
                 self.numeric(op);
                 return;
             }
+            Target::Json(op) => {
+                self.json(op, span);
+                return;
+            }
             Target::Host(host) => {
                 self.host_call(host, span);
                 return;

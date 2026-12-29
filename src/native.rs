@@ -17,6 +17,25 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     out.push_str(include_str!("native/grants.rs"));
     writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
     writeln!(out, "\nmod decimal {{\n{}\n}}", include_str!("decimal.rs")).unwrap();
+    if module.hosts.contains(&Host::Json)
+        || module
+            .entry_errors
+            .keys()
+            .any(|tag| matches!(*tag, crate::json::DECODE | crate::json::ENCODE))
+    {
+        writeln!(out, "\nmod json {{\n{}\n}}", include_str!("json.rs")).unwrap();
+        out.push_str(
+            r#"
+            thread_local!{static CODEC:RefCell<json::State>=RefCell::new(json::State::default());}
+            fn error_class(tag:i32)->i32 { json::class(tag) }
+            fn describe(tag:i32,name:&str)->String { CODEC.with(|s|s.borrow().describe(tag,name)) }
+        "#,
+        );
+    } else {
+        out.push_str(
+            "fn error_class(tag:i32)->i32{tag} fn describe(_:i32,name:&str)->&str{name}\n",
+        );
+    }
     if module.unicode {
         let table = crate::unicode::tables();
         writeln!(
@@ -51,7 +70,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
         .unwrap();
         writeln!(
             out,
-            "Ok(())=>std::process::ExitCode::SUCCESS, Err(tag)=>{{ let name=match tag {{"
+            "Ok(())=>std::process::ExitCode::SUCCESS, Err(tag)=>{{ let name=match error_class(tag) {{"
         )
         .unwrap();
         for (tag, name) in &module.entry_errors {
@@ -59,7 +78,7 @@ pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
         }
         out.push_str(
             r#"_=>unreachable!() };
-            eprintln!("main failed: {name}");
+            eprintln!("main failed: {}",describe(tag,name));
             std::process::ExitCode::FAILURE
         } } }"#,
         );
@@ -192,9 +211,60 @@ impl<'a> Body<'a> {
         format!("v{}{suffix}", p.slot)
     }
 
+    fn json(&mut self, op: crate::json::Op, args: &[Expr]) -> String {
+        use crate::json::Lane::*;
+        let mut code = "{".to_owned();
+        let (mut lo, mut hi) = ("0".to_owned(), "0".to_owned());
+        let mut strings = vec![];
+        for (i, (arg, lane)) in args.iter().zip(op.inputs()).enumerate() {
+            write!(code, "let j{i}={};", self.expr(arg)).unwrap();
+            match lane {
+                Text => strings.push(format!("j{i}.as_str()")),
+                Int => lo = format!("j{i}"),
+                Float => lo = format!("j{i}.to_bits() as i64"),
+                Decimal => {
+                    lo = format!("j{i}.0 as i64");
+                    hi = format!("(j{i}.0>>64) as i64");
+                }
+                Bool | EncodeError | DecodeError => lo = format!("j{i} as i64"),
+                Unit => unreachable!(),
+            }
+        }
+        strings.resize(2, "\"\"".to_owned());
+        write!(
+            code,
+            "let reply=CODEC.with(|s|s.borrow_mut().invoke(json::Op::{op:?},{lo},{hi},{},{}));",
+            strings[0], strings[1]
+        )
+        .unwrap();
+        let value = match op.output() {
+            Text => "Text::Owned(Rc::new(reply.text.unwrap()))",
+            Int => "reply.lo",
+            Float => "f64::from_bits(reply.lo as u64)",
+            Decimal => "decimal::Decimal((reply.lo as u64 as u128)|((reply.hi as u128)<<64))",
+            Bool => "reply.lo!=0",
+            DecodeError | EncodeError => "reply.lo as i32",
+            Unit => "()",
+        };
+        if op.failure().is_some() {
+            write!(
+                code,
+                "if reply.status!=0{{Err(reply.status)}}else{{Ok({value})}}"
+            )
+            .unwrap();
+        } else {
+            code.push_str(value);
+        }
+        code.push('}');
+        code
+    }
+
     fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
         if let Target::Collection(op) = target {
             return self.collection(ty, op, args, writes);
+        }
+        if let Target::Json(op) = target {
+            return self.json(op, args);
         }
         if let Target::Retype = target {
             return self.expr(&args[0]);
@@ -318,7 +388,7 @@ impl<'a> Body<'a> {
                 unreachable!()
             }
             Target::Function(i) => i,
-            Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
+            Target::Json(_) | Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };
         let call = format!("f{index}({args})");
         if writes.is_empty() {
@@ -570,7 +640,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
                 arms,
                 fallback,
             } => {
-                let mut switch = format!("match {} {{", self.expr(value));
+                let mut switch = format!("match error_class({}) {{", self.expr(value));
                 for (tag, branch) in arms {
                     write!(switch, "{tag}=>{},", self.block(branch)).unwrap();
                 }

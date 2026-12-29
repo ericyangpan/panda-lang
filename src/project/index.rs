@@ -63,6 +63,10 @@ pub(super) enum Contract {
         methods: BTreeSet<String>,
     },
     Implementation {
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        derived: bool,
+        #[serde(rename = "wireFields", skip_serializing_if = "Vec::is_empty")]
+        wire_fields: Vec<Field>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
         associated: BTreeMap<String, Associated>,
         #[serde(rename = "typeLevel")]
@@ -299,6 +303,8 @@ fn contracts(
             id,
             imp.interface.span,
             Contract::Implementation {
+                derived: imp.derive.is_some(),
+                wire_fields: vec![],
                 associated: bindings,
                 type_level: imp.type_level,
                 owner: imp.owner.text.clone(),
@@ -486,6 +492,24 @@ fn contracts(
             },
         );
     }
+    for imp in ast.implementations.iter().filter(|i| i.derive.is_some()) {
+        let Some(Symbol {
+            contract: Contract::Record { fields, .. },
+            ..
+        }) = symbols.get(&imp.owner.text)
+        else {
+            continue;
+        };
+        let fields = fields.clone();
+        let id = format!("{} as {}", imp.owner.text, imp.interface.text);
+        if let Some(Symbol {
+            contract: Contract::Implementation { wire_fields, .. },
+            ..
+        }) = symbols.get_mut(&id)
+        {
+            *wire_fields = fields;
+        }
+    }
     Ok(symbols)
 }
 
@@ -667,6 +691,10 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
     use ir::{Collection as C, Kind as K, Target};
     Some(match &e.kind {
         K::Array(_) => "literal",
+        K::Call {
+            target: Target::Json(_),
+            ..
+        } => "possibleAllocation",
         K::Call {
             target:
                 Target::Host(ir::Host::ReadFile | ir::Host::ReadStdin | ir::Host::NetworkRequest),

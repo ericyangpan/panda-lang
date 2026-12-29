@@ -301,15 +301,15 @@ impl Checker<'_, '_> {
     }
 }
 
-fn expression(span: Span, kind: ast::Kind) -> ast::Expr {
+pub(crate) fn expression(span: Span, kind: ast::Kind) -> ast::Expr {
     ast::Expr { span, kind }
 }
 
-fn load(name: &Name) -> ast::Expr {
+pub(crate) fn load(name: &Name) -> ast::Expr {
     expression(name.span, ast::Kind::Name(name.clone()))
 }
 
-fn assign(name: &Name, mode: ast::Assignment, value: ast::Expr) -> ast::Expr {
+pub(crate) fn assign(name: &Name, mode: ast::Assignment, value: ast::Expr) -> ast::Expr {
     expression(
         name.span,
         ast::Kind::Assign {
@@ -321,7 +321,7 @@ fn assign(name: &Name, mode: ast::Assignment, value: ast::Expr) -> ast::Expr {
     )
 }
 
-fn argument(value: ast::Expr, label: Option<Name>, access: Access) -> Argument {
+pub(crate) fn argument(value: ast::Expr, label: Option<Name>, access: Access) -> Argument {
     let at = value.span;
     let value = if access == Access::Take {
         expression(at, ast::Kind::Take(Box::new(value)))
@@ -337,7 +337,7 @@ fn argument(value: ast::Expr, label: Option<Name>, access: Access) -> Argument {
     }
 }
 
-fn call(at: Span, name: String, args: Vec<Argument>, effectful: bool) -> ast::Expr {
+pub(crate) fn call(at: Span, name: String, args: Vec<Argument>, effectful: bool) -> ast::Expr {
     expression(
         at,
         ast::Kind::Call {

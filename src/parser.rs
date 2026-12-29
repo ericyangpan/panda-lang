@@ -262,10 +262,18 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Indent)?;
             if let Some(interface) = &implementation {
                 let associated = parser.associated(true)?;
-                if parser.peek() == Dedent {
+                let derive = parser.eat(Word("derive"));
+                if let Some(at) = derive {
+                    parser.expect(Newline)?;
+                    if !associated.is_empty() || parser.peek() != Dedent {
+                        return Err(at.error("derive must be the only item in the implementation"));
+                    }
+                }
+                if derive.is_none() && parser.peek() == Dedent {
                     return Err(interface.span.error("an implementation requires a method"));
                 }
                 implementations.push(Implementation {
+                    derive,
                     type_level,
                     owner: owner.clone(),
                     interface: interface.clone(),
@@ -409,6 +417,7 @@ impl<'s> Parser<'s> {
                 | "restrictions"
                 | "forbids"
                 | "alias"
+                | "derive"
                 | "where"
                 | "Invalid"
                 | "uses"

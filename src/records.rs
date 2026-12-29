@@ -30,6 +30,8 @@ const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("NonFinite", crate::numbers::NONFINITE),
     ("std.fs.FileError", FILE_TAG),
     ("std.net.NetworkError", NETWORK_TAG),
+    ("std.json.DecodeError", crate::json::DECODE),
+    ("std.json.EncodeError", crate::json::ENCODE),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {
@@ -65,6 +67,17 @@ pub(crate) struct Types<'a> {
 impl<'a> Types<'a> {
     pub fn collect(module: &'a ast::Module) -> Result<Self> {
         let mut ids = HashMap::new();
+        if module
+            .interfaces
+            .iter()
+            .any(|i| i.name.text == crate::derive::ENCODABLE)
+        {
+            ids.extend(
+                crate::derive::SCALARS
+                    .iter()
+                    .map(|&(n, t)| (n.to_owned(), t)),
+            );
+        }
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
             if builtin_error(&name.text)

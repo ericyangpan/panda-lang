@@ -1,0 +1,67 @@
+use std.fs
+use std.json
+
+pub type Port = Int[1..=65535]
+
+pub type Config
+  pub init
+  pub host: String
+  pub port: Port
+  pub enabled: Bool = true
+
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+
+interface Source
+  errors Error
+  effects Access within FileSystem.Read
+
+  fn read() -> String
+    fails Error
+    uses Access
+
+type Memory
+  data: String
+
+extend Memory as Source
+  errors Error = fs.FileError
+  effects Access = ()
+
+  fn read() -> String => @data
+
+type File
+  path: String
+
+extend File as Source
+  errors Error = fs.FileError
+  effects Access = FileSystem.Read
+
+  fn read() -> String
+    fails Error
+    uses Access
+
+    try do fs.read(@path)
+
+fn load[S: Source](_ source: S) -> Config
+  fails S.Error, json.DecodeError
+  uses S.Access
+
+  try json.decode[Config](try do source.read())
+
+fn main()
+  fails fs.FileError, json.DecodeError, json.EncodeError
+  uses FileSystem.Read, Console
+
+  let config = try do load(File(path: "config.json"))
+  do print(try json.encode(config))
+
+fn test_memory_config()
+  let source = Memory(data: "{\"port\":8080,\"host\":\"local\"}")
+  match load(source)
+    Ok(config) ->
+      assert(config.host == "local")
+      assert(config.enabled)
+    Err(_) -> assert(false)

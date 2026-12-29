@@ -410,3 +410,357 @@ fn mock_payment_never_grants_ambient_network_access() {
         serde_json::json!(["Network"])
     );
 }
+
+const JSON_CONFIG: &str = r#"use std.json
+
+type Config
+  pub init
+  pub host: String
+  pub port: Int = 8080
+
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let config = try json.decode[Config](try do read_stdin())
+  do print(try json.encode(config))
+"#;
+
+#[test]
+fn derived_json_preserves_exact_integers_and_distinguishes_absence() {
+    let program = Program::new(JSON_CONFIG);
+    for (wire, expected) in [
+        (r#"{"host":"local"}"#, r#"{"host":"local","port":8080}"#),
+        (
+            r#"{"port":9000,"host":"local"}"#,
+            r#"{"host":"local","port":9000}"#,
+        ),
+        (
+            r#"{"host":"a","port":9007199254740993}"#,
+            r#"{"host":"a","port":9007199254740993}"#,
+        ),
+        (
+            r#"{"host":"a","port":9223372036854775807}"#,
+            r#"{"host":"a","port":9223372036854775807}"#,
+        ),
+        (
+            r#"{"host":"a","port":-9223372036854775808}"#,
+            r#"{"host":"a","port":-9223372036854775808}"#,
+        ),
+        (
+            r#"{"host":"\ud83d\udc3c\u0000e\u0301\n\"\\","port":1.25e2}"#,
+            r#"{"host":"🐼\u0000é\n\"\\","port":125}"#,
+        ),
+    ] {
+        program.verify(wire.as_bytes(), &format!("{expected}\n"), None);
+    }
+    for (wire, path) in [
+        ("{}", "$.host"),
+        (r#"{"host":null}"#, "$.host"),
+        (r#"{"host":"a","host":"b"}"#, "$.host"),
+        (r#"{"host":"a","h\u006fst":"b"}"#, "$.host"),
+        (r#"{"host":"a","extra":1}"#, "$.extra"),
+        (r#"{"host":"a","port":null}"#, "$.port"),
+        (r#"{"host":"a","port":9223372036854775808}"#, "$.port"),
+        (r#"{"host":"a","port":1.2}"#, "$.port"),
+        (r#"{"host":"a","port":"8080"}"#, "$.port"),
+        (r#"{"host":"\udead"}"#, "$.host"),
+        (r#"{"host":"a","port":01}"#, "$.port"),
+        ("[]", "$"),
+        ("null", "$"),
+        ("", "$"),
+        (r#"{"host":"a",}"#, "$"),
+        (r#"{"host":"a"}{}"#, "$"),
+    ] {
+        program.verify(
+            wire.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at {path}")),
+        );
+    }
+}
+
+#[test]
+fn json_nested_wire_validation_and_nullable_fields_keep_exact_paths() {
+    let program = Program::new(
+        r#"use std.json
+
+fn acceptable?(_ s: String) => s.contains?("@")
+type Email = String where acceptable?(@)
+type Port = Int[1..=65535]
+
+type Server
+  pub init
+  pub email: Email
+  pub port: Port
+
+type Settings
+  pub init
+  pub server: Server
+  pub token: Option[String]
+  pub cost: Decimal
+  pub scale: Float
+  pub enabled: Bool = true
+
+extend Server as json.Encodable
+  derive
+
+extend type Server as json.Decodable
+  derive
+
+extend Settings as json.Encodable
+  derive
+
+extend type Settings as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let s = try json.decode[Settings](try do read_stdin())
+  do print(try json.encode(s))
+"#,
+    );
+    let input = r#"{"scale":0.5,"server":{"port":444,"email":"a@b"},"cost":12345678901234567890.000000000001}"#;
+    let expected = r#"{"server":{"email":"a@b","port":444},"token":null,"cost":12345678901234567890.000000000001,"scale":0.5,"enabled":true}"#;
+    program.verify(input.as_bytes(), &format!("{expected}\n"), None);
+    program.verify(expected.as_bytes(), &format!("{expected}\n"), None);
+    let supplied = expected
+        .replace("null", r#""hi🐼""#)
+        .replace("true", "false");
+    program.verify(supplied.as_bytes(), &format!("{supplied}\n"), None);
+    for (source, path) in [
+        (input.replace("444", "0"), "$.server.port"),
+        (input.replace("a@b", "secret"), "$.server.email"),
+        (input.replace("444", "65536"), "$.server.port"),
+        (input.replace("444", "null"), "$.server.port"),
+        (input.replace("444", "1.00001"), "$.server.port"),
+        (expected.replace("null", "2"), "$.token"),
+        (expected.replace("true", "null"), "$.enabled"),
+        (expected.replace("0.5", "1e9999"), "$.scale"),
+        (
+            input.replace("12345678901234567890.000000000001", "1e-35"),
+            "$.cost",
+        ),
+        (
+            input.replace("a@b\"", "a@b\",\"extra\":2"),
+            "$.server.extra",
+        ),
+    ] {
+        program.verify(
+            source.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at {path}")),
+        );
+    }
+}
+
+#[test]
+fn storing_two_json_failures_preserves_both_paths_and_their_error_class() {
+    let (decl, _) = JSON_CONFIG.split_once("fn main").unwrap();
+    let source = format!(
+        "{decl}{}",
+        r#"fn main()
+  uses Console
+
+  let first = json.decode[Config]("{}")
+  let second = json.decode[Config]("{\"host\":\"a\",\"port\":null}")
+  match first
+    Ok(_) -> do print("unexpected")
+    Err(one) -> do print(one.path())
+  match second
+    Ok(_) -> do print("unexpected")
+    Err(two) -> do print(two.path())
+  match first
+    Ok(_) -> do print("unexpected")
+    Err(json.DecodeError) -> do print("caught")
+"#
+    );
+    Program::new(&source).verify(b"", "$.host\n$.port\ncaught\n", None);
+}
+
+#[test]
+fn json_codecs_are_independent_explicit_and_manual_bodies_use_the_same_wire() {
+    let (decl, _) = JSON_CONFIG.split_once("fn main").unwrap();
+    let manual = r#"type Internal
+  host: String
+  port: Int
+  private_state: Int
+
+extend Internal as json.Encodable
+  fn encode() -> String
+    fails json.EncodeError
+
+    try json.encode(Config(host: @host, port: @port))
+
+extend type Internal as json.Decodable
+  fn decode(_ text: String) -> Self
+    fails json.DecodeError
+
+    let value = try json.decode[Config](text)
+    Internal(host: value.host, port: value.port, private_state: 7)
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let wire = try do read_stdin()
+  let internal = try json.decode[Internal](wire)
+  do print(try json.encode(internal))
+  do print(try json.encode(try json.decode[Config](wire)))
+"#;
+    let program = Program::new(&format!("{decl}{manual}"));
+    program.verify(
+        br#"{"host":"api"}"#,
+        "{\"host\":\"api\",\"port\":8080}\n".repeat(2).as_str(),
+        None,
+    );
+    program.verify(
+        br#"{"host":"api","port":null}"#,
+        "",
+        Some("main failed: std.json.DecodeError at $.port"),
+    );
+    let invalid = r#"use std.json
+
+type Broken
+  hidden: Int
+
+extend Broken as json.Encodable
+  fn encode() -> String => "not JSON"
+
+fn main()
+  fails json.EncodeError
+  uses Console
+
+  do print(try json.encode(Broken(hidden: 1)))
+"#;
+    Program::new(invalid).verify(b"", "", Some("main failed: std.json.EncodeError at $"));
+    let encoder = "extend Config as json.Encodable\n  derive\n";
+    let decoder = "extend type Config as json.Decodable\n  derive\n";
+    check(&decl.replace(decoder, "").replace("  pub init\n", "")).unwrap();
+    check(&decl.replace(encoder, "")).unwrap();
+    for bad in [
+        decl.replace("  pub init\n",""),decl.replace("pub init","pkg init"),
+        decl.replace("pub host","host"), decl.replace("pub port","pkg port"),
+        decl.replace("pub port","port"),
+        decl.replace("pub host: String","pub host: Map[String, Int]"),
+        decl.replace("pub host: String","pub host: Option[Option[Int]]"),
+        decl.replace("  derive","  derive(host)"),
+        decl.replace("  derive","  derive\n  fn encode() -> String => \"{}\""),
+        decl.replace("  derive",""),
+        decl.replace("type Config as json","Config as json"),
+        format!("{decl}{encoder}"),format!("{decl}{decoder}"),
+        format!("{decl}extend Config as json.Encodable\n  fn encode() -> String => \"1\""),
+        "type Bad\n  derive\n".to_owned(),
+        "interface Encodable\n  fn encode() -> String\ntype Local\n  pub a: Int\nextend Local as Encodable\n  derive".to_owned(),
+        JSON_CONFIG.replace(encoder,""),JSON_CONFIG.replace(decoder,""),
+        format!("{decl}alias Other = Config\nextend Other as json.Encodable\n  derive"),
+        format!("{decl}fn denied(_ c: Config) -> String\n  fails json.EncodeError\n  forbids HeapAlloc\n\n  try json.encode(c)"),
+    ]{assert!(check(&bad).is_err(),"accepted {bad}");}
+}
+
+#[test]
+fn standard_scalar_codecs_handle_decimal_exponents_and_nonfinite_output() {
+    let source = r#"use std.json
+
+fn main()
+  fails json.DecodeError, json.EncodeError
+  uses Console
+
+  do print(try json.encode(try json.decode[Int](" 1.25e2 ")))
+  do print(try json.encode(try json.decode[String]("\"🐼\"")))
+  do print(try json.encode(try json.decode[Decimal]("9.007199254740993e15")))
+  do print(try json.encode(try json.decode[Bool]("true")))
+  do print(try json.encode(try json.decode[Float]("-0")))
+  do print(try json.encode(1.0 / 0.0))
+"#;
+    Program::new(source).verify(
+        b"",
+        "125\n\"🐼\"\n9007199254740993\ntrue\n-0\n",
+        Some("main failed: std.json.EncodeError at $"),
+    );
+}
+
+#[test]
+fn config_contract_and_grants_work_together_on_all_targets() {
+    let pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.8/config");
+    let program = Program::build(tempfile::tempdir().unwrap(), pkg);
+    let file = program.work.path().join("config.json");
+    fs::write(&file, include_str!("../examples/0.8/config/config.json")).unwrap();
+    let granted = ["--allow-read", "config.json"];
+    program.granted(&[], "", Some("main failed: std.fs.FileError"));
+    program.granted(
+        &granted,
+        "{\"host\":\"local\",\"port\":8080,\"enabled\":true}\n",
+        None,
+    );
+    fs::write(&file, r#"{"port":0,"host":"secret"}"#).unwrap();
+    program.granted(
+        &granted,
+        "",
+        Some("main failed: std.json.DecodeError at $.port"),
+    );
+}
+
+#[test]
+fn json_derivation_requires_each_nested_direction_and_reports_field_origins() {
+    let inner = r#"use std.json
+
+type Inner
+  pub value: Int
+
+extend Inner as json.Encodable
+  derive
+
+type Outer
+  pub init
+  pub child: Inner
+
+extend Outer as json.Encodable
+  derive
+"#;
+    check(inner).unwrap();
+    let nested = format!("{inner}\nextend type Outer as json.Decodable\n  derive\n");
+    let d = check(&nested).unwrap_err();
+    assert_eq!(d.code, Code::TYPE);
+    assert_eq!(d.span.start, nested.rfind("derive").unwrap());
+    assert_eq!(
+        d.json("unit.pnd")["related"][0]["location"]["startByte"],
+        nested.find("child:").unwrap()
+    );
+    let decode = inner
+        .replace("  pub value", "  pub init\n  pub value")
+        .replace("extend ", "extend type ")
+        .replace("Encodable", "Decodable");
+    check(&decode).unwrap();
+    let bad = format!("{decode}\nextend Outer as json.Encodable\n  derive\n");
+    assert_eq!(check(&bad).unwrap_err().code, Code::TYPE);
+}
+
+#[test]
+fn derived_decode_uses_folded_defaults_and_checks_inline_domains() {
+    let source = JSON_CONFIG
+        .replacen("type Config", "const base = 8\ntype Config", 1)
+        .replace(
+            "pub port: Int = 8080",
+            "pub port: Int[1..=65535] = base * 1000 + 80",
+        );
+    let program = Program::new(&source);
+    program.verify(
+        br#"{"host":"api"}"#,
+        "{\"host\":\"api\",\"port\":8080}\n",
+        None,
+    );
+    program.verify(
+        br#"{"host":"api","port":65536}"#,
+        "",
+        Some("std.json.DecodeError at $.port"),
+    );
+}

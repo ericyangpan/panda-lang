@@ -1,6 +1,7 @@
 //! Binary Wasm lowering. A fallible call leaves its success payload (if any)
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
+mod json;
 mod numeric;
 mod storage;
 mod text;
@@ -29,6 +30,14 @@ type Import = (&'static str, &'static [ValType], &'static [ValType]);
 
 fn abi(host: Host) -> &'static [Import] {
     match host {
+        Host::Json => &[
+            (
+                "invoke",
+                &[I32, I64, I64, I32, I32, I32, I32],
+                &[I64, I64, I32],
+            ),
+            ("copy", &[I32, I32], &[]),
+        ],
         Host::PrintInt => &[("print", &[I64], &[])],
         Host::PrintFloat => &[("print_float", &[I64], &[])],
         Host::PrintDecimal => &[("print_decimal", &[I64, I64], &[])],
@@ -182,6 +191,7 @@ fn module(
     }
     for &host in &program.hosts {
         let namespace = match host {
+            Host::Json => "panda.json",
             Host::DecimalArithmetic
             | Host::DecimalCompare
             | Host::DecimalToInt
@@ -206,7 +216,7 @@ fn module(
     if program.hosts.iter().any(|h| {
         matches!(
             h,
-            Host::PrintText | Host::ReadStdin | Host::ReadFile | Host::NetworkRequest
+            Host::Json | Host::PrintText | Host::ReadStdin | Host::ReadFile | Host::NetworkRequest
         )
     }) {
         exports.export("memory", ExportKind::Memory, 0);
@@ -820,7 +830,22 @@ impl Body<'_> {
             } => {
                 self.expr(value);
                 let tag = self.temp(I32);
-                self.w.local_set(tag).block(block_type(e.ty, self.program));
+                self.w.local_set(tag);
+                // An error handle retains its path through binding and
+                // propagation. Pattern discrimination uses only the class.
+                if self.program.hosts.contains(&Host::Json) {
+                    self.w
+                        .local_get(tag)
+                        .i32_const(0)
+                        .i32_lt_s()
+                        .if_(BlockType::Empty)
+                        .local_get(tag)
+                        .i32_const(255)
+                        .i32_and()
+                        .local_set(tag)
+                        .end();
+                }
+                self.w.block(block_type(e.ty, self.program));
                 self.depth += 1;
                 for (code, block) in arms {
                     self.w

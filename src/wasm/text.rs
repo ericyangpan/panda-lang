@@ -4,7 +4,7 @@
 use super::{Body, HEADER, HeapOp, Host, I32, storage};
 use wasm_encoder::{BlockType::Empty, Function, MemArg};
 
-const BYTES: MemArg = storage::field(12);
+pub(super) const BYTES: MemArg = storage::field(12);
 
 impl Body<'_> {
     pub(super) fn text_literal(&mut self, text: &str) {
@@ -33,6 +33,7 @@ impl Body<'_> {
     pub(super) fn host_call(&mut self, host: Host, span: crate::Span) {
         let id = self.host_index(host);
         match host {
+            Host::Json => unreachable!("JSON uses a typed call"),
             Host::PrintInt
             | Host::PrintFloat
             | Host::PrintDecimal

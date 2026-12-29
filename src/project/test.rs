@@ -244,7 +244,9 @@ fn run_tests(
     config.consume_fuel(true);
     let engine = Engine::new(&config);
     let module = Module::new(&engine, bytes).map_err(fail)?;
-    let mut linker = crate::host::linker::<std::io::Empty, std::io::Sink>(&engine).map_err(fail)?;
+    let mut linker =
+        crate::host::linker::<std::io::Empty, std::io::Sink>(&engine, Default::default())
+            .map_err(fail)?;
     let assertions = Arc::new(AtomicU64::new(0));
     let count = assertions.clone();
     linker

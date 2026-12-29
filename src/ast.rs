@@ -75,6 +75,7 @@ pub struct Interface {
 
 #[derive(Debug, Clone)]
 pub struct Implementation {
+    pub derive: Option<Span>,
     pub associated: Vec<Associated>,
     pub type_level: bool,
     pub owner: Name,

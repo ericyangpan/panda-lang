@@ -79,6 +79,7 @@ pub enum Host {
     ReadStdin,
     ReadFile,
     NetworkRequest,
+    Json,
     DecimalArithmetic,
     DecimalCompare,
     DecimalToFloat,
@@ -116,6 +117,7 @@ pub enum Target {
     Assert,
     Host(Host),
     Numeric(Numeric),
+    Json(crate::json::Op),
     /// A static domain conversion with unchanged physical representation.
     Retype,
     /// The checker proved every mathematical result fits the Int domain.

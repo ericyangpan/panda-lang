@@ -133,3 +133,10 @@ panda verify examples/0.8/mock_payment
 panda inspect main --project examples/0.8/mock_payment --json
 panda run examples/0.8/mock_payment --locked --mock-network receipt
 ```
+
+The [configuration reader](0.8/config/src/main.pnd) uses a generic source. Its test runs against memory. Its entry reads the [sample file](0.8/config/config.json), checks the port and prints `{"host":"local","port":8080,"enabled":true}`. Omitting `--allow-read` returns `std.fs.FileError`.
+
+```sh
+panda verify examples/0.8/config
+(cd examples/0.8/config && panda run --locked --allow-read config.json)
+```

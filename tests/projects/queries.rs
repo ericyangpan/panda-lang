@@ -876,3 +876,58 @@ fn main()
     assert_eq!(partial["checked"], false);
     assert!(partial.get("hostRequirements").is_none());
 }
+
+#[test]
+fn public_json_contracts_include_resolved_wire_fields_without_synthetic_helpers() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    let code = r#"use std.json
+
+pub type Endpoint
+  pub init
+  pub port: Int = 8080
+
+extend type Endpoint as json.Decodable
+  derive
+
+extend Endpoint as json.Encodable
+  derive
+
+fn main() => ()
+"#;
+    fs::write(&main, code).unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    let key = "demo.Endpoint as std.json.Decodable";
+    let info = json_output(&app, &["inspect", key, "--json"], 0);
+    let contract = &info["symbol"]["contract"];
+    assert_eq!(contract["derived"], true);
+    assert_eq!(contract["wireFields"][0]["name"], "port");
+    assert_eq!(contract["wireFields"][0]["type"], "Int");
+    assert_eq!(contract["wireFields"][0]["default"], "8080");
+    let docs = json_output(&app, &["doc", "--json"], 0);
+    for symbol in docs["symbols"].as_array().unwrap() {
+        assert!(!symbol["name"].as_str().unwrap().starts_with("std."));
+    }
+    snapshot(&temp, &app);
+    fs::write(&main, code.replace("8080", "8081")).unwrap();
+    assert!(field(&change(&app, false)["changes"], "name").contains(&key));
+    assert_eq!(change(&app, true)["changes"], json!([]));
+    let hidden = code.replace("pub port", "port");
+    fs::write(&main, &hidden).unwrap();
+    let invalid = json_output(&app, &["check", "--json"], 1);
+    let d = &invalid["diagnostics"][0];
+    assert_eq!(d["code"], "E0203");
+    assert_eq!(d["primary"]["startByte"], hidden.find("derive").unwrap());
+    assert_eq!(
+        d["related"][0]["location"]["startByte"],
+        hidden.find("port:").unwrap()
+    );
+    panda(&app, &["fix"], 1);
+    assert_eq!(fs::read_to_string(&main).unwrap(), hidden);
+    for import in ["use std.json", "use std.json\n  encode"] {
+        fs::write(&main, format!("{import}\n\nfn main() => ()\n")).unwrap();
+        panda(&app, &["fix"], 0);
+        assert_eq!(fs::read_to_string(&main).unwrap().trim(), "fn main() => ()");
+    }
+}
