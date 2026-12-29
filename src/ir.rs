@@ -125,6 +125,7 @@ pub enum Kind {
         otherwise: Block,
     },
     Try(Box<Expr>),
+    Discard(Box<Expr>),
     Tag(i32),
     Fail(Box<Expr>),
     Switch {
@@ -238,6 +239,7 @@ impl Expr {
             Kind::Set(_, inner)
             | Kind::Field(inner, _)
             | Kind::Try(inner)
+            | Kind::Discard(inner)
             | Kind::Fail(inner)
             | Kind::Break(Some(inner)) => inner.visit_mut(visit),
             Kind::Binary(_, left, right) => {

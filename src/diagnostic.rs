@@ -30,6 +30,7 @@ diagnostic_codes! {
     ARITY => ("E0302", "argument_count"),
     CONTROL => ("E0303", "invalid_control_flow"),
     EXHAUSTIVE => ("E0304", "non_exhaustive_match"),
+    UNUSED_VALUE => ("E0305", "unconsumed_value"),
     MUTATION => ("E0401", "missing_write_permission"),
     EFFECT => ("E0501", "undeclared_effect"),
     MARKER => ("E0502", "missing_effect_marker"),

@@ -81,6 +81,7 @@
     {"properties": {"code": {"const": "E0302"}, "kind": {"const": "argument_count"}}},
     {"properties": {"code": {"const": "E0303"}, "kind": {"const": "invalid_control_flow"}}},
     {"properties": {"code": {"const": "E0304"}, "kind": {"const": "non_exhaustive_match"}}},
+    {"properties": {"code": {"const": "E0305"}, "kind": {"const": "unconsumed_value"}}},
     {"properties": {"code": {"const": "E0401"}, "kind": {"const": "missing_write_permission"}}},
     {"properties": {"code": {"const": "E0501"}, "kind": {"const": "undeclared_effect"}}},
     {"properties": {"code": {"const": "E0502"}, "kind": {"const": "missing_effect_marker"}}},

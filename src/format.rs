@@ -11,7 +11,7 @@ fn ends_operand(kind: Option<Kind<'_>>) -> bool {
     match kind {
         Some(Word(
             "if" | "while" | "for" | "in" | "match" | "fail" | "do" | "try" | "take" | "break"
-            | "mut",
+            | "mut" | "discard" | "let" | "const" | "fn",
         )) => false,
         Some(Word(_) | Number(_) | Quoted(_) | Symbol(")" | "]" | "@")) => true,
         _ => false,

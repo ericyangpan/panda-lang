@@ -272,6 +272,7 @@ impl<'a> Scope<'a> {
             }
             Kind::Field(x, _)
             | Kind::Try(x)
+            | Kind::Discard(x)
             | Kind::Fail(x)
             | Kind::Take(x)
             | Kind::Break(Some(x)) => self.expr(x),

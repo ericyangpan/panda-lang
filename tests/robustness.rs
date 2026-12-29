@@ -142,7 +142,7 @@ fn large_signatures_reach_the_same_limit_in_check_and_build() {
 fn oversized_function_has_a_source_location_before_wasm_validation() {
     let mut source = format!("{}fn large(p: Wide)\n", wide_record(128));
     for i in 1..=255 {
-        source.push_str(&format!("  x{i} = p\n"));
+        source.push_str(&format!("  let x{i} = p\n"));
     }
     let issue = panda_lang::check(&source).unwrap_err();
     assert_eq!(issue.code, Code::LIMIT);

@@ -24,5 +24,5 @@ fn main()
   uses Console
 
   for raw in [41, -5, Int.max, 0]
-    reading = calibrate(raw)
+    let reading = calibrate(raw)
     do report(reading)

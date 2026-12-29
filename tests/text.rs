@@ -18,7 +18,7 @@ fn run()
   uses Console
 
   mut line = "🐼 #你好\n\t\r\0\"\\"
-  saved = Message(choose(line, "wrong"))
+  let saved = Message(choose(line, "wrong"))
   replace(mut line)
   do print(saved.text)
   do print(line)

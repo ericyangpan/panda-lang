@@ -9,7 +9,7 @@ Applications and single-file scripts declare `fn main()`. The entry is private, 
 The log checker reads standard input to EOF and distinguishes a case-sensitive substring match, an ordinary line and an input failure. Its tests exercise the predicate without console access.
 
 ```panda
-fn has_error?(text: String) -> Bool
+fn has_error?(text: String)
   text.contains?("ERROR")
 
 fn main()
@@ -53,11 +53,11 @@ fn main()
   fails InputError
   uses Console
 
-  text = try do read_stdin()
+  let text = try do read_stdin()
   do print(text)
 ```
 
-In 0.6 the binding becomes `let text = try do read_stdin()`. Keep the host behavior unchanged.
+The 0.6 syntax requires `let` for the immutable input binding.
 
 ## Acceptance matrix
 

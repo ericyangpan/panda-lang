@@ -36,7 +36,7 @@ fn sparse_write_detaches_shared_storage_only_once() {
   uses Console
 
   mut data = Array(4, 0)
-  saved = data
+  let saved = data
   match data.set!(2, 10)
     Ok(_) -> ()
     Err(_) -> do print(-1)
@@ -62,7 +62,7 @@ fn full_overwrite_preserves_snapshots_without_copying_old_elements() {
   uses Console
 
   mut data = Array(2, 7)
-  saved = data
+  let saved = data
   data.fill!(3)
   for item in saved
     do print(item)
@@ -82,7 +82,7 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
   uses Console
 
   mut data = Array(2, 5)
-  saved = data
+  let saved = data
   match data.set!({index}, 9)
     Ok(_) -> do print(-1)
     Err(reason) ->
@@ -100,14 +100,14 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
         assert_eq!(metrics["copiedBytes"], 0);
     }
     measured(
-        "fn main()\n  uses Console\n\n  empty = Array(0, 0)\n  do print(empty.length())\n  match empty.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)",
+        "fn main()\n  uses Console\n\n  let empty = Array(0, 0)\n  do print(empty.length())\n  match empty.get(0)\n    Ok(n) -> do print(n)\n    Err(_) -> do print(-1)",
         "0\n-1\n",
     );
     for source in [
         "fn main()\n  Array(-1, 0)",
-        "fn main()\n  n = 5\n  Array(n, 0)",
+        "fn main()\n  let n = 5\n  Array(n, 0)",
         "fn main()\n  Array(16777217, 0)",
-        "fn main()\n  a = []\n  a.fill!(2)",
+        "fn main()\n  let a = []\n  a.fill!(2)",
     ] {
         assert!(check(source).is_err(), "{source}");
     }
@@ -150,7 +150,7 @@ fn read() -> Int
   fails Overflow
   for n in bundle().left
     if n > 0
-      choose(bundle(), try (Int.max + 1))
+      discard choose(bundle(), try (Int.max + 1))
       break
   0
 
@@ -178,8 +178,8 @@ fn copy(data: Pair) -> Pair
 fn main()
   uses Console
 
-  original = Pair(Array(2, 5), Array(1, 8))
-  saved = copy(original)
+  let original = Pair(Array(2, 5), Array(1, 8))
+  let saved = copy(original)
   mut next = original
   next.first.fill!(1)
   match saved
@@ -205,7 +205,7 @@ fn iteration_retains_the_input_and_prior_iterations_reuse_storage() {
   for n in a
     do print(n)
     a.fill!(2)
-    scratch = Array(10000, n)
+    let scratch = Array(10000, n)
     do print(scratch.length())
   for n in a
     do print(n)
@@ -237,7 +237,7 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
     let source = "fn main()
   uses Console
 
-  input = Array(16384, 0)
+  let input = Array(16384, 0)
   mut next = input
   match next.set!(16383, 42)
     Ok(_) -> ()
@@ -273,7 +273,7 @@ fn main()
 
   mut data = Array(3, 9)
   for i in [1,2]
-    copy = data
+    let copy = data
     do print(copy.length())
   match edit(mut data)
     Ok(_) -> ()
@@ -295,7 +295,7 @@ fn last_use_preserves_a_reference_on_each_branch() {
 fn main()
   uses Console
 
-  original = Array(2, 9)
+  let original = Array(2, 9)
   for n in select(false, original)
     do print(n)
   for n in select(true, original)
@@ -319,7 +319,7 @@ fn change(mut data: Buffer[Int])
 fn main()
   uses Console
 
-  data = Buffer(2, 0)
+  let data = Buffer(2, 0)
   mut next = edit(take data)
   do print(inspect(next))
   match change(mut next)
@@ -327,7 +327,7 @@ fn main()
     Err(_) -> do print(-1)
   for n in next
     do print(n)
-  frozen = Array(take next)
+  let frozen = Array(take next)
   for n in frozen
     do print(n)";
     let m = measured(source, "2\n3\n5\n3\n5\n");
@@ -341,7 +341,7 @@ fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
     let source = "fn main()
   uses Console
 
-  saved = Array(2, 7)
+  let saved = Array(2, 7)
   mut buf = Buffer(saved)
   buf.fill!(1)
   for n in buf
@@ -351,7 +351,7 @@ fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
     let m = measured(source, "1\n1\n7\n7\n");
     assert_eq!(m["copiedBytes"], 16);
     let unique = measured(
-        "fn main()\n  uses Console\n\n  a = Array(2, 7)\n  b = Buffer(a)\n  do print(b.length())",
+        "fn main()\n  uses Console\n\n  let a = Array(2, 7)\n  let b = Buffer(a)\n  do print(b.length())",
         "2\n",
     );
     assert_eq!(unique["copiedBytes"], 0);
@@ -367,7 +367,7 @@ fn main()
   uses Console
 
   for n in [1,2,3]
-    own = Buffer(1000, n)
+    let own = Buffer(1000, n)
     match consume(take own)
       Ok(_) -> do print(-1)
       Err(_) -> do print(n)",
@@ -386,7 +386,7 @@ fn main()
   uses Console
 
   mut source = Array(16384, 4)
-  window = source.view()
+  let window = source.view()
   do print(source.length())
   do visit(window)
   match window.view(100..103)
@@ -408,8 +408,8 @@ fn an_expired_view_does_not_prevent_last_use_transfer() {
     let source = "fn main()
   uses Console
 
-  source = Array(4, 1)
-  v = source.view()
+  let source = Array(4, 1)
+  let v = source.view()
   do print(v.length())
   mut moved = source
   match moved.set!(0, 3)
@@ -433,9 +433,9 @@ fn a_view_keeps_its_source_alive_during_later_arguments_and_iterations() {
 fn main()
   uses Console
 
-  source = Array(3, 1)
+  let source = Array(3, 1)
   do check(source.view(), source)
-  data = Array(3, 6)
+  let data = Array(3, 6)
   for n in data.view()
     mut edited = data
     edited.fill!(0)
@@ -473,19 +473,19 @@ fn storage_sites_charge_nested_evaluation_once_and_skip_unreached_operations() {
   fails Overflow
   Array(3, try (n + 1))
 fn read() -> Int
-  data = Buffer(5, 7)
+  let data = Buffer(5, 7)
   data.length()
 fn main()
   uses Console
 
   mut a = Array(3, read())
-  old = a
+  let old = a
   a.fill!(read())
   match build(Int.max)
     Ok(_) -> do print(0)
     Err(_) -> do print(old.length())
   if false
-    skipped = Buffer(7, 2)
+    let skipped = Buffer(7, 2)
     do print(skipped.length())";
     let trace = panda_lang::trace(source, "memory.pnd", true)
         .unwrap()

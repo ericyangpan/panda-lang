@@ -564,7 +564,7 @@ impl<'a> Checker<'a> {
             }
             let expr = self.expr(line)?;
             if index + 1 != source.len() {
-                self.require_handled(expr.ty, line.span)?;
+                self.require_consumed(expr.ty, line.span)?;
             }
             body.push(expr);
         }
@@ -595,6 +595,20 @@ impl<'a> Checker<'a> {
                     self.types.label(self.locals[slot])
                 ),
             ));
+        }
+        Ok(())
+    }
+
+    fn require_consumed(&self, ty: Ty, span: Span) -> Result<()> {
+        self.require_handled(ty, span)?;
+        if !matches!(ty, Never | Value(Unit)) {
+            let name = self.types.describe(ty);
+            return Err(span
+                .issue(
+                    Code::UNUSED_VALUE,
+                    format!("unused {name} value: consume it or use 'discard'"),
+                )
+                .with(json!({"actual":name,"reviewOptions":["useValue","discard"]})));
         }
         Ok(())
     }
@@ -693,14 +707,14 @@ impl<'a> Checker<'a> {
             .map(|(name, tag)| (name.as_str(), *tag))
             .collect::<std::collections::BTreeMap<_, _>>();
         let mut branches = vec![];
-        let mut default = None;
         let mut result = Never;
         let mut first = span;
         for (pattern, body) in arms {
-            if default.is_some() {
-                return Err(pattern
-                    .span
-                    .issue(Code::CONTROL, "unreachable pattern after wildcard"));
+            if pattern.text == "_" {
+                return Err(pattern.span.issue(
+                    Code::CONTROL,
+                    "a closed match must name each outer variant, no wildcard is allowed",
+                ));
             }
             let checked = self.block(body)?;
             let ty = tail(&checked);
@@ -722,26 +736,15 @@ impl<'a> Checker<'a> {
                     )
                     .note(first, "first result here"));
             }
-            if pattern.text == "_" {
-                if missing.is_empty() {
-                    return Err(pattern
-                        .span
-                        .issue(Code::CONTROL, "redundant wildcard after exhaustive match"));
-                }
-                default = Some(checked);
-            } else {
-                let Some(tag) = missing.remove(pattern.text.as_str()) else {
-                    return Err(pattern.span.issue(
-                        Code::TYPE,
-                        format!("unexpected or duplicate pattern '{}'", pattern.text),
-                    ));
-                };
-                branches.push((tag, checked));
-            }
+            let Some(tag) = missing.remove(pattern.text.as_str()) else {
+                return Err(pattern.span.issue(
+                    Code::TYPE,
+                    format!("unexpected or duplicate pattern '{}'", pattern.text),
+                ));
+            };
+            branches.push((tag, checked));
         }
-        let fallback = if let Some(default) = default {
-            default
-        } else if missing.is_empty() {
+        let fallback = if missing.is_empty() {
             branches.pop().unwrap().1
         } else {
             let names: Vec<_> = missing.keys().copied().collect();
@@ -800,7 +803,7 @@ impl<'a> Checker<'a> {
         self.loops.push(None);
         let last = body.last().unwrap().span;
         let body = self.block(body)?;
-        self.require_handled(tail(&body), last)?;
+        self.require_consumed(tail(&body), last)?;
         let exit = self.loops.pop().unwrap();
         self.active_reads.truncate(reads);
         self.scopes.leave();
@@ -1490,6 +1493,13 @@ impl<'a> Checker<'a> {
                 name,
                 args,
             } => return self.call(span, receiver.as_deref(), name, *marker, *chain_end, args),
+            A::Discard(inner) => {
+                let value = self.value(inner)?;
+                if matches!(value.ty, Value(Unit) | Never) {
+                    return Err(span.issue(Code::TYPE, "'discard' requires a non-Unit value"));
+                }
+                (Value(Unit), Kind::Discard(Box::new(value)))
+            }
             A::Take(inner) => return self.take(span, inner),
             A::Try(inner) => return self.try_expr(span, inner),
             A::Fail(error) => return self.fail(span, error),

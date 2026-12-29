@@ -15,6 +15,6 @@ fn main()
       Ok(_) -> do print(1)
       Err(_) -> do print(-1)
 
-  result = finish(take data)
+  let result = finish(take data)
   for sample in result
     do print(sample)

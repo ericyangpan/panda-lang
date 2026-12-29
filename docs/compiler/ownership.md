@@ -38,7 +38,7 @@ fn main()
 
   mut samples = Buffer(3, 0)
   samples.fill!(7)
-  values = finish(take samples)
+  let values = finish(take samples)
   for n in values
     do print(n)
 ```
@@ -67,8 +67,8 @@ This function prepares the only fallible computations before committing either w
 fn replace(mut left: Buffer[Int], mut right: Buffer[Int], increment: Int)
   fails Bounds, Overflow
 
-  first = try left.get(0)
-  next = try (first + increment)
+  let first = try left.get(0)
+  let next = try (first + increment)
   left.fill!(next)
   right.fill!(first)
 ```

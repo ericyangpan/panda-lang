@@ -8,14 +8,14 @@ extend Rectangle
 
     try (@width * @height)
 
-  fn square?() -> Bool
+  fn square?()
     @width == @height
 
   fn scale!(factor: Int)
     fails Overflow
 
-    w = try (@width * factor)
-    h = try (@height * factor)
+    let w = try (@width * factor)
+    let h = try (@height * factor)
     @width = w
     @height = h
 
@@ -23,7 +23,7 @@ fn show_areas()
   fails Overflow
   uses Console
 
-  original = Rectangle(3, 4)
+  let original = Rectangle(3, 4)
   mut scaled = original
   try scaled.scale!(2)
   do print(try original.area())

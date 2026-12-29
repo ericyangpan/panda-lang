@@ -45,7 +45,10 @@ fn names_and_types() {
         ),
         ("fn main()\n  print", "requires parentheses"),
         ("fn main()\n  f(1)", "unknown function"),
-        ("fn f() -> Int\n  x\nfn main()\n  x = 1", "unknown binding"),
+        (
+            "fn f() -> Int\n  x\nfn main()\n  let x = 1",
+            "unknown binding",
+        ),
         ("fn f(x: Int)\n  x = 5", "immutable binding"),
         (
             "fn main()\n  mut x = 1\n  x = false",
@@ -56,7 +59,7 @@ fn names_and_types() {
             "duplicate binding",
         ),
         (
-            "fn main()\n  uses Console\n\n  if true\n    a = 1\n  do print(a)",
+            "fn main()\n  uses Console\n\n  if true\n    let a = 1\n  do print(a)",
             "unknown binding",
         ),
         (
@@ -78,14 +81,13 @@ fn names_and_types() {
 
 #[test]
 fn immutable_write_links_to_declaration() {
-    let source =
-        "fn f()\n  fails Overflow\n  remaining = 3\n  while remaining > 0\n    try remaining -= 1";
+    let source = "fn f()\n  fails Overflow\n  let remaining = 3\n  while remaining > 0\n    try remaining -= 1";
     let d = check(source).unwrap_err().render("a.pnd", source);
     assert!(
         d.contains("a.pnd:5:9: error: cannot assign to immutable binding"),
         "{d}"
     );
-    assert!(d.contains("a.pnd:3:3: note: immutable binding"), "{d}");
+    assert!(d.contains("a.pnd:3:7: note: immutable binding"), "{d}");
 }
 
 #[test]
@@ -144,7 +146,7 @@ fn main()
 fn overflow_cannot_be_ignored_or_implicitly_propagated() {
     for (source, reason) in [
         ("fn main()\n  1 + 1", "unhandled"),
-        ("fn main()\n  x = 1 - 1", "unhandled"),
+        ("fn main()\n  let x = 1 - 1", "unhandled"),
         (
             "fn main()\n  uses Console\n\n  do print(1 * 1)",
             "unhandled",
@@ -218,7 +220,7 @@ fn loop_exits_are_typed_and_scoped() {
         ),
         ("fn main()\n  for i in [1]\n    i = 2", "immutable binding"),
         ("fn main()\n  for i in 1\n    ()", "expected Array"),
-        ("fn main()\n  a = [1, true]", "integer literals"),
+        ("fn main()\n  let a = [1, true]", "integer literals"),
         (
             "fn main()\n  uses Console\n\n  while false\n    continue\n    do print(1)",
             "unreachable",
@@ -230,7 +232,7 @@ fn loop_exits_are_typed_and_scoped() {
 
 #[test]
 fn arguments_grant_non_overlapping_write_permission() {
-    let swap = "fn swap(mut a: Int, mut b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  z = 3\n";
+    let swap = "fn swap(mut a: Int, mut b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  let z = 3\n";
     for (call, reason) in [
         ("swap(x, mut y)", "requires mut"),
         ("swap(mut z, mut y)", "immutable binding"),
@@ -250,8 +252,8 @@ fn arguments_grant_non_overlapping_write_permission() {
 fn record_and_receiver_constraints() {
     let record = "type Pair\n  x: Int\n  y: Int\nextend Pair\n  fn set!()\n    @x = 0\n";
     for (rest, reason) in [
-        ("fn main()\n  p = Pair(1,2)\n  p.set!()", "immutable"),
-        ("fn main()\n  p = Pair(1,2)\n  p.x = 0", "immutable"),
+        ("fn main()\n  let p = Pair(1,2)\n  p.set!()", "immutable"),
+        ("fn main()\n  let p = Pair(1,2)\n  p.x = 0", "immutable"),
         ("fn main()\n  Pair(1,2).set!()", "writable binding"),
         ("extend Pair\n  fn f()\n    @x = 3", "immutable"),
         ("extend Pair\n  fn f()\n    @set!()", "immutable"),
@@ -298,7 +300,7 @@ fn enum_exhaustiveness_and_failure_sets() {
         ),
         (
             "fn main()\n  match Invalid\n    _ -> 1\n    Missing -> 2",
-            "unreachable pattern",
+            "no wildcard",
         ),
         (
             "fn main()\n  match Invalid\n    Overflow -> 1",
@@ -366,11 +368,11 @@ fn job()
 fn stored_results_require_explicit_handling() {
     for (program, reason) in [
         (
-            "fn main()\n  uses Console\n\n  r = 1 + 2\n  do print(2)",
+            "fn main()\n  uses Console\n\n  let r = 1 + 2\n  do print(2)",
             "never used",
         ),
         (
-            "fn main()\n  uses Console\n\n  r = 1 + 2\n  do print(r)",
+            "fn main()\n  uses Console\n\n  let r = 1 + 2\n  do print(r)",
             "unhandled",
         ),
         ("fn main()\n  mut r = 1 + 2", "immutable"),
@@ -411,7 +413,7 @@ fn read() -> Item
         "fn main()\n  uses Console\n\n  do Item(1).update().show()",
         "fn main()\n  uses Console\n\n  do print((read()).n)",
         "fn main()\n  uses Console\n\n  (Item(4)).show()",
-        "fn main()\n  uses Console\n\n  值 = Item(2)\n  值.show()",
+        "fn main()\n  uses Console\n\n  let 值 = Item(2)\n  值.show()",
         "extend Item\n  fn emit()\n    uses Console\n    @show()",
     ] {
         let mut source = format!("{prefix}{call}");
@@ -431,8 +433,71 @@ fn read() -> Item
 
 #[test]
 fn caret_uses_terminal_width_while_columns_count_scalars() {
-    let source = "fn main()\n  uses Console\n\n  值 = 2\n  do print(值 < 3)";
+    let source = "fn main()\n  uses Console\n\n  let 值 = 2\n  do print(值 < 3)";
     let report = check(source).unwrap_err().render("input.pnd", source);
     assert!(report.contains("input.pnd:5:14:"));
     assert_eq!(report.lines().nth(2).unwrap().find('^'), Some(16));
+}
+
+#[test]
+fn only_declarations_bind_and_lexically_disjoint_names_are_independent() {
+    check("fn f(ready: Bool)\n  if ready\n    let x = 1\n  else\n    mut x = 2\n  let x = 3")
+        .unwrap();
+    for (source, reason) in [
+        ("fn f()\n  totla = 4", "unknown binding 'totla'"),
+        ("fn f()\n  let x = 4\n  x = 5", "immutable"),
+        ("fn f()\n  mut x = 4\n  let x = 5", "duplicate binding"),
+        (
+            "fn f(x: Int)\n  if true\n    let x = 5",
+            "duplicate binding",
+        ),
+        ("fn f()\n  let mut x = 4", "reserved"),
+        ("fn f()\n  let x! = 4", "plain name"),
+        ("fn f()\n  _ = 4", "reserved"),
+        ("fn f()\n  let x.y = 4", "plain name"),
+        (
+            "fn f()\n  let x = 4\n  match 1 + 1\n    Ok(x) -> ()\n    Err(_) -> ()",
+            "duplicate binding",
+        ),
+    ] {
+        rejected(source, reason);
+    }
+}
+
+#[test]
+fn successful_results_require_consumption_and_discard_cannot_mask_a_failure() {
+    for value in ["false", "4", "if true\n    1\n  else\n    2", "[5]"] {
+        let source = format!("fn f()\n  {value}\n  ()");
+        let issue = check(&source).unwrap_err();
+        assert_eq!(issue.code, panda_lang::Code::UNUSED_VALUE);
+        assert_eq!(issue.span.start, "fn f()\n  ".len());
+        check(&source.replace("fn f()\n  ", "fn f()\n  discard ")).unwrap();
+    }
+    rejected("fn f()\n  while true\n    3", "unused Int");
+    rejected("fn f()\n  discard (1 + 1)", "unhandled");
+    rejected("fn f()\n  discard ()", "non-Unit");
+    rejected("fn f()\n  discard try (1 + 1)", "fails Overflow");
+    rejected("fn f()\n  discard do read_stdin()", "uses Console");
+    rejected(
+        "fn f()\n  uses Console\n  discard do read_stdin()",
+        "unhandled",
+    );
+    check("fn f()\n  fails Overflow\n  discard try (1 + 1)").unwrap();
+}
+
+#[test]
+fn predicates_and_single_expression_bodies_obey_their_contracts() {
+    check("fn ready?() => true\nfn flag() -> Bool => ready?()\nfn noop() => ()").unwrap();
+    rejected("fn ready?() -> Bool => true", "predicate");
+    rejected("fn ready?() => 0", "must return Bool");
+    rejected("fn ready() => true", "must return Unit");
+    rejected("fn bad!() => ()", "only a method");
+    rejected(
+        "type Flag\n  on: Bool\nextend Flag\n  fn bad!?() => true",
+        "unexpected character",
+    );
+    rejected(
+        "type Signal\n  Wait\n  Go\nfn f() -> Int\n  match Go\n    Wait -> 1\n    _ -> 2",
+        "no wildcard",
+    );
 }

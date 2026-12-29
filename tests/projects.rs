@@ -387,7 +387,7 @@ fn visibility_checks_names_signatures_receivers_and_effects() {
         ),
         (
             "pub type Mood\n  Happy",
-            "use data.Mood\nfn main()\n  Happy = 1",
+            "use data.Mood\nfn main()\n  let Happy = 1",
             "variant",
         ),
         (
@@ -749,7 +749,7 @@ fn safe_repairs_are_revision_bound_reviewable_and_idempotent() {
     let app = temp.package("demo", false);
     let main = app.join("src/main.pnd");
     let util = app.join("src/tools.pnd");
-    let one = "# 🐼\nuse tools.answer\nfn main()\n  uses Console\n\n  do print(do answer())\n  result = do answer()\n";
+    let one = "# 🐼\nuse tools.answer\nfn main()\n  uses Console\n\n  do print(do answer())\n  let result = do answer()\n";
     let two = "fn n() -> Int\n  42\npub fn answer() -> Int\n  do   n()\n";
     fs::write(&main, one).unwrap();
     fs::write(&util, two).unwrap();
@@ -803,11 +803,11 @@ fn repairs_never_widen_permissions_choose_recovery_or_edit_dependency_files() {
             "fn set(mut n: Int)\n  n = 1\nfn main()\n  mut x = 0\n  set(x)",
             "E0401",
         ),
-        ("fn main()\n  x = 0\n  x = 1", "E0401"),
+        ("fn main()\n  let x = 0\n  x = 1", "E0401"),
         ("fn f() -> Int\n  try (1 + 1)", "E0602"),
         ("fn main()\n  1 + 1", "E0601"),
         (
-            "fn consume(take data: Buffer[Int])\n  ()\nfn main()\n  b = Buffer(1,0)\n  consume(b)",
+            "fn consume(take data: Buffer[Int])\n  ()\nfn main()\n  let b = Buffer(1,0)\n  consume(b)",
             "E0805",
         ),
         (

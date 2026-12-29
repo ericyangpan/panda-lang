@@ -1,4 +1,4 @@
-fn has_error?(text: String) -> Bool
+fn has_error?(text: String)
   text.contains?("ERROR")
 
 fn main()

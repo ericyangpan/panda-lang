@@ -220,7 +220,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
             "pure call",
         ),
         (
-            COUNTDOWN.replace("mut remaining", "remaining"),
+            COUNTDOWN.replace("mut remaining", "let remaining"),
             "immutable binding declared here",
         ),
         (
@@ -255,7 +255,7 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
 #[test]
 fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     use serde_json::{Value, json};
-    let source = "fn main()\n  uses Console\n\n  值 = 7\n  print(值)";
+    let source = "fn main()\n  uses Console\n\n  let 值 = 7\n  print(值)";
     let p = Project::new(source);
     let check = |success: bool| {
         let result = p.panda(&["check", "--json", "program.pnd"]);
@@ -278,12 +278,12 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     assert_eq!(d["suggestions"][0]["edits"][0]["text"], "do ");
     let file = p.0.join("program.pnd");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
-    fs::write(&file, "fn main()\n  x = 1\n  x = 2").unwrap();
+    fs::write(&file, "fn main()\n  let x = 1\n  x = 2").unwrap();
     let d = &check(false)[0];
     assert_eq!(d["code"], "E0401");
     assert_eq!(
         d["related"][0]["location"]["startByte"],
-        "fn main()\n  ".len()
+        "fn main()\n  let ".len()
     );
     fs::write(&file, "fn main()\n  uses Console\n\n  do print(false)").unwrap();
     let d = &check(false)[0];
@@ -306,7 +306,7 @@ fn first_positive_and_loop_results() {
   for x in values
     if x < 0
       continue
-    y = loop
+    let y = loop
       if x == 0
         break 7
       break x
@@ -320,12 +320,12 @@ fn main()
   do print(first([-2, 0, 9]))
   do print(first([-2, 4]))
   do print(first([]))
-  x = while false
+  let x = while false
     break 0
   else
     123
   do print(x)
-  y = loop
+  let y = loop
     for n in []
       break
     else
@@ -365,7 +365,7 @@ fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
 fn mutable_parameters_commit_together_only_on_success() {
     all_targets(
         "fn swap(mut a: Int, mut b: Int)
-  previous = a
+  let previous = a
   a = b
   b = previous
 
@@ -422,7 +422,7 @@ type Pair
   y: Int
 
 extend Pair
-  fn same?() -> Bool
+  fn same?()
     @x == @y
   fn flip!()
     swap(mut @x, mut @y)
@@ -435,7 +435,7 @@ extend Pair
       do print(@y)
 
 fn swap(mut x: Int, mut y: Int)
-  previous = x
+  let previous = x
   x = y
   y = previous
 
@@ -445,7 +445,7 @@ fn wrap(p: Pair) -> Outer
 fn main()
   uses Console
 
-  original = wrap(Pair(11, 22))
+  let original = wrap(Pair(11, 22))
   mut copy = original
   copy.pair.flip!()
   do copy.pair.report()
@@ -453,12 +453,12 @@ fn main()
   copy.pair.y = 22
   do copy.pair.report()
   do print(wrap(Pair(4, 5)).pair.x)
-  other = if original.ready
+  let other = if original.ready
     original
   else
     copy
   do print(other.pair.y)
-  selected = loop
+  let selected = loop
     break copy
   do print(selected.pair.x)",
         "22\n11\n11\n22\n0\n4\n22\n22\n",
@@ -535,7 +535,7 @@ fn code(status: Status) -> Int
   match status
     Pending -> 10
     Done -> 20
-    _ -> 30
+    Cancelled -> 30
 fn result(s: Status) -> Int
   fails Status
   match s
@@ -551,7 +551,7 @@ fn forward(s: Status) -> Int
 fn main()
   uses Console
 
-  job = Job(Cancelled)
+  let job = Job(Cancelled)
   do print(code(job.status))
   match forward(Pending)
     Err(e) ->
@@ -582,7 +582,7 @@ fn flag(n: Int) -> Flag
 fn main()
   uses Console
 
-  value = for x in [1, 2, 3]
+  let value = for x in [1, 2, 3]
     match flag(x)
       Skip -> continue
       Hit -> break x
@@ -635,7 +635,7 @@ fn stored(n: Int) -> Result[Int, Overflow]
 fn main()
   uses Console
 
-  r = do compute(12)
+  let r = do compute(12)
   do print(unwrap(r))
   do print(unwrap(r))
   do print(unwrap(stored(Int.max)))
@@ -726,7 +726,7 @@ fn measured_runs_preserve_stdout_and_normal_wasm_has_no_profile_exports() {
   uses Console
 
   mut data = Array(4, 1)
-  back = data
+  let back = data
   match data.set!(2, 7)
     Ok(_) -> ()
     Err(_) -> do print(-1)
@@ -953,7 +953,7 @@ fn overflow_rolls_back_each_operator_and_continues_on_all_targets() {
 fn main()
   uses Console
 
-  values = {values:?}
+  let values = {values:?}
   for a in values
     for b in values
       for op in [0, 1, 2, 3]
@@ -1025,7 +1025,7 @@ fn main()
                 model[side].fill(value);
             }
             2 => {
-                writeln!(source, "  saved{i} = {name}").unwrap();
+                writeln!(source, "  let saved{i} = {name}").unwrap();
                 saved.push((i, model[side]));
             }
             3 => {
@@ -1066,4 +1066,28 @@ fn main()
         assert_eq!(m["liveBlocks"], 0);
         assert_eq!(m["liveBytes"], 0);
     }
+}
+
+#[test]
+fn explicit_discard_runs_once_and_preserves_propagation() {
+    all_targets(
+        "fn ready?() => true
+fn payload() -> Array[Int]
+  uses Console
+  do print(1)
+  Array(3, 7)
+fn run()
+  fails Overflow
+  uses Console
+  if ready?()
+    discard do payload()
+  discard try (Int.max + 1)
+  do print(-1)
+fn main()
+  uses Console
+  match do run()
+    Ok(_) -> do print(-2)
+    Err(_) -> do print(2)",
+        "1\n2\n",
+    );
 }

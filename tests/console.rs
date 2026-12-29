@@ -131,7 +131,7 @@ fn explicit_entry_runs_once_and_reports_only_an_escaping_failure() {
   fails InputError
   uses Console
 
-  text = try do read_stdin()
+  let text = try do read_stdin()
   do print(text)"#,
     );
     program.verify("🐼".as_bytes(), "🐼\n", None);

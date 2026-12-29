@@ -31,15 +31,13 @@ impl<T: Copy> Scopes<T> {
         self.0.iter().flat_map(HashMap::values)
     }
 
-    // A plain assignment binds a fresh name or updates a visible one.
-    // An explicit mut always declares, even when the declaration is invalid.
+    // Only explicit declarations introduce names, including invalid redeclarations.
     pub fn declaration<'a>(&self, mode: Assignment, target: &'a Expr) -> Option<&'a Name> {
         let Kind::Name(name) = &target.kind else {
             return None;
         };
         match mode {
-            Assignment::Mutable => Some(name),
-            Assignment::Plain if self.lookup(name).is_none() => Some(name),
+            Assignment::Immutable | Assignment::Mutable => Some(name),
             Assignment::Plain | Assignment::Update => None,
         }
     }

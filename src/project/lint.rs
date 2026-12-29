@@ -110,6 +110,7 @@ impl Bindings {
     fn line(&mut self, expr: &ast::Expr) {
         use ast::Kind::*;
         match &expr.kind {
+            Discard(inner) => self.line(inner),
             Assign {
                 mode,
                 target,

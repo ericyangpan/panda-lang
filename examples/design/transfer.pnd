@@ -30,8 +30,8 @@ extend Account
 fn transfer(mut source: Account, mut target: Account, amount: Int)
   fails TransferError, Overflow
 
-  debit = try source.after_debit(amount)
-  credit = try target.after_credit(amount)
+  let debit = try source.after_debit(amount)
+  let credit = try target.after_credit(amount)
 
   source.balance = debit
   target.balance = credit

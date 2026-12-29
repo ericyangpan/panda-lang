@@ -4,8 +4,8 @@ fn fibonacci(n: Int) -> Int
   if n < 2
     n
   else
-    a = try fibonacci(try (n - 1))
-    b = try fibonacci(try (n - 2))
+    let a = try fibonacci(try (n - 1))
+    let b = try fibonacci(try (n - 2))
     try (a + b)
 
 fn show(n: Int)

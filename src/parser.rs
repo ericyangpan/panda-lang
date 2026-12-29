@@ -190,6 +190,9 @@ impl<'s> Parser<'s> {
         if matches!(
             word,
             "fn" | "mut"
+                | "let"
+                | "const"
+                | "discard"
                 | "take"
                 | "type"
                 | "extend"
@@ -341,11 +344,29 @@ impl<'s> Parser<'s> {
             }
         }
         self.expect(Symbol(")"))?;
-        let result = if self.eat(Symbol("->")).is_some() {
+        let result = if name.text.ends_with('?') {
+            if let Some(span) = self.eat(Symbol("->")) {
+                return Err(span.error("a predicate already declares Bool with '?'"));
+            }
+            Type::Bool
+        } else if self.eat(Symbol("->")).is_some() {
             self.ty()?
         } else {
             Type::Unit
         };
+        if self.eat(Symbol("=>")).is_some() {
+            let body = vec![self.expr(0, 0)?];
+            self.expect(Newline)?;
+            return Ok(Function {
+                owner,
+                name,
+                params,
+                result,
+                fails: vec![],
+                effects: vec![],
+                body,
+            });
+        }
         self.expect(Newline)?;
         self.expect(Indent)?;
         let mut fails = vec![];
@@ -397,6 +418,12 @@ impl<'s> Parser<'s> {
         if matches!(self.peek(), Word("break" | "continue" | "fail")) {
             return self.exit_line();
         }
+        if let Some(span) = self.eat(Word("discard")) {
+            return Ok(Expr {
+                span,
+                kind: Kind::Discard(Box::new(self.value()?)),
+            });
+        }
         // Assignment is a line form. Any writable target is a local or a
         // chain of fields, so the desugaring below never repeats a call.
         let assignment = self.tokens[self.pos..]
@@ -440,16 +467,31 @@ impl<'s> Parser<'s> {
     }
 
     fn assignment(&mut self) -> Result<Expr> {
-        let mutable = self.eat(Word("mut")).is_some();
-        let propagate = self.eat(Word("try"));
+        let mode = if self.eat(Word("mut")).is_some() {
+            Assignment::Mutable
+        } else if self.eat(Word("let")).is_some() {
+            Assignment::Immutable
+        } else {
+            Assignment::Plain
+        };
+        let propagate = if mode == Assignment::Plain {
+            self.eat(Word("try"))
+        } else {
+            None
+        };
         let target = Box::new(self.prefix(1)?);
+        if mode != Assignment::Plain
+            && !matches!(&target.kind, Kind::Name(n) if n.text != "@" && !n.text.ends_with(['!', '?']))
+        {
+            return Err(target.span.error("a declaration requires a plain name"));
+        }
         let operator = self.current();
         let value = match operator.kind {
             Symbol("=") if propagate.is_none() => {
                 self.pos += 1;
                 self.value()?
             }
-            Symbol("-=" | "+=" | "*=") if !mutable => {
+            Symbol("-=" | "+=" | "*=") if mode == Assignment::Plain => {
                 let Some(at) = propagate else {
                     return Err(operator.span.error(format!(
                         "checked update requires 'try name {} value'",
@@ -489,12 +531,10 @@ impl<'s> Parser<'s> {
         Ok(Expr {
             span: target.span,
             kind: Kind::Assign {
-                mode: if mutable {
-                    Assignment::Mutable
-                } else if propagate.is_some() {
+                mode: if propagate.is_some() {
                     Assignment::Update
                 } else {
-                    Assignment::Plain
+                    mode
                 },
                 target,
                 value: Box::new(value),

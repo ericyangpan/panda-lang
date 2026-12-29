@@ -110,7 +110,7 @@ fn total(a: Int, b: Int, c: Int) -> Int
 fn positive(x: Int) -> Bool
   fails Overflow
   uses Console
-  n = try total(do trace(1), try (x + 1), do trace(3))
+  let n = try total(do trace(1), try (x + 1), do trace(3))
   n > 0
 fn main()
   uses Console
@@ -148,10 +148,10 @@ fn values_from_match_if_and_loop_locals() {
 
   mut n = 2
   while n > 0
-    x = match n * 10
+    let x = match n * 10
       Err(_) -> -1
       Ok(value) -> value
-    y = if n == 1
+    let y = if n == 1
       10
     else
       x
@@ -159,7 +159,7 @@ fn values_from_match_if_and_loop_locals() {
     n = match n - 1
       Ok(value) -> value
       Err(_) -> 0
-    99
+    discard 99
   do print(n)";
     assert_eq!(run(source), "20\n10\n0\n");
 }
@@ -182,7 +182,7 @@ fn update(x: Int)
 fn process(x: Int) -> Int
   fails Overflow
   uses Console
-  state = try do update(x)
+  let state = try do update(x)
   choose(state, true, do print(4), 8)
 
 fn main()

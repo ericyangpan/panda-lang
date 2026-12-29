@@ -87,6 +87,7 @@ pub enum Kind {
     },
     Take(Box<Expr>),
     Try(Box<Expr>),
+    Discard(Box<Expr>),
     Fail(Box<Expr>),
     Assign {
         mode: Assignment,
@@ -120,6 +121,7 @@ pub enum Kind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Assignment {
+    Immutable,
     Plain,
     Mutable,
     Update,

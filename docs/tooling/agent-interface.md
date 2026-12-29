@@ -104,6 +104,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0205` · `invalid_entry` | Missing or invalid `main` or executable statements outside functions |
 | `E0301`, `E0302` | Expected and actual types or arity, with parameter origins when available |
 | `E0304` | Missing cases for an incomplete variant match |
+| `E0305` | Actual type of an unused expression and options for explicit consumption |
 | `E0401` | Write site, binding and parameter, plus a review-only `mut` insertion for an already writable local |
 | `E0501` | Callee, caller's allowed effects, expanded requirements and missing effects |
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |

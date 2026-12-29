@@ -622,6 +622,12 @@ impl Body<'_> {
                     self.w.unreachable();
                 }
             }
+            Kind::Discard(value) => {
+                self.expr(value);
+                if let Ty::Value(ty) = value.ty {
+                    self.discard(ty);
+                }
+            }
             Kind::Try(value) => {
                 self.expr(value);
                 // The if consumes the tag, leaving the success value on the stack.

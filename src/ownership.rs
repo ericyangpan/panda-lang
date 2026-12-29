@@ -162,7 +162,7 @@ impl Flow<'_> {
                 self.expr(left, right)
             }
             Kind::Call { .. } => self.call(expr, next, None),
-            Kind::Field(inner, _) => self.expr(inner, next),
+            Kind::Field(inner, _) | Kind::Discard(inner) => self.expr(inner, next),
             Kind::Try(value) => {
                 let fail = self.add(Event::Fail, span, vec![]);
                 self.outcome(value, next, fail)

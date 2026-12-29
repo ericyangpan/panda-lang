@@ -6,7 +6,7 @@ pub fn normalize(mut readings: Array[Int])
 
   mut index = 0
   for raw in readings
-    value = try calibrate(raw)
+    let value = try calibrate(raw)
     try readings.set!(index, value)
     try index += 1
 

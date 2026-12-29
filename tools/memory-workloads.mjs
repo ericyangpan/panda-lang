@@ -43,12 +43,12 @@ function program({buffer, history}) {
     "fn workload()",
     "  fails Bounds, Overflow",
     "  uses Console",
-    "  initial = " + (buffer ? "Buffer" : "Array") + "(" + size + ", 1)",
+    "  let initial = " + (buffer ? "Buffer" : "Array") + "(" + size + ", 1)",
     "  mut current = " + (buffer ? "take " : "") + "initial",
   ];
   for (const [i, edit] of edits.entries()) {
     const keep = i < history;
-    lines.push("  state" + i + " = " + (keep ? "current" : "try checksum(current.view())"));
+    lines.push("  let state" + i + " = " + (keep ? "current" : "try checksum(current.view())"));
     lines.push("  try current.set!(" + edit.at + ", " + edit.value + ")");
   }
   for (let i = 0; i < steps; i++) {

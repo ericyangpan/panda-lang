@@ -227,7 +227,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
 fn static_storage_sites_are_distinct_from_measured_costs() {
     let (_temp, p) = program(&[(
         "main",
-        "fn work() -> Int\n  mut a = Array(2, 7)\n  old = a\n  a.fill!(4)\n  mut b = Buffer(2, 1)\n  b.fill!(0)\n  v = b.view()\n  n = v.length()\n  snapshot = Array(take b)\n  old.length()\nfn main()\n  uses Console\n\n  do print(work())",
+        "fn work() -> Int\n  mut a = Array(2, 7)\n  let old = a\n  a.fill!(4)\n  mut b = Buffer(2, 1)\n  b.fill!(0)\n  let v = b.view()\n  let n = v.length()\n  let snapshot = Array(take b)\n  old.length()\nfn main()\n  uses Console\n\n  do print(work())",
     )]);
     let app = p.directory();
     let inspect = json_output(app, &["inspect", "work", "--memory", "--json"], 0);
@@ -439,7 +439,7 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
     }
     let (_temp, p) = program(&[
         ("ops", set),
-        ("main", "use ops.set\nfn main()\n  n = 0\n  set(n)"),
+        ("main", "use ops.set\nfn main()\n  let n = 0\n  set(n)"),
     ]);
     let issue = &json_output(p.directory(), &["check", "--json"], 1)["diagnostics"][0];
     assert!(issue.get("suggestions").is_none());
@@ -482,7 +482,7 @@ type state
   not_ready
 effects output = Console
 extend bank_account
-  fn isEmpty?() -> Bool
+  fn isEmpty?()
     @currentBalance == 0
   fn reset!()
     @currentBalance = 0
@@ -559,7 +559,7 @@ fn lint_accepts_uncased_names_and_method_suffixes_and_checks_standalone_effects(
     let src = "type 温度
   当前值: Int
 extend 温度
-  fn below_zero?() -> Bool
+  fn below_zero?()
     @当前值 < 0
   fn reset!()
     @当前值 = 0
@@ -576,7 +576,7 @@ fn main()
     fs::write(&file, "fn noop()\n  uses Console\n  ()\n").unwrap();
     let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
     assert_eq!(field(&report["diagnostics"], "code"), ["E0904"]);
-    fs::write(&file, "fn main()\n  badName = unknown").unwrap();
+    fs::write(&file, "fn main()\n  let badName = unknown").unwrap();
     let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
     assert_eq!(report["status"], "blocked");
     assert_eq!(field(&report["diagnostics"], "code"), ["E0901", "E0905"]);

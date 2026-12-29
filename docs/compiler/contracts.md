@@ -17,8 +17,8 @@ The [transfer program](../../examples/design/transfer.pnd) takes two writable ac
 fn transfer(mut source: Account, mut target: Account, amount: Int)
   fails TransferError, Overflow
 
-  debit = try source.after_debit(amount)
-  credit = try target.after_credit(amount)
+  let debit = try source.after_debit(amount)
+  let credit = try target.after_credit(amount)
 
   source.balance = debit
   target.balance = credit
@@ -66,7 +66,7 @@ fn square(n: Int) -> Result[Int, Overflow]
 fn main()
   uses Console
 
-  saved = square(3037000500)
+  let saved = square(3037000500)
   match saved
     Ok(n) -> do print(n)
     Err(_) -> do print(-1)

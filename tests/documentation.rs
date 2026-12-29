@@ -73,7 +73,7 @@ fn ownership_examples_enforce_the_described_commit_boundary() {
     check(valid).unwrap();
     let invalid = valid
         .replace("  right.fill!(first)\n", "")
-        .replace("  next =", "  right.fill!(first)\n  next =");
+        .replace("  let next =", "  right.fill!(first)\n  let next =");
     assert_eq!(
         check(&invalid).unwrap_err().code,
         panda_lang::Code::ATOMICITY

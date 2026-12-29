@@ -315,7 +315,7 @@ fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
             vec![],
         ),
         (
-            "use math.square\nfn main()\n  badName = unknown\n",
+            "use math.square\nfn main()\n  let badName = unknown\n",
             "E0201",
             vec!["E0901"],
         ),
@@ -370,7 +370,7 @@ fn broken_syntax_preserves_path_and_parseable_module_lints_with_local_offsets() 
     fs::write(dep.join("src/math.pnd"), "fn badDep()\n    ()\n").unwrap();
     edit_dependency(&app, "dep", Some(("../dep", "*"))).unwrap();
     fs::write(app.join("src/BrokenFile.pnd"), "fn unfinished(").unwrap();
-    let source = "# 🐼\nfn main()\n  badName = if true\n      1\n  else\n      2\n";
+    let source = "# 🐼\nfn main()\n  let badName = if true\n      1\n  else\n      2\n";
     fs::write(app.join("src/main.pnd"), source).unwrap();
     let lint = json_output(&app, &["lint", "--locked", "--json"], 1);
     assert_eq!(lint["status"], "blocked");
@@ -453,7 +453,7 @@ fn blocked_lint_checks_each_declaration_but_skips_updates() {
 #[test]
 fn naming_requires_a_stem_even_with_an_allowed_suffix() {
     let temp = Temp::new();
-    fs::write(temp.0.join("example.pnd"), "fn _?() -> Bool\n  true\n").unwrap();
+    fs::write(temp.0.join("example.pnd"), "fn _?()\n  true\n").unwrap();
     let report = json_output(&temp.0, &["lint", "example.pnd", "--json"], 1);
     assert_eq!(report["diagnostics"][0]["code"], "E0901");
     assert_eq!(report["diagnostics"][0]["name"], "_?");
