@@ -1,0 +1,182 @@
+//! Run these failure paths on every host and each mounted test volume.
+use super::{
+    paths::{output_project, snapshot},
+    *,
+};
+use panda_lang::project::Artifact;
+
+#[test]
+fn planning_and_producer_failures_leave_no_build_files_or_lock_changes() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    let source = app.join("standalone.pnd");
+    let lock = app.join("Panda.lock");
+    fs::write(&lock, "old lock").unwrap();
+    let project = Project::open(&app, Lock::Read).unwrap();
+    for prefix in [
+        "",
+        "target",
+        "target/standalone",
+        "target/standalone/native",
+    ] {
+        fs::create_dir_all(app.join(prefix)).unwrap();
+        for artifact in [Artifact::Package(&project), Artifact::Standalone(&source)] {
+            for native in [false, true] {
+                let before = snapshot(&app);
+                let output = artifact.plan(None, native, Lock::Update).unwrap();
+                assert_eq!(snapshot(&app), before);
+                let result = output.write_with(|stage| {
+                    fs::write(stage, "incomplete")?;
+                    Err(std::io::Error::other("producer failed"))
+                });
+                assert!(result.unwrap_err().rendered.contains("producer failed"));
+                assert_eq!(snapshot(&app), before);
+            }
+        }
+    }
+}
+
+#[test]
+fn failed_native_command_preserves_stale_and_missing_locks() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let lock = app.join("Panda.lock");
+    for present in [true, false] {
+        if present {
+            fs::write(&lock, "stale").unwrap();
+        } else {
+            fs::remove_file(&lock).unwrap();
+        }
+        let before = snapshot(&app);
+        let out = Command::new(env!("CARGO_BIN_EXE_panda"))
+            .current_dir(&app)
+            .env("PATH", app.join("no-toolchain"))
+            .args(["build", "--target", "native"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("cannot start rustc"));
+        assert_eq!(snapshot(&app), before);
+    }
+}
+
+#[test]
+fn build_never_replaces_an_output_that_appeared_after_planning() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let lock = app.join("Panda.lock");
+    fs::write(&lock, "stale").unwrap();
+    let project = Project::open(&app, Lock::Read).unwrap();
+    let path = app.join("target/wasm/demo.wasm");
+    let output = Artifact::Package(&project)
+        .plan(None, false, Lock::Update)
+        .unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "other build").unwrap();
+    let before = snapshot(&app);
+    output.write(b"new").unwrap_err();
+    assert_eq!(snapshot(&app), before);
+    let output = Artifact::Package(&project)
+        .plan(None, false, Lock::Update)
+        .unwrap();
+    let original_lock = same_file::Handle::from_path(&lock).unwrap();
+    output
+        .write_with(|stage| {
+            fs::write(stage, "new")?;
+            fs::write(&path, "concurrent")
+        })
+        .unwrap_err();
+    assert_eq!(fs::read(&path).unwrap(), b"concurrent");
+    assert_eq!(same_file::Handle::from_path(&lock).unwrap(), original_lock);
+    assert_eq!(fs::read(&lock).unwrap(), b"stale");
+}
+
+#[test]
+fn lock_changes_abort_publication_even_when_the_replacement_has_identical_bytes() {
+    for policy in [Lock::Locked, Lock::Update] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let project = Project::open(&app, Lock::Read).unwrap();
+        let lock = app.join("Panda.lock");
+        if policy == Lock::Update {
+            fs::write(&lock, "stale").unwrap();
+        }
+        let before = snapshot(&app);
+        let output = Artifact::Package(&project)
+            .plan(None, false, policy)
+            .unwrap();
+        output
+            .write_with(|stage| {
+                fs::write(stage, "complete")?;
+                let other = app.join("other");
+                fs::copy(&lock, &other)?;
+                fs::rename(other, &lock)
+            })
+            .unwrap_err();
+        assert_eq!(snapshot(&app), before);
+    }
+}
+
+#[test]
+fn failed_publication_rolls_back_a_new_or_refreshed_lock() {
+    for existing in [false, true] {
+        let temp = Temp::new();
+        let app = temp.package("demo", false);
+        let project = Project::open(&app, Lock::Read).unwrap();
+        let lock = app.join("Panda.lock");
+        if existing {
+            fs::write(&lock, "stale").unwrap();
+        } else {
+            fs::remove_file(&lock).unwrap();
+        }
+        let before = snapshot(&app);
+        let output = Artifact::Package(&project)
+            .plan(None, false, Lock::Update)
+            .unwrap();
+        // A producer can return success without leaving a publishable file.
+        output.write_with(|_| Ok(())).unwrap_err();
+        assert_eq!(snapshot(&app), before);
+        Artifact::Package(&project)
+            .plan(None, false, Lock::Update)
+            .unwrap()
+            .write(b"generated")
+            .unwrap();
+        Project::open(&app, Lock::Locked).unwrap();
+    }
+}
+
+#[test]
+fn failure_cleanup_leaves_other_writers_directories_and_files_untouched() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let project = Project::open(&app, Lock::Read).unwrap();
+    let output = Artifact::Package(&project)
+        .plan(None, false, Lock::Update)
+        .unwrap();
+    let other = app.join("target/wasm/other");
+    output
+        .write_with(|_| {
+            fs::write(&other, "unrelated")?;
+            Err(std::io::Error::other("failed build"))
+        })
+        .unwrap_err();
+    assert_eq!(fs::read(&other).unwrap(), b"unrelated");
+    assert_eq!(fs::read_dir(other.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn an_explicit_external_output_cannot_refresh_a_replaced_project_directory() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::remove_file(app.join("Panda.lock")).unwrap();
+    let project = Project::open(&app, Lock::Read).unwrap();
+    let target = temp.0.join("artifact");
+    let output = Artifact::Package(&project)
+        .plan(Some(target.clone()), false, Lock::Update)
+        .unwrap();
+    fs::rename(&app, temp.0.join("previous")).unwrap();
+    fs::create_dir(&app).unwrap();
+    output.write(b"generated").unwrap_err();
+    assert!(!target.exists());
+    assert_eq!(fs::read_dir(&app).unwrap().count(), 0);
+}

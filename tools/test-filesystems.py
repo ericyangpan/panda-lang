@@ -221,7 +221,8 @@ if __name__ == "__main__":
                 exercise(binary, directory, mounted, kind)
                 # Use the same deterministic mid-write interleavings as host CI.
                 subprocess.run(
-                    ["cargo", "test", "--locked", "--lib", "project::files::tests"],
+                    ["cargo", "test", "--locked", "--lib", "--test", "projects", "--",
+                     "project::files::tests", "publication::"],
                     env=dict(os.environ, TMPDIR=str(mounted)), check=True,
                 )
         print(f"{kind} passed")

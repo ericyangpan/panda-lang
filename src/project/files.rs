@@ -105,10 +105,23 @@ impl Change<'_> {
 }
 
 pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
-    apply_with(changes, |_| {})
+    apply_then(changes, || Ok(()))
 }
 
-fn apply_with(changes: &[Change<'_>], mut published: impl FnMut(usize)) -> Result<()> {
+// The final operation (for builds, publishing the binary) is part of the
+// failure boundary. A failure there also rolls back the text changes.
+pub(super) fn apply_then(
+    changes: &[Change<'_>],
+    finish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    apply_with(changes, |_| {}, finish)
+}
+
+fn apply_with(
+    changes: &[Change<'_>],
+    mut published: impl FnMut(usize),
+    finish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
     let mut dirs = BTreeMap::new();
@@ -129,7 +142,7 @@ fn apply_with(changes: &[Change<'_>], mut published: impl FnMut(usize)) -> Resul
         staged.push((change, parent, tmp));
     }
     if staged.is_empty() {
-        return Ok(());
+        return finish();
     }
     check_names()?;
     let mut installed = Vec::new();
@@ -141,7 +154,8 @@ fn apply_with(changes: &[Change<'_>], mut published: impl FnMut(usize)) -> Resul
         }
         // A sibling can appear after preflight on case-sensitive volumes.
         // One final scan per directory preserves linear batch behaviour.
-        check_names()
+        check_names()?;
+        finish()
     })();
     if result.is_err() {
         for (i, snapshot) in installed.iter().enumerate().rev() {
@@ -188,14 +202,18 @@ mod tests {
                     fs::rename(tmp, path).unwrap();
                 };
                 let mut replacement = None;
-                let result = apply_with(&changes, |index| {
-                    assert_eq!(index, 0);
-                    if replace_first {
-                        swap(&first, "after");
-                        replacement = Some(Revision::required(&first).unwrap());
-                    }
-                    swap(&second, "old");
-                });
+                let result = apply_with(
+                    &changes,
+                    |index| {
+                        assert_eq!(index, 0);
+                        if replace_first {
+                            swap(&first, "after");
+                            replacement = Some(Revision::required(&first).unwrap());
+                        }
+                        swap(&second, "old");
+                    },
+                    || Ok(()),
+                );
                 assert!(result.unwrap_err().rendered.contains("changed"));
                 if let Some(other) = replacement {
                     other.snapshot.verify(&first).unwrap();
@@ -224,7 +242,11 @@ mod tests {
             original: Some(revision.original()),
             text: "after",
         };
-        let result = apply_with(&[change], |_| fs::write(&alias, "other").unwrap());
+        let result = apply_with(
+            &[change],
+            |_| fs::write(&alias, "other").unwrap(),
+            || Ok(()),
+        );
         assert!(result.unwrap_err().rendered.contains("conflicts"));
         assert_eq!(required(&path).unwrap(), "before");
         assert_eq!(required(&alias).unwrap(), "other");

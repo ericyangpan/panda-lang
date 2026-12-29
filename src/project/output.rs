@@ -9,8 +9,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(PartialEq, Eq)]
 struct Destination {
+    anchor: PathBuf,
     directory: Handle,
     file: Option<Snapshot>,
 }
@@ -53,7 +53,11 @@ impl Destination {
             Some(_) => return Err(Problem::input(output, "output must be a regular file")),
             None => None,
         };
-        Ok(Self { directory, file })
+        Ok(Self {
+            anchor: paths::directory(output.parent().unwrap()).to_owned(),
+            directory,
+            file,
+        })
     }
 }
 
@@ -61,9 +65,23 @@ impl Destination {
 pub struct Output {
     path: PathBuf,
     original: Destination,
+    lock: Option<super::manifest::LockPlan>,
 }
 
 impl Output {
+    pub(super) fn missing(path: PathBuf, anchor: PathBuf) -> Result<Self> {
+        let directory = identity(&anchor)?;
+        Ok(Self {
+            path,
+            original: Destination {
+                anchor,
+                directory,
+                file: None,
+            },
+            lock: None,
+        })
+    }
+
     pub(super) fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
         let original = Destination::inspect(path)?;
         if let Some(dest) = &original.file {
@@ -86,11 +104,17 @@ impl Output {
         Ok(Self {
             path: path.to_owned(),
             original,
+            lock: None,
         })
     }
 
     pub fn standalone(source: &Path, path: &Path) -> Result<Self> {
         Self::prepare(path, [super::resolve_source_path(source)?])
+    }
+
+    pub(super) fn with_lock(mut self, lock: Option<super::manifest::LockPlan>) -> Self {
+        self.lock = lock;
+        self
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {
@@ -99,10 +123,21 @@ impl Output {
 
     pub fn write_with(self, produce: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
         let parent = paths::directory(self.path.parent().unwrap());
-        if identity(parent)? != self.original.directory {
+        paths::check_directory(&self.original.anchor)?;
+        if identity(&self.original.anchor)? != self.original.directory {
             return Err(Problem::input(
                 &self.path,
                 "output directory changed during generation",
+            ));
+        }
+        let dirs = super::artifact::create_below(&self.original.anchor, parent)?;
+        let (directory, kind) = Destination::check_path(&self.path)?;
+        if (parent == self.original.anchor && directory != self.original.directory)
+            || kind.is_some() != self.original.file.is_some()
+        {
+            return Err(Problem::input(
+                &self.path,
+                "output changed during generation",
             ));
         }
         let staging = Staging::new(parent)?;
@@ -110,15 +145,36 @@ impl Output {
             .path()
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
         produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
-        if Destination::check_path(&self.path)?.0 != self.original.directory {
-            return Err(Problem::input(
-                &self.path,
-                "output changed during generation",
-            ));
+        let check = || {
+            let (current, kind) = Destination::check_path(&self.path)?;
+            if current != directory || kind.is_some() != self.original.file.is_some() {
+                return Err(Problem::input(
+                    &self.path,
+                    "output changed during generation",
+                ));
+            }
+            Ok(())
+        };
+        let publish = || {
+            check()?;
+            staging
+                .publish(&stage, &self.path, self.original.file.as_ref())
+                .map(drop)
+        };
+        if let Some(lock) = self.lock {
+            // A known output conflict must leave even the original lock identity intact.
+            if lock.changes() {
+                check()?;
+                if let Some(original) = &self.original.file {
+                    original.verify(&self.path)?;
+                }
+            }
+            lock.apply_then(publish)?;
+        } else {
+            publish()?;
         }
-        staging
-            .publish(&stage, &self.path, self.original.file.as_ref())
-            .map(drop)
+        dirs.keep();
+        Ok(())
     }
 }
 

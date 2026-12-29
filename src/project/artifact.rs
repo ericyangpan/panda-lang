@@ -1,9 +1,6 @@
 //! The same build tree defines default paths, reserved slots and layout checks.
-use super::{Output, Problem, Project, Result, layout, paths};
-use std::{
-    fs, io,
-    path::{Path, PathBuf},
-};
+use super::{Output, Problem, Project, Result, install::CreatedDirectories, layout, paths};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
 pub(super) struct Directory {
@@ -68,6 +65,7 @@ impl Directory {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum Artifact<'a> {
     Package(&'a Project),
     Standalone(&'a Path),
@@ -99,44 +97,72 @@ impl Artifact<'_> {
         Ok((root, dir.join(name)))
     }
 
-    fn destination(&self, requested: Option<PathBuf>, native: bool) -> Result<PathBuf> {
-        if let Some(path) = requested {
-            return Ok(path);
-        }
-        let (root, path) = self.default_path(native)?;
-        super::output::check_filename(&path)?;
-        ensure_directories(root, path.parent().unwrap())?;
-        Ok(path)
-    }
-
-    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
+    /// Capture the output and lock revisions before starting generation.
+    pub fn plan(
+        self,
+        requested: Option<PathBuf>,
+        native: bool,
+        policy: super::Lock,
+    ) -> Result<Output> {
+        let output = self.output(requested, native)?;
         match self {
-            Self::Package(project) => project.output(&self.destination(requested, native)?),
-            Self::Standalone(source) => {
-                let input = super::resolve_source_path(source)?;
-                Output::prepare(&self.destination(requested, native)?, [input])
+            Self::Package(project) => Ok(output.with_lock(project.plan_lock(policy)?)),
+            Self::Standalone(_) => Ok(output),
+        }
+    }
+
+    // Planning can run before compilation: it only observes the filesystem.
+    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
+        let source = match self {
+            Self::Package(_) => None,
+            Self::Standalone(source) => Some(super::resolve_source_path(source)?),
+        };
+        let path = match requested {
+            Some(path) => path,
+            None => {
+                let (root, path) = self.default_path(native)?;
+                super::output::check_filename(&path)?;
+                let parent = path.parent().unwrap();
+                let anchor = existing_prefix(root, parent)?;
+                if anchor != parent {
+                    return Output::missing(path, anchor);
+                }
+                path
             }
+        };
+        match self {
+            Self::Package(project) => project.output(&path),
+            Self::Standalone(_) => Output::prepare(&path, source),
         }
     }
 }
 
-pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    let dir = root.join(ROOT.name);
-    ensure_directories(root, &dir)?;
-    Ok(dir)
-}
-
-fn ensure_directories(root: &Path, dir: &Path) -> Result<()> {
-    // Validate the complete existing prefix before creating even the first directory.
+// Return the deepest existing directory. A missing suffix implies an absent
+// output, even if another build creates it before publication.
+fn existing_prefix(root: &Path, dir: &Path) -> Result<PathBuf> {
     paths::check_directory(root)?;
     ROOT.check_tree(root)?;
-    let mut path = root.to_owned();
+    let mut existing = root.to_owned();
     for part in dir.strip_prefix(root).unwrap().iter() {
+        let path = existing.join(part);
+        if !layout::real_directory(&path)? {
+            break;
+        }
+        existing = path;
+    }
+    Ok(existing)
+}
+
+pub(super) fn create_below(anchor: &Path, dir: &Path) -> Result<CreatedDirectories> {
+    let mut created = CreatedDirectories::default();
+    let mut path = anchor.to_owned();
+    for part in dir.strip_prefix(anchor).unwrap().iter() {
         path.push(part);
         if !layout::real_directory(&path)? {
-            match fs::create_dir(&path) {
+            // A parallel build may have created a shared prefix.
+            match created.create(&path) {
                 Ok(()) => (),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
                 Err(e) => return Err(Problem::input(&path, e)),
             }
             if !layout::real_directory(&path)? {
@@ -144,5 +170,12 @@ fn ensure_directories(root: &Path, dir: &Path) -> Result<()> {
             }
         }
     }
-    Ok(())
+    Ok(created)
+}
+
+pub fn build_directory(root: &Path) -> Result<PathBuf> {
+    let dir = root.join(ROOT.name);
+    let anchor = existing_prefix(root, &dir)?;
+    create_below(&anchor, &dir)?.keep();
+    Ok(dir)
 }

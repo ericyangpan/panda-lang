@@ -3,11 +3,44 @@
 use super::{Problem, Result, paths};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
-use std::{fs, io, path::Path, time::SystemTime};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 use tempfile::{TempDir, TempPath};
 
 pub(super) fn identity(path: &Path) -> Result<Handle> {
     Handle::from_path(path).map_err(|e| Problem::input(path, e))
+}
+
+// Keep the identities of newly created directories until their files are in
+// place. Never recursively delete entries or remove a replacement directory.
+#[derive(Default)]
+pub(super) struct CreatedDirectories(Vec<(PathBuf, Handle)>);
+
+impl CreatedDirectories {
+    pub fn create(&mut self, path: &Path) -> io::Result<()> {
+        fs::create_dir(path)?;
+        self.0.push((path.to_owned(), Handle::from_path(path)?));
+        Ok(())
+    }
+
+    pub fn keep(mut self) {
+        self.0.clear();
+    }
+}
+
+impl Drop for CreatedDirectories {
+    fn drop(&mut self) {
+        while let Some((path, handle)) = self.0.pop() {
+            if path.symlink_metadata().is_ok_and(|m| m.is_dir())
+                && identity(&path).is_ok_and(|current| current == handle)
+            {
+                let _ = fs::remove_dir(path);
+            }
+        }
+    }
 }
 
 // Unix batches must work even when the file count exceeds the descriptor limit.

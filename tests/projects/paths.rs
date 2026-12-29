@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 // Include empty directories and exact entry spelling, not just the file
 // requested by the command. A failed write must leave no extra aliases.
-fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+pub(super) fn snapshot(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     let mut tree = BTreeMap::new();
     for entry in fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
@@ -159,7 +159,7 @@ fn host_only_directories_are_allowed_outside_persisted_paths() {
     }
 }
 
-fn output_project(temp: &Temp, name: &str) -> PathBuf {
+pub(super) fn output_project(temp: &Temp, name: &str) -> PathBuf {
     let app = temp.package(name, false);
     // The generated math module uses pub and cannot be compiled standalone.
     fs::write(app.join("standalone.pnd"), "do print(42)\n").unwrap();

@@ -3,6 +3,7 @@
 use super::{
     Problem, Project, Result, Source,
     files::{self, Change, Revision},
+    install::CreatedDirectories,
     names::{self, artifact_stem, identifier, initial_package},
 };
 use semver::{Version, VersionReq};
@@ -337,31 +338,78 @@ impl Project {
 
     pub fn open(root: &Path, policy: Lock) -> Result<Self> {
         let project = Self::resolve(root, None, &mut files::required)?;
-        match policy {
-            Lock::Read => (),
-            Lock::Update => project.update_lock()?,
-            Lock::Locked => {
-                let path = root.join(names::LOCKFILE);
-                if files::read(&path)?.as_deref() != Some(project.lock_text()?.as_str()) {
-                    return Err(Problem::input(
-                        &path,
-                        "missing or stale lockfile, run 'panda pkg lock' to review a new resolution",
-                    ));
-                }
-            }
-        }
+        project.apply_lock(policy)?;
         Ok(project)
     }
 
-    /// Refresh the lock for this resolved graph after build preflight.
-    pub fn update_lock(&self) -> Result<()> {
+    pub(super) fn plan_lock(&self, policy: Lock) -> Result<Option<LockPlan>> {
+        if policy == Lock::Read {
+            return Ok(None);
+        }
         let path = self.root.join(names::LOCKFILE);
+        let directory = super::install::identity(&self.root)?;
         let original = Revision::read(&path)?;
-        files::apply(&[Change {
-            path: &path,
-            original: original.as_ref().map(Revision::original),
-            text: &self.lock_text()?,
-        }])
+        let text = self.lock_text()?;
+        if policy == Lock::Locked
+            && original
+                .as_ref()
+                .is_none_or(|revision| revision.text != text)
+        {
+            return Err(Problem::input(
+                &path,
+                "missing or stale lockfile, run 'panda pkg lock' to review a new resolution",
+            ));
+        }
+        Ok(Some(LockPlan {
+            directory,
+            path,
+            original,
+            text,
+        }))
+    }
+
+    fn apply_lock(&self, policy: Lock) -> Result<()> {
+        match self.plan_lock(policy)? {
+            Some(lock) => lock.apply_then(|| Ok(())),
+            None => Ok(()),
+        }
+    }
+
+    /// Refresh the lock for this resolved graph.
+    pub fn update_lock(&self) -> Result<()> {
+        self.apply_lock(Lock::Update)
+    }
+}
+
+pub(super) struct LockPlan {
+    directory: same_file::Handle,
+    path: PathBuf,
+    original: Option<Revision>,
+    text: String,
+}
+
+impl LockPlan {
+    pub fn changes(&self) -> bool {
+        self.original.as_ref().is_none_or(|r| r.text != self.text)
+    }
+
+    pub fn apply_then(&self, finish: impl FnOnce() -> Result<()>) -> Result<()> {
+        let parent = super::paths::directory(self.path.parent().unwrap());
+        super::paths::check_directory(parent)?;
+        if super::install::identity(parent)? != self.directory {
+            return Err(Problem::input(
+                &self.path,
+                "project directory changed during resolution",
+            ));
+        }
+        files::apply_then(
+            &[Change {
+                path: &self.path,
+                original: self.original.as_ref().map(Revision::original),
+                text: &self.text,
+            }],
+            finish,
+        )
     }
 }
 
@@ -467,13 +515,11 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     super::paths::check_parents(root)?;
     super::paths::entry(root)?;
     super::layout::check_destination(root)?;
-    fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
-    let result = scaffold(root, &package, app, library);
-    if result.is_err() {
-        // Only remove the directory created here, and only if still empty.
-        let _ = fs::remove_dir(root);
-    }
-    result
+    let mut created = CreatedDirectories::default();
+    created.create(root).map_err(|e| Problem::input(root, e))?;
+    scaffold(root, &package, app, library)?;
+    created.keep();
+    Ok(())
 }
 
 /// Create a directory or adopt an existing source tree.
@@ -545,8 +591,9 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     if application {
         check_app_name(root, app)?;
     }
+    let mut dirs = CreatedDirectories::default();
     if created {
-        fs::create_dir(&src).map_err(|e| Problem::input(&src, e))?;
+        dirs.create(&src).map_err(|e| Problem::input(&src, e))?;
     }
     let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
     if application {
@@ -569,9 +616,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
             text,
         })
         .collect();
-    let result = files::apply(&changes);
-    if created && result.is_err() {
-        let _ = fs::remove_dir(src);
-    }
-    result
+    files::apply(&changes)?;
+    dirs.keep();
+    Ok(())
 }

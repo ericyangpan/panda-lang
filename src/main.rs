@@ -96,12 +96,17 @@ impl Input {
         }
     }
 
-    fn output(&self, requested: Option<PathBuf>, native: bool) -> Result<project::Output> {
+    fn output(
+        &self,
+        requested: Option<PathBuf>,
+        native: bool,
+        policy: Lock,
+    ) -> Result<project::Output> {
         match self {
             Self::File(source, _) => project::Artifact::Standalone(source),
             Self::Project(project) => project::Artifact::Package(project),
         }
-        .output(requested, native)
+        .plan(requested, native, policy)
     }
 }
 
@@ -158,22 +163,16 @@ fn perform(request: Request) -> Result<bool> {
             }
         }
         Action::Build { native, output } => {
-            // Check the destination before refreshing a stale lock. In particular,
-            // an output may itself be a hard link to that lock.
-            let program = Input::read(&input, if locked { Lock::Locked } else { Lock::Read })?;
-            let destination = || -> Result<project::Output> {
-                let dest = program.output(output, native)?;
-                if !locked && let Input::Project(project) = &program {
-                    project.update_lock()?;
-                }
-                Ok(dest)
-            };
+            // Plan without side effects. Refresh a stale lock only when the
+            // complete staged output can be published.
+            let program = Input::read(&input, Lock::Read)?;
+            let destination = program.output(output, native, policy)?;
             if native {
                 let unit = panda_lang::native::emit(&program.check()?);
-                destination()?.write_with(|binary| compile_native(binary, &unit))?;
+                destination.write_with(|binary| compile_native(binary, &unit))?;
             } else {
                 let bytes = program.compile()?;
-                destination()?.write(&bytes)?;
+                destination.write(&bytes)?;
             }
         }
         Action::Run { profile, last_use } => {
@@ -207,16 +206,15 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Doc { output } => {
             let project = Project::open(&input, policy)?;
+            let dest = output.map(|path| project.output(&path)).transpose()?;
             let answer = project.documentation()?;
             let body = if json {
                 answer.json.to_string()
             } else {
                 answer.text
             };
-            if let Some(dest) = output {
-                project
-                    .output(&dest)?
-                    .write(format!("{body}\n").as_bytes())?;
+            if let Some(dest) = dest {
+                dest.write(format!("{body}\n").as_bytes())?;
             } else {
                 print_line(body)?;
             }
