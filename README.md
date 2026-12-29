@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.6** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.7** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -39,7 +39,20 @@ panda build examples/0.1/square.pnd -o target/square.wasm
 panda run --profile memory examples/0.3/exclusive.pnd
 ```
 
-Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing integers and strings and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
+Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing `Int`, `Float`, `Decimal` and `String` values and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
+
+## Collections and numbers
+
+The [word counter](examples/0.7/word_count/src/main.pnd) uses a map and matches `Some` and `None` on lookup. The [calculator](examples/0.7/calculator/src/main.pnd) demonstrates checked arithmetic, exact decimal division and explicit rounding. Run their [properties and documentation examples](docs/tooling/testing.md) with the same runner as fixed tests.
+
+```sh
+printf '熊猫 panda 熊猫\n' | panda run examples/0.7/word_count --locked
+printf '5 decimal 2\n' | panda run examples/0.7/calculator --locked
+panda test examples/0.7/calculator --seed 42 --json
+panda verify examples/0.7/word_count
+```
+
+[Collection views](docs/language/types.md#collections-and-text) select the unit of iteration. `get` reports absence and `require` turns it into a chosen failure. A [resource contract](docs/language/memory.md#storage-cost-contracts) can rule out heap allocation at compile time. Use `python3 tools/check-numbers.py --panda target/release/panda` to compare numeric behavior on the three hosts with an independent reference.
 
 ## Projects and agent tools
 
@@ -115,7 +128,7 @@ The [example programs](examples/README.md) cover recursion, loops, transfers bet
 
 ## Language and compiler guides
 
-The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.6 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
+The [language design](docs/language/core-scope.md) separates accepted decisions from the [0.7 implementation](docs/compiler/projects.md). The [roadmap](docs/roadmap.md) defines the release gates. **Accepted** describes a language decision. **Draft** describes a candidate design. **Open** marks unresolved choices. Reference fragments may omit context or use future features.
 
 - [Programs and standard library](docs/language/programs.md) · [Derived implementations](docs/language/derivation.md) · [Panda IR](docs/compiler/pil.md)
 - [Panda style guide](docs/language/style.md) · [Language decisions and migration](docs/language/core-scope.md) · [Values, bindings and calls](docs/language/core.md) · [Control flow](docs/language/control-flow.md)

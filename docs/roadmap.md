@@ -37,7 +37,7 @@ Use the [implementation brief](implementation-1.0.md) for execution order, migra
 
 ## 0.7 · Generic data and numbers
 
-**Deliverable.** Implement a word counter over UTF-8 input and a checked calculator. Define the word boundary policy in the example. Publish expected output for empty, repeated and multilingual input.
+**Deliverable.** The [word counter and calculator](../examples/README.md#07-programs) include expected results for empty, repeated and multilingual input, checked operations and rounding. The [three-host fixtures](../tests/console.rs) and [numeric reference](../tools/check-numbers.py) exercise the same backends.
 
 - Check generic enum payloads, an explicitly unlabeled single payload, nested patterns and missing `Ok(None)`. Reject outer wildcard matches on closed enums and preserve payload wildcards. Exercise `Array[String]`, `Map[String, Int]`, `Option[T]`, `Result[T, E]`, generic functions and byte buffers. Migrate [lookup](language/types.md#collection-access) to `Option` across the runner, examples and tests. Check negative and upper-bound indices, a missing key, stored zero, stored `None` and propagation via `require(Bounds)`. Reject an escaping view, an overlapping write and use after move.
 - Check [text views](language/types.md#collections-and-text) against UTF-8 bytes, Unicode scalars and grapheme fixtures. Reject bare `String.length()`. Verify that every standard collection length agrees with iteration and reads bounded metadata even on its first call.
