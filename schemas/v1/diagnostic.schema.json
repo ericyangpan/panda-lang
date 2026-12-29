@@ -56,6 +56,8 @@
     "limit": {"type": "integer", "minimum": 0},
     "requiredAccess": {"enum": ["mut", "value"]},
     "restriction": {"const": "HeapAlloc"},
+    "causeCode": {"type": "string", "pattern": "^E0[0-8][0-9]{2}$"},
+    "causeKind": {"type": "string", "minLength": 1},
     "operation": {"type": "string", "minLength": 1},
     "callPath": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
     "failureTypes": {"type": "array", "items": {"type": "string", "minLength": 1}},
@@ -118,6 +120,7 @@
     },
     {"properties": {"code": {"const": "E0905"}, "kind": {"const": "non_canonical_layout"}}},
     {"properties": {"code": {"const": "E1001"}, "kind": {"const": "invalid_test_signature"}}},
-    {"properties": {"code": {"const": "E1002"}, "kind": {"const": "test_setup_error"}}}
+    {"properties": {"code": {"const": "E1002"}, "kind": {"const": "test_setup_error"}}},
+    {"required": ["causeCode", "causeKind"], "properties": {"code": {"const": "E1003"}, "kind": {"const": "invalid_documentation_example"}}}
   ]
 }

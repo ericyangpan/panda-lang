@@ -172,6 +172,8 @@ Each case runs in a fresh Wasm instance with a budget of 20 million Wasmi fuel u
 
 `panda test --json` includes the test name, kind, declaration location, status, case count, assertion count and pass flag. Failures produce exit status 1. The [test entry contract](../tooling/testing.md#test-entry-contract) describes the distinct outcomes. Compile errors use the [diagnostic envelope](../tooling/agent-interface.md).
 
+`panda test` and `panda verify` also check and run [executable examples](../tooling/testing.md#executable-examples) from public `##` comments.
+
 `panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
 
 Contiguous `##` lines immediately before a declaration at the same indentation supply its `documentation`. An empty `##` separates paragraphs. A blank line or an ordinary `#` comment breaks the attachment. Public field and variant descriptions appear under `memberDocumentation`. The same source supplies `inspect` and `doc`. Only `inspect` includes nonpublic members. Documentation changes alone do not alter `diff` contracts. See the [account API](../../examples/0.6/bank/src/accounts/account.pnd).

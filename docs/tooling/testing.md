@@ -19,19 +19,27 @@ Every test entry returns `Unit`, written by omitting the result type. A case pas
 
 Every result carries `name`, `kind`, `passed`, `location`, `caseCount`, `status` and `assertions`. Failure results include `error`. Test discovery errors precede execution and use the diagnostic envelope. [Runner tests](../../tests/projects/verification.rs) check helper locations, isolation, legacy signatures and production reachability.
 
-## One runner, two independent choices · Draft
+## One runner, two independent choices
 
 | Question | Choices |
 | --- | --- |
 | Where does the test live? | A source module or an executable example in declaration documentation |
 | Who supplies its inputs? | The author supplies fixed cases or the runner generates cases for a property |
 
-A unit test isolates a unit of behavior. Both fixed cases and generated cases can test that unit. A documentation test keeps a published example executable. Start with self-contained fixed examples in docs and generated cases in source modules.
+A unit test isolates a unit of behavior. Both fixed cases and generated cases can test that unit. A documentation test keeps a published example executable. Use self-contained fixed examples in docs and generated cases in source modules.
 
 - Fixed tests take no parameters. A parameterized `test_` function opts into generation. Parameters must be immutable `Bool` or `Int` values. Unsupported signatures fail discovery with `E1001`.
 - Preserve the current effect and failure rules. A property may inspect a failed operation with `match`. An unexpected trap fails that case. Generation and replay belong to the runner, so a property can remain a pure function.
 - Discover executable Panda blocks in `##` documentation. Check them against the public API and report errors at the original source lines. Only an explicit test invocation runs examples. Generating or reading documentation never executes them.
 - Use one result format and one test command. Identify the source location, test kind and case count. Keep existing tests reproducible and isolate generated cases from each other.
+
+## Executable examples
+
+Use a fenced block marked `panda` in an attached `##` comment. The block contains statements, without a function header or entry. Each block gets a fresh scope with the public names of the documented module. It cannot see private or `pkg` declarations, imports from the surrounding file or the locals of a previous example. Ordinary constructor, field and method visibility rules apply.
+
+See the [word counter](../../examples/0.7/word_count/src/main.pnd). `panda test` and `panda verify` run examples attached to public declarations in the root package, including public members. A documentation result uses `kind: "documentation"` and a name such as `word_count.frequencies#1`. Numbering starts at one per declaration. A compile error in an example produces `E1003` at its source range and includes the underlying diagnostic identity. An unclosed Panda fence is an error. Other fenced languages are ignored.
+
+Examples follow the same purity, assertion and failure rules as fixed tests. `panda doc` renders source comments without executing or compiling their code blocks. Examples never change the production API, imports, dependencies or entry.
 
 ## Assertions
 

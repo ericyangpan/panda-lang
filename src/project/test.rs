@@ -66,15 +66,37 @@ impl Project {
     pub fn test_with(&self, mode: TestMode) -> Result<Vec<Test>> {
         let linked = self.link().map_err(|e| self.problem(e))?;
         let checked = self.lower(&linked, true).map_err(|e| self.problem(e))?;
-        self.test_checked(&linked.module, &checked, mode)
+        self.test_checked(linked.module, checked, mode)
     }
 
     pub(super) fn test_checked(
         &self,
-        module: &ast::Module,
-        checked: &ir::Module,
+        mut module: ast::Module,
+        mut checked: ir::Module,
         mode: TestMode,
     ) -> Result<Vec<Test>> {
+        let example_error = |error: crate::Diagnostic| {
+            let mut issue = error
+                .span
+                .issue(
+                    Code::EXAMPLE,
+                    format!(
+                        "invalid documentation example [{}]: {}",
+                        error.code.0, error.message
+                    ),
+                )
+                .with(serde_json::json!({"causeCode":error.code.0, "causeKind":error.code.1}));
+            issue.related = error.related;
+            self.problem(issue)
+        };
+        if self.add_examples(&mut module).map_err(example_error)? {
+            let linked = super::link::Linked {
+                module,
+                unused_modules: Vec::new(),
+            };
+            checked = self.lower(&linked, true).map_err(example_error)?;
+            module = linked.module;
+        }
         let mut tests = vec![];
         for (index, f) in module.functions.iter().enumerate() {
             if !f.test_entry() || self.locate(f.name.span).0.package != self.name {
@@ -128,7 +150,7 @@ impl Project {
             return Ok(vec![]);
         }
         let exports: Vec<_> = tests.iter().map(|t| (t.index, t.name)).collect();
-        let bytes = wasm::emit_with_tests(checked, false, &exports);
+        let bytes = wasm::emit_with_tests(&checked, false, &exports);
         let results = run_tests(&self.root, &bytes, &tests, seed, input.as_deref())?;
         Ok(tests
             .into_iter()
@@ -161,7 +183,9 @@ impl Project {
                     };
                     Test {
                         name: name.to_owned(),
-                        kind: if evidence.is_some() {
+                        kind: if module.functions[i].documentation_test() {
+                            "documentation"
+                        } else if evidence.is_some() {
                             "property"
                         } else {
                             "unit"

@@ -17,16 +17,27 @@ pub(crate) struct Unit {
 /// Offset tokens before parsing so all spans, including insertion points
 /// and related declarations, belong to the project's disjoint source map.
 pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit> {
+    parse_mapped(source, project, |span| Span {
+        start: base + span.start,
+        end: base + span.end,
+    })
+}
+
+/// Map lexer positions before parsing so insertion points, syntax errors and
+/// expressions in executable examples use the original UTF-8 source ranges.
+pub(crate) fn parse_mapped(
+    source: &str,
+    project: bool,
+    map: impl Fn(Span) -> Span,
+) -> Result<Unit> {
     let mut tokens = lex(source).map_err(|mut e| {
-        e.span.start += base;
-        e.span.end += base;
+        e.span = map(e.span);
         e
     })?;
     let (mut indentation, mut line) = (0usize, 0usize);
     let mut deep = false;
     for token in &mut tokens {
-        token.span.start += base;
-        token.span.end += base;
+        token.span = map(token.span);
         match token.kind {
             Indent => indentation += 1,
             Dedent => indentation -= 1,

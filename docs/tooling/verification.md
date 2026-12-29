@@ -68,7 +68,7 @@ Use `panda fmt --dry-run` or `panda fix --dry-run` to preview edits without writ
 | `lint` | Check root-package conventions, including layout. |
 | `test` | Run the root package's [test suite](../compiler/projects.md#tests-and-documentation). |
 
-All stages share one resolution and checked program. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged. [Property and documentation tests](testing.md) are planned extensions of the test stage.
+All stages share one source snapshot and a checked production program. The test stage checks any executable examples against that snapshot in a public-only scope. Formatting belongs to the lint stage. Verification leaves sources, manifests and lockfiles unchanged. The test stage includes [property and documentation tests](testing.md).
 
 `panda verify --json` writes a [version 1 report](../../schemas/v1/verify.schema.json) to standard output. The report contains the overall `ok` flag, `stages.check`, `stages.lint` and `stages.test` objects, a single list of [diagnostics](agent-interface.md#structured-diagnostics) and a `tests` array with individual results. Each stage has a `status`. A blocked stage names its `prerequisite`. A skipped stage includes a `reason`. See [JSON schemas](agent-interface.md#json-schemas) for validation and compatibility rules.
 

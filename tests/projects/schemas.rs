@@ -74,6 +74,10 @@ fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
             "primary": {"file": "sample.pnd", "startByte": 0, "endByte": 1}
         });
         match code {
+            "E1003" => {
+                item["causeCode"] = json!("E0100");
+                item["causeKind"] = json!("syntax_error");
+            }
             "E0806" | "E0807" => {
                 item["restriction"] = json!("HeapAlloc");
                 item["operation"] = json!("example");

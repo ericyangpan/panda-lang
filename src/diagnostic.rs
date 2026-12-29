@@ -47,8 +47,8 @@ diagnostic_codes! {
     ESCAPE => ("E0803", "invalid_escape"),
     ATOMICITY => ("E0804", "write_before_failure"),
     TAKE => ("E0805", "invalid_transfer"),
-    ALLOCATION=>("E0806","forbidden_allocation"),
-    UNPROVEN=>("E0807","unproven_allocation_bound"),
+    ALLOCATION => ("E0806", "forbidden_allocation"),
+    UNPROVEN => ("E0807", "unproven_allocation_bound"),
     NON_SNAKE_CASE => ("E0901", "non_snake_case"),
     NON_UPPER_CAMEL_CASE => ("E0902", "non_upper_camel_case"),
     UNUSED_IMPORT => ("E0903", "unused_import"),
@@ -56,6 +56,7 @@ diagnostic_codes! {
     LAYOUT => ("E0905", "non_canonical_layout"),
     TEST_SIGNATURE => ("E1001", "invalid_test_signature"),
     TEST_SETUP => ("E1002", "test_setup_error"),
+    EXAMPLE => ("E1003", "invalid_documentation_example"),
 }
 
 /// Half-open UTF-8 byte range within one source file.
@@ -234,7 +235,10 @@ impl Diagnostic {
                 .unwrap();
             }
         };
-        if matches!(self.code, Code::TEST_SIGNATURE | Code::TEST_SETUP) {
+        if matches!(
+            self.code,
+            Code::TEST_SIGNATURE | Code::TEST_SETUP | Code::EXAMPLE
+        ) {
             label(self.span, &format!("error[{}]", self.code.0), &self.message);
         } else {
             label(self.span, "error", &self.message);

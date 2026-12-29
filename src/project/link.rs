@@ -62,33 +62,43 @@ fn declarations(source: &Source, unit: &Unit) -> Result<Symbols> {
         }
         Ok(())
     };
-    for (name, _) in &unit.module.constants {
+    walk_declarations(&unit.module, &mut declare)?;
+    Ok(symbols)
+}
+
+mod examples;
+
+fn walk_declarations(
+    module: &ast::Module,
+    mut declare: impl FnMut(&Name, &[Name], Declaration) -> Result<()>,
+) -> Result<()> {
+    for (name, _) in &module.constants {
         declare(name, &[], Declaration::Constant)?;
     }
-    for d in &unit.module.domains {
+    for d in &module.domains {
         declare(&d.name, &[], Declaration::Type)?;
     }
-    for record in &unit.module.records {
+    for record in &module.records {
         declare(&record.name, &[], Declaration::Type)?;
     }
-    for decl in &unit.module.enums {
+    for decl in &module.enums {
         declare(&decl.name, &decl.variants, Declaration::Type)?;
     }
-    for (name, _) in &unit.module.restrictions {
+    for (name, _) in &module.restrictions {
         declare(name, &[], Declaration::Restrictions)?;
     }
-    for (name, _) in &unit.module.errors {
+    for (name, _) in &module.errors {
         declare(name, &[], Declaration::Errors)?;
     }
-    for (name, _) in &unit.module.effects {
+    for (name, _) in &module.effects {
         declare(name, &[], Declaration::Effects)?;
     }
-    for f in &unit.module.functions {
+    for f in &module.functions {
         if f.owner.is_none() {
             declare(&f.name, &[], Declaration::Function)?;
         }
     }
-    Ok(symbols)
+    Ok(())
 }
 
 fn duplicate(name: &Name, first: Span) -> crate::Diagnostic {

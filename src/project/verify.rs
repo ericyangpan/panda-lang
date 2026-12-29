@@ -106,26 +106,23 @@ pub fn verify(path: &Path) -> (bool, Answer) {
         }
     };
     let lint = report.lint(lint);
-    let test = match project.test_checked(
-        &checked.module,
-        &checked.program,
-        super::TestMode::default(),
-    ) {
-        Ok(tests) if tests.is_empty() => Skipped {
-            reason: "no root-package tests",
-        },
-        Ok(tests) => {
-            report.tests = tests;
-            if report.tests.iter().all(|t| t.passed) {
-                Passed
-            } else {
+    let test =
+        match project.test_checked(checked.module, checked.program, super::TestMode::default()) {
+            Ok(tests) if tests.is_empty() => Skipped {
+                reason: "no root-package tests",
+            },
+            Ok(tests) => {
+                report.tests = tests;
+                if report.tests.iter().all(|t| t.passed) {
+                    Passed
+                } else {
+                    Failed
+                }
+            }
+            Err(error) => {
+                report.error(error);
                 Failed
             }
-        }
-        Err(error) => {
-            report.error(error);
-            Failed
-        }
-    };
+        };
     report.finish(Passed, lint, test)
 }

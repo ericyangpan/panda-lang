@@ -20,7 +20,7 @@
     "checkDiagnostic": {"properties": {"code": {"pattern": "^E0[0-8]"}}},
     "lintDiagnostic": {"properties": {"code": {"pattern": "^E09"}}},
     "independentLintDiagnostic": {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}},
-    "testDiagnostic": {"properties": {"code": {"enum": ["E1001", "E1002"]}}},
+    "testDiagnostic": {"properties": {"code": {"enum": ["E1001", "E1002", "E1003"]}}},
     "success": {"properties": {"ok": {"const": true}, "diagnostics": {"maxItems": 0}}},
     "failure": {"properties": {"ok": {"const": false}, "diagnostics": {"minItems": 1}}},
     "query": {
@@ -191,7 +191,7 @@
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "passed": {"type": "boolean"},
-        "kind": {"enum": ["unit", "property"]},
+        "kind": {"enum": ["unit", "property", "documentation"]},
         "caseCount": {"type": "integer", "minimum": 1, "maximum": 128},
         "replayed": {"type": "boolean"},
         "seed": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},

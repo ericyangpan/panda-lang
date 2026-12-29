@@ -112,14 +112,20 @@ pub struct Function {
 
 impl Function {
     pub(crate) fn test_entry(&self) -> bool {
-        self.owner.is_none()
-            && self
-                .name
-                .text
-                .rsplit('.')
-                .next()
-                .unwrap()
-                .starts_with("test_")
+        self.documentation_test()
+            || self.owner.is_none()
+                && self
+                    .name
+                    .text
+                    .rsplit('.')
+                    .next()
+                    .unwrap()
+                    .starts_with("test_")
+    }
+
+    pub(crate) fn documentation_test(&self) -> bool {
+        // A source identifier cannot include the example separator.
+        self.name.text.contains('#')
     }
 
     pub(crate) fn type_method(&self) -> bool {

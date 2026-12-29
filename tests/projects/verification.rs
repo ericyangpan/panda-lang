@@ -698,3 +698,169 @@ fn a_property_trap_replays_without_using_an_unrelated_failure_for_reduction() {
     );
     assert_eq!(replay["tests"][0]["error"], failure["error"]);
 }
+
+#[test]
+fn executable_documentation_keeps_real_ranges_and_never_runs_during_doc_or_check() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::remove_dir_all(app.join("src/math")).unwrap();
+    let file = app.join("src/main.pnd");
+    let source = r#"## 中文 🐼
+## ```text
+## not panda
+## ```
+##
+## ```panda
+## let x = identity("北极")
+## if x == "北极"
+##   assert(true)
+## else
+##   assert(false)
+## ```
+## ```panda
+## assert(identity("雪") == "雾")
+## ```
+pub fn identity(_ text: String) -> String => text
+
+## ```panda
+## assert(false)
+## ```
+fn hidden() => ()
+"#;
+    fs::write(&file, source).unwrap();
+    json_output(&app, &["check", "--json"], 0);
+    let doc = json_output(&app, &["doc", "--json"], 0);
+    assert!(doc.to_string().contains("```panda"));
+    let result = json_output(&app, &["test", "--json"], 1);
+    let cases = result["tests"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["name"], "demo.identity#1");
+    assert_eq!(cases[0]["kind"], "documentation");
+    assert_eq!(cases[0]["assertions"], 1);
+    assert_eq!(cases[0]["passed"], true);
+    assert_eq!(cases[1]["status"], "assertionFailed");
+    let assertion = "assert(identity(\"雪\") == \"雾\")";
+    let start = source.find(assertion).unwrap();
+    assert_eq!(cases[1]["expression"], assertion);
+    assert_eq!(cases[1]["failureLocation"]["startByte"], start);
+    assert_eq!(
+        cases[1]["failureLocation"]["endByte"],
+        start + assertion.len()
+    );
+    let report = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(report["stages"]["check"]["status"], "passed");
+    assert_eq!(report["stages"]["test"]["status"], "failed");
+    assert_eq!(report["tests"], result["tests"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), source);
+}
+
+#[test]
+fn documentation_examples_have_a_public_api_scope_and_precise_compilation_errors() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::remove_dir_all(app.join("src/math")).unwrap();
+    let file = app.join("src/main.pnd");
+    let source = r#"pub type Meter
+  pub init
+  pub count: Int
+
+extend Meter
+  ## ```panda
+  ## let m = Meter(count: 42)
+  ## assert(m.read() == 42)
+  ## ```
+  pub fn read() -> Int => @count
+
+  fn secret() -> Int => @count
+
+fn private_fn() -> Int => 42
+pkg fn package_fn() -> Int => 42
+"#;
+    fs::write(&file, source).unwrap();
+    let run = json_output(&app, &["test", "--json"], 0);
+    assert_eq!(run["tests"][0]["name"], "demo.Meter.read#1", "{run}");
+    for (bad, culprit) in [
+        (source.replace("m.read()", "m.secret()"), "m.secret"),
+        (source.replace("m.read()", "private_fn()"), "private_fn"),
+        (source.replace("m.read()", "package_fn()"), "package_fn"),
+        (source.replace("pub init\n  ", ""), "Meter(count:"),
+        (source.replace("m.read()", "~"), "~"),
+        (source.replace("## ```\n", "##\n"), "```panda"),
+    ] {
+        fs::write(&file, &bad).unwrap();
+        json_output(&app, &["doc", "--json"], 0);
+        let result = json_output(&app, &["test", "--json"], 1);
+        let issue = &result["diagnostics"][0];
+        assert_eq!(issue["code"], "E1003", "{result}");
+        assert_eq!(
+            issue["primary"]["startByte"],
+            bad.find(culprit).unwrap(),
+            "{result}"
+        );
+        let report = json_output(&app, &["verify", "--json"], 1);
+        assert_eq!(report["stages"]["check"]["status"], "passed");
+        assert_eq!(report["stages"]["test"]["status"], "failed");
+        assert_eq!(report["tests"], json!([]));
+    }
+}
+
+#[test]
+fn examples_check_member_visibility_and_need_an_executed_assertion() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let file = app.join("src/main.pnd");
+    let source = r#"pub type Color
+  ## ```panda
+  ## let color = Red
+  ## match color
+  ##   Red -> assert(true)
+  ##   Blue -> assert(false)
+  ## ```
+  Red
+  Blue
+
+pub type Meter
+  ## ```panda
+  ## let m = empty()
+  ## assert(m.count == 0)
+  ## ```
+  pub count: Int
+
+pub fn empty() -> Meter => Meter(count: 0)
+"#;
+    fs::write(&file, source).unwrap();
+    let run = json_output(&app, &["test", "--json"], 0);
+    let names: Vec<_> = run["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["kind"] == "documentation")
+        .map(|v| v["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["demo.Color.Red#1", "demo.Meter.count#1"]);
+    let private = r#"## ```panda
+## let m = empty()
+## assert(m.count == 0)
+## ```
+pub type Meter
+  count: Int
+
+pub fn empty() -> Meter => Meter(count: 0)
+"#;
+    fs::write(&file, private).unwrap();
+    let fail = json_output(&app, &["test", "--json"], 1);
+    assert_eq!(fail["diagnostics"][0]["causeCode"], "E0203", "{fail}");
+    fs::write(
+        &file,
+        source.replace("assert(m.count == 0)", "discard m.count"),
+    )
+    .unwrap();
+    let fail = json_output(&app, &["test", "--json"], 1);
+    assert!(
+        fail["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["kind"] == "documentation" && v["status"] == "unchecked")
+    );
+}
