@@ -63,6 +63,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Rc<Vec<Text>>".into(),
+        Type::Map { .. } => "Rc<Table>".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::Parameter(_) | Type::Enum(_) | Type::Errors(_) => "i32".into(),
@@ -254,13 +255,46 @@ impl<'a> Body<'a> {
 
     fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
+        if op == Collection::MapNew {
+            return "Rc::new(Table::default())".into();
+        }
         if op == Collection::TextArray {
             return format!("Rc::new(vec![{}])", values.join(","));
         }
         let data = &values[0];
         let strings = args[0].ty == Ty::Value(Type::ArrayText);
         match op {
-            Collection::TextArray => unreachable!(),
+            Collection::TextArray | Collection::MapNew => unreachable!(),
+            Collection::Length if matches!(args[0].ty, Ty::Value(Type::Map { .. })) => {
+                format!("(({data}).keys.len() as i64)")
+            }
+            Collection::Insert => {
+                let input = if args[2].ty == Ty::Value(Type::Int) {
+                    format!("Some({})", values[2])
+                } else {
+                    format!("({}).0", values[2])
+                };
+                let place = self.place(writes[0]);
+                format!(
+                    "{{let key={};let input={input};Table::set(&mut {place},key,input)}}",
+                    values[1]
+                )
+            }
+            Collection::Lookup => {
+                let Ty::Value(Type::Choice(id)) = ty else {
+                    unreachable!()
+                };
+                let item = match self.module.records[id].fields[0].ty {
+                    Type::Choice(inner) => {
+                        format!("item.map(|v|R{inner}(v,i32::from(v.is_none())))")
+                    }
+                    _ => "item.flatten()".into(),
+                };
+                format!(
+                    "{{let item=({data}).get({});R{id}({item},i32::from(item.is_none()))}}",
+                    values[1]
+                )
+            }
             Collection::Length if strings => format!("(({data}).len() as i64)"),
             Collection::Read if strings => {
                 let Ty::Value(Type::Choice(id)) = ty else {
@@ -327,11 +361,16 @@ impl<'a> Body<'a> {
                 format!("'l{id}: loop {{ if !({condition}) {{break 'l{id} {normal};}} {body}; }}")
             }
             Loop::For(slot, values) => {
-                let strings = values.ty == Ty::Value(Type::ArrayText);
+                let strings = matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. }));
+                let keys = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
+                    ".keys"
+                } else {
+                    ""
+                };
                 let values = self.expr(values);
                 if strings {
                     return format!(
-                        "{{let sequence={values};let mut cursor=sequence.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
+                        "{{let sequence={values};let mut cursor=sequence{keys}.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
                     );
                 }
                 format!(

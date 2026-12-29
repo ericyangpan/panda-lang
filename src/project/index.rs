@@ -457,14 +457,14 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
             args,
             ..
         } => match op {
-            C::New | C::TextArray => "allocate",
+            C::New | C::MapNew | C::TextArray => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
             C::Thaw => "possibleCopy",
             C::Write | C::Fill if args[0].ty == ir::Ty::Value(ir::Type::BufferInt) => {
                 "exclusiveWrite"
             }
-            C::Write => "possibleCopy",
+            C::Write | C::Insert => "possibleCopy",
             C::Fill => "possibleAllocation",
             _ => return None,
         },

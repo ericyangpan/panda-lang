@@ -262,6 +262,30 @@ impl<'a> Types<'a> {
         substitutions: &HashMap<String, Type>,
     ) -> Result<Type> {
         Ok(match ty {
+            ast::Type::Applied(name, params) if name.text == "Map" => {
+                let [key, value] = params.as_slice() else {
+                    return Err(name
+                        .span
+                        .issue(Code::ARITY, "Map requires two type arguments"));
+                };
+                let key = self.substitute(key, substitutions)?;
+                let value = self.substitute(value, substitutions)?;
+                match (key, value) {
+                    (Type::Text, Type::Int) => Type::Map { optional: false },
+                    (Type::Text, Type::Choice(id))
+                        if self.choices[&id].template == OPTION
+                            && self.choices[&id].args == [Type::Int] =>
+                    {
+                        Type::Map { optional: true }
+                    }
+                    _ => {
+                        return Err(name.span.issue(
+                            Code::TYPE,
+                            "supported maps use String keys and Int or Option[Int] values",
+                        ));
+                    }
+                }
+            }
             ast::Type::Applied(name, params) => {
                 let Some(&i) = self.generic_ids.get(&name.text) else {
                     return Err(name.span.issue(
@@ -360,6 +384,8 @@ impl<'a> Types<'a> {
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
             Type::ArrayText => "Array[String]",
+            Type::Map { optional: false } => "Map[String, Int]",
+            Type::Map { optional: true } => "Map[String, Option[Int]]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
             Type::Record(id) | Type::Choice(id) => &self.records[id].name,

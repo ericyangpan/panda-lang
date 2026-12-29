@@ -1437,3 +1437,58 @@ fn main()
         "0\n熊猫\nnew\n\n3\ntwo\nlater\n1\n2\n",
     );
 }
+
+#[test]
+fn maps_distinguish_absent_keys_zero_and_stored_none() {
+    all_targets(
+        r#"fn show(_ result: Option[Option[Int]]) -> Int
+  match result
+    Some(Some(n)) -> n
+    Some(None) -> -1
+    None -> -2
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut counts = Map[String, Int]()
+  counts.set!("", 0)
+  counts.set!("熊猫", 2)
+  counts.set!("熊猫", 3)
+  do print(counts.length())
+  do print(try counts.get("").require(Bounds))
+  let snapshot = counts
+  for key in counts
+    do print(key)
+    counts.set!("changed", 5)
+  do print(snapshot.length())
+  do print(counts.length())
+  do print(try snapshot.get("熊猫").require(Bounds))
+  mut values = Map[String, Option[Int]]()
+  do print(show(values.get("present")))
+  values.set!("present", None)
+  do print(show(values.get("present")))
+  values.set!("present", Some(0))
+  do print(show(values.get("present")))"#,
+        "2\n0\n\n熊猫\n2\n3\n3\n-2\n-1\n0\n",
+    );
+}
+
+#[test]
+fn maps_rehash_without_reordering_keys_or_changing_snapshots() {
+    use std::fmt::Write;
+    let mut source =
+        "fn main()\n  fails Bounds\n  uses Console\n\n  mut data = Map[String, Int]()\n"
+            .to_string();
+    let mut expected = String::new();
+    for i in 0..220 {
+        writeln!(source, "  data.set!(\"word{i}\", {i})").unwrap();
+        if i == 15 {
+            source.push_str("  let snapshot = data\n");
+        }
+        writeln!(expected, "word{i}\n{i}").unwrap();
+    }
+    source.push_str("  for key in data\n    do print(key)\n    do print(try data.get(key).require(Bounds))\n  do print(snapshot.length())\n  do print(data.length())");
+    expected.push_str("16\n220\n");
+    all_targets(&source, &expected);
+}

@@ -112,6 +112,16 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         vec![Text],
         Span { start: 0, end: 0 },
     )?;
+    let optional_value = types.instantiate(
+        crate::records::OPTION,
+        vec![optional],
+        Span { start: 0, end: 0 },
+    )?;
+    let map_types = [
+        (Map { optional: false }, Int, optional),
+        (Map { optional: true }, optional, optional_value),
+    ]
+    .map(|(ty, t, read)| (types.label(ty).to_owned(), ty, t, read));
     let int = (Int, Input);
     let mut builtin = |name: &str, operation, params, success, checked| {
         let failures = if checked {
@@ -135,6 +145,29 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
             },
         );
     };
+    for (name, map, item, read) in map_types {
+        builtin(
+            &format!("{name}.length"),
+            Length,
+            vec![(map, Input)],
+            Int,
+            false,
+        );
+        builtin(
+            &format!("{name}.get"),
+            Lookup,
+            vec![(map, Input), (Text, Input)],
+            read,
+            false,
+        );
+        builtin(
+            &format!("{name}.set!"),
+            Insert,
+            vec![(map, Mut), (Text, Input), (item, Input)],
+            Unit,
+            false,
+        );
+    }
     let strings = (ArrayText, Input);
     builtin("Array[String].length", Length, vec![strings], Int, false);
     builtin(
@@ -853,7 +886,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             ast::Loop::For(name, source) => {
                 let mut array = self.value(source)?;
                 match array.ty {
-                    Value(ArrayInt | ArrayText) => {}
+                    Value(ArrayInt | ArrayText | Map { .. }) => {}
                     Value(ViewInt) => self.lock_view(&array, source.span)?,
                     Value(BufferInt) => {
                         if matches!(array.kind, Kind::Get(_)) {
@@ -868,7 +901,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     }
                 }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
-                let item = if array.ty == Value(ArrayText) {
+                let item = if matches!(array.ty, Value(ArrayText | Map { .. })) {
                     Text
                 } else {
                     Int
@@ -1217,6 +1250,36 @@ impl<'a, 'm> Checker<'a, 'm> {
         let before = self.active_writes.len();
         let reads = self.active_reads.len();
         let mut values = Vec::new();
+        if name.text == "Map" && receiver.is_none() {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "Map construction is pure"));
+            }
+            if !args.is_empty() {
+                return Err(site.issue(Code::ARITY, "Map construction takes no arguments"));
+            }
+            let ty = if type_args.is_empty() {
+                let Some(t @ Map { .. }) = hint else {
+                    return Err(
+                        site.issue(Code::TYPE, "Map requires type arguments or a typed context")
+                    );
+                };
+                t
+            } else {
+                self.types.substitute(
+                    &ast::Type::Applied(name.clone(), type_args.clone()),
+                    &self.substitutions,
+                )?
+            };
+            return Ok(Expr::new(
+                site,
+                Value(ty),
+                Kind::Call {
+                    target: Target::Collection(Collection::MapNew),
+                    args: vec![],
+                    writes: vec![],
+                },
+            ));
+        }
         let key = self.call_key(receiver, name, args, site, &mut values)?;
         if name.text == "require"
             && let Some(v) = values.first()
@@ -1346,7 +1409,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                         "collection length must be an integer literal from 0 through 16777216",
                     ));
                 }
-                Collection::Write | Collection::Fill => {
+                Collection::Write | Collection::Fill | Collection::Insert => {
                     // These helpers replace the caller's handle directly.
                     let (place, _) = self.active_writes[before];
                     values[0].kind = Kind::Borrow(place);

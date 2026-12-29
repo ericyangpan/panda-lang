@@ -782,3 +782,24 @@ fn generic_contracts_are_checked_before_instantiation() {
     rejected("fn f()\n  let x: Option[Int] = Some(true)", "expected Int");
     rejected("fn f[T, T](_ a: T) -> T => a", "duplicate type");
 }
+
+#[test]
+fn map_updates_respect_type_and_mutation_contracts() {
+    rejected(
+        "fn f()\n  let entries = Map[String, Int]()\n  entries.set!(\"a\", 1)",
+        "immutable",
+    );
+    rejected("fn f()\n  let entries = Map[Int, Int]()", "String keys");
+    rejected(
+        "fn f()\n  mut entries = Map[String, Int]()\n  entries.set!(\"a\", true)",
+        "expected Int",
+    );
+    rejected(
+        "fn f()\n  mut entries = Map[String, Option[Int]]()\n  entries.set!(\"a\", 0)",
+        "Option[Int]",
+    );
+    rejected(
+        "fn f()\n  let entries = Map[String, Int]()\n  discard entries.get(0)",
+        "expected String",
+    );
+}

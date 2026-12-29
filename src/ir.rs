@@ -98,6 +98,9 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Collection {
     TextArray,
+    MapNew,
+    Lookup,
+    Insert,
     New,
     Freeze,
     Thaw,
@@ -173,6 +176,9 @@ pub enum Type {
     Unit,
     ArrayInt,
     ArrayText,
+    Map {
+        optional: bool,
+    },
     BufferInt,
     ViewInt,
     Record(usize),
@@ -226,7 +232,7 @@ impl Type {
     pub fn managed(self) -> bool {
         matches!(
             self,
-            Type::ArrayInt | Type::ArrayText | Type::BufferInt | Type::Text
+            Type::ArrayInt | Type::ArrayText | Type::Map { .. } | Type::BufferInt | Type::Text
         )
     }
 }

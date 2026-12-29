@@ -605,3 +605,47 @@ fn text_handles_stay_live_across_array_detach_and_failing_writes() {
         assert_eq!(report["memory"]["liveBytes"], 0, "{report}");
     }
 }
+
+#[test]
+fn map_growth_and_failure_release_dynamic_keys() {
+    use std::fmt::Write;
+    let mut source = r#"fn edit(mut _ counts: Map[String, Int], _ key: String)
+  fails Bounds
+
+  counts.set!(key, 77)
+  fail Bounds
+
+fn main()
+  fails Bounds, InputError
+  uses Console
+
+  let key = try do read_stdin()
+  mut table = Map[String, Int]()
+  table.set!(key, 0)
+  let snapshot = table
+"#
+    .to_owned();
+    for i in 0..95 {
+        writeln!(source, "  table.set!(\"key{i}\", {i})").unwrap();
+    }
+    source.push_str(
+        r#"  match edit(mut table, key)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(try table.get(key).require(Bounds))
+  do print(try snapshot.get(key).require(Bounds))
+  do print(table.length())
+  table.set!(key, 33)
+  do print(try table.get(key).require(Bounds))"#,
+    );
+    for optimize in [true, false] {
+        let mut output = vec![];
+        let report = panda_lang::trace(&source, "memory.pnd", optimize)
+            .unwrap()
+            .execute_with_input("🌍\0".as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, b"0\n0\n96\n33\n");
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        check_sites(&source, &report);
+    }
+}

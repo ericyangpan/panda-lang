@@ -112,3 +112,21 @@ fn set_text(data: &mut Rc<Vec<Text>>, index: i64, value: Text) -> Result<(), i32
     Rc::make_mut(data)[i] = value;
     Ok(())
 }
+
+#[derive(Clone, Default)]
+struct Table {
+    keys: Vec<Text>,
+    slots: std::collections::HashMap<String, Option<i64>>,
+}
+impl Table {
+    fn set(table: &mut Rc<Table>, key: Text, value: Option<i64>) {
+        let data = Rc::make_mut(table);
+        if data.slots.insert(key.as_str().to_owned(), value).is_none() {
+            data.keys.push(key);
+        }
+    }
+
+    fn get(&self, key: Text) -> Option<Option<i64>> {
+        self.slots.get(key.as_str()).copied()
+    }
+}

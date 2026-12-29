@@ -218,6 +218,11 @@ impl Body<'_> {
 
     fn collection(&mut self, span: Span, op: Collection, args: &[Expr], writes: &[Place]) {
         self.ensure_memory();
+        if op == Collection::MapNew {
+            self.w.i32_const(8);
+            self.storage_call(span, "Map", HeapOp::MapNew);
+            return;
+        }
         if op == Collection::TextArray {
             let root = self.temp(I32);
             self.w.i32_const(args.len() as i32);
@@ -244,7 +249,32 @@ impl Body<'_> {
         }
         self.expr(&args[0]);
         match op {
-            Collection::TextArray => unreachable!(),
+            Collection::TextArray | Collection::MapNew => unreachable!(),
+            Collection::Insert => {
+                self.expr(&args[1]);
+                let key = self.temp(I32);
+                self.w.local_tee(key);
+                self.pending.push(key);
+                self.expr(&args[2]);
+                if args[2].ty == Ty::Value(Type::Int) {
+                    self.w.i32_const(0);
+                }
+                self.pending.pop();
+                self.storage_call(span, "set!", HeapOp::MapInsert);
+                self.w.local_set(self.range(writes[0]).start);
+            }
+            Collection::Lookup => {
+                let root = self.temp(I32);
+                self.w.local_tee(root);
+                self.pending.push(root);
+                self.expr(&args[1]);
+                self.pending.pop();
+                self.heap(HeapOp::MapLookup);
+                if args[0].ty == Ty::Value(Type::Map { optional: false }) {
+                    self.w.local_set(self.status).drop().local_get(self.status);
+                }
+                self.release_local(root);
+            }
             Collection::View | Collection::Slice => {
                 if args[0].ty != Ty::Value(Type::ViewInt) {
                     let owner = self.temp(I32);
@@ -309,10 +339,12 @@ impl Body<'_> {
                         self.w.local_get(self.status);
                     }
                 } else {
-                    self.w
-                        .local_get(root)
-                        .i32_load(storage::ELEMENT)
-                        .i64_extend_i32_u();
+                    let meta = if matches!(args[0].ty, Ty::Value(Type::Map { .. })) {
+                        storage::COUNT
+                    } else {
+                        storage::ELEMENT
+                    };
+                    self.w.local_get(root).i32_load(meta).i64_extend_i32_u();
                 }
                 if owned {
                     self.pending.pop();

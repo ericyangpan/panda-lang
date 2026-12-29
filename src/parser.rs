@@ -281,6 +281,7 @@ impl<'s> Parser<'s> {
                 | "Buffer"
                 | "View"
                 | "Result"
+                | "Map"
                 | "Option"
                 | "Some"
                 | "None"
@@ -407,6 +408,15 @@ impl<'s> Parser<'s> {
     }
 
     fn ty(&mut self) -> Result<Type> {
+        if let Some(span) = self.eat(Word("Map")) {
+            return Ok(Type::Applied(
+                Name {
+                    text: "Map".into(),
+                    span,
+                },
+                self.type_arguments()?,
+            ));
+        }
         if let Some(span) = self.eat(Word("Option")) {
             return Ok(Type::Applied(
                 Name {
@@ -1196,7 +1206,7 @@ impl<'s> Parser<'s> {
                     span,
                 })
             }
-            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err")) => {
+            Word(word @ ("Array" | "Buffer" | "Some" | "Ok" | "Err" | "Map")) => {
                 self.pos += 1;
                 self.call(
                     None,

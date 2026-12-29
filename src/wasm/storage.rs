@@ -2,6 +2,7 @@
 //! by packed i64 values. Freed blocks form an exact-size free list. The
 //! reserved header at address zero is its sentinel and the null handle.
 
+mod maps;
 use wasm_encoder::{
     BlockType::Empty,
     CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection, GlobalSection,
@@ -50,6 +51,11 @@ pub(super) enum Op {
     Slice,
     CompareText,
     Children,
+    MapNew,
+    MapFind,
+    MapGrow,
+    MapInsert,
+    MapLookup,
 }
 
 #[derive(Clone, Copy)]
@@ -177,6 +183,21 @@ impl Storage {
             super::text::compare(),
         );
         add(Op::Children, &[I32, I32], &[], self.children());
+        add(Op::MapNew, &[I32], &[I32], self.map_new());
+        add(Op::MapFind, &[I32, I32], &[I32, I32], self.map_find());
+        add(Op::MapGrow, &[I32], &[I32], self.map_grow());
+        add(
+            Op::MapInsert,
+            &[I32, I32, I64, I32],
+            &[I32],
+            self.map_insert(),
+        );
+        add(
+            Op::MapLookup,
+            &[I32, I32],
+            &[I64, I32, I32],
+            self.map_lookup(),
+        );
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {

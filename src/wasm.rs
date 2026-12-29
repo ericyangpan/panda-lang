@@ -47,6 +47,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             Type::Int | Type::ViewInt => Some(I64),
             Type::Bool
             | Type::Text
+            | Type::Map { .. }
             | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
@@ -72,6 +73,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
         Ty::Value(
             Type::Bool
             | Type::Text
+            | Type::Map { .. }
             | Type::ArrayText
             | Type::ArrayInt
             | Type::BufferInt
@@ -445,7 +447,13 @@ impl Body<'_> {
                     .i32_const(HEADER)
                     .i32_add()
                     .local_set(ptr);
-                self.w.local_get(handle).i32_load(LOAD);
+                self.w.local_get(handle).i32_load(
+                    if matches!(array.ty, Ty::Value(Type::Map { .. })) {
+                        storage::COUNT
+                    } else {
+                        LOAD
+                    },
+                );
                 if matches!(array.kind, Kind::Borrow(_)) {
                     None
                 } else {
@@ -453,8 +461,13 @@ impl Body<'_> {
                     Some(handle)
                 }
             };
+            let stride = if matches!(array.ty, Ty::Value(Type::Map { .. })) {
+                16
+            } else {
+                8
+            };
             self.w
-                .i32_const(8)
+                .i32_const(stride)
                 .i32_mul()
                 .local_get(ptr)
                 .i32_add()
@@ -486,7 +499,7 @@ impl Body<'_> {
         }
         if let (ir::Loop::For(slot, values), Some((ptr, _, _))) = (control, cursor) {
             let dest = self.slots[*slot].start;
-            if values.ty == Ty::Value(Type::ArrayText) {
+            if matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. })) {
                 self.release_local(dest);
                 self.w.local_get(ptr).i32_load(LOAD);
                 self.heap(HeapOp::Retain);
@@ -495,7 +508,16 @@ impl Body<'_> {
                 self.w.local_get(ptr).i64_load(LOAD).local_set(dest);
             }
             // Advance before body evaluation so continue always makes progress.
-            self.w.local_get(ptr).i32_const(8).i32_add().local_set(ptr);
+            let stride = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
+                16
+            } else {
+                8
+            };
+            self.w
+                .local_get(ptr)
+                .i32_const(stride)
+                .i32_add()
+                .local_set(ptr);
         }
         self.depth = 0;
         self.block(body, false);
