@@ -416,25 +416,35 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
-// Keep combining marks with their base and discard an entire separator,
-// including any variation selectors or joiners in an emoji sequence.
+// Unicode Variation_Selector characters also satisfy XID_Continue.
+fn is_variation_selector(c: char) -> bool {
+    matches!(c, '\u{180b}'..='\u{180d}' | '\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+}
+
 fn package_name(app: &str) -> String {
     let mut package = String::new();
     let mut previous: Option<char> = None;
     let mut clusters = app.graphemes(true).peekable();
     while let Some(cluster) = clusters.next() {
         let first = cluster.chars().next().unwrap();
-        if first == '_' || !cluster.chars().all(unicode_ident::is_xid_continue) {
+        // Treat the whole sequence as a separator even when its base (e.g. ℹ)
+        // is itself an identifier character.
+        if first == '_'
+            || cluster
+                .chars()
+                .any(|c| is_variation_selector(c) || !unicode_ident::is_xid_continue(c))
+        {
             previous = None;
             continue;
         }
-        // Only adjacent clusters count. Split HTTP|Client and HTTP2|Server,
-        // but never split UTF8parser by looking past the digit.
+        // Only adjacent clusters count. Split HTTP|Client and v2|API,
+        // but keep UTF8parser together.
         let boundary = match previous {
             None => !package.is_empty(),
             Some(prev) => {
                 first.is_uppercase()
                     && (prev.is_lowercase()
+                        || prev.is_numeric()
                         || clusters
                             .peek()
                             .is_some_and(|next| next.starts_with(char::is_lowercase)))

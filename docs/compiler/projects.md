@@ -38,7 +38,9 @@ name = "DemoApp"
 [dependencies]
 ```
 
-- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. Initialization preserves existing `snake_case` identifiers, including Unicode combining marks. Case boundaries use adjacent Unicode grapheme clusters. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `UTF8parser` becomes `utf8parser`. Runs of separators between words become one underscore. An emoji sequence counts as a single separator, so `My❤️App` and `my-app` both yield `my_app`. The result must be a valid identifier.
+- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. The generated name must be a valid identifier.
+  - `panda init` keeps combining marks with their base characters. It treats each grapheme containing a Unicode variation selector as a separator, even if its base is a valid identifier character. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
+  - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
 - `--lib` omits `[app]`, as does adopting sources without a `main.panda`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 

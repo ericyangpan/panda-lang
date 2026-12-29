@@ -940,11 +940,17 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
         ("温度", "温度"),
         ("_x\u{301}_data", "_x\u{301}_data"),
         ("HTTP2Server", "http2_server"),
+        ("v2API", "v2_api"),
+        ("utf8JSON", "utf8_json"),
+        ("foo2FA", "foo2_fa"),
         ("UTF8parser", "utf8parser"),
         ("HTTP2client", "http2client"),
         ("MD5sum", "md5sum"),
         ("JSON解析器v2", "json解析器v2"),
         ("My❤️App", "my_app"),
+        ("Fooℹ️Bar", "foo_bar"),
+        ("Aℹ\u{fe0e}B", "a_b"),
+        ("X字\u{e0100}Y", "x_y"),
         ("Demo👩‍💻App", "demo_app"),
         ("👩‍💻Demo", "demo"),
         ("Foo☕️Bar", "foo_bar"),
@@ -963,18 +969,26 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
 #[test]
 fn emoji_separators_leave_an_importable_package_name() {
     let temp = Temp::new();
-    panda(&temp.0, &["init", "My❤️App", "--lib"], 0);
-    let app = temp.package("consumer", false);
-    panda(&app, &["pkg", "add", "my_app", "--path", "../My❤️App"], 0);
-    fs::write(
-        app.join("src/main.panda"),
-        "use my_app.math.square\n\nmatch square(3)\n  Ok(n) -> do print(n)\n  Err(_) -> ()\n",
-    )
-    .unwrap();
-    panda(&app, &["verify"], 0);
-    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"9\n");
+    for (directory, package) in [("My❤️App", "my_app"), ("Fooℹ️Bar", "foo_bar")] {
+        panda(&temp.0, &["init", directory, "--lib"], 0);
+        let app = temp.package(&format!("consumer_{package}"), false);
+        panda(
+            &app,
+            &["pkg", "add", package, "--path", &format!("../{directory}")],
+            0,
+        );
+        fs::write(
+            app.join("src/main.panda"),
+            format!("use {package}.math.square\n\nmatch square(3)\n  Ok(n) -> do print(n)\n  Err(_) -> ()\n"),
+        )
+        .unwrap();
+        panda(&app, &["verify"], 0);
+        assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"9\n");
+    }
     panda(&temp.0, &["init", "👩‍💻"], 1);
     assert!(!temp.0.join("👩‍💻").exists());
+    panda(&temp.0, &["init", "ℹ️"], 1);
+    assert!(!temp.0.join("ℹ️").exists());
 }
 
 #[test]
