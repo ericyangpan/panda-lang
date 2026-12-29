@@ -526,3 +526,79 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
     }
     assert!(!app.join("target/foreign/report").exists());
 }
+
+#[test]
+fn directory_roles_do_not_depend_on_the_writer() {
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    fs::create_dir(app.join("scripts")).unwrap();
+    fs::write(app.join("scripts/run.pnd"), "do print(1)\n").unwrap();
+    for base in ["src", "scripts"] {
+        for suffix in [
+            "target",
+            "target/standalone",
+            "target/standalone/wasm",
+            "target/native",
+        ] {
+            let slot = format!("{base}/{suffix}");
+            fs::create_dir_all(app.join(&slot).parent().unwrap()).unwrap();
+            reject_outputs(&app, &slot);
+            rejected(&app, &["init", &slot, "--lib"]);
+        }
+    }
+    for name in ["src/child.pnd", "src/child.PND", "src/../src/child.PnD"] {
+        rejected(&app, &["init", name, "--lib", "--name", "child"]);
+    }
+    panda(&app, &["verify"], 0);
+    panda(&app, &["build", "scripts/run.pnd"], 0);
+}
+
+#[test]
+fn existing_build_tree_is_validated_without_creating_missing_directories() {
+    for prefix in ["target", "src/target"] {
+        for slot in [
+            "wasm",
+            "NATIVE",
+            "Standalone",
+            "standalone/native",
+            "standalone/WASM",
+        ] {
+            let temp = Temp::new();
+            let app = temp.package("demo", false);
+            let dir = app.join(prefix).join(slot);
+            fs::create_dir_all(dir.parent().unwrap()).unwrap();
+            fs::write(&dir, "keep").unwrap();
+            for cmd in ["check", "verify", "build", "doc", "fmt", "fix"] {
+                rejected(&app, &[cmd]);
+            }
+            fs::remove_file(app.join("Panda.toml")).unwrap();
+            fs::remove_file(app.join("Panda.lock")).unwrap();
+            rejected(&app, &["init"]);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn bad_ancestors_cannot_redirect_writes_or_create_directories() {
+    use std::os::unix::fs::symlink;
+    let temp = Temp::new();
+    let app = output_project(&temp, "demo");
+    let foreign = temp.0.join("foreign");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("keep"), "keep").unwrap();
+    fs::write(foreign.join("loose.pnd"), "do print(7)\n").unwrap();
+    for slot in ["target", "src/target", "src/target/standalone/wasm"] {
+        let path = app.join(slot);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        symlink(&foreign, &path).unwrap();
+        let dest = format!("{slot}/keep");
+        let before = snapshot(&foreign);
+        for cmd in ["build", "doc"] {
+            rejected(&app, &[cmd, "-o", &dest]);
+        }
+        rejected(&app, &["build", &format!("{slot}/loose.pnd")]);
+        assert_eq!(snapshot(&foreign), before);
+        fs::remove_file(path).unwrap();
+    }
+}

@@ -455,7 +455,7 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     let package = initial_package(root, app, name)?;
     super::paths::check_parents(root)?;
     super::paths::entry(root)?;
-    super::layout::check_package_slot(root)?;
+    super::layout::check_destination(root)?;
     fs::create_dir(root).map_err(|e| Problem::input(root, e))?;
     let result = scaffold(root, &package, app, library);
     if result.is_err() {
@@ -480,8 +480,8 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
-    super::layout::check_package_slot(root)?;
-    super::layout::check_package_slot(&dir)?;
+    super::layout::check_destination(root)?;
+    super::layout::check_destination(&dir)?;
     let app = directory_name(&dir)?;
     let package = initial_package(root, app, name)?;
     scaffold(root, &package, app, library)

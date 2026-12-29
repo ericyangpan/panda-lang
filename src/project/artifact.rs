@@ -1,15 +1,68 @@
-//! Default destinations separate package and standalone producers, then
-//! separate binary formats even on hosts with no executable suffix.
-use super::{Output, Problem, Project, Result, names, paths};
+//! The same build tree defines default paths, reserved slots and layout checks.
+use super::{Output, Problem, Project, Result, layout, paths};
 use std::{
     fs, io,
     path::{Path, PathBuf},
 };
 
-pub(super) const ROOT: &str = "target";
-const SINGLE: &str = "standalone";
-const WASM: &str = "wasm";
-const NATIVE: &str = "native";
+#[derive(Clone, Copy)]
+pub(super) struct Directory {
+    pub name: &'static str,
+    pub children: &'static [Directory],
+}
+
+const WASM: Directory = Directory {
+    name: "wasm",
+    children: &[],
+};
+const NATIVE: Directory = Directory {
+    name: "native",
+    children: &[],
+};
+const SINGLE: Directory = Directory {
+    name: "standalone",
+    children: &[WASM, NATIVE],
+};
+pub(super) const ROOT: Directory = Directory {
+    name: "target",
+    children: &[SINGLE, WASM, NATIVE],
+};
+
+impl Directory {
+    pub fn check_tree(self, parent: &Path) -> Result<()> {
+        let path = parent.join(self.name);
+        if layout::real_directory(&path)? {
+            for child in self.children {
+                child.check_tree(&path)?;
+            }
+        }
+        Ok(())
+    }
+
+    // Match against the physical parent so aliases and '..' identify the same slot.
+    pub fn slot(self, parent: &Path, key: &str) -> Result<Option<&'static str>> {
+        if self.name == key && layout::build_root(parent)? {
+            return Ok(Some(self.name));
+        }
+        let Some(root) = parent.ancestors().find(|dir| dir.ends_with(self.name)) else {
+            return Ok(None);
+        };
+        let mut node = self;
+        for part in parent.strip_prefix(root).unwrap().iter() {
+            let Some(child) = node.children.iter().find(|child| child.name == part) else {
+                return Ok(None);
+            };
+            node = *child;
+        }
+        if let Some(child) = node.children.iter().find(|child| child.name == key)
+            && let Some(base) = root.parent()
+            && layout::build_root(base)?
+        {
+            return Ok(Some(child.name));
+        }
+        Ok(None)
+    }
+}
 
 pub enum Artifact<'a> {
     Package(&'a Project),
@@ -17,31 +70,40 @@ pub enum Artifact<'a> {
 }
 
 impl Artifact<'_> {
-    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
-        let path = if let Some(path) = requested {
-            path
+    fn default_path(&self, native: bool) -> Result<(&Path, PathBuf)> {
+        let (root, mut name) = match self {
+            Self::Package(project) => (project.directory(), project.app_name().into()),
+            Self::Standalone(source) => (
+                paths::directory(source.parent().unwrap_or(Path::new("."))),
+                source
+                    .file_stem()
+                    .ok_or_else(|| Problem::input(source, "expected a source file"))?
+                    .to_owned(),
+            ),
+        };
+        let (kind, suffix) = if native {
+            (NATIVE, std::env::consts::EXE_SUFFIX)
         } else {
-            let (root, mut name) = match self {
-                Self::Package(project) => (project.directory(), project.app_name().into()),
-                Self::Standalone(source) => (
-                    source.parent().unwrap_or(Path::new(".")),
-                    source
-                        .file_stem()
-                        .ok_or_else(|| Problem::input(source, "expected a source file"))?
-                        .to_owned(),
-                ),
-            };
-            let mut dir = build_directory(root)?;
-            if matches!(self, Self::Standalone(_)) {
-                dir = child(&dir, SINGLE)?;
+            (WASM, ".wasm")
+        };
+        name.push(suffix);
+        let mut dir = root.join(ROOT.name);
+        if matches!(self, Self::Standalone(_)) {
+            dir.push(SINGLE.name);
+        }
+        dir.push(kind.name);
+        Ok((root, dir.join(name)))
+    }
+
+    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
+        let path = match requested {
+            Some(path) => path,
+            None => {
+                let (root, path) = self.default_path(native)?;
+                super::output::check_filename(&path)?;
+                ensure_directories(root, path.parent().unwrap())?;
+                path
             }
-            let (kind, suffix) = if native {
-                (NATIVE, std::env::consts::EXE_SUFFIX)
-            } else {
-                (WASM, ".wasm")
-            };
-            name.push(suffix);
-            child(&dir, kind)?.join(name)
         };
         match self {
             Self::Package(project) => project.output(&path),
@@ -51,64 +113,29 @@ impl Artifact<'_> {
 }
 
 pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    paths::check_directory(root)?;
-    child(root, ROOT)
-}
-
-fn child(root: &Path, name: &str) -> Result<PathBuf> {
-    let dir = root.join(name);
-    if !is_directory(&dir)? {
-        match fs::create_dir(&dir) {
-            Ok(()) => (),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(Problem::input(&dir, e)),
-        }
-    }
-    if !is_directory(&dir)? {
-        return Err(Problem::input(&dir, "missing build directory"));
-    }
+    let dir = root.join(ROOT.name);
+    ensure_directories(root, &dir)?;
     Ok(dir)
 }
 
-pub(super) fn is_directory(path: &Path) -> Result<bool> {
-    match paths::entry(path)? {
-        None => Ok(false),
-        Some(kind) if kind.is_dir() => Ok(true),
-        Some(_) => Err(Problem::input(path, "expected a real build directory")),
-    }
-}
-
-// Resolve a slot relative to its physical parent, including explicit paths
-// with '..' or a symlink to the package itself. An unrelated user's directory
-// with the same name does not acquire Panda's build-directory policy.
-pub(super) fn slot(path: &Path, standalone: Option<&Path>) -> Result<Option<&'static str>> {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return Ok(None);
-    };
-    let key = names::collision_key(name);
-    let Some(slot) = [ROOT, SINGLE, WASM, NATIVE].into_iter().find(|s| *s == key) else {
-        return Ok(None);
-    };
-    let parent = paths::directory(path.parent().unwrap());
-    let parent = parent
-        .canonicalize()
-        .map_err(|e| Problem::input(parent, e))?;
-    let base = match slot {
-        ROOT => parent.as_path(),
-        _ => {
-            let mut dir = parent.as_path();
-            if slot != SINGLE && dir.ends_with(SINGLE) {
-                dir = dir.parent().unwrap();
+fn ensure_directories(root: &Path, dir: &Path) -> Result<()> {
+    // Validate the complete existing prefix before creating even the first directory.
+    paths::check_directory(root)?;
+    layout::check_ancestors(root)?;
+    ROOT.check_tree(root)?;
+    let mut path = root.to_owned();
+    for part in dir.strip_prefix(root).unwrap().iter() {
+        path.push(part);
+        if !layout::real_directory(&path)? {
+            match fs::create_dir(&path) {
+                Ok(()) => (),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(Problem::input(&path, e)),
             }
-            if !dir.ends_with(ROOT) {
-                return Ok(None);
+            if !layout::real_directory(&path)? {
+                return Err(Problem::input(&path, "missing build directory"));
             }
-            dir.parent().unwrap()
         }
-    };
-    let local = match standalone {
-        Some(root) => same_file::is_same_file(base, root).map_err(|e| Problem::input(root, e))?,
-        None => false,
-    };
-    Ok((local || super::has_manifest(base)).then_some(slot))
+    }
+    Ok(())
 }

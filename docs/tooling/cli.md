@@ -26,7 +26,7 @@ The 13 commands above form the top-level command set. Help groups them by task. 
 
 Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts only `src/*.pnd`, rejects case variants of the extension and ignores unrelated extensions.
 
-The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. Standalone builds also reserve `target` beside the source. A file cannot occupy a reserved directory slot even before that directory exists.
+The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.pnd` file also reserves its build tree. These roles apply to every command, including explicit outputs and nested initialization. A file cannot occupy a reserved directory slot even before that directory exists.
 
 ### Output paths
 
@@ -45,7 +45,7 @@ Default destinations depend on the input and the target. For a package with appl
 | Package | `target/wasm/demo.wasm` | `target/native/demo` |
 | Standalone file | `target/standalone/wasm/demo.wasm` | `target/standalone/native/demo` |
 
-Native filenames include the host executable suffix, such as `.exe` on Windows. The build root is beside the source file or under the package root. Panda creates missing directories for default paths. An explicit `-o` is relative to the working directory unless absolute. Its parent must already exist. Both forms require real directories at reserved build locations. A file, a symbolic link or a spelling variant cannot occupy one of those locations. Existing artifacts from older layouts are left in place.
+Native filenames include the host executable suffix, such as `.exe` on Windows. The build root is beside the source file or under the package root. Panda checks existing ancestors and the build tree before creating missing directories for default paths. An explicit `-o` is relative to the working directory unless absolute. Its parent must already exist. Both forms require real directories at reserved build locations. A file, a symbolic link or a spelling variant cannot occupy one of those locations. Existing artifacts from older layouts are left in place.
 
 ## Initialization and packages
 

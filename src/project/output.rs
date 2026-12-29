@@ -15,29 +15,34 @@ struct Destination {
     file: Option<Snapshot>,
 }
 
+pub(super) fn check_filename(output: &Path) -> Result<()> {
+    let Some(_) = output.file_name().and_then(|s| s.to_str()).filter(|name| {
+        names::portable_filename(name)
+            && output
+                .as_os_str()
+                .as_encoded_bytes()
+                .ends_with(name.as_bytes())
+    }) else {
+        return Err(Problem::input(
+            output,
+            "expected a portable output filename of at most 255 UTF-8 bytes",
+        ));
+    };
+    if names::reserved_output(output) {
+        return Err(Problem::input(
+            output,
+            "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
+        ));
+    }
+    Ok(())
+}
+
 impl Destination {
-    fn inspect(output: &Path, standalone: Option<&Path>) -> Result<Self> {
-        let Some(_) = output.file_name().and_then(|s| s.to_str()).filter(|name| {
-            names::portable_filename(name)
-                && output
-                    .as_os_str()
-                    .as_encoded_bytes()
-                    .ends_with(name.as_bytes())
-        }) else {
-            return Err(Problem::input(
-                output,
-                "expected a portable output filename of at most 255 UTF-8 bytes",
-            ));
-        };
-        if names::reserved_output(output) {
-            return Err(Problem::input(
-                output,
-                "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
-            ));
-        }
+    fn inspect(output: &Path) -> Result<Self> {
+        check_filename(output)?;
         let parent = paths::directory(output.parent().unwrap());
         paths::check_directory(parent)?;
-        super::layout::check_destination(output, standalone)?;
+        super::layout::check_destination(output)?;
         let file = match paths::entry(output)? {
             Some(ty) if ty.is_file() => Some(Snapshot::read(output)?),
             Some(_) => return Err(Problem::input(output, "output must be a regular file")),
@@ -54,16 +59,11 @@ impl Destination {
 pub struct Output {
     path: PathBuf,
     original: Destination,
-    standalone: Option<PathBuf>,
 }
 
 impl Output {
-    fn prepare(
-        path: &Path,
-        inputs: impl IntoIterator<Item = PathBuf>,
-        standalone: Option<&Path>,
-    ) -> Result<Self> {
-        let original = Destination::inspect(path, standalone)?;
+    fn prepare(path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<Self> {
+        let original = Destination::inspect(path)?;
         if let Some(dest) = &original.file {
             let local = names::PROJECT_FILES.map(|f| path.with_file_name(f));
             for input in inputs.into_iter().chain(local) {
@@ -84,7 +84,6 @@ impl Output {
         Ok(Self {
             path: path.to_owned(),
             original,
-            standalone: standalone.map(Path::to_owned),
         })
     }
 
@@ -92,8 +91,7 @@ impl Output {
         let input = source
             .canonicalize()
             .map_err(|e| Problem::input(source, e))?;
-        let parent = paths::directory(source.parent().unwrap_or(Path::new(".")));
-        Self::prepare(path, [input], Some(parent))
+        Self::prepare(path, [input])
     }
 
     pub fn write(self, bytes: &[u8]) -> Result<()> {
@@ -113,7 +111,7 @@ impl Output {
             .path()
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
         produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
-        if Destination::inspect(&self.path, self.standalone.as_deref())? != self.original {
+        if Destination::inspect(&self.path)? != self.original {
             return Err(Problem::input(
                 &self.path,
                 "output changed during generation",
@@ -129,7 +127,7 @@ impl Output {
 }
 
 pub fn validate_output_path(output: &Path) -> Result<()> {
-    Output::prepare(output, [], None).map(drop)
+    Output::prepare(output, []).map(drop)
 }
 
 impl Project {
@@ -138,11 +136,7 @@ impl Project {
             .packages
             .values()
             .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-        Output::prepare(
-            path,
-            self.files().map(Path::to_owned).chain(manifests),
-            None,
-        )
+        Output::prepare(path, self.files().map(Path::to_owned).chain(manifests))
     }
 
     pub fn validate_output(&self, output: &Path) -> Result<()> {

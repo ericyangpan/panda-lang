@@ -9,55 +9,117 @@ use std::{
     path::Path,
 };
 
-fn directory_slot(path: &Path, standalone: Option<&Path>) -> Result<Option<&'static str>> {
-    if path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| names::collision_key(n) == "src")
-        && super::has_manifest(paths::directory(path.parent().unwrap()))
-    {
-        return Ok(Some("src"));
-    }
-    super::artifact::slot(path, standalone)
+enum Role {
+    ProjectFile,
+    SourceFile,
+    Directory(&'static str),
+    Ordinary,
 }
 
-/// New packages and output files must respect the roles of all ancestor
-/// directories even when the caller passed an explicit path.
-pub(super) fn check_destination(path: &Path, standalone: Option<&Path>) -> Result<()> {
-    if directory_slot(path, standalone)?.is_some() {
-        return Err(Problem::input(path, "reserved project or build directory"));
+fn source_directory(path: &Path) -> bool {
+    path.ends_with("src") && path.parent().is_some_and(super::has_manifest)
+}
+
+// A loose source reserves its own build root even for a different caller.
+// A package's source directory keeps this role even when temporarily empty.
+pub(super) fn build_root(path: &Path) -> Result<bool> {
+    if source_directory(path) || super::has_manifest(path) {
+        return Ok(true);
     }
-    for dir in path.ancestors().skip(1) {
-        if let Some(expected) = directory_slot(dir, standalone)? {
-            if dir.file_name().unwrap() != expected {
-                return Err(Problem::input(
-                    dir,
-                    format!("expected the exact directory name '{expected}'"),
-                ));
+    let fail = |e| Problem::input(path, e);
+    for item in fs::read_dir(path).map_err(fail)? {
+        let item = item.map_err(fail)?;
+        if names::has_source_extension(&item.path()) && !item.file_type().map_err(fail)?.is_dir() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn role(path: &Path) -> Result<Role> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return Ok(Role::Ordinary);
+    };
+    let parent = paths::directory(path.parent().unwrap());
+    let parent = parent
+        .canonicalize()
+        .map_err(|e| Problem::input(parent, e))?;
+    let key = names::collision_key(name);
+    if names::source_suffix(path) && source_directory(&parent) {
+        return Ok(Role::SourceFile);
+    }
+    if names::project_file(name) && super::has_manifest(&parent) {
+        return Ok(Role::ProjectFile);
+    }
+    if key == "src" && super::has_manifest(&parent) {
+        return Ok(Role::Directory("src"));
+    }
+    Ok(match super::artifact::ROOT.slot(&parent, &key)? {
+        Some(slot) => Role::Directory(slot),
+        None => Role::Ordinary,
+    })
+}
+
+pub(super) fn real_directory(path: &Path) -> Result<bool> {
+    match entry(path)? {
+        None => Ok(false),
+        Some(ty) if ty.is_dir() => {
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+                let meta = path
+                    .symlink_metadata()
+                    .map_err(|e| Problem::input(path, e))?;
+                if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                    return Err(Problem::input(
+                        path,
+                        "expected a real source or build directory",
+                    ));
+                }
             }
-            if !paths::required(dir)?.is_dir() {
-                return Err(Problem::input(
-                    dir,
-                    "expected a real source or build directory",
-                ));
+            Ok(true)
+        }
+        Some(_) => Err(Problem::input(
+            path,
+            "expected a real source or build directory",
+        )),
+    }
+}
+
+pub(super) fn check_ancestors(parent: &Path) -> Result<()> {
+    for dir in parent.ancestors() {
+        match role(dir)? {
+            Role::Directory(expected) => {
+                if dir.file_name().unwrap() != expected {
+                    return Err(Problem::input(
+                        dir,
+                        format!("expected the exact directory name '{expected}'"),
+                    ));
+                }
+                if !real_directory(dir)? {
+                    return Err(Problem::input(dir, "missing reserved directory"));
+                }
             }
+            Role::ProjectFile | Role::SourceFile => {
+                return Err(Problem::input(dir, "reserved file slot"));
+            }
+            Role::Ordinary => (),
         }
     }
     Ok(())
 }
 
-// Check both the requested slot and an adopted directory's physical location
-// (for example "init ." inside an existing target directory).
-pub(super) fn check_package_slot(path: &Path) -> Result<()> {
-    check_destination(path, None)?;
-    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
-        return Ok(());
-    };
-    if names::project_file(name) && super::has_manifest(paths::directory(path.parent().unwrap())) {
+// Outputs and package roots can only occupy ordinary slots.
+pub(super) fn check_destination(path: &Path) -> Result<()> {
+    if !matches!(role(path)?, Role::Ordinary) {
         return Err(Problem::input(
             path,
-            "cannot initialize a package in a reserved project entry",
+            "reserved project or build directory entry",
         ));
+    }
+    if let Some(parent) = path.parent() {
+        check_ancestors(parent)?;
     }
     Ok(())
 }
@@ -69,12 +131,10 @@ pub(super) fn check_layout(root: &Path) -> Result<()> {
             return Err(Problem::input(&path, "expected a regular file"));
         }
     }
-    let src = root.join("src");
-    if entry(&src)?.is_some_and(|ty| !ty.is_dir()) {
-        return Err(Problem::input(&src, "expected a source directory"));
+    if real_directory(&root.join("src"))? {
+        super::artifact::ROOT.check_tree(&root.join("src"))?;
     }
-    super::artifact::is_directory(&root.join(super::artifact::ROOT))?;
-    Ok(())
+    super::artifact::ROOT.check_tree(root)
 }
 
 // AppleDouble stores metadata for files on volumes without native support.
