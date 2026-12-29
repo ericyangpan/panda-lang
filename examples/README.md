@@ -2,24 +2,24 @@
 
 ## 0.1 programs
 
-Run `panda run examples/0.1/square.panda` from the repository root. The [Wasm acceptance tests](../docs/compiler/wasm-mvp.md) exercise all three programs on two hosts.
+Run `panda run examples/0.1/square.pnd` from the repository root. The [Wasm acceptance tests](../docs/compiler/wasm-mvp.md) exercise all three programs on two hosts.
 
 | File | Lines of output | Features |
 | --- | --- | --- |
-| [Square](0.1/square.panda) | `144` | Checked multiplication, `try`, `match` and the console |
-| [Fibonacci](0.1/fibonacci.panda) | `0`, `1`, `55` | Recursive calls, branch results and propagation |
-| [Countdown](0.1/countdown.panda) | `3`, `2`, `1` | A mutable local, `while`, checked subtraction and a fallible effectful call |
+| [Square](0.1/square.pnd) | `144` | Checked multiplication, `try`, `match` and the console |
+| [Fibonacci](0.1/fibonacci.pnd) | `0`, `1`, `55` | Recursive calls, branch results and propagation |
+| [Countdown](0.1/countdown.pnd) | `3`, `2`, `1` | A mutable local, `while`, checked subtraction and a fallible effectful call |
 
 ## 0.2 programs
 
-Run `panda run examples/0.2/readings.panda` to see how a caller can process a batch after individual failures. The [contract specification](../docs/compiler/contracts.md) describes the supported syntax.
+Run `panda run examples/0.2/readings.pnd` to see how a caller can process a batch after individual failures. The [contract specification](../docs/compiler/contracts.md) describes the supported syntax.
 
 | File | Expected lines | Features |
 | --- | --- | --- |
-| [Rectangle](design/rectangle.panda) | `12`, `48` | Construction, methods and independent values |
-| [First positive](design/first-positive.panda) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
-| [Transfer](design/transfer.panda) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
-| [Readings](0.2/readings.panda) | `42`, `-1`, `-2`, `1` | A stored result, two error types and a console effect alias |
+| [Rectangle](design/rectangle.pnd) | `12`, `48` | Construction, methods and independent values |
+| [First positive](design/first-positive.pnd) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
+| [Transfer](design/transfer.pnd) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
+| [Readings](0.2/readings.pnd) | `42`, `-1`, `-2`, `1` | A stored result, two error types and a console effect alias |
 
 Readings adds 1 to each nonnegative input. The reporter prints −1 for a negative reading and −2 for overflow. Neither error prevents the next reading from being processed.
 
@@ -42,19 +42,19 @@ Ordinary record updates commit on success. [Failure atomicity](../docs/compiler/
 
 | File | Expected lines | Features |
 | --- | --- | --- |
-| [Exclusive](0.3/exclusive.panda) | `1`, `-1`, `0`, `42`, `0` | One successful write, one failed write, then ownership transfer into an array |
-| [Views](0.3/views.panda) | `3`, `5`, `-1`, `4` | A read-only subrange, an out-of-bounds range and a write after the last borrow |
+| [Exclusive](0.3/exclusive.pnd) | `1`, `-1`, `0`, `42`, `0` | One successful write, one failed write, then ownership transfer into an array |
+| [Views](0.3/views.pnd) | `3`, `5`, `-1`, `4` | A read-only subrange, an out-of-bounds range and a write after the last borrow |
 
 ```sh
-panda run --profile memory examples/0.3/exclusive.panda
-panda build examples/0.3/views.panda --target native -o target/views
+panda run --profile memory examples/0.3/exclusive.pnd
+panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 
 The profiler writes its [storage counters](../docs/compiler/memory-report.md) to standard error. The executable prints one integer per line.
 ## 0.4 projects
 
-The [report application](0.4/report/src/main.panda) passes three batches through the [normalizer](0.4/report/src/batch.panda). The [calibration package](0.4/calibration/src/sensor.panda) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
+The [report application](0.4/report/src/main.pnd) passes three batches through the [normalizer](0.4/report/src/batch.pnd). The [calibration package](0.4/calibration/src/sensor.pnd) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
 
 | Input | Lines printed | Outcome |
 | --- | --- | --- |

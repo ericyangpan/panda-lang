@@ -1,7 +1,7 @@
 use panda_lang::{compile, execute};
 
 fn run(source: &str) -> String {
-    let bytes = compile(source).unwrap_or_else(|e| panic!("{}", e.render("program.panda", source)));
+    let bytes = compile(source).unwrap_or_else(|e| panic!("{}", e.render("program.pnd", source)));
     assert!(bytes.starts_with(b"\0asm"));
     let mut output = Vec::new();
     execute(&bytes, &mut output).unwrap();

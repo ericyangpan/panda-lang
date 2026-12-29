@@ -24,7 +24,7 @@ The [Wasm numeric instructions](https://webassembly.github.io/spec/core/exec/num
 
 | Test | Outcome |
 | --- | --- |
-| [Square](../../examples/0.1/square.panda) of 3037000499 | 9223372030926249001 |
+| [Square](../../examples/0.1/square.pnd) of 3037000499 | 9223372030926249001 |
 | Square of 3037000500 | `Overflow` |
 | `Int.max + 1`, `Int.min - 1`, `-Int.min` | `Overflow` |
 | `Int.min * 0` | 0 |

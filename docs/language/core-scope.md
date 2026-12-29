@@ -70,4 +70,4 @@ product = try (x * y)
 try (product + z)
 ```
 
-A competing draft would treat `try (x * y + z)` as one propagation boundary. Extracting the multiplication would then yield a result value that cannot directly participate in addition. Replacing the multiplication with a fallible call would also change propagation. The per-operation rule costs additional markers, with the benefit that extraction preserves the contract. [Square](../../examples/0.1/square.panda) covers the entire input domain even when the script passes only 12.
+A competing draft would treat `try (x * y + z)` as one propagation boundary. Extracting the multiplication would then yield a result value that cannot directly participate in addition. Replacing the multiplication with a fallible call would also change propagation. The per-operation rule costs additional markers, with the benefit that extraction preserves the contract. [Square](../../examples/0.1/square.pnd) covers the entire input domain even when the script passes only 12.

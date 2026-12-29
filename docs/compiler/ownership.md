@@ -3,9 +3,9 @@
 Panda 0.3 extends [function contracts](contracts.md) with exclusive storage, borrowed reads and explicit ownership transfers. The same checked program can run as a Wasm module or a native executable.
 
 ```sh
-panda run examples/0.3/exclusive.panda
-panda run --profile memory examples/0.3/views.panda
-panda build examples/0.3/views.panda --target native -o target/views
+panda run examples/0.3/exclusive.pnd
+panda run --profile memory examples/0.3/views.pnd
+panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 
@@ -82,7 +82,7 @@ The checked IR records copies, transfers, borrows and the managed values to rele
 
 Wasm uses private linear memory. Array literals have permanent templates. Dynamic blocks have a 16-byte header, a reference count and contiguous 64-bit elements. Equal-sized freed blocks can be reused. A sparse write to shared storage copies the payload. A full overwrite can allocate a replacement without copying any old elements. A view holds a data address and a length. It owns no elements.
 
-`panda run --profile memory file.panda` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
+`panda run --profile memory file.pnd` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
 
 ## Host differences
 

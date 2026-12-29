@@ -47,7 +47,7 @@ fn example_relocates_with_unchanged_locks_and_recovers_in_all_hosts() {
     assert_eq!(site["copiedBytes"], 32);
     let loc = &site["location"];
     let path = report.join(loc["file"].as_str().unwrap());
-    assert!(path.ends_with("src/batch.panda"));
+    assert!(path.ends_with("src/batch.pnd"));
     let source = fs::read_to_string(path).unwrap();
     assert_eq!(
         &source[loc["startByte"].as_u64().unwrap() as usize
@@ -79,7 +79,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
     copy_sample(&temp.0);
     copy_sample(&temp.0.join("before"));
     let report = temp.0.join("report");
-    let sensor = temp.0.join("calibration/src/sensor.panda");
+    let sensor = temp.0.join("calibration/src/sensor.pnd");
     let lock = report.join("Panda.lock");
     let original = fs::read(&lock).unwrap();
     fs::write(

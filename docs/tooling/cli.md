@@ -24,7 +24,7 @@ Each command has one responsibility. Options select a view, an output format or 
 
 The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
 
-Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require the exact lowercase extension `.panda`. Other extensions, including `.pd`, `.pnd` and `.PANDA`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.panda` and ignores other files.
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require the exact lowercase extension `.pnd` on both the supplied path and the resolved file. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.pnd` and ignores other files.
 
 ## Initialization and packages
 
@@ -70,7 +70,7 @@ Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <
 
 An option has the same meaning on every command that accepts it. Support depends on the operation.
 
-An option that takes a value requires a nonempty argument that does not start with `-`. A missing value is a usage error (exit 2) and leaves files unchanged. For paths starting with a dash, use `panda build -o ./-demo.wasm` for an option value or `panda check -- -demo.panda` for a positional argument.
+An option that takes a value requires a nonempty argument that does not start with `-`. A missing value is a usage error (exit 2) and leaves files unchanged. For paths starting with a dash, use `panda build -o ./-demo.wasm` for an option value or `panda check -- -demo.pnd` for a positional argument.
 
 | Option | Meaning |
 | --- | --- |

@@ -15,14 +15,14 @@ fn snippets<'a>(doc: &'a str, language: &'a str) -> impl Iterator<Item = &'a str
 fn guide_examples_match_their_programs() {
     let readme = include_str!("../README.md");
     let intro = snippets(readme, "panda").next().unwrap();
-    assert_eq!(intro, include_str!("../examples/0.1/square.panda"));
+    assert_eq!(intro, include_str!("../examples/0.1/square.pnd"));
     let style = include_str!("../docs/language/style.md");
     let countdown = snippets(style, "panda").next().unwrap();
-    assert_eq!(countdown, include_str!("../examples/0.1/countdown.panda"));
+    assert_eq!(countdown, include_str!("../examples/0.1/countdown.pnd"));
     let contracts = include_str!("../docs/compiler/contracts.md");
     let mut examples = snippets(contracts, "panda");
     let transfer = examples.next().unwrap();
-    assert!(include_str!("../examples/design/transfer.panda").contains(transfer));
+    assert!(include_str!("../examples/design/transfer.pnd").contains(transfer));
     let mut output = Vec::new();
     execute(&compile(examples.next().unwrap()).unwrap(), &mut output).unwrap();
     assert_eq!(output, b"-1\n");
@@ -33,7 +33,7 @@ fn diagnostic_example_agrees_with_the_checker() {
     let guide = include_str!("../docs/tooling/agent-interface.md");
     let expected: serde_json::Value =
         serde_json::from_str(snippets(guide, "json").next().unwrap()).unwrap();
-    let issue = check("print(7)").unwrap_err().json("sample.panda");
+    let issue = check("print(7)").unwrap_err().json("sample.pnd");
     assert_eq!(
         expected,
         serde_json::json!({"version":1, "ok":false, "diagnostics":[issue]})

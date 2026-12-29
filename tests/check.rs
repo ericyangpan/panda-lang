@@ -5,7 +5,7 @@ fn rejected(source: &str, reason: &str) {
     assert!(
         e.message.contains(reason),
         "{}",
-        e.render("test.panda", source)
+        e.render("test.pnd", source)
     );
 }
 
@@ -56,12 +56,12 @@ fn names_and_types() {
 fn immutable_write_links_to_declaration() {
     let source =
         "fn f()\n  fails Overflow\n  remaining = 3\n  while remaining > 0\n    try remaining -= 1";
-    let d = check(source).unwrap_err().render("a.panda", source);
+    let d = check(source).unwrap_err().render("a.pnd", source);
     assert!(
-        d.contains("a.panda:5:9: error: cannot assign to immutable binding"),
+        d.contains("a.pnd:5:9: error: cannot assign to immutable binding"),
         "{d}"
     );
-    assert!(d.contains("a.panda:3:3: note: immutable binding"), "{d}");
+    assert!(d.contains("a.pnd:3:3: note: immutable binding"), "{d}");
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn job()
     check(module).unwrap();
     let bad = module.replace("uses Clock, Storage", "uses Storage");
     let issue = check(&bad).unwrap_err();
-    let d = issue.json("bad.panda");
+    let d = issue.json("bad.pnd");
     assert_eq!(d["code"], "E0501");
     assert_eq!(d["missingEffects"], serde_json::json!(["Clock"]));
     assert_eq!(
@@ -349,7 +349,7 @@ fn read() -> Item
         "extend Item\n  fn emit()\n    uses Console\n    @show()",
     ] {
         let mut source = format!("{prefix}{call}");
-        let report = check(&source).unwrap_err().json("input.panda");
+        let report = check(&source).unwrap_err().json("input.pnd");
         for edit in report["suggestions"][0]["edits"]
             .as_array()
             .unwrap()
@@ -359,14 +359,14 @@ fn read() -> Item
             let offset = edit["startByte"].as_u64().unwrap() as usize;
             source.insert_str(offset, edit["text"].as_str().unwrap());
         }
-        check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.panda", &source)));
+        check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.pnd", &source)));
     }
 }
 
 #[test]
 fn caret_uses_terminal_width_while_columns_count_scalars() {
     let source = "值 = 2\ndo print(值 < 3)";
-    let report = check(source).unwrap_err().render("input.panda", source);
-    assert!(report.contains("input.panda:2:12:"));
+    let report = check(source).unwrap_err().render("input.pnd", source);
+    assert!(report.contains("input.pnd:2:12:"));
     assert_eq!(report.lines().nth(2).unwrap().find('^'), Some(14));
 }

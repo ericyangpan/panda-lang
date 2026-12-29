@@ -45,7 +45,7 @@ config = match do load_config(path)
 
 ## Results as values · Implemented subset
 
-`Result[T, E]` holds a completed success or failure. The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. The following generic declarations are draft notation. `Option[T]` represents absence.
+`Result[T, E]` holds a completed success or failure. The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.pnd) demonstrates recovery from two failure types. The following generic declarations are draft notation. `Option[T]` represents absence.
 
 ```panda
 type Option[T]

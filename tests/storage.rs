@@ -7,12 +7,12 @@ fn measured(source: &str, expected: &str) -> BTreeMap<String, u64> {
 
 fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String, u64> {
     let wasm = compile_configured(source, true, last_use)
-        .unwrap_or_else(|err| panic!("{}", err.render("memory.panda", source)));
+        .unwrap_or_else(|err| panic!("{}", err.render("memory.pnd", source)));
     let mut out = vec![];
     let metrics = execute_profiled(&wasm, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), expected);
     let mut traced = vec![];
-    let trace = panda_lang::trace(source, "memory.panda", last_use)
+    let trace = panda_lang::trace(source, "memory.pnd", last_use)
         .unwrap()
         .execute(&mut traced)
         .unwrap();
@@ -412,7 +412,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
             "thaw" => assert_eq!(text, "Buffer"),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
-        assert_eq!(location["file"], "memory.panda");
+        assert_eq!(location["file"], "memory.pnd");
     }
 }
 
@@ -433,7 +433,7 @@ match build(Int.max)
 if false
   skipped = Buffer(7, 2)
   do print(skipped.length())";
-    let trace = panda_lang::trace(source, "memory.panda", true)
+    let trace = panda_lang::trace(source, "memory.pnd", true)
         .unwrap()
         .execute(Vec::new())
         .unwrap();

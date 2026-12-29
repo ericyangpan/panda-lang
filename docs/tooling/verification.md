@@ -32,7 +32,7 @@ Additional lint candidates include unused locals and private declarations, unnec
 
 `check` reports language errors. `lint` reports conventions and uses the compiler's resolved names and contracts for semantic rules. When compilation fails, package and module naming checks still run. Each parseable root file also receives declaration naming and layout checks. The unused import and unnecessary capability rules remain blocked until the program checks successfully.
 
-For example, a project with `do   print(unknown)` in `src/main.panda` has both an unknown name and extra spaces.
+For example, a project with `do   print(unknown)` in `src/main.pnd` has both an unknown name and extra spaces.
 
 | Command | Findings | Outcome |
 | --- | --- | --- |

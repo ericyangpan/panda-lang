@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.4** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.panda).
+**Panda 0.4** compiles standalone files and multi-package projects to WebAssembly and native executables. It supports value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(x: Int) -> Int
@@ -24,20 +24,20 @@ Build with stable Rust and Cargo (Rust 1.88 or newer). Run the following command
 ```sh
 cargo build --locked --release
 export PATH="$PWD/target/release:$PATH"
-panda check examples/0.1/square.panda
-panda lint examples/0.1/square.panda
-panda check --json examples/design/transfer.panda
-panda run examples/0.1/square.panda
-panda run examples/0.2/readings.panda
-panda build examples/0.1/square.panda -o target/square.wasm
-panda run --profile memory examples/0.3/exclusive.panda
+panda check examples/0.1/square.pnd
+panda lint examples/0.1/square.pnd
+panda check --json examples/design/transfer.pnd
+panda run examples/0.1/square.pnd
+panda run examples/0.2/readings.pnd
+panda build examples/0.1/square.pnd -o target/square.wasm
+panda run --profile memory examples/0.3/exclusive.pnd
 ```
 
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). Without `-o`, `build` writes a sibling `.wasm` file for a single source and uses `target/` for a project. `run` uses an embedded Wasm host. Run trusted programs only. The host exposes integer printing and imposes no execution deadline.
 
 ## Projects and agent tools
 
-Try the [report project](examples/0.4/report/src/main.panda) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
+Try the [report project](examples/0.4/report/src/main.pnd) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
 
 ```sh
 panda build examples/0.4/report --locked
@@ -58,7 +58,7 @@ Run `panda fmt` for layout alone or `panda fix` for all verified repairs. Previe
 For native builds, put `rustc` and the platform linker on PATH. Native output runs on the build host.
 
 ```sh
-panda build examples/0.3/views.panda --target native -o target/views
+panda build examples/0.3/views.pnd --target native -o target/views
 ./target/views
 ```
 

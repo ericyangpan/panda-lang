@@ -235,8 +235,7 @@ mod tests {
     fn json_encoding_failure_precedes_installation() {
         // Even on filesystems requiring Unicode filenames we can inject the
         // native path at the boundary between planning and serialization.
-        let path =
-            std::env::temp_dir().join(format!("panda-edit-json-{}.panda", std::process::id()));
+        let path = std::env::temp_dir().join(format!("panda-edit-json-{}.pnd", std::process::id()));
         let source = "do   print(1)";
         fs::write(&path, source).unwrap();
         for mode in [EditMode::Format, EditMode::Safe] {

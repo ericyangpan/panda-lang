@@ -1,6 +1,6 @@
 # Panda 0.4 · Projects
 
-A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.panda) uses the [calibration library](../../examples/0.4/calibration/src/sensor.panda) to demonstrate a recoverable failure across a package boundary.
+A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each file immediately inside `src/` is a module. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
 
 See the [CLI reference](../tooling/cli.md) for the complete command set.
 
@@ -19,7 +19,7 @@ panda doc -o API.md
 
 The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
 
-`panda init demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts.
+`panda init demo --lib` creates the same package without `src/main.pnd`. Both templates include a lockfile, a Git ignore rule for `target/` and Git attributes for LF source and lockfile checkouts.
 
 [`panda verify`](../tooling/verification.md#aggregate-verification) checks the locked program, lints root sources and runs root tests without updating the lockfile.
 
@@ -42,7 +42,7 @@ name = "DemoApp"
   - `panda init` keeps combining marks with their base characters. It treats each grapheme containing a Unicode variation selector as a separator, even if its base is a valid identifier character. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
-- `--lib` omits `[app]`, as does adopting sources without a `main.panda`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
+- `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
 Changing `app.name` leaves imports, public contracts and the lockfile unchanged. Moving the project directory preserves both manifest names.
 
@@ -50,7 +50,7 @@ Changing `app.name` leaves imports, public contracts and the lockfile unchanged.
 
 Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
 
-If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.panda` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
+If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.pnd` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
 
 ### Project layout
 
@@ -58,15 +58,15 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | --- | --- |
 | `Panda.toml` | Package name, version and direct dependencies |
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
-| `src/main.panda` | Optional script and application declarations |
-| `src/math.panda` | Public function and private test functions |
+| `src/main.pnd` | Optional script and application declarations |
+| `src/math.pnd` | Public function and private test functions |
 | `target/` | Generated Wasm and native builds |
 
 With no input path the compiler uses `Panda.toml` in the current directory. Pass a project directory to operate elsewhere. Passing a source file to `check`, `lint`, `run` or `build` selects the [single-file language](wasm-mvp.md) with its [0.2](contracts.md) and [0.3](ownership.md) extensions. It does not load surrounding project modules.
 
 ## Imports and visibility
 
-The generated `src/main.panda` imports a public function from a sibling module.
+The generated `src/main.pnd` imports a public function from a sibling module.
 
 ```panda
 use math.square
@@ -83,7 +83,7 @@ A file in the same package can import `use module.symbol`. A direct dependency a
 - Importing a record brings its constructor and fields into scope. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
 - An `extend` block must belong to the module that defines its type. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
 - Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
-- Only `src/main.panda` in the root package may contain executable top-level lines. A package without a script has an empty entry point. Importing a package never runs a script.
+- Only `src/main.pnd` in the root package may contain executable top-level lines. A package without a script has an empty entry point. Importing a package never runs a script.
 
 ## Local dependencies
 

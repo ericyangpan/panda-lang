@@ -2,11 +2,11 @@ use panda_lang::{Code, check, compile, execute};
 
 fn rejected(program: &str, code: Code) {
     let issue = check(program).unwrap_err();
-    assert_eq!(issue.code, code, "{}", issue.render("input.panda", program));
+    assert_eq!(issue.code, code, "{}", issue.render("input.pnd", program));
 }
 
 fn output(program: &str) -> String {
-    let bytes = compile(program).unwrap_or_else(|d| panic!("{}", d.render("input.panda", program)));
+    let bytes = compile(program).unwrap_or_else(|d| panic!("{}", d.render("input.pnd", program)));
     let mut text = vec![];
     execute(&bytes, &mut text).unwrap();
     String::from_utf8(text).unwrap()

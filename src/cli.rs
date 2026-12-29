@@ -38,19 +38,17 @@ Use --version for the compiler version.";
 fn help(command: &str) -> Result<(), String> {
     let usage = match command {
         "init" => "init [<directory>] [--lib]",
-        "build" => {
-            "build [<file.panda>|<directory>] [-o <output>] [--target wasm|native] [--locked]"
-        }
-        "run" => "run [<file.panda>|<directory>] [--profile memory [--no-last-use]] [--locked]",
+        "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
+        "run" => "run [<file.pnd>|<directory>] [--profile memory [--no-last-use]] [--locked]",
         "fmt" => {
-            "fmt [<file.panda>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
+            "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
         }
         "lint" => {
-            "lint [<file.panda>|<directory>] [--locked] [--json]\nCheck source conventions. If semantic rules are blocked, run 'panda check'."
+            "lint [<file.pnd>|<directory>] [--locked] [--json]\nCheck source conventions. If semantic rules are blocked, run 'panda check'."
         }
-        "check" => "check [<file.panda>|<directory>] [--locked] [--json]",
+        "check" => "check [<file.pnd>|<directory>] [--locked] [--json]",
         "fix" => {
-            "fix [<file.panda>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
+            "fix [<file.pnd>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
         }
         "test" => "test [<directory>] [--locked] [--json]",
         "verify" => {

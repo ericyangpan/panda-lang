@@ -72,15 +72,20 @@ pub struct Project {
 }
 
 fn has_source_extension(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext == "panda")
+    path.extension().is_some_and(|ext| ext == "pnd")
 }
 
 fn require_source_path(path: &Path) -> Result<&Path> {
+    let invalid = || Problem::input(path, "expected a source file with the .pnd extension");
     if !has_source_extension(path) {
-        return Err(Problem::input(
-            path,
-            "expected a source file with the .panda extension",
-        ));
+        return Err(invalid());
+    }
+    // A case-insensitive filesystem can resolve a lowercase argument to a
+    // file that project discovery would skip. Keep the original path for
+    // diagnostics and for the editor's symlink checks.
+    let resolved = path.canonicalize().map_err(|e| Problem::input(path, e))?;
+    if !has_source_extension(&resolved) {
+        return Err(invalid());
     }
     Ok(path)
 }

@@ -37,7 +37,7 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 
 ## Structured diagnostics
 
-For `print(7)` on the first line of `sample.panda`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.panda`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
+For `print(7)` on the first line of `sample.pnd`, the entry permits Console but the call lacks `do`. Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
 
 ```json
 {
@@ -50,7 +50,7 @@ For `print(7)` on the first line of `sample.panda`, the entry permits Console bu
       "kind": "missing_effect_marker",
       "message": "call to 'print' requires do",
       "primary": {
-        "file": "sample.panda",
+        "file": "sample.pnd",
         "startByte": 0,
         "endByte": 5
       },
@@ -62,7 +62,7 @@ For `print(7)` on the first line of `sample.panda`, the entry permits Console bu
           "applicability": "review",
           "edits": [
             {
-              "file": "sample.panda",
+              "file": "sample.pnd",
               "startByte": 0,
               "endByte": 0,
               "text": "do "
@@ -177,7 +177,7 @@ The baseline is another local project with the same root package name and a vali
 ```sh
 work=$(mktemp -d)
 cp -R examples/0.4 "$work/current"
-printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions.panda"
+printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions.pnd"
 panda diff examples/0.4/report --project "$work/current/report" --effects
 panda diff examples/0.4/report --project "$work/current/report" --json
 ```
@@ -202,6 +202,6 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 `run --profile memory` keeps program output on standard output. A successful run writes one JSON object to standard error with `version`, `lastUse`, aggregate `memory` counters and a `sites` array. Each storage helper reports a location, operation (`new`, `thaw`, `set!` or `fill!`), executions, allocations, pool hits, copied bytes and in-place writes. The helper's counters exclude argument evaluation. A checked write with an invalid index counts as an execution and performs no write. An early exit during argument evaluation skips the helper.
 
-The [report sample](../../examples/0.4/report/src/batch.panda) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
+The [report sample](../../examples/0.4/report/src/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
 Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the 0.4 command set.

@@ -67,16 +67,16 @@ fn schema_examples_and_runtime_profile_match_real_commands() {
         .skip(1)
         .map(|chunk| serde_json::from_str::<Value>(chunk.split("```").next().unwrap()).unwrap());
     for (cmd, source) in [("check", "print(7)"), ("lint", "do print(unknown)\n")] {
-        fs::write(temp.0.join("sample.panda"), source).unwrap();
-        let report = json_output(&temp.0, &[cmd, "sample.panda", "--json"], 1);
+        fs::write(temp.0.join("sample.pnd"), source).unwrap();
+        let report = json_output(&temp.0, &[cmd, "sample.pnd", "--json"], 1);
         assert_eq!(report, examples.next().unwrap());
     }
     fs::write(
-        temp.0.join("memory.panda"),
-        include_str!("../../examples/0.3/exclusive.panda"),
+        temp.0.join("memory.pnd"),
+        include_str!("../../examples/0.3/exclusive.pnd"),
     )
     .unwrap();
-    let run = panda(&temp.0, &["run", "memory.panda", "--profile", "memory"], 0);
+    let run = panda(&temp.0, &["run", "memory.pnd", "--profile", "memory"], 0);
     let report: Value = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &report);
     assert!(!report["sites"].as_array().unwrap().is_empty());
@@ -96,7 +96,7 @@ fn schemas_cover_input_errors_partial_queries_and_document_files() {
         "doc",
         &serde_json::from_slice(&fs::read(app.join("api.json")).unwrap()).unwrap(),
     );
-    fs::write(app.join("src/main.panda"), "do print(unknown)\n").unwrap();
+    fs::write(app.join("src/main.pnd"), "do print(unknown)\n").unwrap();
     let partial = json_output(&app, &["inspect", "square", "--json"], 0);
     assert_eq!(partial["checked"], false);
     assert_eq!(partial["diagnostics"][0]["code"], "E0201");
@@ -147,12 +147,12 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
         error[payload] = report[payload].clone();
         assert!(!schema.is_valid(&error));
     }
-    fs::write(app.join("src/data.panda"), "pub type Item\n  id: Int\n").unwrap();
+    fs::write(app.join("src/data.pnd"), "pub type Item\n  id: Int\n").unwrap();
     let mut item = json_output(&app, &["inspect", "Item", "--json"], 0);
     assert!(item.get("bodyRequirements").is_none());
     item["view"] = json!("unknown");
     assert!(!schema.is_valid(&item));
-    fs::write(app.join("src/main.panda"), "do print(unknown)\n").unwrap();
+    fs::write(app.join("src/main.pnd"), "do print(unknown)\n").unwrap();
     let partial = json_output(&app, &["inspect", "Item", "--refs", "--json"], 0);
     assert_eq!(partial["view"], "refs");
     assert_eq!(partial["checked"], false);
@@ -186,7 +186,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
     assert!(!SCHEMAS["inspect"].is_valid(&impact));
 
     fs::write(
-        app.join("src/math.panda"),
+        app.join("src/math.pnd"),
         "pub fn square(n: Int) -> Int\n  true\n",
     )
     .unwrap();
@@ -200,7 +200,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
 fn checked_effects_are_arrays_and_partial_effects_can_be_unknown() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let api = app.join("src/api.panda");
+    let api = app.join("src/api.pnd");
     fs::write(&api, "pub effects Output = Console\n").unwrap();
     for args in [
         &["inspect", "square", "--json"][..],
@@ -238,11 +238,11 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let schema = &SCHEMAS["verify"];
-    let main = app.join("src/main.panda");
+    let main = app.join("src/main.pnd");
     let passed = json_output(&app, &["verify", "--json"], 0);
     fs::write(&main, "do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
-    fs::remove_file(app.join("src/math.panda")).unwrap();
+    fs::remove_file(app.join("src/math.pnd")).unwrap();
     fs::write(&main, "do print(1)\n").unwrap();
     let skipped = json_output(&app, &["verify", "--json"], 0);
     for (report, stage, field) in [
@@ -272,7 +272,7 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     let app = temp.package("demo", false);
     let schema = &SCHEMAS["verify"];
     let verify = |source| {
-        fs::write(app.join("src/main.panda"), source).unwrap();
+        fs::write(app.join("src/main.pnd"), source).unwrap();
         json_output(&app, &["verify", "--json"], 1)
     };
     let mut blocked = verify("do   print(unknown)\n");
@@ -310,7 +310,7 @@ fn test_setup_error() -> Value {
 fn check_and_test_setup_diagnostics_cannot_change_stages() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let main = app.join("src/main.panda");
+    let main = app.join("src/main.pnd");
     fs::write(&main, "fn test_wrong() -> Int\n  1\n").unwrap();
     json_output(&app, &["check", "--json"], 0);
     let mut setup = json_output(&app, &["verify", "--json"], 1);
@@ -359,7 +359,7 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     rename_package(&temp.package("old", false), "demo");
-    let main = app.join("src/main.panda");
+    let main = app.join("src/main.pnd");
     fs::write(&main, "fn test_bad() -> Int\n  1\n").unwrap();
     let signature = json_output(&app, &["test", "--json"], 1);
     assert_eq!(signature["diagnostics"][0]["code"], "E1001");
@@ -421,7 +421,7 @@ fn schemas_reject_invalid_versions_states_and_payloads() {
     assert!(!SCHEMAS["verify"].is_valid(&report));
     let blocked = json!({"version":1,"ok":false,"diagnostics":[],"status":"blocked"});
     assert!(!SCHEMAS["lint"].is_valid(&blocked));
-    fs::write(app.join("src/main.panda"), "do   print(unknown)\n").unwrap();
+    fs::write(app.join("src/main.pnd"), "do   print(unknown)\n").unwrap();
     let mut lint = json_output(&app, &["lint", "--json"], 1);
     assert!(!SCHEMAS["check"].is_valid(&lint));
     lint["diagnostics"][0]["kind"] = json!("unknown_name");

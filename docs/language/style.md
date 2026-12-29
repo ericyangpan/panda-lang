@@ -2,7 +2,7 @@
 
 **Accepted style for Panda 0.4.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
-[Countdown](../../examples/0.1/countdown.panda) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
+[Countdown](../../examples/0.1/countdown.pnd) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
 ```panda
 fn countdown()
@@ -21,7 +21,7 @@ match do countdown()
 
 ## Syntax rules
 
-- Write UTF-8 source in files with the lowercase extension `.panda`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
+- Write UTF-8 source in files with the lowercase extension `.pnd`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
@@ -48,7 +48,7 @@ Names are case-sensitive and support Unicode. A name starts with an underscore o
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
-| Package and module | `snake_case` | `sensor_tools`, `src/raw_data.panda` |
+| Package and module | `snake_case` | `sensor_tools`, `src/raw_data.pnd` |
 | Type, enum variant and effect alias | `UpperCamelCase` | `ReadingError`, `NegativeReading`, `Report` |
 | Function, method, field, parameter and local | `snake_case` | `first_positive`, `after_debit`, `raw_value` |
 | Predicate | A question ending in `?` | `rect.square?()` |
@@ -61,7 +61,7 @@ The suffixes affect the function contract. A predicate must return `Bool` on suc
 
 ## Organization conventions
 
-- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place executable script lines last. In a project only the root package's `src/main.panda` can contain a script.
+- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place executable script lines last. In a project only the root package's `src/main.pnd` can contain a script.
 - Leave one blank line between top-level declarations, between methods and after the last contract clause. With no clauses, begin the body directly below the signature. Omit `-> Unit` when the success type is `Unit`.
 - Keep short arms on one line. Use an indented block for several steps or a nested `match`. For a long expression, name an intermediate value or extract a helper. Preserve evaluation order and each `try` boundary.
 - Start comment text with a space after `#`. Indent a standalone comment with the code it describes. Explain a constraint or unit that the names alone cannot express.
@@ -73,7 +73,7 @@ The suffixes affect the function contract. A predicate must return `Bool` on suc
 Run these commands from the repository root.
 
 ```sh
-panda lint examples/0.1/countdown.panda
+panda lint examples/0.1/countdown.pnd
 panda fmt --dry-run examples/0.4/report
 panda check examples/0.4/report --locked
 panda lint examples/0.4/report --locked

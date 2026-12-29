@@ -254,7 +254,7 @@ impl Project {
         stack.pop();
         let sources = load_sources(path, &name)?;
         if sources.is_empty() {
-            return Err(Problem::input(&path.join("src"), "no .panda source files"));
+            return Err(Problem::input(&path.join("src"), "no .pnd source files"));
         }
         self.packages.insert(
             name,
@@ -523,7 +523,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
         (".gitignore", "/target/\n"),
         (
             ".gitattributes",
-            "*.panda text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
+            "*.pnd text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
         ),
     ] {
         let path = root.join(file);
@@ -553,9 +553,9 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     files.push((root.join("Panda.toml"), manifest.as_str()));
     files.push((root.join("Panda.lock"), lock.as_str()));
     if sources.is_empty() {
-        files.push((src.join("math.panda"), MATH));
+        files.push((src.join("math.pnd"), MATH));
         if !library {
-            files.push((src.join("main.panda"), MAIN));
+            files.push((src.join("main.pnd"), MAIN));
         }
     }
     let changes: Vec<_> = files

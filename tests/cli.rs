@@ -16,7 +16,7 @@ impl Project {
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("program.panda"), source).unwrap();
+        fs::write(dir.join("program.pnd"), source).unwrap();
         Project(dir)
     }
 
@@ -75,9 +75,9 @@ impl Drop for Project {
 #[test]
 fn check_and_build_never_execute_the_program() {
     let p = Project::new("do print(9007199254740993)");
-    p.success(&["check", "program.panda"], "");
+    p.success(&["check", "program.pnd"], "");
     assert!(!p.0.join("program.wasm").exists());
-    p.success(&["build", "program.panda"], "");
+    p.success(&["build", "program.pnd"], "");
     p.success(
         &[
             "build",
@@ -85,7 +85,7 @@ fn check_and_build_never_execute_the_program() {
             "wasm",
             "-o",
             "other.wasm",
-            "program.panda",
+            "program.pnd",
         ],
         "",
     );
@@ -93,7 +93,7 @@ fn check_and_build_never_execute_the_program() {
         fs::read(p.0.join("other.wasm")).unwrap(),
         fs::read(p.0.join("program.wasm")).unwrap()
     );
-    p.success(&["run", "program.panda"], "9007199254740993\n");
+    p.success(&["run", "program.pnd"], "9007199254740993\n");
     p.node("other.wasm", "9007199254740993\n");
 }
 
@@ -103,11 +103,11 @@ fn invalid_source_preserves_output_and_has_no_side_effects() {
     let module = p.0.join("program.wasm");
     fs::write(&module, b"previous").unwrap();
     for cmd in ["check", "run", "build"] {
-        p.reject(&[cmd, "program.panda"], "program.panda:2:1: error:");
+        p.reject(&[cmd, "program.pnd"], "program.pnd:2:1: error:");
     }
     assert_eq!(fs::read(module).unwrap(), b"previous");
-    fs::write(p.0.join("program.panda"), [0xff, 0x80]).unwrap();
-    p.reject(&["run", "program.panda"], "program.panda");
+    fs::write(p.0.join("program.pnd"), [0xff, 0x80]).unwrap();
+    p.reject(&["run", "program.pnd"], "program.pnd");
 }
 
 #[test]
@@ -131,41 +131,31 @@ fn command_line_errors_and_paths() {
         &["--version"],
         concat!("panda ", env!("CARGO_PKG_VERSION"), "\n"),
     );
-    p.reject(
-        &["build", "program.panda", "-o", "./program.panda"],
-        "distinct",
-    );
-    p.reject(&["run", "absent.panda"], "absent.panda");
-    p.reject(&["run", "-o", "x", "program.panda"], "option");
+    p.reject(&["build", "program.pnd", "-o", "./program.pnd"], "distinct");
+    p.reject(&["run", "absent.pnd"], "absent.pnd");
+    p.reject(&["run", "-o", "x", "program.pnd"], "option");
     p.reject(&["check"], "missing source");
-    p.reject(&["build", "program.panda", "-o"], "missing output");
-    p.reject(&["build", "program.panda", "--target", "unknown"], "wasm");
-    p.reject(&["run", "program.panda", "another.panda"], "one source");
+    p.reject(&["build", "program.pnd", "-o"], "missing output");
+    p.reject(&["build", "program.pnd", "--target", "unknown"], "wasm");
+    p.reject(&["run", "program.pnd", "another.pnd"], "one source");
     p.reject(&[], "missing command");
-    fs::rename(p.0.join("program.panda"), p.0.join("-试 例.panda")).unwrap();
-    p.success(&["run", "--", "-试 例.panda"], "7\n");
+    fs::rename(p.0.join("program.pnd"), p.0.join("-试 例.pnd")).unwrap();
+    p.success(&["run", "--", "-试 例.pnd"], "7\n");
 }
 
-const SQUARE: &str = include_str!("../examples/0.1/square.panda");
-const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.panda");
-const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.panda");
+const SQUARE: &str = include_str!("../examples/0.1/square.pnd");
+const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.pnd");
+const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.pnd");
 
 fn all_targets(source: &str, expected: &str) {
     let p = Project::new(source);
-    p.success(&["check", "program.panda"], "");
-    p.success(&["run", "program.panda"], expected);
-    p.success(&["build", "program.panda", "-o", "out.wasm"], "");
+    p.success(&["check", "program.pnd"], "");
+    p.success(&["run", "program.pnd"], expected);
+    p.success(&["build", "program.pnd", "-o", "out.wasm"], "");
     p.node("out.wasm", expected);
     let binary = format!("compiled{}", std::env::consts::EXE_SUFFIX);
     p.success(
-        &[
-            "build",
-            "program.panda",
-            "--target",
-            "native",
-            "-o",
-            &binary,
-        ],
+        &["build", "program.pnd", "--target", "native", "-o", &binary],
         "",
     );
     p.native(&binary, expected);
@@ -223,12 +213,12 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
     ] {
         let p = Project::new(&format!("do print(999)\n{source}"));
         for cmd in ["check", "build", "run"] {
-            let result = p.panda(&[cmd, "program.panda"]);
+            let result = p.panda(&[cmd, "program.pnd"]);
             assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
             assert!(result.stdout.is_empty(), "{result:?}");
             let error = String::from_utf8(result.stderr).unwrap();
             assert!(
-                error.starts_with("program.panda:") && error.contains(reason),
+                error.starts_with("program.pnd:") && error.contains(reason),
                 "{error}"
             );
         }
@@ -242,7 +232,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     let source = "值 = 7\nprint(值)";
     let p = Project::new(source);
     let check = |success: bool| {
-        let result = p.panda(&["check", "--json", "program.panda"]);
+        let result = p.panda(&["check", "--json", "program.pnd"]);
         assert_eq!(result.status.success(), success);
         assert!(result.stderr.is_empty());
         let report: Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -256,11 +246,11 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     assert_eq!(d["requiredEffects"], json!(["Console"]));
     assert_eq!(
         d["primary"],
-        json!({"file":"program.panda","startByte":8,"endByte":13})
+        json!({"file":"program.pnd","startByte":8,"endByte":13})
     );
     assert_eq!(d["suggestions"][0]["applicability"], "review");
     assert_eq!(d["suggestions"][0]["edits"][0]["text"], "do ");
-    let file = p.0.join("program.panda");
+    let file = p.0.join("program.pnd");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
     fs::write(&file, "x = 1\nx = 2").unwrap();
     let d = &check(false)[0];
@@ -279,7 +269,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
 #[test]
 fn first_positive_and_loop_results() {
     all_targets(
-        include_str!("../examples/design/first-positive.panda"),
+        include_str!("../examples/design/first-positive.pnd"),
         "4\n7\n7\n",
     );
     all_targets(
@@ -370,7 +360,7 @@ if ready == false
 
 #[test]
 fn rectangle_retains_original_value() {
-    let rectangle = include_str!("../examples/design/rectangle.panda");
+    let rectangle = include_str!("../examples/design/rectangle.pnd");
     all_targets(rectangle, "12\n48\n");
     all_targets(
         &rectangle
@@ -458,7 +448,7 @@ do print(p.a)",
 
 #[test]
 fn transfer_checks_both_accounts_and_preserves_error_identity() {
-    let transfer = include_str!("../examples/design/transfer.panda");
+    let transfer = include_str!("../examples/design/transfer.pnd");
     all_targets(transfer, "0\n1000\n500\n");
     let details = transfer.replace(
         "Err(_) -> do print(0)",
@@ -654,10 +644,10 @@ do print(consume(attempt(Int.max)))",
 
 #[test]
 fn readings_resume_after_domain_and_arithmetic_failures() {
-    let source = include_str!("../examples/0.2/readings.panda");
+    let source = include_str!("../examples/0.2/readings.pnd");
     all_targets(source, "42\n-1\n-2\n1\n");
     let p = Project::new(&source.replace("        Overflow -> do print(-2)\n", ""));
-    let result = p.panda(&["check", "--json", "program.panda"]);
+    let result = p.panda(&["check", "--json", "program.pnd"]);
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let diagnostic = &report["diagnostics"][0];
     assert_eq!(result.status.code(), Some(1));
@@ -679,14 +669,14 @@ for n in back
     let expected = "1\n1\n7\n1\n1\n1\n1\n1\n";
     all_targets(program, expected);
     let p = Project::new(program);
-    let out = p.panda(&["run", "--profile", "memory", "program.panda"]);
+    let out = p.panda(&["run", "--profile", "memory", "program.pnd"]);
     assert!(out.status.success());
     assert_eq!(out.stdout, expected.as_bytes());
     let report: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(report["version"], 1);
     assert_eq!(report["memory"]["copiedBytes"], 32);
     assert_eq!(report["memory"]["liveBlocks"], 0);
-    p.reject(&["run", "--profile", "time", "program.panda"], "memory");
+    p.reject(&["run", "--profile", "time", "program.pnd"], "memory");
     let bytes = panda_lang::compile(program).unwrap();
     let module = wasmi::Module::new(&wasmi::Engine::default(), &bytes[..]).unwrap();
     let exports: Vec<_> = module.exports().map(|e| e.name()).collect();
@@ -696,14 +686,14 @@ for n in back
 #[test]
 fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
     all_targets(
-        include_str!("../examples/0.3/exclusive.panda"),
+        include_str!("../examples/0.3/exclusive.pnd"),
         "1\n-1\n0\n42\n0\n",
     );
 }
 
 #[test]
 fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
-    all_targets(include_str!("../examples/0.3/views.panda"), "3\n5\n-1\n4\n");
+    all_targets(include_str!("../examples/0.3/views.pnd"), "3\n5\n-1\n4\n");
 }
 
 #[test]
@@ -711,19 +701,19 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     let project = Project::new("do print(1)\nprint(2)");
     let path = project.0.join("out");
     fs::write(&path, b"previous").unwrap();
-    let args = ["build", "--target", "native", "program.panda", "-o", "out"];
+    let args = ["build", "--target", "native", "program.pnd", "-o", "out"];
     project.reject(&args, "requires do");
     assert_eq!(fs::read(&path).unwrap(), b"previous");
 
-    fs::write(project.0.join("program.panda"), "do print(7)").unwrap();
+    fs::write(project.0.join("program.pnd"), "do print(7)").unwrap();
     project.reject(
         &[
             "build",
             "--target",
             "native",
-            "program.panda",
+            "program.pnd",
             "-o",
-            "program.panda",
+            "program.pnd",
         ],
         "distinct",
     );
@@ -739,7 +729,7 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     assert_eq!(fs::read(&path).unwrap(), b"previous");
     assert_eq!(fs::read_dir(&project.0).unwrap().count(), 2);
 
-    project.success(&["build", "--target", "native", "program.panda"], "");
+    project.success(&["build", "--target", "native", "program.pnd"], "");
     project.native(&format!("program{}", std::env::consts::EXE_SUFFIX), "7\n");
 }
 

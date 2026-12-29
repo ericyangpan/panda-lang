@@ -371,7 +371,7 @@ impl Project {
             {
                 return Err(first.span.issue(
                     Code::IMPORT,
-                    "only the root src/main.panda may contain a script",
+                    "only the root src/main.pnd may contain a script",
                 ));
             }
             table.insert(
