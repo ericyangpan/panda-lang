@@ -68,6 +68,9 @@ impl Report {
             if let Some(error) = &t.error {
                 writeln!(text, "  {error}").unwrap();
             }
+            if let Some(token) = t.replay() {
+                writeln!(text, "  panda test --replay {token}").unwrap();
+            }
         }
         (
             ok,
@@ -103,7 +106,11 @@ pub fn verify(path: &Path) -> (bool, Answer) {
         }
     };
     let lint = report.lint(lint);
-    let test = match project.test_checked(&checked.module, &checked.program) {
+    let test = match project.test_checked(
+        &checked.module,
+        &checked.program,
+        super::TestMode::default(),
+    ) {
         Ok(tests) if tests.is_empty() => Skipped {
             reason: "no root-package tests",
         },

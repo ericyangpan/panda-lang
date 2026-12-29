@@ -17,7 +17,7 @@ mod paths;
 use names::has_source_extension;
 mod test;
 mod verify;
-pub use test::Test;
+pub use test::{Test, TestMode};
 pub use verify::verify;
 
 use crate::{Diagnostic, Span, ir};

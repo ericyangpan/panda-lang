@@ -115,7 +115,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0801` through `E0805` | [Ownership diagnostics](../compiler/ownership.md#acceptance) with previous moves, view uses or possible writes |
 | `E0806` and `E0807` | Possible allocation or missing guarantee, with `restriction`, `operation` and `callPath` |
 | `E1001` · `invalid_test_signature` | A root test declaration violates the [test entry requirements](../compiler/projects.md#tests-and-documentation). The primary range selects an incompatible result type, parameter or declaration name. |
-| `E1002` · `test_setup_error` | The runner could not prepare the Wasm module, instance or test export. The primary location is the project root at byte zero. |
+| `E1002` · `test_setup_error` | The runner could not prepare the Wasm module, instance, test export or requested replay. The primary location is the project root at byte zero. |
 
 `test` and `verify` use the same test diagnostics. A signature or setup error omits `tests` from `test --json` and leaves it empty in [`verify --json`](verification.md#aggregate-verification). Individual test failures appear in the result array.
 

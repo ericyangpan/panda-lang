@@ -265,8 +265,8 @@ fn perform(request: Request) -> Result<bool> {
                 }
             }
         }
-        Action::Test => {
-            let tests = Project::open(&input, policy)?.test()?;
+        Action::Test(mode) => {
+            let tests = Project::open(&input, policy)?.test_with(mode)?;
             let passed = tests.iter().filter(|t| t.passed).count();
             let ok = passed == tests.len();
             if json {
@@ -277,6 +277,9 @@ fn perform(request: Request) -> Result<bool> {
                     print_line(format_args!("{status} {}", t.name))?;
                     if let Some(error) = &t.error {
                         print_line(format_args!("  {error}"))?;
+                        if let Some(token) = t.replay() {
+                            print_line(format_args!("  panda test --replay {token}"))?;
+                        }
                     }
                 }
                 print_line(format_args!(

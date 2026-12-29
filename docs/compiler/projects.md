@@ -166,11 +166,11 @@ A lock refresh cannot replace a hard link to a manifest or source file in the re
 
 ## Tests and documentation
 
-`panda test` checks the program and discovers root-package free functions whose names start with `test_`. A fixed test takes no parameters, returns `Unit` and declares no effects or escaping failures. Handle recoverable failures with `match`. Legacy `-> Bool` entries fail discovery with `E1001`. The test runner never invokes an application entry or a dependency's tests. Run `panda test` separately on each dependency to exercise its suite.
+`panda test` checks the program and discovers root-package free functions whose names start with `test_`. A fixed test takes no parameters. A [property](../tooling/testing.md#counterexamples-and-replay) takes immutable `Bool` or `Int` arguments. Both return `Unit` and declare no effects or escaping failures. Handle recoverable failures with `match`. Legacy `-> Bool` entries fail discovery with `E1001`. The test runner never invokes an application entry or a dependency's tests. Run `panda test` separately on each dependency to exercise its suite.
 
 Each case runs in a fresh Wasm instance with a budget of 20 million Wasmi fuel units. Test exports and the `panda.test.assert` host function are local to that runner. An assertion may run in a private helper. A production call graph reaching an assertion fails compilation with `E0206`. A case passes only after executing at least one assertion and returning normally.
 
-`panda test --json` includes the test name, kind, declaration location, status, assertion count and pass flag. Failures produce exit status 1. The [test entry contract](../tooling/testing.md#test-entry-contract) describes the distinct outcomes. Compile errors use the [diagnostic envelope](../tooling/agent-interface.md).
+`panda test --json` includes the test name, kind, declaration location, status, case count, assertion count and pass flag. Failures produce exit status 1. The [test entry contract](../tooling/testing.md#test-entry-contract) describes the distinct outcomes. Compile errors use the [diagnostic envelope](../tooling/agent-interface.md).
 
 `panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
 

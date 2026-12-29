@@ -107,3 +107,8 @@ fn test_half_even()
   match 1d.divide(8, scale: 2, rounding: HalfEven)
     Ok(n) -> assert(n == 0.12d)
     Err(_) -> assert(false)
+
+fn test_mod_two(a: Int)
+  match (a % 2)
+    Ok(r) -> assert(r == 0 or r == 1)
+    Err(_) -> assert(false)

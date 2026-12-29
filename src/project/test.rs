@@ -1,7 +1,9 @@
 //! Each case gets fresh Wasm state. The runner supplies the assertion import
 //! only to test modules. No invocation runs the application entry.
+mod property;
 use super::{Problem, Project, Result};
 use crate::{Code, Span, ast, ir, wasm};
+use property::{Domain, Run};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -21,6 +23,9 @@ pub struct Test {
     pub status: &'static str,
     pub passed: bool,
     pub assertions: u64,
+    pub case_count: usize,
+    #[serde(flatten)]
+    evidence: Option<property::Evidence>,
     pub location: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_location: Option<Value>,
@@ -30,79 +35,149 @@ pub struct Test {
     pub error: Option<String>,
 }
 
+impl Test {
+    pub fn replay(&self) -> Option<&str> {
+        self.evidence.as_ref()?.replay()
+    }
+}
+
+pub enum TestMode {
+    Generate(u64),
+    Replay(String),
+}
+
+impl Default for TestMode {
+    fn default() -> Self {
+        Self::Generate(0)
+    }
+}
+
+struct Plan<'a> {
+    index: usize,
+    name: &'a str,
+    domains: Vec<Domain>,
+}
+
 impl Project {
     pub fn test(&self) -> Result<Vec<Test>> {
+        self.test_with(TestMode::default())
+    }
+
+    pub fn test_with(&self, mode: TestMode) -> Result<Vec<Test>> {
         let linked = self.link().map_err(|e| self.problem(e))?;
         let checked = self.lower(&linked, true).map_err(|e| self.problem(e))?;
-        self.test_checked(&linked.module, &checked)
+        self.test_checked(&linked.module, &checked, mode)
     }
 
     pub(super) fn test_checked(
         &self,
         module: &ast::Module,
         checked: &ir::Module,
+        mode: TestMode,
     ) -> Result<Vec<Test>> {
         let mut tests = vec![];
-        for (i, f) in module.functions.iter().enumerate() {
+        for (index, f) in module.functions.iter().enumerate() {
             if !f.test_entry() || self.locate(f.name.span).0.package != self.name {
                 continue;
             }
             if !f.generics.is_empty()
-                || !f.params.is_empty()
                 || f.result != ast::Type::Unit
                 || !f.fails.is_empty()
                 || !f.effects.is_empty()
             {
-                let at = if f.result != ast::Type::Unit {
-                    f.result_span.unwrap_or(f.name.span)
-                } else {
-                    f.params.first().map_or(f.name.span, |p| p.name.span)
-                };
-                return Err(self.problem(at.issue(
+                return Err(self.problem(f.result_span.unwrap_or(f.name.span).issue(
                     Code::TEST_SIGNATURE,
-                    "expected a pure 'fn test_name()' returning Unit with no parameters or failures, use assert for checks",
+                    "expected a pure, non-generic test returning Unit without escaping failures, use assert for checks",
                 )));
             }
-            tests.push((i, f.name.text.as_str()));
+            let domains = f
+                .params
+                .iter()
+                .map(|p| match (p.access, &p.ty) {
+                    (ast::Access::Value, ast::Type::Bool) => Ok(Domain::Bool),
+                    (ast::Access::Value, ast::Type::Int) => Ok(Domain::Int),
+                    _ => Err(self.problem(p.name.span.issue(
+                        Code::TEST_SIGNATURE,
+                        "property parameters must be immutable Int or Bool values",
+                    ))),
+                })
+                .collect::<Result<_>>()?;
+            tests.push(Plan {
+                index,
+                name: &f.name.text,
+                domains,
+            });
         }
+        let (seed, input) = match mode {
+            TestMode::Generate(seed) => (seed, None),
+            TestMode::Replay(token) => {
+                let fail = || {
+                    setup(
+                        &self.root,
+                        "expected a property name and exact arguments, for example demo.test_sign=10,false",
+                    )
+                };
+                let (name, raw) = token.split_once('=').ok_or_else(fail)?;
+                tests.retain(|p| p.name == name);
+                let plan = tests.first().ok_or_else(fail)?;
+                let values = property::replay(&plan.domains, raw).ok_or_else(fail)?;
+                (0, Some(values))
+            }
+        };
         if tests.is_empty() {
             return Ok(vec![]);
         }
-        let bytes = wasm::emit_with_tests(checked, false, &tests);
-        let results = run_tests(&self.root, &bytes, &tests)?;
+        let exports: Vec<_> = tests.iter().map(|t| (t.index, t.name)).collect();
+        let bytes = wasm::emit_with_tests(checked, false, &exports);
+        let results = run_tests(&self.root, &bytes, &tests, seed, input.as_deref())?;
         Ok(tests
             .into_iter()
             .zip(results)
-            .map(|((i, name), case)| {
-                let mut expression = None;
-                let (status, error, failure_location) = match case.result {
-                    Ok(()) if case.assertions > 0 => ("passed", None, None),
-                    Ok(()) => ("unchecked", Some("no assertion executed".into()), None),
-                    Err(e) => match e.downcast_ref::<FailedAssertion>() {
-                        Some(FailedAssertion(at)) => {
-                            let (file, local) = self.locate(*at);
-                            expression = Some(file.text[local.start..local.end].to_owned());
-                            (
-                                "assertionFailed",
-                                Some(format!("assertion failed at {}", self.describe(*at))),
-                                Some(self.location(*at)),
-                            )
-                        }
-                        None => ("trap", Some(e.to_string()), None),
+            .map(
+                |(
+                    Plan { index: i, name, .. },
+                    Run {
+                        case,
+                        count,
+                        evidence,
                     },
-                };
-                Test {
-                    name: name.to_owned(),
-                    kind: "unit",
-                    status,
-                    passed: status == "passed",
-                    assertions: case.assertions,
-                    location: self.location(module.functions[i].name.span),
-                    failure_location,
-                    expression,
-                    error,
-                }
-            })
+                )| {
+                    let mut expression = None;
+                    let (status, error, failure_location) = match case.result {
+                        Ok(()) if case.assertions > 0 => ("passed", None, None),
+                        Ok(()) => ("unchecked", Some("no assertion executed".into()), None),
+                        Err(e) => match e.downcast_ref::<FailedAssertion>() {
+                            Some(FailedAssertion(at)) => {
+                                let (file, local) = self.locate(*at);
+                                expression = Some(file.text[local.start..local.end].to_owned());
+                                (
+                                    "assertionFailed",
+                                    Some(format!("assertion failed at {}", self.describe(*at))),
+                                    Some(self.location(*at)),
+                                )
+                            }
+                            None => ("trap", Some(e.to_string()), None),
+                        },
+                    };
+                    Test {
+                        name: name.to_owned(),
+                        kind: if evidence.is_some() {
+                            "property"
+                        } else {
+                            "unit"
+                        },
+                        case_count: count,
+                        evidence,
+                        status,
+                        passed: status == "passed",
+                        assertions: case.assertions,
+                        location: self.location(module.functions[i].name.span),
+                        failure_location,
+                        expression,
+                        error,
+                    }
+                },
+            )
             .collect())
     }
 }
@@ -125,14 +200,22 @@ struct Case {
 
 // Setup errors affect the suite. A failed assertion or a trap ends only the
 // current case and never enters the program's recoverable failure channel.
-fn run_tests(root: &Path, bytes: &[u8], tests: &[(usize, &str)]) -> Result<Vec<Case>> {
-    let fail = |error: Error| {
-        let issue = Span { start: 0, end: 0 }.issue(Code::TEST_SETUP, error.to_string());
-        Problem {
-            rendered: issue.render(&root.to_string_lossy(), ""),
-            diagnostic: issue.json(&root.to_string_lossy()),
-        }
-    };
+fn setup(root: &Path, message: &str) -> Problem {
+    let issue = Span { start: 0, end: 0 }.issue(Code::TEST_SETUP, message);
+    Problem {
+        rendered: issue.render(&root.to_string_lossy(), ""),
+        diagnostic: issue.json(&root.to_string_lossy()),
+    }
+}
+
+fn run_tests(
+    root: &Path,
+    bytes: &[u8],
+    tests: &[Plan],
+    seed: u64,
+    input: Option<&[i64]>,
+) -> Result<Vec<Run>> {
+    let fail = |error: Error| setup(root, &error.to_string());
     let mut config = wasmi::Config::default();
     config.consume_fuel(true);
     let engine = Engine::new(&config);
@@ -157,32 +240,45 @@ fn run_tests(root: &Path, bytes: &[u8], tests: &[(usize, &str)]) -> Result<Vec<C
             },
         )
         .map_err(|e| fail(e.into()))?;
-    let mut results = vec![];
-    for &(_, name) in tests {
-        let mut store = Store::new(&engine, None);
-        store.set_fuel(20_000_000).map_err(fail)?;
-        let instance = linker
-            .instantiate(&mut store, &module)
-            .map_err(fail)?
-            .ensure_no_start(&mut store)
-            .map_err(|e| fail(e.into()))?;
-        let function = instance
-            .get_typed_func::<(), ()>(&store, name)
-            .map_err(fail)?;
-        let result = function.call(&mut store, ());
-        results.push(Case {
-            result,
-            assertions: assertions.swap(0, Ordering::Relaxed),
-        });
-    }
-    Ok(results)
+    tests
+        .iter()
+        .map(|plan| {
+            property::execute(plan.name, &plan.domains, seed, input, |values| {
+                let mut store = Store::new(&engine, None);
+                store.set_fuel(20_000_000).map_err(fail)?;
+                let instance = linker
+                    .instantiate(&mut store, &module)
+                    .map_err(fail)?
+                    .ensure_no_start(&mut store)
+                    .map_err(|e| fail(e.into()))?;
+                let function = instance
+                    .get_func(&store, plan.name)
+                    .ok_or_else(|| setup(root, "missing test export"))?;
+                let args = property::wasm_args(&plan.domains, values);
+                let result = function.call(&mut store, &args, &mut []);
+                Ok(Case {
+                    result,
+                    assertions: assertions.swap(0, Ordering::Relaxed),
+                })
+            })
+        })
+        .collect()
 }
 
 #[test]
 fn invalid_test_modules_and_missing_exports_are_setup_errors() {
     for bytes in [&b"invalid"[..], b"\0asm\x01\0\0\0"] {
-        let Err(problem) = run_tests(Path::new("demo"), bytes, &[(0, "demo.math.test_square")])
-        else {
+        let Err(problem) = run_tests(
+            Path::new("demo"),
+            bytes,
+            &[Plan {
+                index: 0,
+                name: "demo.math.test_square",
+                domains: vec![],
+            }],
+            0,
+            None,
+        ) else {
             panic!("invalid test host setup succeeded");
         };
         assert_eq!(problem.diagnostic["code"], "E1002");

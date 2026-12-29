@@ -180,13 +180,25 @@
         "contract": {"properties": {"effects": {"type": "array"}}}
       }
     },
+    "testInputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "pattern": "^(false|true|0|-?[1-9][0-9]{0,18})$"}
+    },
     "test": {
       "type": "object",
-      "required": ["name", "passed", "kind", "status", "assertions", "location"],
+      "required": ["name", "passed", "kind", "status", "assertions", "location", "caseCount"],
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "passed": {"type": "boolean"},
-        "kind": {"const": "unit"},
+        "kind": {"enum": ["unit", "property"]},
+        "caseCount": {"type": "integer", "minimum": 1, "maximum": 128},
+        "replayed": {"type": "boolean"},
+        "seed": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+        "generatorVersion": {"const": 1},
+        "originalInput": {"$ref": "#/$defs/testInputs"},
+        "counterexample": {"$ref": "#/$defs/testInputs"},
+        "replay": {"type": "string", "minLength": 3},
         "status": {"enum": ["passed", "assertionFailed", "unchecked", "trap"]},
         "assertions": {"type": "integer", "minimum": 0},
         "location": {"$ref": "#/$defs/location"},
@@ -195,6 +207,21 @@
         "error": {"type": "string", "minLength": 1}
       },
       "allOf": [
+        {
+          "if": {"properties": {"kind": {"const": "property"}}},
+          "then": {
+            "required": ["replayed"],
+            "if": {"properties": {"replayed": {"const": false}}},
+            "then": {"required": ["seed", "generatorVersion"]},
+            "else": {"properties": {"caseCount": {"const": 1}, "seed": false, "generatorVersion": false}}
+          },
+          "else": {"properties": {"caseCount": {"const": 1}, "replayed": false, "seed": false, "generatorVersion": false}}
+        },
+        {
+          "if": {"properties": {"kind": {"const": "property"}, "passed": {"const": false}}},
+          "then": {"required": ["originalInput", "counterexample", "replay"]},
+          "else": {"properties": {"originalInput": false, "counterexample": false, "replay": false}}
+        },
         {
           "if": {"properties": {"status": {"const": "passed"}}},
           "then": {"properties": {"passed": {"const": true}, "assertions": {"minimum": 1}}, "not": {"required": ["error"]}},

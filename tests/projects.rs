@@ -707,7 +707,8 @@ fn tests_skip_scripts_and_dependency_suites_and_report_failures() {
         )
     );
     for invalid in [
-        "fn test_f(_ x: Int)\n  assert(true)",
+        "fn test_f(_ x: String)\n  assert(true)",
+        "fn test_f(mut _ x: Int)\n  assert(true)",
         "fn test_f() -> Bool\n  true",
         "fn test_f()\n  uses Console\n  do print(7)\n  assert(true)",
         "fn test_f()\n  fails Overflow\n  assert(true)",

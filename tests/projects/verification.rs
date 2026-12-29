@@ -546,3 +546,155 @@ fn production_paths_cannot_invoke_test_only_helpers_or_assertions() {
     panda(&app, &["fix"], 0);
     assert_eq!(fs::read_to_string(main).unwrap(), legacy);
 }
+
+#[test]
+fn test_properties_generate_shrink_and_replay_an_exact_case() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let file = app.join("src/main.pnd");
+    let source = r#"fn test_sign(x: Int, unused: Bool)
+  if x > 9
+    assert(x < 10)
+  else
+    assert(true)
+
+fn test_truth(a: Bool, b: Bool)
+  assert(a == a and b == b)
+
+fn test_law(x: Int)
+  match (x % 2)
+    Ok(r) -> assert(r == 0 or r == 1)
+    Err(_) -> assert(false)
+"#;
+    fs::write(&file, source).unwrap();
+    let generated = || {
+        json_output(
+            &app,
+            &["test", "--json", "--seed", "18446744073709551615"],
+            1,
+        )
+    };
+    let run = generated();
+    assert_eq!(run, generated());
+    let failed = &run["tests"][0];
+    assert_eq!(failed["kind"], "property");
+    assert_eq!(failed["generatorVersion"], 1);
+    assert_eq!(failed["seed"], "18446744073709551615");
+    assert_eq!(failed["status"], "assertionFailed");
+    assert_eq!(failed["expression"], "assert(x < 10)");
+    assert_eq!(failed["originalInput"][0], i64::MAX.to_string());
+    assert_eq!(failed["counterexample"], json!(["10", "false"]));
+    assert_eq!(failed["replay"], "demo.test_sign=10,false");
+    assert_eq!(run["tests"][1]["caseCount"], 4);
+    assert_eq!(run["tests"][1]["assertions"], 4);
+    assert_eq!(run["tests"][2]["caseCount"], 128);
+    assert_eq!(run["tests"][2]["passed"], true);
+    let replay = failed["replay"].as_str().unwrap();
+    let single = json_output(&app, &["test", "--replay", replay, "--json"], 1);
+    assert_eq!(single["tests"].as_array().unwrap().len(), 1);
+    let exact = &single["tests"][0];
+    assert_eq!(exact["caseCount"], 1);
+    assert_eq!(exact["replayed"], true);
+    assert_eq!(exact["originalInput"], failed["counterexample"]);
+    assert_eq!(exact["failureLocation"], failed["failureLocation"]);
+    let passed = json_output(
+        &app,
+        &[
+            "test",
+            "--replay",
+            "demo.test_sign=-9223372036854775808,true",
+            "--json",
+        ],
+        0,
+    );
+    assert_eq!(passed["tests"][0]["caseCount"], 1);
+    let output = panda(&app, &["test", "--seed", "42"], 1);
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains("panda test --replay demo.test_sign=10,false")
+    );
+    for invalid in [
+        "unknown=1",
+        "demo.test_sign=1",
+        "demo.test_sign=1,2",
+        "demo.test_sign=9223372036854775808,false",
+    ] {
+        let problem = json_output(&app, &["test", "--json", "--replay", invalid], 1);
+        assert_eq!(problem["diagnostics"][0]["code"], "E1002");
+    }
+    panda(&app, &["test", "--seed", "0", "--replay", replay], 2);
+    panda(&app, &["test", "--seed", "18446744073709551616"], 2);
+    let verify = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(verify["stages"]["test"]["status"], "failed");
+    assert_eq!(
+        verify["tests"][0]["counterexample"],
+        failed["counterexample"]
+    );
+}
+
+#[test]
+fn test_properties_isolate_checks_and_keep_the_original_failure_site() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        app.join("src/main.pnd"),
+        r#"fn test_checks(x: Bool)
+  if x
+    ()
+  else
+    assert(true)
+fn test_origin(x: Int)
+  if x == 10
+    assert(false)
+  else
+    assert(x < 11)
+fn test_other()
+  assert(true)
+"#,
+    )
+    .unwrap();
+    let report = json_output(&app, &["test", "--json"], 1);
+    let results = &report["tests"];
+    assert_eq!(results[0]["caseCount"], 2);
+    assert_eq!(results[0]["assertions"], 0);
+    assert_eq!(results[0]["status"], "unchecked");
+    assert_eq!(results[0]["replay"], "demo.test_checks=true");
+    assert_eq!(results[1]["expression"], "assert(x < 11)");
+    assert_eq!(results[1]["counterexample"], json!(["11"]));
+    assert_eq!(results[2]["kind"], "unit");
+    assert_eq!(results[2]["passed"], true);
+}
+
+#[test]
+fn a_property_trap_replays_without_using_an_unrelated_failure_for_reduction() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        app.join("src/main.pnd"),
+        r#"fn test_edge(x: Int)
+  if x == Int.min
+    loop
+      ()
+  else
+    assert(true)
+"#,
+    )
+    .unwrap();
+    let report = json_output(&app, &["test", "--json"], 1);
+    let failure = &report["tests"][0];
+    assert_eq!(failure["status"], "trap", "{report}");
+    assert_eq!(failure["caseCount"], 4);
+    assert_eq!(failure["originalInput"], json!([i64::MIN.to_string()]));
+    assert_eq!(failure["counterexample"], failure["originalInput"]);
+    let replay = json_output(
+        &app,
+        &[
+            "test",
+            "--replay",
+            failure["replay"].as_str().unwrap(),
+            "--json",
+        ],
+        1,
+    );
+    assert_eq!(replay["tests"][0]["error"], failure["error"]);
+}

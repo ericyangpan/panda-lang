@@ -52,7 +52,7 @@ fn help(command: &str) -> Result<(), String> {
         "fix" => {
             "fix [<file.pnd>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
         }
-        "test" => "test [<directory>] [--locked] [--json]",
+        "test" => "test [<directory>] [--locked] [--seed <u64> | --replay <name=values>] [--json]",
         "verify" => {
             "verify [<directory>] [--json]\nRequires an exact Panda.lock. Never updates project files."
         }
@@ -95,7 +95,7 @@ pub enum Action {
         profile: bool,
         last_use: bool,
     },
-    Test,
+    Test(panda_lang::project::TestMode),
     Verify,
     Lint,
     Doc {
@@ -174,7 +174,14 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let key = text(arg)?;
             let duplicate = if matches!(
                 key.as_str(),
-                "-o" | "--name" | "--target" | "--profile" | "--path" | "--version" | "--project"
+                "-o" | "--name"
+                    | "--target"
+                    | "--profile"
+                    | "--path"
+                    | "--version"
+                    | "--project"
+                    | "--seed"
+                    | "--replay"
             ) {
                 let value = args
                     .next()
@@ -216,7 +223,17 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         }
         "test" => {
             json = flags.remove("--json");
-            Action::Test
+            use panda_lang::project::TestMode;
+            Action::Test(match (values.remove("--seed"), values.remove("--replay")) {
+                (Some(_), Some(_)) => return Err("select either --seed or --replay".into()),
+                (Some(seed), None) => TestMode::Generate(
+                    text(seed)?
+                        .parse()
+                        .map_err(|_| "expected an unsigned 64-bit seed")?,
+                ),
+                (None, Some(token)) => TestMode::Replay(text(token)?),
+                _ => TestMode::default(),
+            })
         }
         "verify" => {
             json = flags.remove("--json");
@@ -301,7 +318,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     if matches!(
         action,
         Action::Check
-            | Action::Test
+            | Action::Test(_)
             | Action::Lint
             | Action::Build { .. }
             | Action::Run { .. }

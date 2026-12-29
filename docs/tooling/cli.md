@@ -15,7 +15,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | Quality | `lint` | Check conventions, including canonical layout. |
 | Quality | `check` | Check language rules and contracts. |
 | Quality | `fix` | Apply proven-safe repairs for lint and compiler diagnostics. |
-| Quality | `test` | Run tests and report results. |
+| Quality | `test` | Run tests and report results. Select a property seed or [replay one case](testing.md#counterexamples-and-replay). |
 | Quality | `verify` | Run the locked project checks and tests together. |
 | Project | `pkg` | Manage dependencies and the lockfile. |
 | Project | `doc` | Generate public API documentation for a package. |
