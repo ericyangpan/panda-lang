@@ -141,18 +141,9 @@ pub(super) fn identifier(name: &str) -> bool {
         && artifact_stem(name)
 }
 
-pub(super) fn snake_case(name: &str) -> bool {
-    let stem = name.strip_prefix('_').unwrap_or(name);
-    !stem.is_empty()
-        && !stem.starts_with('_')
-        && !stem.ends_with('_')
-        && !stem.contains("__")
-        && !stem.chars().any(char::is_uppercase)
-}
-
 pub(super) fn initial_package(root: &Path, app: &str, requested: Option<&str>) -> Result<String> {
     let name = requested.map_or_else(|| infer_package(app), str::to_owned);
-    if !identifier(&name) || !snake_case(&name) {
+    if !identifier(&name) || !crate::identifier::snake_case(&name) {
         let message = if requested.is_some() {
             "invalid --name, expected a portable ASCII snake_case package identifier"
         } else {

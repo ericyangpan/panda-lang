@@ -100,14 +100,18 @@ impl Contract {
 
 impl Index<'_> {
     fn id(&self, name: &str) -> Result<&str> {
-        if let Some((id, _)) = self.symbols.get_key_value(name) {
+        let normalized = crate::nfc(name);
+        let accepts = |id: &str| crate::identifier::matches_qualifiers(id, name);
+        if let Some((id, _)) = self.symbols.get_key_value(normalized.as_ref())
+            && accepts(id)
+        {
             return Ok(id);
         }
-        let suffix = format!(".{name}");
+        let suffix = format!(".{normalized}");
         let matches: Vec<_> = self
             .symbols
             .keys()
-            .filter(|id| id.ends_with(&suffix))
+            .filter(|id| id.ends_with(&suffix) && accepts(id))
             .map(String::as_str)
             .collect();
         match matches.as_slice() {
@@ -193,7 +197,7 @@ impl Project {
 
     pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
         let index = self.index(query != Query::Memory, query == Query::Memory)?;
-        if let Some((_, c)) = crate::lexer::ignorable(name) {
+        if let Some((_, c)) = crate::identifier::ignorable(name) {
             return Err(Problem::input(
                 &self.root,
                 format!(
@@ -202,7 +206,7 @@ impl Project {
                 ),
             ));
         }
-        let id = index.id(&crate::nfc(name))?;
+        let id = index.id(name)?;
         let symbol = &index.symbols[id];
         let mut out = String::new();
         let mut data = json!({"view":query, "symbol":index.symbol(id)});

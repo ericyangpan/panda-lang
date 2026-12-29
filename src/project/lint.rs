@@ -43,13 +43,13 @@ impl Case {
             Self::Snake => (
                 Code::NON_SNAKE_CASE,
                 "snake_case",
-                super::names::snake_case(stem)
+                crate::identifier::snake_case(stem)
                     && (kind != "source file" || super::names::identifier(stem)),
             ),
             Self::UpperCamel => (
                 Code::NON_UPPER_CAMEL_CASE,
                 "UpperCamelCase",
-                !bare.contains('_') && !bare.starts_with(char::is_lowercase),
+                crate::identifier::upper_camel_case(stem),
             ),
         };
         if valid && !bare.is_empty() && !stem.ends_with(['!', '?']) {

@@ -8,6 +8,7 @@ mod diagnostic;
 mod effects;
 mod format;
 mod host;
+mod identifier;
 pub mod ir;
 mod lexer;
 pub mod native;

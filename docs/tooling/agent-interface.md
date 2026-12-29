@@ -151,7 +151,7 @@ panda inspect normalize --memory
 panda run --locked --profile memory
 ```
 
-A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Ambiguous queries list the alternatives. The script has the name `report.main.<script>`. Quote it in a shell.
+A symbol has a qualified name such as `report.batch.normalize` or `package.module.Type.method`. A unique suffix such as `normalize` also works. Package and module components require exact ASCII spelling in both complete names and suffixes. Compare type, function and member names in NFC. Ambiguous queries list the alternatives. The script has the name `report.main.<script>`. Quote it in a shell.
 
 Every `inspect --json` report identifies the selected `view`, including errors. A successful query includes `symbol` and the fields below. Empty result lists are arrays. A failed query has diagnostics and omits the symbol and analysis fields.
 

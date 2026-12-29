@@ -388,3 +388,54 @@ fn output_aliases_and_invisible_names_cannot_replace_inputs() {
     }
     panda(&app, &["build", "-o", "气象站👩‍💻.wasm"], 0);
 }
+
+#[test]
+fn queries_distinguish_ascii_qualifiers_from_unicode_owners_and_members() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    rename_package(&app, "Kit");
+    fs::write(app.join("src/K.pnd"), "pub fn value() -> Int\n  42\n").unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        "type K\n  n: Int\nextend K\n  fn café() -> Int\n    @n\n",
+    )
+    .unwrap();
+    for invalid in ["Kit.K.value", "Kit.K.value", "K.value", "Kit.main.K.café"] {
+        panda(&app, &["inspect", invalid], 1);
+    }
+    for valid in [
+        "Kit.K.value",
+        "K.value",
+        "Kit.main.K.cafe\u{301}",
+        "main.K.café",
+        "K.café",
+    ] {
+        panda(&app, &["inspect", valid], 0);
+    }
+}
+
+#[test]
+fn unicode_case_conventions_apply_to_the_stem_after_a_private_prefix() {
+    let temp = Temp::new();
+    let file = temp.0.join("demo.pnd");
+    for (name, valid) in [
+        ("_1bad", false),
+        ("_1", false),
+        ("_a", false),
+        ("_温度", true),
+        ("ǅata", true),
+        ("_Value", true),
+    ] {
+        fs::write(&file, format!("type {name}\n  value: Int\n")).unwrap();
+        panda(&temp.0, &["check", "demo.pnd"], 0);
+        let lint = json_output(&temp.0, &["lint", "demo.pnd", "--json"], i32::from(!valid));
+        if !valid {
+            assert_eq!(lint["diagnostics"][0]["code"], "E0902");
+        }
+    }
+    for name in ["ǅata", "rawǅata", "_ǅata"] {
+        fs::write(&file, format!("fn {name}() -> Int\n  0\n")).unwrap();
+        let lint = json_output(&temp.0, &["lint", "demo.pnd", "--json"], 1);
+        assert_eq!(lint["diagnostics"][0]["code"], "E0901");
+    }
+}
