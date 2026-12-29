@@ -75,7 +75,11 @@ All stages share one resolution and checked program. Formatting belongs to the l
 | `blocked` | A failed prerequisite prevented completion. Independent findings are retained. |
 | `skipped` | The stage does not apply. Give the reason. |
 
-A formatting difference fails `lint` and leaves compilation and tests runnable. A compiler error blocks semantic lint and test execution. The report includes the compiler diagnostic once and retains [independent lint findings](#when-a-program-fails-to-check). A missing or stale lock fails `check` and blocks the other stages. A checked package with no tests skips the test stage. Any failed or blocked stage sets `ok` to false and produces exit status 1.
+Only a blocked stage carries `prerequisite`, and only a skipped stage carries `reason`. Any failed or blocked stage sets `ok` to false and produces exit status 1.
+
+- A failed check, including a missing or stale lock, contributes one diagnostic. Independent [naming and layout findings](#when-a-program-fails-to-check) (`E0901`, `E0902`, `E0905`) may accompany it. Both later stages are blocked and `tests` is empty.
+- After a successful check, a failed lint stage contributes at least one `E09xx` error. A passed lint stage contributes none. Lint errors leave tests runnable.
+- A checked package with no root tests skips the test stage. A test signature error (`E0301`) or setup error (`E0001`) fails the stage with an empty `tests` array. Once individual results are available, failures appear in `tests` and the only possible diagnostics are lint errors.
 
 Run `panda verify examples/0.4/report` from the repository root to check the [report package](../../examples/0.4/report/Panda.toml).
 

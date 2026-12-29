@@ -4,94 +4,135 @@
   "$ref": "common.schema.json#/$defs/envelope",
   "required": ["stages", "tests"],
   "properties": {
-    "stages": {
-      "type": "object",
-      "required": ["check", "lint", "test"],
-      "oneOf": [
-        {
+    "stages": {"type": "object", "required": ["check", "lint", "test"]},
+    "tests": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/test"}}
+  },
+  "oneOf": [
+    {
+      "description": "A check failure blocks both later stages. Only independent lint findings can accompany it.",
+      "properties": {
+        "ok": {"const": false},
+        "stages": {
           "properties": {
             "check": {"$ref": "#/$defs/failed"},
             "lint": {"$ref": "#/$defs/blocked"},
             "test": {"$ref": "#/$defs/blocked"}
           }
         },
-        {
-          "properties": {
-            "check": {"$ref": "#/$defs/passed"},
-            "lint": {"oneOf": [{"$ref": "#/$defs/passed"}, {"$ref": "#/$defs/failed"}]},
-            "test": {"oneOf": [{"$ref": "#/$defs/passed"}, {"$ref": "#/$defs/failed"}, {"$ref": "#/$defs/skipped"}]}
+        "diagnostics": {
+          "contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}},
+          "maxContains": 1,
+          "items": {
+            "anyOf": [
+              {"not": {"$ref": "#/$defs/lintDiagnostic"}},
+              {"properties": {"code": {"enum": ["E0901", "E0902", "E0905"]}}}
+            ]
           }
+        },
+        "tests": {"maxItems": 0}
+      }
+    },
+    {
+      "description": "After a successful check, lint and test outcomes are independent.",
+      "properties": {"stages": {"properties": {"check": {"$ref": "#/$defs/passed"}}}},
+      "allOf": [
+        {"$ref": "#/$defs/lintOutcome"},
+        {"$ref": "#/$defs/testOutcome"},
+        {
+          "if": {
+            "properties": {
+              "stages": {
+                "properties": {
+                  "lint": {"$ref": "#/$defs/passed"},
+                  "test": {"not": {"$ref": "#/$defs/failed"}}
+                }
+              }
+            }
+          },
+          "then": {"$ref": "common.schema.json#/$defs/success"},
+          "else": {"properties": {"ok": {"const": false}}}
         }
       ]
-    },
-    "tests": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/test"}}
-  },
-  "allOf": [
-    {
-      "if": {"properties": {"stages": {"properties": {"check": {"$ref": "#/$defs/failed"}}}}},
-      "then": {
-        "properties": {
-          "diagnostics": {"contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}}},
-          "tests": {"maxItems": 0}
-        }
-      },
-      "else": {
-        "if": {"properties": {"stages": {"properties": {"lint": {"$ref": "#/$defs/failed"}}}}},
-        "then": {"properties": {"diagnostics": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}},
-        "else": {"properties": {"diagnostics": {"not": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}}}
-      }
-    },
-    {
-      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/skipped"}}}}},
-      "then": {"properties": {"tests": {"maxItems": 0}}}
-    },
-    {
-      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/passed"}}}}},
-      "then": {"properties": {"tests": {"$ref": "common.schema.json#/$defs/passedTests", "minItems": 1}}}
-    },
-    {
-      "if": {"properties": {"stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}}}},
-      "then": {
-        "oneOf": [
-          {"properties": {"tests": {"$ref": "common.schema.json#/$defs/failedTests"}}},
-          {
-            "properties": {
-              "tests": {"maxItems": 0},
-              "diagnostics": {"contains": {"not": {"$ref": "#/$defs/lintDiagnostic"}}}
-            }
-          }
-        ]
-      }
-    },
-    {
-      "if": {
-        "properties": {
-          "stages": {
-            "properties": {
-              "check": {"$ref": "#/$defs/passed"},
-              "lint": {"$ref": "#/$defs/passed"},
-              "test": {"not": {"$ref": "#/$defs/failed"}}
-            }
-          }
-        }
-      },
-      "then": {"$ref": "common.schema.json#/$defs/success"},
-      "else": {"properties": {"ok": {"const": false}}}
     }
   ],
   "$defs": {
     "lintDiagnostic": {"properties": {"code": {"pattern": "^E09"}}},
-    "passed": {"type": "object", "required": ["status"], "properties": {"status": {"const": "passed"}}},
-    "failed": {"type": "object", "required": ["status"], "properties": {"status": {"const": "failed"}}},
+    "testDiagnostic": {"properties": {"code": {"enum": ["E0001", "E0301"]}}},
+    "lintOutcome": {
+      "oneOf": [
+        {
+          "properties": {
+            "stages": {"properties": {"lint": {"$ref": "#/$defs/passed"}}},
+            "diagnostics": {"not": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}}
+          }
+        },
+        {
+          "properties": {
+            "stages": {"properties": {"lint": {"$ref": "#/$defs/failed"}}},
+            "diagnostics": {"contains": {"$ref": "#/$defs/lintDiagnostic"}}
+          }
+        }
+      ]
+    },
+    "testOutcome": {
+      "oneOf": [
+        {
+          "description": "Test discovery or setup failed before any results were available.",
+          "properties": {
+            "stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}},
+            "tests": {"maxItems": 0},
+            "diagnostics": {
+              "items": {"anyOf": [{"$ref": "#/$defs/lintDiagnostic"}, {"$ref": "#/$defs/testDiagnostic"}]},
+              "contains": {"$ref": "#/$defs/testDiagnostic"},
+              "maxContains": 1
+            }
+          }
+        },
+        {
+          "description": "Individual test failures appear in tests. Only lint can contribute diagnostics.",
+          "properties": {"diagnostics": {"items": {"$ref": "#/$defs/lintDiagnostic"}}},
+          "oneOf": [
+            {
+              "properties": {
+                "stages": {"properties": {"test": {"$ref": "#/$defs/skipped"}}},
+                "tests": {"maxItems": 0}
+              }
+            },
+            {
+              "properties": {
+                "stages": {"properties": {"test": {"$ref": "#/$defs/passed"}}},
+                "tests": {"$ref": "common.schema.json#/$defs/passedTests", "minItems": 1}
+              }
+            },
+            {
+              "properties": {
+                "stages": {"properties": {"test": {"$ref": "#/$defs/failed"}}},
+                "tests": {"$ref": "common.schema.json#/$defs/failedTests"}
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "passed": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {"status": {"const": "passed"}, "prerequisite": false, "reason": false}
+    },
+    "failed": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {"status": {"const": "failed"}, "prerequisite": false, "reason": false}
+    },
     "blocked": {
       "type": "object",
       "required": ["status", "prerequisite"],
-      "properties": {"status": {"const": "blocked"}, "prerequisite": {"const": "check"}}
+      "properties": {"status": {"const": "blocked"}, "prerequisite": {"const": "check"}, "reason": false}
     },
     "skipped": {
       "type": "object",
       "required": ["status", "reason"],
-      "properties": {"status": {"const": "skipped"}, "reason": {"type": "string", "minLength": 1}}
+      "properties": {"status": {"const": "skipped"}, "reason": {"type": "string", "minLength": 1}, "prerequisite": false}
     }
   }
 }

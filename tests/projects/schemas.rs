@@ -158,6 +158,71 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
 }
 
 #[test]
+fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let schema = &SCHEMAS["verify"];
+    let main = app.join("src/main.panda");
+    let passed = json_output(&app, &["verify", "--json"], 0);
+    fs::write(&main, "do print(unknown)\n").unwrap();
+    let blocked = json_output(&app, &["verify", "--json"], 1);
+    fs::remove_file(app.join("src/math.panda")).unwrap();
+    fs::write(&main, "do print(1)\n").unwrap();
+    let skipped = json_output(&app, &["verify", "--json"], 0);
+    for (report, stage, field) in [
+        (&passed, "lint", "prerequisite"),
+        (&passed, "test", "reason"),
+        (&blocked, "check", "reason"),
+        (&blocked, "check", "prerequisite"),
+        (&blocked, "lint", "reason"),
+        (&skipped, "test", "prerequisite"),
+    ] {
+        let mut invalid = report.clone();
+        invalid["stages"][stage][field] = json!("check");
+        assert!(!schema.is_valid(&invalid), "{stage} with {field}");
+    }
+    for (mut report, stage, key) in [
+        (blocked, "lint", "prerequisite"),
+        (skipped, "test", "reason"),
+    ] {
+        report["stages"][stage].as_object_mut().unwrap().remove(key);
+        assert!(!schema.is_valid(&report));
+    }
+}
+
+#[test]
+fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let schema = &SCHEMAS["verify"];
+    let verify = |source| {
+        fs::write(app.join("src/main.panda"), source).unwrap();
+        json_output(&app, &["verify", "--json"], 1)
+    };
+    let mut blocked = verify("do   print(unknown)\n");
+    let check_error = blocked["diagnostics"][0].clone();
+    assert_eq!(check_error["code"], "E0201");
+    let mut executed = verify("fn test_result() -> Bool\n  false\n");
+    assert_eq!(executed["stages"]["check"]["status"], "passed");
+    executed["diagnostics"] = json!([check_error]);
+    assert!(!schema.is_valid(&executed));
+
+    // A malformed test declaration can coexist with an independent lint error.
+    let mut setup = verify("use math.square\nfn test_wrong() -> Int\n  1\n");
+    assert_eq!(setup["tests"], json!([]));
+    assert_eq!(setup["diagnostics"][0]["code"], "E0903");
+    assert_eq!(setup["diagnostics"][1]["code"], "E0301");
+    blocked["diagnostics"][1] = setup["diagnostics"][0].clone();
+    assert!(!schema.is_valid(&blocked)); // Semantic lint was blocked.
+    executed["diagnostics"] = json!([setup["diagnostics"][1]]);
+    assert!(!schema.is_valid(&executed)); // Test results exclude setup errors.
+    setup["diagnostics"][1] = check_error;
+    assert!(!schema.is_valid(&setup));
+    setup["diagnostics"].as_array_mut().unwrap().pop();
+    assert!(!schema.is_valid(&setup)); // A lint error cannot explain missing tests.
+}
+
+#[test]
 fn schemas_reject_invalid_versions_states_and_payloads() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
