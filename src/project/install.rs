@@ -79,6 +79,18 @@ impl Snapshot {
         })
     }
 
+    // File identity alone groups hard links, independently of contents.
+    pub fn file_id(&self) -> impl Eq + std::hash::Hash + '_ {
+        #[cfg(unix)]
+        {
+            self.id
+        }
+        #[cfg(not(unix))]
+        {
+            &self.file
+        }
+    }
+
     pub fn same_file(&self, path: &Path) -> Result<bool> {
         #[cfg(unix)]
         {

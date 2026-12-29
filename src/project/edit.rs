@@ -145,9 +145,7 @@ fn edit_with<T>(
         revisions.insert(path.to_owned(), revision.snapshot);
         Ok(revision.text)
     };
-    let mut project = if preview {
-        input(path, Lock::Read, files::required)?
-    } else if path.is_dir() {
+    let mut project = if path.is_dir() {
         Project::resolve(path, None, &mut read)?
     } else {
         super::single_file(path, read)?
@@ -213,7 +211,22 @@ fn edit_with<T>(
         }
     }
     let output = prepare(edits)?;
-    if !preview {
+    let changes = project
+        .sources
+        .iter()
+        .enumerate()
+        .map(|(i, file)| Change {
+            path: &file.path,
+            original: Some((
+                originals.get(&i).unwrap_or(&file.text),
+                &revisions[&file.path],
+            )),
+            text: &file.text,
+        })
+        .collect::<Vec<_>>();
+    if preview {
+        files::check_aliases(&changes)?;
+    } else {
         // An unchanged module may define the contract that justified a fix.
         // Check membership, resolution and all original input bytes again.
         let fresh = input(path, Lock::Read, files::required)?;
@@ -223,19 +236,6 @@ fn edit_with<T>(
                 "project inputs changed during editing",
             ));
         }
-        let changes = project
-            .sources
-            .iter()
-            .enumerate()
-            .map(|(i, file)| Change {
-                path: &file.path,
-                original: Some((
-                    originals.get(&i).unwrap_or(&file.text),
-                    &revisions[&file.path],
-                )),
-                text: &file.text,
-            })
-            .collect::<Vec<_>>();
         files::apply(&changes)?;
     }
     Ok(output)

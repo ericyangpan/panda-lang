@@ -746,3 +746,50 @@ fn generated_ignore_rules_include_nested_standalone_builds() {
         );
     }
 }
+
+#[test]
+fn hard_links_in_an_edit_batch_are_preserved_before_the_first_write() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let first = app.join("src/alpha.pnd");
+    let second = app.join("src/beta.pnd");
+    fs::write(&first, "fn x() -> Int\n    1").unwrap();
+    fs::hard_link(&first, &second).unwrap();
+    let original = same_file::Handle::from_path(&first).unwrap();
+    for cmd in ["fmt", "fix"] {
+        let error = rejected(&app, &[cmd]);
+        assert!(
+            error.contains("same file")
+                && error.contains("alpha.pnd")
+                && error.contains("beta.pnd")
+        );
+        assert_eq!(rejected(&app, &[cmd, "--dry-run"]), error);
+        for path in [&first, &second] {
+            assert_eq!(same_file::Handle::from_path(path).unwrap(), original);
+        }
+    }
+
+    // Shared inputs do not prevent an unrelated edit.
+    fs::write(&first, "fn x() -> Int\n  1\n").unwrap();
+    let main = app.join("src/main.pnd");
+    for cmd in ["fmt", "fix"] {
+        fs::write(&main, "do   print(1)").unwrap();
+        panda(&app, &[cmd], 0);
+        assert_eq!(fs::read(&main).unwrap(), b"do print(1)\n");
+        assert!(same_file::is_same_file(&first, &second).unwrap());
+    }
+}
+
+#[test]
+fn hard_links_between_manifest_and_lock_are_rejected_before_pkg_edits() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    temp.package("maths", true);
+    let manifest = app.join("Panda.toml");
+    let lock = app.join("Panda.lock");
+    fs::remove_file(&lock).unwrap();
+    fs::hard_link(&manifest, &lock).unwrap();
+    let error = rejected(&app, &["pkg", "add", "maths", "--path", "../maths"]);
+    assert!(error.contains("same file"));
+    assert!(same_file::is_same_file(&manifest, &lock).unwrap());
+}

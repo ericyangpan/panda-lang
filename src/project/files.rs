@@ -1,7 +1,7 @@
 //! Stage same-directory replacements. Keep the original file mode and check
 //! snapshots again just before installation. Never write through a symlink.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -104,6 +104,31 @@ impl Change<'_> {
     }
 }
 
+// Replacing one link changes the revision of the others. Even a successful
+// byte-for-byte rollback cannot recreate the original link relationship.
+pub(super) fn check_aliases(changes: &[Change<'_>]) -> Result<()> {
+    let mut inputs = HashMap::new();
+    for change in changes {
+        let Some((before, revision)) = change.original else {
+            continue;
+        };
+        let writes = before != change.text;
+        if let Some((other, other_writes)) =
+            inputs.insert(revision.file_id(), (change.path, writes))
+            && (writes || other_writes)
+        {
+            return Err(Problem::input(
+                change.path,
+                format!(
+                    "cannot edit two paths to the same file, also read as '{}'",
+                    other.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn apply(changes: &[Change<'_>]) -> Result<()> {
     install(changes).map(Installed::keep)
 }
@@ -141,6 +166,7 @@ fn install_with<'a>(
     changes: &'a [Change<'a>],
     mut published: impl FnMut(usize),
 ) -> Result<Installed<'a>> {
+    check_aliases(changes)?;
     let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
     check_names()?;
     let mut batch = Installed {
@@ -185,6 +211,34 @@ fn install_with<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aliases_are_checked_even_when_only_one_input_needs_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file");
+        fs::write(&path, "before").unwrap();
+        let original = Revision::required(&path).unwrap();
+        let alias = dir.path().join("other");
+        for (a, b) in [
+            ("after", "before"),
+            ("before", "after"),
+            ("before", "before"),
+        ] {
+            let changes = [
+                Change {
+                    path: &path,
+                    original: Some(original.original()),
+                    text: a,
+                },
+                Change {
+                    path: &alias,
+                    original: Some(original.original()),
+                    text: b,
+                },
+            ];
+            assert_eq!(check_aliases(&changes).is_ok(), a == b);
+        }
+    }
 
     #[test]
     fn interrupted_batches_only_undo_their_own_revisions() {
