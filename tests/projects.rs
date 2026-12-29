@@ -937,6 +937,15 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
         ("温度", "温度"),
         ("_x\u{301}_data", "_x\u{301}_data"),
         ("HTTP2Server", "http2_server"),
+        ("UTF8parser", "utf8parser"),
+        ("HTTP2client", "http2client"),
+        ("MD5sum", "md5sum"),
+        ("JSON解析器v2", "json解析器v2"),
+        ("My❤️App", "my_app"),
+        ("Demo👩‍💻App", "demo_app"),
+        ("👩‍💻Demo", "demo"),
+        ("Foo☕️Bar", "foo_bar"),
+        ("Foo-👨‍👩‍👧--Bar", "foo_bar"),
         ("My--Demo_App", "my_demo_app"),
     ] {
         panda(&temp.0, &["init", directory], 0);
@@ -946,6 +955,23 @@ fn init_preserves_unicode_identifier_characters_and_case_boundaries() {
         assert_eq!(project.app_name(), directory);
         panda(&app, &["verify"], 0);
     }
+}
+
+#[test]
+fn emoji_separators_leave_an_importable_package_name() {
+    let temp = Temp::new();
+    panda(&temp.0, &["init", "My❤️App", "--lib"], 0);
+    let app = temp.package("consumer", false);
+    panda(&app, &["pkg", "add", "my_app", "--path", "../My❤️App"], 0);
+    fs::write(
+        app.join("src/main.panda"),
+        "use my_app.math.square\n\nmatch square(3)\n  Ok(n) -> do print(n)\n  Err(_) -> ()\n",
+    )
+    .unwrap();
+    panda(&app, &["verify"], 0);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"9\n");
+    panda(&temp.0, &["init", "👩‍💻"], 1);
+    assert!(!temp.0.join("👩‍💻").exists());
 }
 
 #[test]

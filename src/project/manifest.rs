@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use toml_edit::{DocumentMut, InlineTable, Table, value};
+use unicode_segmentation::UnicodeSegmentation;
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
@@ -415,40 +416,40 @@ fn encode_lock(root: &Path, name: &str, package: Vec<Resolved<'_>>) -> Result<St
     .map_err(|e| Problem::input(&root.join("Panda.lock"), e))
 }
 
-// Only identifier separators and case transitions delimit words. In particular,
-// combining marks stay with their base letter even across a case transition.
+// Keep combining marks with their base and discard an entire separator,
+// including any variation selectors or joiners in an emoji sequence.
 fn package_name(app: &str) -> String {
-    let mut words = Vec::new();
-    for part in app.split(|c| c == '_' || !unicode_ident::is_xid_continue(c)) {
-        if part.is_empty() {
+    let mut package = String::new();
+    let mut previous: Option<char> = None;
+    let mut clusters = app.graphemes(true).peekable();
+    while let Some(cluster) = clusters.next() {
+        let first = cluster.chars().next().unwrap();
+        if first == '_' || !cluster.chars().all(unicode_ident::is_xid_continue) {
+            previous = None;
             continue;
         }
-        let mut letters = part
-            .char_indices()
-            .filter(|(_, c)| c.is_uppercase() || c.is_lowercase())
-            .peekable();
-        let mut start = 0;
-        let mut previous_upper = None;
-        while let Some((i, c)) = letters.next() {
-            let upper = c.is_uppercase();
-            // Split Demo|App and HTTP|Client, keeping acronyms together.
-            if upper
-                && previous_upper.is_some_and(|was_upper: bool| {
-                    !was_upper || letters.peek().is_some_and(|(_, next)| next.is_lowercase())
-                })
-            {
-                words.push(&part[start..i]);
-                start = i;
+        // Only adjacent clusters count. Split HTTP|Client and HTTP2|Server,
+        // but never split UTF8parser by looking past the digit.
+        let boundary = match previous {
+            None => !package.is_empty(),
+            Some(prev) => {
+                first.is_uppercase()
+                    && (prev.is_lowercase()
+                        || clusters
+                            .peek()
+                            .is_some_and(|next| next.starts_with(char::is_lowercase)))
             }
-            previous_upper = Some(upper);
+        };
+        if boundary {
+            package.push('_');
         }
-        words.push(&part[start..]);
+        package.push_str(cluster);
+        previous = Some(first);
     }
-    let mut package = words.join("_").to_lowercase();
     if app.starts_with('_') {
         package.insert(0, '_');
     }
-    package
+    package.to_lowercase()
 }
 
 fn names(dir: &Path) -> Result<(&str, String)> {

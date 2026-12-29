@@ -38,7 +38,7 @@ name = "DemoApp"
 [dependencies]
 ```
 
-- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. Initialization preserves existing `snake_case` identifiers, including Unicode combining marks. It separates words at case transitions and replaces runs of separators with a single underscore. For example, `HTTPClient` becomes `http_client` and `my-app` becomes `my_app`. The result must be a valid identifier.
+- `package.name` identifies a package in imports, dependencies, qualified symbols and `Panda.lock`. Initialization preserves existing `snake_case` identifiers, including Unicode combining marks. Case boundaries use adjacent Unicode grapheme clusters. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `UTF8parser` becomes `utf8parser`. Runs of separators between words become one underscore. An emoji sequence counts as a single separator, so `My❤️App` and `my-app` both yield `my_app`. The result must be a valid identifier.
 - `app.name` selects the default artifact name. The example builds `target/DemoApp.wasm` or a native `target/DemoApp` with the platform executable suffix. The name must be a single nonempty filename. Spaces and periods are allowed. Path separators, control characters, colons, `.` and `..` are rejected.
 - `--lib` omits `[app]`, as does adopting sources without a `main.panda`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
