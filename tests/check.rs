@@ -585,3 +585,28 @@ fn mutation_hints_follow_the_label_and_precede_the_argument() {
     fixed.insert_str(at, "mut ");
     check(&fixed).unwrap();
 }
+
+#[test]
+fn pipeline_placeholders_are_unique_and_obey_call_contracts() {
+    for (bad, reason) in [
+        ("1 |> id(2)", "exactly one"),
+        ("1 |> id($, $)", "exactly one"),
+        ("1 |> id(_)", "reserved"),
+        ("1 |> $", "call argument"),
+        ("1 |> id($ + 1)", "call argument"),
+        ("id($)", "only valid in a pipeline"),
+        ("1 |> id(x: $)", "unexpected argument label"),
+        ("1 |> id($) |> id(2)", "exactly one"),
+        ("1 |> print($)", "requires do"),
+        ("1 |> do print($)", "uses Console"),
+    ] {
+        rejected(
+            &format!("fn id(_ n: Int) -> Int => n\nfn f()\n  discard {bad}"),
+            reason,
+        );
+    }
+    let issue = check("fn f() => 5 |> add($, $)").unwrap_err();
+    assert_eq!(issue.span.start, "fn f() => 5 |> add($, ".len());
+    assert!(issue.related.is_some());
+    check("fn id(_ x: Int) -> Int => x\nfn f(_ n: Int) -> Int => n\n  |> id($)").unwrap();
+}

@@ -98,6 +98,20 @@ let result = raw |> normalize($) |> parse(text: $)
 - Each pipeline stage specifies its input with `$` exactly once, as an argument or receiver. Evaluate the input once. Keep labels, `try`, `do` and mutation markers visible. Neither a pipeline nor a closure implicitly inserts an argument. `_` has no pipeline or implicit closure parameter meaning.
 - Consume every non-`Unit` result by returning, binding, passing, matching or explicitly discarding it. `discard try do send(message: text)` discards a successful payload and propagates failure. `discard` neither catches a failure nor supplies permission. A bare `_` assignment is not a discard form. See [results as values](errors.md).
 
+A pipeline may stay on one line or continue at the next indentation level. Each stage receives an immutable snapshot taken before evaluating any of that stage's explicit arguments. A stage can still pass another writable binding as `mut`.
+
+```panda
+fn keep(_ n: Int) -> Int => n
+
+fn main()
+  uses Console
+
+  [2, 3, 5]
+    |> $.length()
+    |> keep($)
+    |> do print($)
+```
+
 ## Operators · Accepted constraints, draft syntax
 
 Overloaded operators are pure computations. They can return a fresh value and declare recoverable failure. They cannot grant write access, introduce external effects, change precedence or redefine control flow. Assignment and short circuiting stay reserved. Compound assignment evaluates its target once and checks write-back. The exact operator set, declaration syntax and ownership rules remain open.

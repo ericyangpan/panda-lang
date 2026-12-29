@@ -5,7 +5,7 @@ use crate::{
     Code, Span,
     ast::Access,
     diagnostic::Result,
-    ir::{self, Block, Collection, Expr, Function, Kind, Loop, Target, Type},
+    ir::{self, Collection, Expr, Function, Kind, Loop, Target, Type},
 };
 use std::collections::BTreeSet;
 
@@ -104,7 +104,7 @@ impl Flow<'_> {
 
     // Build backwards so the successor of each normally completing expression
     // is known before handling its conditional, break and continue edges.
-    fn block(&mut self, block: &Block, mut next: Id) -> Id {
+    fn block(&mut self, block: &[Expr], mut next: Id) -> Id {
         for expr in block.iter().rev() {
             next = self.expr(expr, next);
         }
@@ -120,6 +120,7 @@ impl Flow<'_> {
                 .get(&p.slot)
                 .map(|owner| owner.slot),
             Kind::Try(inner) => self.borrowed_source(inner),
+            Kind::Sequence(body) => self.borrowed_source(body.last()?),
             Kind::Call {
                 target: Target::Collection(Collection::View | Collection::Slice),
                 args,
@@ -162,6 +163,7 @@ impl Flow<'_> {
                 self.expr(left, right)
             }
             Kind::Call { .. } => self.call(expr, next, None),
+            Kind::Sequence(body) => self.block(body, next),
             Kind::Field(inner, _) | Kind::Discard(inner) => self.expr(inner, next),
             Kind::Try(value) => {
                 let fail = self.add(Event::Fail, span, vec![]);
@@ -258,6 +260,11 @@ impl Flow<'_> {
     fn outcome(&mut self, value: &Expr, yes: Id, no: Id) -> Id {
         if matches!(value.kind, Kind::Call { .. }) {
             return self.call(value, yes, Some(no));
+        }
+        if let Kind::Sequence(body) = &value.kind {
+            let (last, prefix) = body.split_last().unwrap();
+            let next = self.outcome(last, yes, no);
+            return self.block(prefix, next);
         }
         let branch = self.add(Event::Branch, value.span, vec![yes, no]);
         self.expr(value, branch)

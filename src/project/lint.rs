@@ -80,7 +80,7 @@ struct Bindings {
 
 impl Bindings {
     fn declare(&mut self, name: &ast::Name) {
-        if name.text == "@" {
+        if name.text == "@" || name.text.starts_with('$') {
             return;
         }
         // A duplicate declaration has its own spelling and source location.
@@ -110,6 +110,7 @@ impl Bindings {
     fn line(&mut self, expr: &ast::Expr) {
         use ast::Kind::*;
         match &expr.kind {
+            Sequence(body) => self.block(body, None),
             Discard(inner) => self.line(inner),
             Assign {
                 mode,

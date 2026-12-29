@@ -504,3 +504,21 @@ fn main()
     assert_eq!(sites[4]["executions"], 0);
     assert_eq!(trace["memory"]["liveBlocks"], 0);
 }
+
+#[test]
+fn pipeline_releases_hidden_inputs_including_a_later_failure() {
+    measured(
+        "fn choose(_ n: Int, data: Array[Int]) -> Int => data.length()
+fn run()
+  fails Overflow
+  for item in [1, 2, 3]
+    discard Array(10, item) |> $.length()
+  discard Array(12, 0) |> choose(try (Int.max + 1), data: $)
+fn main()
+  uses Console
+  match run()
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(1)",
+        "1\n",
+    );
+}

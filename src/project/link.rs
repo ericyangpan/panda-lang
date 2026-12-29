@@ -271,6 +271,7 @@ impl<'a> Scope<'a> {
 
     fn expr(&mut self, expr: &mut ast::Expr) {
         match &mut expr.kind {
+            Kind::Sequence(body) => self.block(body),
             Kind::Name(n) => self.value_name(n),
             Kind::Call {
                 receiver,

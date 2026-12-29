@@ -1144,3 +1144,33 @@ fn main()
         "1\n2\n3\n3\n1\n2\n",
     );
 }
+
+#[test]
+fn pipeline_snapshots_before_other_arguments_and_runs_each_stage_once() {
+    all_targets(
+        "fn mark(_ n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+fn choose(before x: Int, value y: Int) -> Int => y
+fn replace(mut _ n: Int) -> Int
+  n = 9
+  n
+fn increment(_ n: Int) -> Int
+  fails Overflow
+  try (n + 1)
+fn main()
+  fails Overflow
+  uses Console
+
+  do mark(1)
+    |> choose(before: do mark(2), value: $)
+    |> do print($)
+  mut x = 4
+  x |> choose(before: replace(mut x), value: $) |> do print($)
+  do print(x)
+  [8, 9] |> $.length() |> try increment($) |> do print($)
+  7 |> choose(before: 6 |> try increment($), value: $) |> do print($)",
+        "1\n2\n1\n4\n9\n3\n7\n",
+    );
+}

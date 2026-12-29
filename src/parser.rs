@@ -32,6 +32,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
     let mut parser = Parser {
         tokens: &tokens,
         pos: 0,
+        pipe: None,
     };
     let mut constants = vec![];
     let mut effects = vec![];
@@ -149,6 +150,7 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
 struct Parser<'s> {
     tokens: &'s [Token<'s>],
     pos: usize,
+    pipe: Option<(usize, Option<Span>)>,
 }
 
 impl<'s> Parser<'s> {
@@ -395,8 +397,7 @@ impl<'s> Parser<'s> {
             Type::Unit
         };
         if self.eat(Symbol("=>")).is_some() {
-            let body = vec![self.expr(0, 0)?];
-            self.expect(Newline)?;
+            let body = vec![self.expression_line()?];
             return Ok(Function {
                 owner,
                 name,
@@ -595,8 +596,21 @@ impl<'s> Parser<'s> {
         if let Some(span) = self.eat(Word("match")) {
             return self.match_expr(span);
         }
-        let value = self.expr(0, 0)?;
+        self.expression_line()
+    }
+
+    fn expression_line(&mut self) -> Result<Expr> {
+        let mut value = self.expr(0, 0)?;
         self.expect(Newline)?;
+        if self.peek() == Indent && self.tokens[self.pos + 1].kind == Symbol("|>") {
+            self.pos += 1;
+            while self.peek() != Dedent {
+                let at = self.expect(Symbol("|>"))?;
+                value = self.stage(value, at, 0)?;
+                self.expect(Newline)?;
+            }
+            self.pos += 1;
+        }
         Ok(value)
     }
 
@@ -749,6 +763,12 @@ impl<'s> Parser<'s> {
         }
         let mut left = self.prefix(depth + 1)?;
         loop {
+            if minimum == 0
+                && let Some(at) = self.eat(Symbol("|>"))
+            {
+                left = self.stage(left, at, depth)?;
+                continue;
+            }
             let (op, precedence) = match self.peek() {
                 Symbol("==") => (Op::Equal, 1),
                 Symbol("<=") => (Op::LessEqual, 2),
@@ -776,6 +796,67 @@ impl<'s> Parser<'s> {
             };
         }
         Ok(left)
+    }
+
+    fn stage(&mut self, input: Expr, at: Span, depth: usize) -> Result<Expr> {
+        let outer = self.pipe.replace((at.start, None));
+        let stage = self.expr(1, depth + 1)?;
+        let (_, placeholder) = std::mem::replace(&mut self.pipe, outer).unwrap();
+        let Some(span) = placeholder else {
+            return Err(at.error("a pipeline stage requires exactly one '$' input"));
+        };
+        // This private spelling cannot occur in source. Nested stages get
+        // independent slots even in the same argument list.
+        let name = Name {
+            text: format!("${}", at.start),
+            span,
+        };
+        if !Self::call_slot(&stage, &name) {
+            return Err(span.error("use '$' as a call argument or method receiver"));
+        }
+        // A chain is one flat sequence. Its length never increases the
+        // recursive depth of checking, ownership analysis or code generation.
+        let (mut body, input) = match input.kind {
+            Kind::Sequence(mut body) => {
+                let last = body.pop().unwrap();
+                (body, last)
+            }
+            _ => (vec![], input),
+        };
+        let binding = Expr {
+            span: at,
+            kind: Kind::Assign {
+                mode: Assignment::Immutable,
+                target: Box::new(Expr {
+                    span,
+                    kind: Kind::Name(name),
+                }),
+                value: Box::new(input),
+            },
+        };
+        body.extend([binding, stage]);
+        Ok(Expr {
+            span: at,
+            kind: Kind::Sequence(body),
+        })
+    }
+
+    fn call_slot(expr: &Expr, input: &Name) -> bool {
+        fn direct(expr: &Expr, input: &Name) -> bool {
+            match &expr.kind {
+                Kind::Name(name) => name == input,
+                Kind::Try(x) | Kind::Take(x) => direct(x, input),
+                _ => Parser::call_slot(expr, input),
+            }
+        }
+        match &expr.kind {
+            Kind::Call { receiver, args, .. } => {
+                receiver.as_ref().is_some_and(|r| direct(r, input))
+                    || args.iter().any(|arg| direct(&arg.value, input))
+            }
+            Kind::Try(inner) => Self::call_slot(inner, input),
+            _ => false,
+        }
     }
 
     fn prefix(&mut self, depth: usize) -> Result<Expr> {
@@ -852,6 +933,21 @@ impl<'s> Parser<'s> {
     fn atom(&mut self, depth: usize) -> Result<Expr> {
         let Token { kind, span } = self.current();
         let kind = match kind {
+            Symbol("$") => {
+                self.pos += 1;
+                let Some((id, slot)) = &mut self.pipe else {
+                    return Err(span.error("'$' is only valid in a pipeline stage"));
+                };
+                if let Some(first) = slot.replace(span) {
+                    return Err(span
+                        .error("a pipeline stage requires exactly one '$' input")
+                        .note(first, "first input here"));
+                }
+                Kind::Name(Name {
+                    text: format!("${id}"),
+                    span,
+                })
+            }
             Word("take" | "try") => {
                 self.pos += 1;
                 let value = Box::new(self.expr(5, depth)?);

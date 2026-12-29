@@ -96,6 +96,7 @@ pub enum Collection {
 
 #[derive(Debug)]
 pub enum Kind {
+    Sequence(Block),
     Int(i64),
     Text(String),
     Bool(bool),
@@ -246,7 +247,7 @@ impl Expr {
                 left.visit_mut(visit);
                 right.visit_mut(visit);
             }
-            Kind::Call { args, .. } => block(args, visit),
+            Kind::Call { args, .. } | Kind::Sequence(args) => block(args, visit),
             Kind::Loop {
                 control,
                 body,

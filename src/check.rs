@@ -699,22 +699,20 @@ impl<'a> Checker<'a> {
         Ok(expr)
     }
 
+    fn mismatch(&self, span: Span, ty: Type, actual: Ty) -> crate::Diagnostic {
+        let expected = self.types.label(ty);
+        let actual = self.types.describe(actual);
+        span.issue(Code::TYPE, format!("expected {expected}, found {actual}"))
+            .with(json!({"expected":expected,"actual":actual}))
+    }
+
     fn expect(&mut self, source: &ast::Expr, ty: Type) -> Result<Expr> {
-        let expr = if matches!(ty, Outcome(_)) {
-            self.expr(source)?
-        } else {
-            self.value(source)?
-        };
+        let expr = self.expr(source)?;
+        if !matches!(ty, Outcome(_)) {
+            self.require_handled(expr.ty, source.span)?;
+        }
         if expr.ty != Value(ty) {
-            let expected = self.types.label(ty);
-            let actual = match expr.ty {
-                Value(t) => self.types.label(t).to_string(),
-                other => other.to_string(),
-            };
-            return Err(source
-                .span
-                .issue(Code::TYPE, format!("expected {expected}, found {actual}"))
-                .with(json!({"expected":expected,"actual":actual})));
+            return Err(self.mismatch(source.span, ty, expr.ty));
         }
         Ok(expr)
     }
@@ -832,16 +830,8 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn loop_expr(
-        &mut self,
-        span: Span,
-        control: &ast::Loop,
-        body: &ast::Block,
-        otherwise: &ast::Block,
-    ) -> Result<Expr> {
-        self.scopes.enter();
-        let reads = self.active_reads.len();
-        let control = match control {
+    fn loop_control(&mut self, span: Span, control: &ast::Loop) -> Result<ir::Loop> {
+        Ok(match control {
             ast::Loop::Forever => ir::Loop::Forever,
             ast::Loop::While(test) => ir::Loop::While(Box::new(self.expect(test, Bool)?)),
             ast::Loop::For(name, source) => {
@@ -865,7 +855,19 @@ impl<'a> Checker<'a> {
                 let slot = self.declare(name, Int, false)?;
                 ir::Loop::For(slot, Box::new(array))
             }
-        };
+        })
+    }
+
+    fn loop_expr(
+        &mut self,
+        span: Span,
+        control: &ast::Loop,
+        body: &ast::Block,
+        otherwise: &ast::Block,
+    ) -> Result<Expr> {
+        self.scopes.enter();
+        let reads = self.active_reads.len();
+        let control = self.loop_control(span, control)?;
         self.loops.push(None);
         let last = body.last().unwrap().span;
         let body = self.block(body)?;
@@ -948,6 +950,7 @@ impl<'a> Checker<'a> {
         match &expr.kind {
             Kind::Get(p) | Kind::Borrow(p) => Ok(*self.view_sources.get(&p.slot).unwrap_or(p)),
             Kind::Try(inner) => self.origin(inner),
+            Kind::Sequence(body) => self.origin(body.last().unwrap()),
             Kind::Call {
                 target: Target::Collection(Collection::View | Collection::Slice),
                 args,
@@ -1095,19 +1098,15 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    fn call(
+    fn call_key(
         &mut self,
-        site: Span,
         receiver: Option<&ast::Expr>,
         name: &Name,
-        marker: Option<Span>,
-        chain_end: Option<usize>,
         args: &[ast::Argument],
-    ) -> Result<Expr> {
-        let before = self.active_writes.len();
-        let reads = self.active_reads.len();
-        let mut values = Vec::new();
-        let key = if let Some(source) = receiver {
+        site: Span,
+        values: &mut Vec<Expr>,
+    ) -> Result<String> {
+        Ok(if let Some(source) = receiver {
             let mut value = self.value(source)?;
             let Value(ty) = value.ty else {
                 return Err(source.span.issue(Code::TYPE, "missing receiver value"));
@@ -1147,7 +1146,22 @@ impl<'a> Checker<'a> {
             format!("{}.from", name.text)
         } else {
             name.text.clone()
-        };
+        })
+    }
+
+    fn call(
+        &mut self,
+        site: Span,
+        receiver: Option<&ast::Expr>,
+        name: &Name,
+        marker: Option<Span>,
+        chain_end: Option<usize>,
+        args: &[ast::Argument],
+    ) -> Result<Expr> {
+        let before = self.active_writes.len();
+        let reads = self.active_reads.len();
+        let mut values = Vec::new();
+        let key = self.call_key(receiver, name, args, site, &mut values)?;
         let Some(sig) = self.signatures.get(&key) else {
             let category = if receiver.is_some() {
                 "method"
@@ -1556,10 +1570,24 @@ impl<'a> Checker<'a> {
         ))
     }
 
+    fn sequence(&mut self, span: Span, body: &ast::Block) -> Result<Expr> {
+        let block = self.block(body)?;
+        Ok(Expr::new(span, tail(&block), Kind::Sequence(block)))
+    }
+
+    fn discard(&mut self, span: Span, inner: &ast::Expr) -> Result<Expr> {
+        let value = self.value(inner)?;
+        if matches!(value.ty, Value(Unit) | Never) {
+            return Err(span.issue(Code::TYPE, "'discard' requires a non-Unit value"));
+        }
+        Ok(Expr::new(span, Value(Unit), Kind::Discard(Box::new(value))))
+    }
+
     fn expr(&mut self, source: &ast::Expr) -> Result<Expr> {
         use ast::Kind as A;
         let span = source.span;
         let (ty, kind) = match &source.kind {
+            A::Sequence(body) => return self.sequence(span, body),
             A::Int(n) => (Value(Int), Kind::Int(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
@@ -1580,13 +1608,7 @@ impl<'a> Checker<'a> {
                 name,
                 args,
             } => return self.call(span, receiver.as_deref(), name, *marker, *chain_end, args),
-            A::Discard(inner) => {
-                let value = self.value(inner)?;
-                if matches!(value.ty, Value(Unit) | Never) {
-                    return Err(span.issue(Code::TYPE, "'discard' requires a non-Unit value"));
-                }
-                (Value(Unit), Kind::Discard(Box::new(value)))
-            }
+            A::Discard(inner) => return self.discard(span, inner),
             A::Take(inner) => return self.take(span, inner),
             A::Try(inner) => return self.try_expr(span, inner),
             A::Fail(error) => return self.fail(span, error),

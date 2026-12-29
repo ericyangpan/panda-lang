@@ -65,6 +65,8 @@ pub struct Expr {
 
 #[derive(Debug, Clone)]
 pub enum Kind {
+    /// A pipeline evaluates the input before any stage arguments.
+    Sequence(Block),
     Int(i64),
     Text(String),
     Bool(bool),

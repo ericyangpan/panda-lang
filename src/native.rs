@@ -305,6 +305,7 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
                 args,
                 writes,
             } => self.call(expr.ty, *target, args, writes),
+            Kind::Sequence(body) => self.block(body),
             Kind::Discard(inner) => format!("{{ let _ = {}; }}", self.expr(inner)),
             Kind::Try(inner) => format!("({})?", self.expr(inner)),
             Kind::Fail(error) => format!("return Err({})", self.expr(error)),

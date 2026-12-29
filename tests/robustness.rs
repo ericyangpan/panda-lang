@@ -46,7 +46,13 @@ fn single_edits_of_all_examples_never_panic_or_emit_invalid_wasm() {
 
 #[test]
 fn nested_layout_and_operands_stay_within_the_compiler_stack() {
-    for header in ["if true", "while true", "x = if true", "match 1 + 2"] {
+    for header in [
+        "if true",
+        "while true",
+        "x = if true",
+        "let x = if true",
+        "match 1 + 2",
+    ] {
         let prefix = (0..64)
             .map(|i| {
                 let lead = if header.starts_with("match") && i > 0 {
@@ -171,4 +177,21 @@ fn deeply_nested_valid_branches_compile_on_both_backends() {
     panda_lang::execute(&wasm, &mut bytes).unwrap();
     assert_eq!(bytes, b"42\n");
     assert!(panda_lang::native::emit(&ir).unwrap().contains("fn main()"));
+}
+
+#[test]
+fn a_long_pipeline_uses_a_flat_sequence_of_evaluations() {
+    let source = format!(
+        "fn id(_ n: Int) -> Int => n\nfn main()\n  uses Console\n  17\n{}    |> do print($)\n",
+        "    |> id($)\n".repeat(1024)
+    );
+    let checked = panda_lang::check(&source).unwrap();
+    let panda_lang::ir::Kind::Sequence(steps) = &checked.functions[1].body[0].kind else {
+        panic!("expected a flat pipeline");
+    };
+    assert_eq!(steps.len(), 1026);
+    let bytes = compile(&source).unwrap();
+    let mut out = Vec::new();
+    panda_lang::execute(&bytes, &mut out).unwrap();
+    assert_eq!(out, b"17\n");
 }

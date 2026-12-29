@@ -622,6 +622,7 @@ impl Body<'_> {
                     self.w.unreachable();
                 }
             }
+            Kind::Sequence(body) => self.block(body, true),
             Kind::Discard(value) => {
                 self.expr(value);
                 if let Ty::Value(ty) = value.ty {
