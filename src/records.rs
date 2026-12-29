@@ -20,7 +20,7 @@ pub(crate) const INPUT_TAG: i32 = 3;
 pub(crate) const INPUT_SET: usize = 2;
 pub(crate) const FILE_TAG: i32 = 8;
 pub(crate) const NETWORK_TAG: i32 = 9;
-const BUILTIN_ERRORS: &[(&str, i32)] = &[
+pub(crate) const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("Overflow", crate::numbers::OVERFLOW),
     ("Bounds", BOUNDS_TAG),
     ("InputError", INPUT_TAG),

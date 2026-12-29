@@ -2,13 +2,14 @@
 //! The normal checker proves labels, access, types, effects and drop rules.
 //! Re-encoding the isolated library must then recover every typed instruction.
 use super::{Bundle, Source, Span, pil::*};
+use crate::records::BUILTIN_ERRORS;
 use crate::{
     Code as ErrorCode, Diagnostic,
     ast::{self as a, Kind as K, Name, Visibility},
     diagnostic::Result,
     parser::Unit,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn invalid(at: Span) -> Diagnostic {
     at.issue(
@@ -23,12 +24,11 @@ fn name(text: impl Into<String>, span: Span) -> Name {
         span,
     }
 }
-fn visible(public: bool) -> Visibility {
-    if public {
-        Visibility::Public
-    } else {
-        Visibility::Private
-    }
+// Non-exported names never enter the public interface. Distinct local
+// offsets preserve the two access classes in the normal module resolver.
+fn internal(origin: Span, visibility: Visibility) -> Span {
+    let at = origin.start + usize::from(visibility == Visibility::Package);
+    Span { start: at, end: at }
 }
 
 fn word(s: &str, method: bool) -> bool {
@@ -113,14 +113,52 @@ impl Bundle {
             span: origin,
             receiver: false,
             slots: 0,
+            imports: BTreeSet::new(),
+            writable_locals: &[],
         };
+        for (slot, e) in code
+            .enums
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.module == file.module)
+        {
+            if e.name.is_some() != (e.visibility == Visibility::Public)
+                || e.name.as_ref().is_some_and(|n| !word(n, false))
+                || e.variants.is_empty()
+                || e.variants.iter().any(|v| {
+                    v.is_some() != e.name.is_some() || v.as_ref().is_some_and(|n| !word(n, false))
+                })
+            {
+                return Err(invalid(origin));
+            }
+            let i = slot + BUILTIN_ERRORS.len();
+            cx.span = e
+                .name
+                .as_deref()
+                .map(public_span)
+                .transpose()?
+                .unwrap_or_else(|| internal(origin, e.visibility));
+            let at = cx.span;
+            module.access.insert(at.start, e.visibility);
+            module.enums.push(a::Enum {
+                name: name(cx.enum_name(i)?, at),
+                generics: vec![],
+                variants: (0..e.variants.len())
+                    .map(|j| cx.variant(i, j))
+                    .collect::<Result<_>>()?,
+                payloads: vec![vec![]; e.variants.len()],
+            });
+        }
         for (index, r) in code
             .records
             .iter()
             .enumerate()
             .filter(|(_, r)| r.module == file.module)
         {
-            if r.name.as_ref().is_some_and(|n| !word(n, false)) || r.fields.is_empty() {
+            if r.name.is_some() != (r.visibility == Visibility::Public)
+                || r.name.as_ref().is_some_and(|n| !word(n, false))
+                || r.fields.is_empty()
+            {
                 return Err(invalid(origin));
             }
             cx.span = r
@@ -128,14 +166,16 @@ impl Bundle {
                 .as_deref()
                 .map(public_span)
                 .transpose()?
-                .unwrap_or(origin);
+                .unwrap_or_else(|| internal(origin, r.visibility));
             let at = cx.span;
             let fields = r
                 .fields
                 .iter()
                 .enumerate()
                 .map(|(i, field)| {
-                    if field.name.as_ref().is_some_and(|n| !word(n, false)) {
+                    if field.name.is_some() != (field.visibility == Visibility::Public)
+                        || field.name.as_ref().is_some_and(|n| !word(n, false))
+                    {
                         return Err(invalid(at));
                     }
                     let default = field
@@ -146,13 +186,13 @@ impl Bundle {
                     Ok(a::Field {
                         name: name(field_name(field, i), at),
                         ty: cx.ty(field.ty)?,
-                        visibility: visible(field.name.is_some()),
+                        visibility: field.visibility,
                         mutable: field.writable,
                         default,
                     })
                 })
                 .collect::<Result<_>>()?;
-            module.access.insert(at.start, visible(r.name.is_some()));
+            module.access.insert(at.start, r.visibility);
             for (enabled, codec, level) in [
                 (r.encode, "Encodable", false),
                 (r.decode, "Decodable", true),
@@ -179,7 +219,7 @@ impl Bundle {
             }
             module.records.push(a::Record {
                 name: name(cx.record_name(index)?, at),
-                init: visible(r.construct),
+                init: r.construct,
                 fields,
             });
         }
@@ -189,11 +229,13 @@ impl Bundle {
             .enumerate()
             .filter(|(_, f)| f.module == file.module)
         {
-            if f.name
-                .as_ref()
-                .is_some_and(|s| !word(s, true) || s == "main" || s.starts_with("test_"))
+            if f.name.is_some() != (f.visibility == Visibility::Public)
+                || f.owner
+                    .is_some_and(|i| code.records.get(i).is_none_or(|r| r.module != f.module))
+                || f.name
+                    .as_ref()
+                    .is_some_and(|s| !word(s, true) || s == "main" || s.starts_with("test_"))
                 || f.body.is_empty()
-                || f.fails.iter().any(|s| !crate::records::builtin_error(s))
                 || f.effects.iter().any(|s| s != "Console")
                 || f.receiver
                     && (f.owner.is_none()
@@ -218,11 +260,12 @@ impl Bundle {
             let at = if f.name.is_some() {
                 public_span(&qualified)?
             } else {
-                origin
+                internal(origin, f.visibility)
             };
             cx.span = at;
             cx.receiver = f.receiver;
             cx.slots = f.params.len();
+            cx.writable_locals = &f.writable_locals;
             let params = f
                 .params
                 .iter()
@@ -243,7 +286,7 @@ impl Bundle {
                     })
                 })
                 .collect::<Result<_>>()?;
-            module.access.insert(at.start, visible(f.name.is_some()));
+            module.access.insert(at.start, f.visibility);
             module.functions.push(a::Function {
                 binding: None,
                 generics: vec![],
@@ -254,7 +297,11 @@ impl Bundle {
                 params,
                 result: cx.ty(f.result)?,
                 result_span: Some(at),
-                fails: f.fails.iter().map(|n| name(n, at)).collect(),
+                fails: f
+                    .fails
+                    .iter()
+                    .map(|&i| cx.enum_name(i).map(|n| name(n, at)))
+                    .collect::<Result<_>>()?,
                 effects: f.effects.iter().map(|n| name(n, at)).collect(),
                 forbids: f
                     .no_alloc
@@ -264,11 +311,24 @@ impl Bundle {
                 body: cx.block(&f.body)?,
             });
         }
-        let imports = if module.implementations.is_empty() {
-            vec![]
-        } else {
-            vec![vec![name("std", origin), name("json", origin)]]
-        };
+        let mut imports: Vec<_> = cx
+            .imports
+            .into_iter()
+            .map(|(owner, member)| {
+                let path = if owner.is_empty() {
+                    file.package.as_str()
+                } else {
+                    owner.as_str()
+                };
+                path.split('.')
+                    .map(|s| name(s, origin))
+                    .chain(std::iter::once(name(member, origin)))
+                    .collect()
+            })
+            .collect();
+        if !module.implementations.is_empty() {
+            imports.push(vec![name("std", origin), name("json", origin)]);
+        }
         Ok(Unit { module, imports })
     }
 }
@@ -279,26 +339,71 @@ struct Relocate<'a> {
     span: Span,
     receiver: bool,
     slots: usize,
+    imports: BTreeSet<(String, String)>,
+    writable_locals: &'a [usize],
 }
-impl Relocate<'_> {
-    fn record(&self, i: usize) -> Result<&Record> {
+impl<'a> Relocate<'a> {
+    // Reconstruct normal imports. Relocation cannot bypass the source
+    // checker's package visibility or introduce dependencies on other packages.
+    fn import(&mut self, owner: &str, key: String) -> String {
+        if owner != self.module {
+            self.imports.insert((owner.to_owned(), key.clone()));
+        }
+        key
+    }
+    fn enumeration(&self, i: usize) -> Result<&'a Enum> {
+        i.checked_sub(BUILTIN_ERRORS.len())
+            .and_then(|id| self.code.enums.get(id))
+            .filter(|e| e.module == self.module || e.visibility != Visibility::Private)
+            .ok_or_else(|| invalid(self.span))
+    }
+    fn enum_name(&mut self, i: usize) -> Result<String> {
+        if let Some(&(s, _)) = BUILTIN_ERRORS.get(i) {
+            return Ok(s.into());
+        }
+        let e = self.enumeration(i)?;
+        Ok(self.import(
+            &e.module,
+            e.name.clone().unwrap_or_else(|| format!("$enum{i}")),
+        ))
+    }
+    fn variant(&mut self, i: usize, j: usize) -> Result<Name> {
+        if j == 0
+            && let Some(&(s, _)) = BUILTIN_ERRORS.get(i)
+        {
+            return Ok(name(s, self.span));
+        }
+        self.enum_name(i)?;
+        let v = self
+            .enumeration(i)?
+            .variants
+            .get(j)
+            .ok_or_else(|| invalid(self.span))?;
+        Ok(name(
+            v.clone().unwrap_or_else(|| format!("$case{i}_{j}")),
+            self.span,
+        ))
+    }
+    fn record(&self, i: usize) -> Result<&'a Record> {
         self.code
             .records
             .get(i)
-            .filter(|r| r.module == self.module)
+            .filter(|r| r.module == self.module || r.visibility != Visibility::Private)
             .ok_or_else(|| invalid(self.span))
     }
-    fn record_name(&self, i: usize) -> Result<String> {
-        Ok(self
-            .record(i)?
-            .name
-            .clone()
-            .unwrap_or_else(|| format!("$record{i}")))
+    fn record_name(&mut self, i: usize) -> Result<String> {
+        let r = self.record(i)?;
+        Ok(self.import(
+            &r.module,
+            r.name.clone().unwrap_or_else(|| format!("$record{i}")),
+        ))
     }
-    fn ty(&self, t: Type) -> Result<a::Type> {
+    fn ty(&mut self, t: Type) -> Result<a::Type> {
         Ok(match t {
             Type::Int => a::Type::Int,
             Type::Unit => a::Type::Unit,
+            Type::Never => return Err(invalid(self.span)),
+            Type::Enum(i) => a::Type::Named(name(self.enum_name(i)?, self.span)),
             Type::Float => a::Type::Float,
             Type::String => a::Type::Text,
             Type::Bool => a::Type::Bool,
@@ -333,11 +438,38 @@ impl Relocate<'_> {
         };
         Ok(wrap(match &e.op {
             I::Literal(v) => v.kind(at)?,
+            I::Variant(j) => {
+                let Type::Enum(i) = e.ty else {
+                    return Err(invalid(at));
+                };
+                K::Name(self.variant(i, *j)?)
+            }
+            I::Fail(inner) => K::Fail(Box::new(self.expr(inner)?)),
+            I::Switch(value, cases) => {
+                let Type::Enum(i) = value.ty else {
+                    return Err(invalid(at));
+                };
+                let value = Box::new(self.expr(value)?);
+                let mut arms = Vec::with_capacity(cases.len());
+                for (j, body) in cases.iter().enumerate() {
+                    let pattern = a::Pattern {
+                        name: self.variant(i, j)?,
+                        fields: vec![],
+                    };
+                    arms.push((pattern, self.block(body)?));
+                }
+                K::Switch { value, arms }
+            }
             I::Load(i) => K::Name(name(local(self.receiver, *i), at)),
             I::Store(place, value) => {
                 let mode = if matches!(place.op,I::Load(i) if i==self.slots) {
+                    let writable = self.writable_locals.binary_search(&self.slots).is_ok();
                     self.slots += 1;
-                    a::Assignment::Mutable
+                    if writable {
+                        a::Assignment::Mutable
+                    } else {
+                        a::Assignment::Immutable
+                    }
                 } else {
                     a::Assignment::Plain
                 };
@@ -398,7 +530,10 @@ impl Relocate<'_> {
                     .code
                     .functions
                     .get(*i)
-                    .filter(|f| f.module == self.module && f.params.len() == xs.len())
+                    .filter(|f| {
+                        (f.module == self.module || f.visibility != Visibility::Private)
+                            && f.params.len() == xs.len()
+                    })
                     .ok_or_else(|| invalid(at))?;
                 let receiver = if f.receiver {
                     Some(args.next().ok_or_else(|| invalid(at))?)
@@ -411,7 +546,11 @@ impl Relocate<'_> {
                     .zip(f.params.iter().skip(usize::from(f.receiver)))
                     .map(|(x, p)| arg(x, p.label.clone(), p.writable))
                     .collect();
-                call(fn_name(f, *i), receiver, args, !f.effects.is_empty())
+                let mut key = fn_name(f, *i);
+                if f.owner.is_none() {
+                    key = self.import(&f.module, key);
+                }
+                call(key, receiver, args, !f.effects.is_empty())
             }
         }))
     }

@@ -208,6 +208,18 @@ fn precompiled_resolution_rejects_incompatible_and_invalid_artifacts_before_publ
     replace_code(&bad);
     attempt("invalid portable PIL");
     let mut bad = object.clone();
+    bad["code"]["functions"][0]["fails"] = json!([99999]);
+    replace_code(&bad);
+    attempt("invalid portable PIL");
+    let mut bad = object.clone();
+    bad["code"]["functions"][0]["writable_locals"] = json!([99999]);
+    replace_code(&bad);
+    attempt("invalid portable PIL");
+    let mut bad = object.clone();
+    bad["code"]["functions"][0]["body"][0]["op"] = json!({"Variant":0});
+    replace_code(&bad);
+    attempt("invalid portable PIL");
+    let mut bad = object.clone();
     bad["code"]["functions"][0]["effects"] = json!(["Network"]);
     replace_code(&bad);
     attempt("invalid portable PIL");
@@ -513,4 +525,144 @@ pub fn read(from sample: Int) -> Int
         let view = json_output(dir, &["inspect", "probe", "--json"], 0);
         assert_eq!(view["hostRequirements"]["effects"], json!(["Console"]));
     }
+}
+
+fn precompile_example(version: &str, lib: &str, app: &str, stdout: &str) -> (Temp, PathBuf) {
+    let temp = Temp::new();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(version);
+    for package in [lib, app] {
+        let src = fixtures.join(package);
+        let dst = temp.0.join(package);
+        copy_sources(&src.join("src"), &dst.join("src"));
+        for name in ["Panda.toml", "Panda.lock"] {
+            fs::copy(src.join(name), dst.join(name)).unwrap();
+        }
+    }
+    let producer = temp.0.join(lib);
+    let consumer = temp.0.join(app);
+    assert_eq!(
+        panda(&consumer, &["run", "--locked"], 0).stdout,
+        stdout.as_bytes()
+    );
+    pack(&producer, "../dist");
+    fs::remove_dir_all(&producer).unwrap();
+    fs::rename(temp.0.join("dist"), &producer).unwrap();
+    panda(&consumer, &["check", "--locked"], 1);
+    panda(&consumer, &["pkg", "lock"], 0);
+    panda(&consumer, &["verify"], 0);
+    assert_eq!(
+        panda(&consumer, &["run", "--locked"], 0).stdout,
+        stdout.as_bytes()
+    );
+    (temp, consumer)
+}
+
+#[test]
+fn custom_failure_tags_survive_without_the_calibration_source() {
+    let (_temp, consumer) = precompile_example(
+        "0.4",
+        "calibration",
+        "report",
+        "42\n1\n-2\n7\n9223372036854775807\n-1\n-5\n",
+    );
+    let output = json_output(
+        &consumer,
+        &["inspect", "calibration.sensor.ReadingError", "--json"],
+        0,
+    );
+    assert_eq!(
+        output["symbol"]["contract"]["variants"],
+        json!(["Negative"])
+    );
+}
+
+#[test]
+fn package_calls_in_the_bank_library_preserve_private_access() {
+    let (temp, consumer) = precompile_example("0.6", "bank", "statement", "小熊猫\n0\n120\nCNY\n");
+    for file in ["Panda.pndi", "Panda.pndo"] {
+        let content = fs::read_to_string(temp.0.join("bank").join(file)).unwrap();
+        assert!(!content.contains("\"balance\"") && !content.contains("\"current\""));
+    }
+    let file = consumer.join("src/application.pnd");
+    let source = fs::read_to_string(&file).unwrap();
+    for bad in ["account.current()", "account.balance"] {
+        fs::write(&file, source.replace("current.amount", bad)).unwrap();
+        json_output(&consumer, &["check", "--json", "--locked"], 1);
+    }
+}
+
+#[test]
+fn relocatable_enums_keep_their_identity_after_the_consumers_tags() {
+    let temp = Temp::new();
+    let lib = temp.package("signal", true);
+    fs::create_dir_all(lib.join("src/levels")).unwrap();
+    fs::write(
+        lib.join("src/levels/state.pnd"),
+        r#"pub type State
+  Ready
+  Waiting
+
+pkg fn describe(_ state: State) -> Int
+  match state
+    Waiting -> 1
+    Ready -> 2
+"#,
+    )
+    .unwrap();
+    fs::write(
+        lib.join("src/public.pnd"),
+        r#"use levels.State
+use levels.describe
+
+pub type Problem
+  Stopped
+  BadMode
+
+pub fn evaluate(_ state: State) -> Int
+  fails Problem
+
+  let n = describe(state)
+  if n == 1
+    fail Stopped
+  n
+
+pub fn default_state() -> State => Ready
+"#,
+    )
+    .unwrap();
+    pack(&lib, "../obj");
+    fs::remove_dir_all(&lib).unwrap();
+    let app = temp.package("app", false);
+    let program = r#"use signal.Problem
+use signal.levels.State
+use signal.evaluate
+use signal.default_state
+
+type Local
+  Red
+  Green
+
+fn main()
+  fails Problem
+  uses Console
+
+  match evaluate(Waiting)
+    Ok(_) -> do print(0)
+    Err(problem) ->
+      match problem
+        Stopped -> do print(1)
+        BadMode -> do print(0)
+  do print(try evaluate(default_state()))
+"#;
+    fs::write(app.join("src/main.pnd"), program).unwrap();
+    panda(&app, &["pkg", "add", "signal", "--path", "../obj"], 0);
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n2\n");
+    fs::write(
+        app.join("src/main.pnd"),
+        program.replace("evaluate(Waiting)", "evaluate(Red)"),
+    )
+    .unwrap();
+    json_output(&app, &["check", "--json", "--locked"], 1);
 }

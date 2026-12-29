@@ -31,6 +31,7 @@ fn ty(t: T, at: Span) -> Result<Type> {
         T::Float => Type::Float,
         T::Unit => Type::Unit,
         T::Record(id) => Type::Record(id),
+        T::Enum(id) => Type::Enum(id),
         _ => return Err(unsupported(at, "this value type")),
     })
 }
@@ -51,6 +52,7 @@ impl Code {
                 && !matches!(
                     symbol.contract,
                     Contract::Record { .. }
+                        | Contract::Enum { .. }
                         | Contract::Function { .. }
                         | Contract::Implementation { derived: true, .. }
                 )
@@ -59,9 +61,27 @@ impl Code {
             }
         }
         let mut code = Self {
+            enums: vec![],
             records: vec![],
             functions: vec![],
         };
+        for e in &m.enums {
+            let at = e.name.span;
+            if !e.generics.is_empty() || e.payloads.iter().any(|p| !p.is_empty()) {
+                return Err(unsupported(at, "generic or payload enums"));
+            }
+            let access = m.visibility(at);
+            code.enums.push(Enum {
+                visibility: access,
+                name: exported(access, &e.name.text),
+                module: origin(at),
+                variants: e
+                    .variants
+                    .iter()
+                    .map(|v| exported(access, &v.text))
+                    .collect(),
+            });
+        }
         let constants = constant::collect(m)?;
         for (record, layout) in m.records.iter().zip(&ir.records) {
             let mut fields = vec![];
@@ -83,6 +103,7 @@ impl Code {
                     None
                 };
                 fields.push(Field {
+                    visibility: field.visibility,
                     name: exported(field.visibility, &field.name.text),
                     writable: field.mutable,
                     ty: ty(cell.ty, field.name.span)?,
@@ -101,7 +122,8 @@ impl Code {
                 decode: derives(crate::derive::DECODABLE),
                 module: origin(record.name.span),
                 name: exported(m.visibility(record.name.span), &record.name.text),
-                construct: record.init == Visibility::Public,
+                visibility: m.visibility(record.name.span),
+                construct: record.init,
                 fields,
             });
         }
@@ -119,14 +141,10 @@ impl Code {
             if decl.implementation.is_some() || !decl.generics.is_empty() || decl.requirement() {
                 return Err(unsupported(at, "interface and generic bodies"));
             }
-            let Contract::Function { fails, forbids, .. } =
-                &index.symbols[&check::key(decl)].contract
+            let Contract::Function { forbids, .. } = &index.symbols[&check::key(decl)].contract
             else {
                 unreachable!()
             };
-            if fails.iter().any(|s| !crate::records::builtin_error(s)) {
-                return Err(unsupported(at, "custom failure variants"));
-            }
             if f.effects.iter().any(|s| s != "Console") {
                 return Err(unsupported(at, "this host capability"));
             }
@@ -168,11 +186,16 @@ impl Code {
             code.functions.push(Function {
                 module: origin(at),
                 owner,
+                visibility: m.visibility(at),
+                writable_locals: f.writable.range(f.params.len()..).copied().collect(),
                 name: exported(m.visibility(at), &decl.name.text),
                 receiver: owner.is_some() && !decl.type_method(),
                 params,
                 result: ty(result, at)?,
-                fails: fails.iter().cloned().collect(),
+                fails: f
+                    .failures
+                    .map(|i| ir.error_sets[i].clone())
+                    .unwrap_or_default(),
                 effects: f.effects.iter().cloned().collect(),
                 no_alloc: forbids.contains("HeapAlloc"),
                 body: context.block(&f.body, 0)?,
@@ -238,12 +261,10 @@ impl Encode<'_> {
         }
         let sub = |v: &ir::Expr| self.expr(v, depth + 1).map(Box::new);
         let block = |b: &[ir::Expr]| self.block(b, depth + 1);
-        let ir::Ty::Value(t) = e.ty else {
-            return Err(unsupported(at, "this control transfer"));
-        };
-        let (ty, fallible) = match t {
-            T::Outcome(i) => (ty(self.program.outcomes[i].success, at)?, true),
-            _ => (ty(t, at)?, false),
+        let (ty, fallible) = match e.ty {
+            ir::Ty::Never => (Type::Never, false),
+            ir::Ty::Value(T::Outcome(i)) => (ty(self.program.outcomes[i].success, at)?, true),
+            ir::Ty::Value(t) => (ty(t, at)?, false),
         };
         let op = match &e.kind {
             K::Int(n) => I::Literal(Literal::Int(*n)),
@@ -251,6 +272,39 @@ impl Encode<'_> {
             K::Text(s) => I::Literal(Literal::String(s.clone())),
             K::Bool(v) => I::Literal(Literal::Bool(*v)),
             K::Unit => I::Literal(Literal::Unit),
+            K::Tag(tag) => {
+                let Type::Enum(i) = ty else {
+                    return Err(unsupported(at, "this variant type"));
+                };
+                let ordinal = self.program.enums[i]
+                    .variants
+                    .iter()
+                    .position(|(_, n)| n == tag)
+                    .ok_or_else(|| unsupported(at, "this enum variant"))?;
+                I::Variant(ordinal)
+            }
+            K::Switch {
+                value,
+                arms,
+                fallback,
+            } => {
+                let ir::Ty::Value(T::Enum(i)) = value.ty else {
+                    return Err(unsupported(at, "this match subject"));
+                };
+                let variants = &self.program.enums[i].variants;
+                if variants.len() != arms.len() + 1
+                    || !arms.iter().zip(variants).all(|((a, _), (_, b))| a == b)
+                {
+                    return Err(unsupported(at, "this case order"));
+                }
+                let branches = arms
+                    .iter()
+                    .map(|(_, b)| block(b))
+                    .chain(std::iter::once_with(|| block(fallback)))
+                    .collect::<Result<_>>()?;
+                I::Switch(sub(value)?, branches)
+            }
+            K::Fail(v) => I::Fail(sub(v)?),
             K::Get(p) | K::Borrow(p) | K::Move(p) => return self.place(*p, at),
             K::Set(p, x) => I::Store(Box::new(self.place(*p, at)?), sub(x)?),
             K::Binary(op, x, y) => I::Binary(*op, sub(x)?, sub(y)?),
@@ -261,7 +315,7 @@ impl Encode<'_> {
                 let slot = self.program.records[r]
                     .fields
                     .iter()
-                    .position(|f| f.offset == *offset && f.ty == t)
+                    .position(|f| f.offset == *offset && ir::Ty::Value(f.ty) == e.ty)
                     .ok_or_else(|| unsupported(at, "this projection"))?;
                 I::Field(sub(x)?, slot)
             }
