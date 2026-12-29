@@ -1,0 +1,7 @@
+fn main()
+  uses Console
+
+  # Each margin counts spaces, each span counts bytes.
+  if true
+    do print("🐼 # Panda")
+  do print(1)

@@ -1,0 +1,70 @@
+pkg type LayoutError
+  BadIndent
+  TooDeep
+
+type Kind
+  Eof
+  Indent
+  Dedent
+  Newline
+
+pkg type Token
+  kind: Kind
+  pkg start: Int
+  pkg end: Int
+
+extend Token
+  pkg fn code() -> Int
+    match @kind
+      Eof -> 0
+      Indent -> 1
+      Dedent -> 2
+      Newline -> 3
+
+pkg type Scanner
+  mut levels: Array[Int]
+  mut depth: Int = 0
+  mut pending: Bool = false
+  mut line: Line
+
+extend type Scanner
+  pkg fn begin() -> Scanner
+    let empty = Line(base: 0, indent: 0, end: 0, next: 0)
+    Scanner(levels: Array(66, 0), line: empty)
+
+extend Scanner
+  # One source per scanner. Closing several blocks can yield several tokens
+  # for the same margin, without reading the line again.
+  pkg fn next!(_ bytes: View[Byte]) -> Token
+    fails Bounds, Overflow, LayoutError
+
+    loop
+      if @pending == false
+        let offset = @line.next
+        if offset == bytes.length()
+          if @depth == 0
+            break Token(kind: Eof, start: offset, end: offset)
+          try @depth -= 1
+          break Token(kind: Dedent, start: offset, end: offset)
+
+        @line = try read_line(bytes, from: offset)
+        if @line.end == offset
+          continue
+      let top = try @levels.get(@depth).require(Bounds)
+      let column = @line.indent
+      let first = try (@line.base + column)
+      if column > top
+        if @pending
+          fail BadIndent
+        if @depth == 65
+          fail TooDeep
+        try @depth += 1
+        try @levels.set!(@depth, column)
+        @pending = true
+        break Token(kind: Indent, start: @line.base, end: first)
+      if column < top
+        try @depth -= 1
+        @pending = true
+        break Token(kind: Dedent, start: @line.base, end: first)
+      @pending = false
+      break Token(kind: Newline, start: @line.end, end: @line.end)

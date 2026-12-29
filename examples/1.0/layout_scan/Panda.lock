@@ -1,0 +1,7 @@
+format = 1
+root = "layout_scan"
+
+[[package]]
+name = "layout_scan"
+version = "0.1.0"
+dependencies = []

@@ -161,3 +161,18 @@ panda pkg generate examples/0.9/features --input options.json --json
 panda verify examples/0.9/features
 panda run examples/0.9/features --locked
 ```
+
+## 1.0 layout scanner
+
+The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
+
+```sh
+panda verify examples/1.0/layout_scan
+sample="$PWD/examples/1.0/layout_scan"
+work=$(mktemp -d)
+cp "$sample/input.pnd" "$work/"
+(cd "$work" && panda run "$sample" --locked --allow-read input.pnd --allow-create layout.bin)
+python3 -c 'import pathlib,struct,sys; print(list(struct.iter_unpack("<BII", pathlib.Path(sys.argv[1]).read_bytes())))' "$work/layout.bin"
+```
+
+The supplied input produces ten 9-byte records. Each holds a tag, then two little-endian unsigned 32-bit offsets. Tags 0 through 3 mean end of file, indent, dedent and newline. The first record is `(3, 9, 9)` and the final record is `(0, 134, 134)`. Reusing the same output name raises `std.fs.FileError` and preserves the prior bytes. See [the compiler comparison](../docs/compiler/bootstrap.md#layout-scanner) for scope and limits.

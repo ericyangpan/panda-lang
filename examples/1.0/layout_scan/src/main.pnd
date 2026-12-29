@@ -1,0 +1,30 @@
+use layout
+use std.fs
+
+fn main()
+  fails fs.FileError, Bounds, Overflow, DivisionByZero, layout.LayoutError
+  uses FileSystem.Read, FileSystem.Write
+
+  let source = try do fs.read("input.pnd")
+  let bytes = source.bytes()
+  mut scanner = layout.Scanner.begin()
+  mut data = Buffer[Byte](36864, 0)
+  mut cursor = 0
+  loop
+    let token = try scanner.next!(bytes)
+    try data.set!(cursor, token.code())
+    try cursor += 1
+    mut value = token.start
+    mut field = 0
+    while field < 2
+      mut lane = 0
+      while lane < 4
+        try data.set!(cursor, try (value % 256))
+        value = try (value // 256)
+        try cursor += 1
+        try lane += 1
+      value = token.end
+      try field += 1
+    if token.code() == 0
+      break
+  try do fs.create("layout.bin", data: try data.view(0..cursor))

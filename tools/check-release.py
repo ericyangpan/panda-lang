@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,12 @@ PROGRAMS = {
         Case("receipt\n", grants=("--mock-network", "receipt")),
     ],
     "0.9/features": [Case("logging enabled\n")],
+    "1.0/layout_scan": [
+        Case(failure="std.fs.FileError"),
+        Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),
+        Case(failure="std.fs.FileError", grants=("--allow-create", "layout.bin")),
+        Case(grants=("--allow-read", "input.pnd", "--allow-create", "layout.bin")),
+    ],
 }
 LIBRARIES = [("0.4", "calibration", "report"), ("0.6", "bank", "statement")]
 NATIVE_ONLY = "0.9/compression"
@@ -123,6 +130,18 @@ def check_case(cwd, command, case):
         message = f"main failed: {case.failure}\n".encode()
         require(result.stderr.endswith(message) and result.stderr.count(b"\n") == 1,
                 f"{command}: expected {message!r}, got {result.stderr[:300]!r}")
+
+
+def check_layout(cwd, command, case):
+    path = cwd / "layout.bin"
+    if case.failure:
+        require(not path.exists(), f"unexpected layout output from {command}")
+        return
+    spans = [(3, 9, 9), (1, 10, 12), (3, 24, 24), (3, 90, 90), (1, 91, 95),
+             (3, 119, 119), (2, 120, 122), (3, 133, 133), (2, 134, 134), (0, 134, 134)]
+    expected = b"".join(struct.pack("<BII", *span) for span in spans)
+    require(path.read_bytes() == expected, f"wrong layout records from {command}")
+    path.unlink()
 
 
 def verify(cwd, cli):
@@ -207,7 +226,7 @@ def prepare(root, cli):
     root.mkdir()
     for path in ("examples", "sdk/zlib"):
         shutil.copytree(ROOT / path, root / path,
-                        ignore=shutil.ignore_patterns("target", ".DS_Store"))
+                        ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
     examples = root / "examples"
     known = set(PROGRAMS) | {f"{version}/{name}" for version, name, _ in LIBRARIES}
     known.add(NATIVE_ONLY)
@@ -286,6 +305,8 @@ def check_release(root, cli, reference):
         for case in cases:
             for command in ([cli, "run", *args], ["node", NODE, first], [native]):
                 check_case(cwd, command, case)
+                if key == "examples/1.0/layout_scan":
+                    check_layout(cwd, command, case)
                 runs += 1
     require(wasm["upgrade/report"] == wasm["examples/0.4/report"],
             "migrated application differs from clean source")

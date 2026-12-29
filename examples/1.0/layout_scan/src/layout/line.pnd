@@ -1,0 +1,51 @@
+type Line
+  base: Int
+  indent: Int
+  end: Int
+  next: Int
+
+# Scan one physical line. Ignore spaces and comments after the last token.
+fn read_line(_ bytes: View[Byte], from base: Int) -> Line
+  fails Bounds, Overflow
+
+  mut cursor = base
+  mut indent = 0
+  mut end = base
+  mut quoted = false
+  mut escaped = false
+  mut comment = false
+  while cursor < bytes.length()
+    let byte = try bytes.get(cursor).require(Bounds)
+    try cursor += 1
+    if byte == 10
+      break
+    if comment
+      continue
+    if byte == 13 and cursor < bytes.length()
+      if try bytes.get(cursor).require(Bounds) == 10
+        continue
+    if byte == 32
+      if end == base
+        try indent += 1
+      continue
+    if escaped
+      escaped = false
+    else
+      if byte == 34
+        quoted = quoted == false
+      if quoted and byte == 92
+        escaped = true
+      if quoted == false and byte == 35
+        comment = true
+        continue
+    end = cursor
+  Line(base: base, indent: indent, end: end, next: cursor)
+
+fn test_comment_after_string()
+  let text = "  \"🐼#\"  # ignored\r\n"
+  match read_line(text.bytes(), from: 0)
+    Ok(line) ->
+      assert(line.indent == 2)
+      assert(line.end == 9)
+      assert(line.next == text.bytes().length())
+    Err(_) -> assert(false)
