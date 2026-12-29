@@ -144,7 +144,11 @@ impl Input {
             "wasm"
         };
         match self {
-            Self::File(path, _) => Ok(requested.unwrap_or_else(|| path.with_extension(ext))),
+            Self::File(path, _) => {
+                let output = requested.unwrap_or_else(|| path.with_extension(ext));
+                project::validate_output_path(&output)?;
+                Ok(output)
+            }
             Self::Project(project) => {
                 let output = if let Some(output) = requested {
                     output

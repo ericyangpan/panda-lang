@@ -26,6 +26,8 @@ The 13 commands above form the top-level command set. Help groups them by task. 
 
 Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require the exact lowercase extension `.pnd` on both the supplied path and the resolved file. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery includes only `src/*.pnd` and ignores other files.
 
+`build` and `doc` reject output paths ending in `.pnd` or named `Panda.toml` or `Panda.lock`, including existing aliases. The rule covers default and explicit destinations. On platforms without an executable suffix, for example, `panda build demo.pnd.pnd --target native` requires a distinct output such as `-o demo`.
+
 ## Initialization and packages
 
 `panda init [directory] [--lib]` uses the current directory when the path is omitted. It creates a missing target directory and can adopt an existing directory. It refuses to overwrite `Panda.toml` or `Panda.lock` and preserves existing sources and Git configuration. If `src/` already contains Panda modules, initialization skips sample code. Otherwise `--lib` selects a library template without an application entry.

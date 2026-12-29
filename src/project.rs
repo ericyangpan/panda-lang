@@ -75,6 +75,40 @@ fn has_source_extension(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext == "pnd")
 }
 
+/// Keep build artifacts and generated documentation out of Panda input paths,
+/// even for standalone builds that have no package graph.
+pub fn validate_output_path(output: &Path) -> Result<()> {
+    fn reserved(path: &Path) -> bool {
+        has_source_extension(path)
+            || path
+                .file_name()
+                .is_some_and(|name| name == "Panda.toml" || name == "Panda.lock")
+    }
+    if output.file_name().is_none() {
+        return Err(Problem::input(output, "invalid output path"));
+    }
+    // Check existing destinations using their on-disk spelling as well.
+    let resolved = match output.canonicalize() {
+        Ok(path) => Some(path),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+                parent
+                    .canonicalize()
+                    .map_err(|e| Problem::input(parent, e))?;
+            }
+            None
+        }
+        Err(e) => return Err(Problem::input(output, e)),
+    };
+    if reserved(output) || resolved.as_deref().is_some_and(reserved) {
+        return Err(Problem::input(
+            output,
+            "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
+        ));
+    }
+    Ok(())
+}
+
 fn require_source_path(path: &Path) -> Result<&Path> {
     let invalid = || Problem::input(path, "expected a source file with the .pnd extension");
     if !has_source_extension(path) {
@@ -138,33 +172,9 @@ impl Project {
         self.sources.iter().map(|s| s.path.as_path())
     }
 
-    /// Project builds must preserve every source, manifest and lockfile,
-    /// including aliases reached through another parent directory.
+    /// Apply the same output protections as a standalone build.
     pub fn validate_output(&self, output: &Path) -> Result<()> {
-        let Some(filename) = output.file_name() else {
-            return Err(Problem::input(output, "invalid output path"));
-        };
-        let parent = output
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let dest = parent
-            .canonicalize()
-            .map_err(|e| Problem::input(parent, e))?
-            .join(filename);
-        let resolved = output.canonicalize().unwrap_or(dest);
-        for p in self.packages.values() {
-            if [p.dir.join("Panda.toml"), p.dir.join("Panda.lock")].contains(&resolved)
-                || resolved.parent() == Some(p.dir.join("src").as_path())
-                    && has_source_extension(&resolved)
-            {
-                return Err(Problem::input(
-                    output,
-                    "output must be distinct from project inputs",
-                ));
-            }
-        }
-        Ok(())
+        validate_output_path(output)
     }
 }
 

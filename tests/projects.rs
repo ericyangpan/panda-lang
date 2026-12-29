@@ -200,10 +200,13 @@ fn rejects_unknown_manifest_fields_and_overwriting_sources() {
     for path in [
         "src/main.pnd",
         "src/../src/new.pnd",
+        "outside.pnd",
         "Panda.lock",
         "Panda.toml",
     ] {
         assert!(p.validate_output(&app.join(path)).is_err());
+        let report = json_output(&app, &["doc", "--json", "-o", path], 1);
+        assert_eq!(report["diagnostics"][0]["code"], "E0001");
     }
     assert!(create(&app, false).is_err());
     fs::write(

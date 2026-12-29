@@ -697,6 +697,34 @@ fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
 }
 
 #[test]
+fn standalone_builds_preserve_panda_inputs() {
+    let p = Project::new("do print(7)\n");
+    for name in ["another.pnd", "Panda.toml", "Panda.lock"] {
+        let path = p.0.join(name);
+        fs::write(&path, "original").unwrap();
+        for target in ["wasm", "native"] {
+            p.reject(
+                &["build", "program.pnd", "--target", target, "-o", name],
+                "distinct",
+            );
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+        }
+        if std::env::consts::EXE_EXTENSION.is_empty() {
+            let source = format!("{name}.pnd");
+            fs::write(p.0.join(&source), "do print(7)\n").unwrap();
+            p.reject(&["build", &source, "--target", "native"], "distinct");
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+        }
+    }
+    if p.0.join("ANOTHER.PND").exists() {
+        p.reject(&["build", "program.pnd", "-o", "ANOTHER.PND"], "distinct");
+        assert_eq!(fs::read(p.0.join("another.pnd")).unwrap(), b"original");
+    }
+    p.reject(&["build", "program.pnd", "-o", "new.pnd"], "distinct");
+    assert!(!p.0.join("new.pnd").exists());
+}
+
+#[test]
 fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     let project = Project::new("do print(1)\nprint(2)");
     let path = project.0.join("out");
