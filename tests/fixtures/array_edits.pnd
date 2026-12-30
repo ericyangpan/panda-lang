@@ -27,6 +27,13 @@ fn rollback[T](mut _ items: Array[T], _ value: T)
   discard try items.remove!(0)
   fail Bounds
 
+fn reorder_then_fail[T](mut _ items: Array[T])
+  fails Bounds
+
+  try items.swap!(1, 2)
+  items.reverse!()
+  try items.swap!(0, items.length())
+
 fn main()
   fails Bounds
   uses Console
@@ -49,6 +56,17 @@ fn main()
     discard order.rows.pop!()
     try do emit(row)
   do print(order.rows.length())
+  mut edited = saved
+  edited.reverse!()
+  try edited.swap!(1, 2)
+  match reorder_then_fail(mut edited)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> ()
+  match edited.swap!(Int.max, Int.max)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> ()
+  for row in edited
+    try do emit(row)
   for row in saved
     try do emit(row)
 

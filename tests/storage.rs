@@ -680,6 +680,73 @@ fn bulk_append_and_reversal_copy_only_observed_prefixes() {
 }
 
 #[test]
+fn empty_singleton_same_position_and_invalid_reorders_never_detach() {
+    let source = "fn main()
+  fails Bounds
+  uses Console
+
+  mut empty = Array[Int](capacity: 8)
+  let old_empty = empty
+  empty.reverse!()
+  match empty.swap!(0, 0)
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  mut one = Array(1, 7)
+  let saved = one
+  one.reverse!()
+  try one.swap!(0, 0)
+  for bad in [Int.min, -1, 1, Int.max]
+    match one.swap!(bad, bad)
+      Ok(_) -> do print(-2)
+      Err(_) -> ()
+    match one.swap!(bad, 0)
+      Ok(_) -> do print(-3)
+      Err(_) -> ()
+    match one.swap!(0, bad)
+      Ok(_) -> do print(-4)
+      Err(_) -> ()
+  do print(old_empty.length())
+  do print(try saved.first().require(Bounds))
+  do print(try one.first().require(Bounds))";
+    for last_use in [false, true] {
+        let m = measure_with(source, "0\n7\n7\n", last_use);
+        assert_eq!(m["allocations"], 2);
+        assert_eq!(m["poolHits"], 0);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 0);
+    }
+}
+
+#[test]
+fn reorder_detaches_once_and_skips_the_odd_middle_row() {
+    for (retain, observe, copies) in [
+        ("", "", 0),
+        ("let saved = rows", "discard saved.length()", 1),
+    ] {
+        let source = format!(
+            "fn main()
+  uses Console
+
+  mut rows = Array(4097, 1)
+  {retain}
+  rows.reverse!()
+  match rows.swap!(0, 4096)
+    Ok(_) -> ()
+    Err(_) -> do print(-1)
+  rows.reverse!()
+  {observe}
+  do print(rows.length())"
+        );
+        for last_use in [false, true] {
+            let m = measure_with(&source, "4097\n", last_use);
+            assert_eq!(m["allocations"], 1 + copies);
+            assert_eq!(m["copiedBytes"], 4097 * 8 * copies);
+            assert_eq!(m["inPlaceWrites"], 2 * 4096 + 2 - copies);
+        }
+    }
+}
+
+#[test]
 fn popping_unique_rows_reuses_capacity_and_empty_pop_does_not_detach() {
     let source = "fn main()
   fails Bounds, Overflow

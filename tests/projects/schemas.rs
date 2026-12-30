@@ -631,7 +631,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                     "_ values: Array[T]" | "_ prefix: Array[T]" | "_ suffix: Array[T]" => "[2]",
                     "_ error: E" => "Bounds",
                     "_ pattern: String" => "\"a\"",
-                    "_ index: Int" | "_ key: K" => "0",
+                    "_ index: Int" | "_ first: Int" | "_ second: Int" | "_ key: K" => "0",
                     "_ value: T" | "_ value: V" | "_ value: Int" => "1",
                     other => panic!("missing test argument for {other}"),
                 })
@@ -667,7 +667,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 50);
+    assert_eq!(count, 52);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
@@ -882,6 +882,8 @@ fn main()
   discard count([1])
   mut items = [1]
   try items.insert!(0, 2)
+  try items.swap!(1, 0)
+  items.reverse!()
   discard try items.remove!(0)
   discard items.pop!()
 "#;
@@ -898,6 +900,8 @@ fn main()
         ("Array.starts_with?", "Array[String]"),
         ("Array.ends_with?", "Array[String]"),
         ("Array.insert!", "Array[Int]"),
+        ("Array.swap!", "Array[Int]"),
+        ("Array.reverse!", "Array[Int]"),
         ("Array.remove!", "Array[Int]"),
         ("Array.pop!", "Array[Int]"),
     ];
@@ -920,7 +924,7 @@ fn main()
     let run = panda(&app, &["run", "--profile", "memory"], 0);
     let profile = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &profile);
-    for operation in ["insert!", "remove!", "pop!"] {
+    for operation in ["insert!", "swap!", "reverse!", "remove!", "pop!"] {
         let sites = profile["sites"].as_array().unwrap();
         let site = sites.iter().find(|s| s["operation"] == operation).unwrap();
         assert_eq!(site["executions"], 1);

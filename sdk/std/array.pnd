@@ -178,6 +178,38 @@ fn count[T](_ items: Array[T], _ value: T) -> Int
         Err(_) -> invariant_failed()
   total
 
+## Validate both positions before the first write.
+fn swap[T](mut _ items: Array[T], _ first: Int, _ second: Int)
+  fails Bounds
+
+  let left = try items.get(first).require(Bounds)
+  if first == second
+    ()
+  else
+    let right = try items.get(second).require(Bounds)
+    match items.set!(first, right)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+    match items.set!(second, left)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+
+fn reverse[T](mut _ items: Array[T])
+  mut first = 0
+  mut last = match items.length() - 1
+    Ok(index) -> index
+    Err(_) -> invariant_failed()
+  while first < last
+    match items.swap!(first, last)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+    match first + 1
+      Ok(next) -> first = next
+      Err(_) -> invariant_failed()
+    match last - 1
+      Ok(previous) -> last = previous
+      Err(_) -> invariant_failed()
+
 fn reversed[T](_ items: Array[T]) -> Array[T]
   mut result: Array[T] = []
   let size = items.length()

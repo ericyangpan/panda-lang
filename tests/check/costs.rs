@@ -74,6 +74,18 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Array.replace!",
         ),
         (
+            "try items.swap!(0, 1)",
+            "items.swap!",
+            "array copy-on-write",
+            "Array.swap!",
+        ),
+        (
+            "items.reverse!()",
+            "items.reverse!",
+            "array copy-on-write",
+            "Array.reverse!",
+        ),
+        (
             "discard items.reversed()",
             "items.reversed",
             "array literal",

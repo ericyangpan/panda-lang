@@ -11,6 +11,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "pop!" => Some("pop!"),
         "remove!" => Some("remove!"),
         "insert!" => Some("insert!"),
+        "swap!" => Some("swap!"),
+        "reverse!" => Some("reverse!"),
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
         "unique" | "key_set" => Some("unique"),
@@ -88,6 +90,8 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                                     | "insert!"
                                     | "first"
                                     | "last"
+                                    | "swap!"
+                                    | "reverse!"
                                     | "reversed"
                                     | "replace!"
                             ))
@@ -144,6 +148,9 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             f.name.text = format!("$std.map.{}", method(&f));
             result.to_mut().functions.push(f);
         }
+    }
+    if let Some(&at) = arrays.get("reverse!") {
+        arrays.entry("swap!".into()).or_insert(at);
     }
     if let Some(&at) = arrays.get("pop!") {
         arrays.entry("last".into()).or_insert(at);

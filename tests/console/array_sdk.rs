@@ -333,6 +333,7 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
     let expected = concat!(
         "pear\n-1\n0.5\nplum\n4\n2\n",
         "2\ntea\n8\n1.25\ntea\n8\n1.25\n0\n",
+        "plum\n4\n2\ntea\n8\n1.25\npear\n-1\n0.5\n",
         "tea\n8\n1.25\npear\n-1\n0.5\nplum\n4\n2\n",
         "present\n9\nempty\n1\n0\n",
     );
@@ -345,9 +346,14 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
             .unwrap();
         assert_eq!(output, expected.as_bytes());
         let memory = &report["memory"];
-        // The saved order, the rollback input and the iterator retain 3,
-        // 2 and 2 five-word rows. The tree retains one single-word row.
-        assert_eq!(memory["copiedBytes"], ((3 + 2 + 2) * 5 + 1) * 8, "{report}");
+        // The saved order, the first rollback and the iterator retain 3,
+        // 2 and 2 rows. Reversing a snapshot and rolling back another
+        // reorder each copy 3 rows. The tree retains one single-word row.
+        assert_eq!(
+            memory["copiedBytes"],
+            ((3 + 2 + 2 + 3 + 3) * 5 + 1) * 8,
+            "{report}"
+        );
         assert_eq!(memory["liveBlocks"], 0, "{report}");
         assert_eq!(memory["liveBytes"], 0, "{report}");
     }
@@ -356,6 +362,19 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
 #[test]
 fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
     for (call, code) in [
+        ("items.reverse!(1)", Code::ARITY),
+        ("try items.swap!(0)", Code::ARITY),
+        ("try items.swap!(first: 0, 0)", Code::LABEL),
+        ("try items.swap!(0, second: 0)", Code::LABEL),
+        ("try items.swap!(false, 0)", Code::TYPE),
+        ("try items.swap!(0, true)", Code::TYPE),
+        ("items.swap!(0, 1)", Code::UNHANDLED),
+        ("try items.reverse!()", Code::PROPAGATION),
+        ("try items.swap!(0, try items.remove!(0))", Code::MUTATION),
+        (
+            "mut fixed = Buffer(2, 0)\n  fixed.reverse!()",
+            Code::UNKNOWN,
+        ),
         ("discard items.pop!(1)", Code::ARITY),
         ("discard items.pop![Int]()", Code::ARITY),
         ("discard try items.remove!()", Code::ARITY),
@@ -396,6 +415,8 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         "discard items.pop!()",
         "discard try items.remove!(0)",
         "try items.insert!(1, 2)",
+        "items.reverse!()",
+        "try items.swap!(0, 0)",
     ] {
         let body = format!("fn main()\n  fails Bounds\n\n  let items = [1]\n  {call}\n");
         assert_eq!(check(&body).unwrap_err().code, Code::MUTATION);

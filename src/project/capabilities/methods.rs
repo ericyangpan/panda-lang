@@ -132,6 +132,12 @@ pub(super) fn add(out: &mut Vec<Item>) {
         },
         method("Array.first", "first() -> Option[T]"),
         method("Array.last", "last() -> Option[T]"),
+        Item {
+            fails: vec!["Bounds"],
+            constraints: vec!["both indices must be from 0 through length() - 1"],
+            ..method("Array.swap!", "swap!(_ first: Int, _ second: Int) -> Unit")
+        },
+        method("Array.reverse!", "reverse!() -> Unit"),
         method("Array.reversed", "reversed() -> Array[T]"),
         Item {
             fails: vec!["Bounds"],

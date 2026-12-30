@@ -528,7 +528,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     };
     assert!(labels(1).contains(&"view"));
     assert!(labels(1).iter().all(|name| !name.ends_with('!')));
-    for name in ["append!", "insert!", "pop!", "remove!"] {
+    for name in ["append!", "insert!", "pop!", "remove!", "swap!", "reverse!"] {
         assert!(labels(2).contains(&name));
     }
     assert!(!labels(2).contains(&"trim_last!"));
@@ -550,6 +550,12 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
             "set!",
             "Buffer[Byte].set!(_ index: Int, _ value: Int) -> Unit fails Bounds",
         ),
+        (
+            2,
+            "swap!",
+            "Array[T].swap!(_ first: Int, _ second: Int) -> Unit fails Bounds",
+        ),
+        (2, "reverse!", "Array[T].reverse!() -> Unit"),
         (9, "get", "View[Byte].get(_ index: Int) -> Option[Int]"),
         (9, "view", "View[Byte].view() -> View[Byte]"),
     ] {

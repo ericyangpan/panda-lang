@@ -67,6 +67,20 @@ Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by pos
 
 Insertion and removal preserve the order of the remaining elements. Both can take O(n) time. On unique storage, `pop!` takes O(1) time for fixed-width elements and preserves capacity. A write to a shared array can copy its initialized elements to preserve [snapshots](../compiler/ownership.md). All three methods require a writable array and can allocate.
 
+## Reordering arrays
+
+Each example starts with `mut items = ["tea", "pear", "plum"]`.
+
+| Call | Result | `items` after the call |
+| --- | --- | --- |
+| `try items.swap!(0, 1)` | `Unit` | `["pear", "tea", "plum"]` |
+| `items.reverse!()` | `Unit` | `["plum", "pear", "tea"]` |
+| `items.reversed()` | `["plum", "pear", "tea"]` | `["tea", "pear", "plum"]` |
+
+`swap!` requires two valid zero-based indices. An invalid index fails with `Bounds` before any write, even when both indices are equal. Swapping a valid index with itself and reversing an empty or single-element array perform no writes.
+
+On unique storage, `swap!` takes O(1) time and `reverse!` takes O(n) time for fixed-width elements. Both require a writable array and can copy shared storage on the first write. `reversed()` accepts a read-only array and returns an independent value.
+
 ## Map snapshots
 
 Use `table.contains?(key)` to ask whether a key is present. A key associated with `None` is present. Use `table.get(key)` to read the value with one lookup.
