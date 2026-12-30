@@ -207,6 +207,34 @@ def check_parallel_builds(panda, app, default):
     panda(app, "verify")
 
 
+def check_cross_volume(panda, root, mount):
+    # Keep the project and its lock on one side, the dependency and output
+    # on the other. Exercise both directions, with and without prior outputs.
+    for project, other in ((root / "original", mount), (mount / "copy", root)):
+        library = other / "matrix_lib"
+        output = other / "remote.wasm"
+        panda(other, "init", library.name, "--lib")
+        relative = Path(os.path.relpath(library, project)).as_posix()
+        panda(project, "pkg", "add", library.name, "--path", relative)
+        panda(project, "build", "--locked", "-o", output)
+        assert output.read_bytes().startswith(b"\0asm")
+
+        with (library / "src/math/square.pnd").open("ab") as source:
+            source.write(b"\n# A new dependency revision.\n")
+        output.write_bytes(b"previous")
+        lock = project / "Panda.lock"
+        before = lock.read_bytes()
+        panda(project, "build", "--locked", "-o", output, expect=1)
+        assert output.read_bytes() == b"previous" and lock.read_bytes() == before
+        panda(project, "build", "-o", output)
+        assert output.read_bytes().startswith(b"\0asm") and lock.read_bytes() != before
+        panda(project, "check", "--locked")
+        panda(project, "doc", "--locked", "-o", other / "remote.md")
+        assert not list(other.glob(".panda-stage-*"))
+        assert not list(project.glob(".panda-stage-*"))
+        panda(project, "pkg", "remove", library.name)
+
+
 def exercise(compiler, root, mount, filesystem):
     def panda(cwd, *args, expect=0):
         result = subprocess.run([compiler, *args], cwd=cwd, capture_output=True)
@@ -238,6 +266,9 @@ def exercise(compiler, root, mount, filesystem):
     panda(root, "init", "original")
     shutil.copytree(root / "original", mount / "copy")
     panda(mount / "copy", "verify")
+    if filesystem != "host":
+        assert root.stat().st_dev != mount.stat().st_dev, "expected two distinct filesystems"
+    check_cross_volume(panda, root, mount)
     panda(mount, "init", "气象站", "--name", "weather_station")
     panda(mount, "init", "Sensors", "--lib")
     app = mount / "气象站"
