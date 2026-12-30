@@ -1,0 +1,84 @@
+use std.json
+use std.text
+
+type Change
+  pub init
+  pub key: String
+  pub delta: Int
+  pub note: String
+  pub cancel: Bool
+
+extend type Change as json.Decodable
+  derive
+
+type Item
+  pub total: Int
+  pub note: String
+
+extend Item as json.Encodable
+  derive
+
+type Outcome
+  pub committed: Bool
+  pub before: Option[Int]
+  pub after: Option[Int]
+
+extend Outcome as json.Encodable
+  derive
+
+type Report
+  pub outcomes: Array[Outcome]
+  pub history: Map[String, Array[Item]]
+
+extend Report as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn remove_history[K, V](mut _ entries: Map[K, Array[V]], _ key: K) -> Array[V]
+  match entries.replace!(key, [])
+    Some(items) -> items
+    None -> []
+
+fn apply(mut _ entries: Map[String, Array[Item]], _ change: Change)
+  fails Overflow, Rejected
+
+  mut items = remove_history(mut entries, change.key)
+  let previous = match items.last()
+    Some(item) -> item.total
+    None -> 0
+  let total = try (previous + change.delta)
+  items.append!(Item(total: total, note: change.note))
+  entries.set!(change.key, items)
+  if change.cancel
+    fail Cancelled
+
+fn balance(_ entries: Map[String, Array[Item]], _ key: String) -> Option[Int]
+  match entries.get(key)
+    None -> None
+    Some(items) ->
+      match items.last()
+        None -> None
+        Some(item) -> Some(item.total)
+
+fn evaluate(_ changes: Array[Change]) -> Report
+  mut entries = Map[String, Array[Item]]()
+  mut outcomes: Array[Outcome] = []
+  for change in changes
+    let snapshot = entries
+    let committed = match apply(mut entries, change)
+      Ok(_) -> true
+      Err(_) -> false
+    let old_value = balance(snapshot, change.key)
+    let new_value = balance(entries, change.key)
+    outcomes.append!(Outcome(committed: committed, before: old_value, after: new_value))
+  Report(outcomes: outcomes, history: entries)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let changes = try json.decode[Array[Change]](line)
+    do print(try json.encode(evaluate(changes)))

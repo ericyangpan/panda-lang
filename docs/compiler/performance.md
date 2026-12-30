@@ -25,3 +25,23 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector for the snapshot. TypeScript slices its array and replaces a whole element. Panda uses value semantics. The programs have equivalent results on the corpus and different validation and allocation strategies. The TypeScript and Go decoders do not implement Panda's full error contract. Process timings include runtime initialization and cannot establish a universal language speed ratio.
 
 The report includes tool versions, executable and Wasm sizes, compiler and artifact digests, check and build durations, input and output sizes and the expected output digest. An untimed `panda run --profile memory` pass records [guest storage counters](memory-report.md) and rejects retained managed blocks. Those counters exclude host allocations and do not measure process RSS. CI compares outputs and storage invariants and imposes no timing thresholds.
+
+## Seeded compiler inputs
+
+[Source mutation tests](../../tests/projects/fuzz.rs) edit complete examples, transactions, service code and benchmarks. Every fifth input changes an identifier, a type, an argument or a contract token. Other inputs contain one to five edits such as truncation, duplication, indentation changes and Unicode substitutions. The default Rust test checks the original programs and 192 variations.
+
+```sh
+PANDA_FUZZ_SEED=3983 PANDA_FUZZ_CASES=50000 cargo test --release --locked --test projects fuzz:: -- --nocapture
+```
+
+The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs must pass PIL verification and native source emission, compile with and without last-use optimizations and retain identical Wasm after idempotent formatting. Mutated programs are never executed. To isolate an input, set `PANDA_FUZZ_START` to its zero-based index and `PANDA_FUZZ_CASES=1` with the same seed.
+
+## Differential execution
+
+[Generated inputs](../../tools/fuzz-programs.py) run through two fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. A separate Python model computes the expected complete output, including the path of each decoding error.
+
+```sh
+python3 tools/fuzz-programs.py --panda target/release/panda --seed 70439 --cases 8192
+```
+
+Each case runs in a native executable, the Node Wasm host and the embedded host with last-use optimization both on and off. The embedded memory reports must account for all allocations, pool hits, copied bytes and in-place writes by site, with no remaining live storage. The script checks 128 cases per batch. Use `--start N --cases 1` to isolate a case or keep the batch size to reproduce interactions between inputs. Use the same Python version for exact replay.

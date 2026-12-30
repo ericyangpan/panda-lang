@@ -1,0 +1,34 @@
+use std.json
+use std.text
+
+type Item
+  pub init
+  pub label: String
+  pub count: Int
+  pub flags: Array[Bool]
+  pub weight: Option[Int]
+
+extend type Item as json.Decodable
+  derive
+
+extend Item as json.Encodable
+  derive
+
+type Batch
+  pub init
+  pub groups: Map[String, Array[Item]]
+
+extend type Batch as json.Decodable
+  derive
+
+extend Batch as json.Encodable
+  derive
+
+fn main()
+  fails InputError, text.TextError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    match json.decode[Batch](line)
+      Ok(batch) -> do print(try json.encode(batch))
+      Err(problem) -> do print(problem.path())

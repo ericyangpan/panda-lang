@@ -1311,3 +1311,6 @@ mod editor;
 
 #[path = "projects/git.rs"]
 mod git;
+
+#[path = "projects/fuzz.rs"]
+mod fuzz;

@@ -49,6 +49,8 @@ jobs:
         run: python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Check the offline installer, upgrade and rollback
         run: python tools/test-distribution.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Compare generated journals and JSON with the Python model
+        run: python tools/fuzz-programs.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 128
       - name: Check agent tasks and submission scoring
         run: |
           python tools/agent-benchmark.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}

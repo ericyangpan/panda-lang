@@ -1,0 +1,191 @@
+"""Differentially test typed JSON and value rollback on bounded random inputs."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import random
+import re
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+EXE = ".exe" if os.name == "nt" else ""
+LOW, HIGH = -(1 << 63), (1 << 63) - 1
+NUMBERS = [LOW, LOW + 1, -9007199254740993, -1, 0, 1, 9007199254740993, HIGH - 1, HIGH]
+STRINGS = ["", "alpha", "1", "007", "a.b", "Q\"\\", "🦊", "東京", "é", "e\u0301",
+           "\n", "\r\t", "\b\f\u0000", "\ufeff", "a b", "١", "v" * 140]
+
+
+def wire(value, ascii_only=False):
+    return json.dumps(value, ensure_ascii=ascii_only, separators=(",", ":"))
+
+
+def number(rng):
+    return rng.choice(NUMBERS) if rng.randrange(2) else rng.randrange(-1000, 1000)
+
+
+def ledger(seed, index):
+    rng = random.Random(f"ledger/{seed}/{index}")
+    changes = []
+    history, outcomes = {}, []
+    keys = rng.sample(STRINGS, rng.randint(1, 10))
+    for _ in range(rng.randint(5, 36)):
+        name, delta = rng.choice(keys), number(rng)
+        note = rng.choice(STRINGS)
+        cancel = rng.randrange(5) == 0
+        changes.append(dict(key=name, delta=delta, note=note, cancel=cancel))
+        previous = history[name][-1]["total"] if name in history else None
+        value = (previous or 0) + delta
+        success = not cancel and LOW <= value <= HIGH
+        if success:
+            history.setdefault(name, []).append(dict(total=value, note=note))
+        outcomes.append(dict(committed=success, before=previous, after=value if success else previous))
+    return wire(changes, index % 2 == 0), wire(dict(outcomes=outcomes, history=history)), len(changes)
+
+
+def path(key):
+    if len(key.encode()) > 128:
+        return "[…]"
+    if re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", key):
+        return "." + key
+    return "[" + wire(key) + "]"
+
+
+def codec(seed, index):
+    rng = random.Random(f"wire/{seed}/{index}")
+    groups = {}
+    for key in rng.sample(STRINGS, rng.randint(1, 12)):
+        values = []
+        for _ in range(rng.randint(1, 3)):
+            values.append(dict(label=rng.choice(STRINGS), count=number(rng),
+                               flags=[rng.choice([True, False]) for _ in range(rng.randrange(4))],
+                               weight=rng.choice([None, number(rng)])))
+        groups[key] = values
+    data = dict(groups=groups)
+    key = rng.choice(list(groups))
+    slot = rng.randrange(len(groups[key]))
+    current = groups[key][slot]
+    location = "$.groups" + path(key) + f"[{slot}]"
+    category = index % 17
+    expected = wire(data)
+    if category == 0:
+        current["count"] = rng.choice([True, LOW - 1, HIGH + 1, 0.125, "17", None])
+        expected = location + ".count"
+    elif category == 1:
+        current["flags"].append(0)
+        expected = location + f".flags[{len(current['flags']) - 1}]"
+    elif category == 2:
+        current["extra"] = 0
+        expected = location + ".extra"
+    elif category == 3:
+        del current["label"]
+        expected = location + ".label"
+    elif category == 4:
+        current["weight"] = None
+        expected = wire(data)
+        del current["weight"]
+    elif category == 5:
+        token = wire(key, True)
+        text = '{"groups":{' + token + ':[],' + wire(key) + ':[]}}'
+        return text, "$.groups" + path(key), 1
+    elif category == 6:
+        return r'{"groups":{"x":[{"label":"\ud800"}]}}', "$.groups.x[0].label", 1
+    elif category == 7:
+        return r'{"groups":{},"\u0067roups":{}}', "$.groups", 1
+    elif category == 8:
+        return wire(data) + "!", "$", 1
+    elif category == 9:
+        current["label"] = "number-placeholder"
+        return wire(data).replace('"number-placeholder"', '123e+'), location + ".label", 1
+    elif category == 10:
+        value = rng.choice(NUMBERS)
+        current["count"] = value
+        expected = wire(data)
+        current["count"] = "number-placeholder"
+        return wire(data).replace('"number-placeholder"', f"{value}.0e0"), expected, 1
+    elif category == 11:
+        current["count"] = "number-placeholder"
+        return wire(data).replace('"number-placeholder"', "01"), location + ".count", 1
+    elif category == 12:
+        current["flags"] = ["x"]
+        expected = location + ".flags[0]"
+    return wire(data, index % 2 == 0), expected, 1
+
+
+def execute(cmd, data=b"", profile=False):
+    out = subprocess.run(cmd, input=data, capture_output=True, timeout=120)
+    if out.returncode or (out.stderr and not profile):
+        raise RuntimeError(f"{cmd}: exit {out.returncode} {out.stderr[:1200]!r}")
+    if profile:
+        report = json.loads(out.stderr)
+        counters = report["memory"]
+        if counters["liveBytes"] or counters["liveBlocks"]:
+            raise RuntimeError(f"managed storage remains live: {counters}")
+        for name in ("allocations", "poolHits", "copiedBytes", "inPlaceWrites"):
+            if counters[name] != sum(site[name] for site in report["sites"]):
+                raise RuntimeError(f"memory profile does not balance: {name}")
+    return out.stdout
+
+
+def test(args, directory, app, generate):
+    source = ROOT / "benchmarks/fuzz" / (app + ".pnd")
+    native = directory / (app + EXE)
+    wasm = directory / (app + ".wasm")
+    panda = args.panda.resolve()
+    execute([panda, "lint", source])
+    execute([panda, "build", source, "-o", wasm])
+    execute([panda, "build", source, "--target", "native", "-o", native])
+    runs = [
+        ([panda, "run", "--profile", "memory", source], True),
+        ([panda, "run", "--profile", "memory", "--no-last-use", source], True),
+        (["node", ROOT / "tools/run-wasm.mjs", wasm], False),
+        ([native], False),
+    ]
+    total, invalid = 0, 0
+    checksum = sha256()
+    stop = args.start + args.cases
+    for start in range(args.start, stop, 128):
+        cases = [generate(args.seed, i) for i in range(start, min(start + 128, stop))]
+        data = "".join(row + ("\n" if i % 2 else "\r\n")
+                       for i, (row, _, _) in enumerate(cases)).encode()
+        expected = "".join(row + "\n" for _, row, _ in cases).encode()
+        checksum.update(expected)
+        total += sum(count for _, _, count in cases)
+        invalid += sum(row.startswith("$") for _, row, _ in cases)
+        for cmd, profile in runs:
+            try:
+                actual = execute(cmd, data, profile)
+            except Exception as error:
+                raise RuntimeError(f"{app} batch --seed {args.seed} --start {start} "
+                                   f"--cases {len(cases)}: {error}") from error
+            if actual != expected:
+                lines = actual.split(b"\n")
+                for i, (row, wanted, _) in enumerate(cases):
+                    if i >= len(lines) or lines[i] != wanted.encode():
+                        got = lines[i] if i < len(lines) else b"missing"
+                        raise AssertionError(
+                            f"{cmd}: --seed {args.seed} --start {start+i} --cases 1\n"
+                            f"input {row!r}\nexpected {wanted!r}\nfound {got!r}")
+                raise AssertionError(f"{cmd} unexpected output length in batch {start}")
+    return {"cases": args.cases, "operations": total, "expectedDecodeErrors": invalid,
+            "executionsPerCase": len(runs), "stdoutSha256": checksum.hexdigest()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panda", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=1729)
+    parser.add_argument("--start", type=int, default=0)
+    parser.add_argument("--cases", type=int, default=512)
+    args = parser.parse_args()
+    if args.start < 0 or args.cases < 1:
+        parser.error("start must be non-negative and cases must be positive")
+    with tempfile.TemporaryDirectory() as tmp:
+        results = {name: test(args, Path(tmp), name, gen)
+                   for name, gen in [("ledger", ledger), ("wire", codec)]}
+    print(json.dumps({"seed": args.seed, "start": args.start, "results": results}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
