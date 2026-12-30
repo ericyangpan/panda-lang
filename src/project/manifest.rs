@@ -257,58 +257,58 @@ impl Project {
         inputs: &mut Inputs,
     ) -> Result<usize> {
         let stack = &mut traversal.stack;
-        let dir = super::layout::package_directory(path)?;
+        let interface = path.join(super::pack::INTERFACE);
+        let object = path.join(super::pack::OBJECT);
+        let binary = expected.map(|_| [interface.as_path(), object.as_path()]);
+        let (dir, compiled) = super::layout::package_layout(path, binary)?;
         inputs.directories.insert(path.to_owned());
         let manifest_path = path.join(names::MANIFEST);
-        if let Some((dependency, requirement)) = expected {
-            let interface = path.join(super::pack::INTERFACE);
-            let object = path.join(super::pack::OBJECT);
-            if super::paths::entry(&interface)?.is_some() || super::paths::entry(&object)?.is_some()
+        if let Some((dependency, requirement)) = expected
+            && compiled
+        {
+            if super::paths::entry(&manifest_path)?.is_some()
+                || super::paths::entry(&path.join("src"))?.is_some()
             {
-                if super::paths::entry(&manifest_path)?.is_some()
-                    || super::paths::entry(&path.join("src"))?.is_some()
-                {
-                    return Err(Problem::input(
-                        path,
-                        "a dependency cannot mix source and precompiled libraries",
-                    ));
-                }
-                if super::paths::entry(&object)?.is_none() {
-                    return Err(Problem::input(&object, "missing library implementation"));
-                }
-                if super::paths::entry(&interface)?.is_none() {
-                    return Err(Problem::input(&interface, "missing library interface"));
-                }
-                let requirement: VersionReq = requirement
-                    .parse()
-                    .map_err(|e| Problem::input(&interface, e))?;
-                let loaded =
-                    super::pack::read(&dir, &inputs.read(&interface)?, &inputs.read(&object)?)?;
-                if dependency != loaded.name || !requirement.matches(&loaded.package.version) {
-                    return Err(Problem::input(
-                        &interface,
-                        format!(
-                            "expected {dependency} {requirement}, found {} {}",
-                            loaded.name, loaded.package.version
-                        ),
-                    ));
-                }
-                if stack.contains(&loaded.name) || stack.len() >= MAX_PACKAGES_PER_PATH {
-                    return Err(Problem::input(
-                        &interface,
-                        "invalid library dependency depth or cycle",
-                    ));
-                }
-                if let Some(first) = self.packages.get(dependency) {
-                    if first != &loaded.package {
-                        return Err(Problem::input(&interface, "conflicting library packages"));
-                    }
-                } else {
-                    self.packages.insert(loaded.name, loaded.package);
-                    self.sources.extend(loaded.sources);
-                }
-                return Ok(1);
+                return Err(Problem::input(
+                    path,
+                    "a dependency cannot mix source and precompiled libraries",
+                ));
             }
+            if super::paths::entry(&object)?.is_none() {
+                return Err(Problem::input(&object, "missing library implementation"));
+            }
+            if super::paths::entry(&interface)?.is_none() {
+                return Err(Problem::input(&interface, "missing library interface"));
+            }
+            let requirement: VersionReq = requirement
+                .parse()
+                .map_err(|e| Problem::input(&interface, e))?;
+            let loaded =
+                super::pack::read(&dir, &inputs.read(&interface)?, &inputs.read(&object)?)?;
+            if dependency != loaded.name || !requirement.matches(&loaded.package.version) {
+                return Err(Problem::input(
+                    &interface,
+                    format!(
+                        "expected {dependency} {requirement}, found {} {}",
+                        loaded.name, loaded.package.version
+                    ),
+                ));
+            }
+            if stack.contains(&loaded.name) || stack.len() >= MAX_PACKAGES_PER_PATH {
+                return Err(Problem::input(
+                    &interface,
+                    "invalid library dependency depth or cycle",
+                ));
+            }
+            if let Some(first) = self.packages.get(dependency) {
+                if first != &loaded.package {
+                    return Err(Problem::input(&interface, "conflicting library packages"));
+                }
+            } else {
+                self.packages.insert(loaded.name, loaded.package);
+                self.sources.extend(loaded.sources);
+            }
+            return Ok(1);
         }
         let fail = |msg: String| Problem::input(&manifest_path, msg);
         let text;

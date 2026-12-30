@@ -30,12 +30,21 @@ pub(super) fn gitignore() -> String {
 }
 
 impl Directory {
+    pub fn reserves(self, key: &str) -> bool {
+        self.name == key || self.children.iter().any(|child| child.reserves(key))
+    }
+
     pub fn check_tree(self, parent: &Path) -> Result<()> {
         let path = parent.join(self.name);
         if layout::real_directory(&path)? {
-            for child in self.children {
-                child.check_tree(&path)?;
-            }
+            self.check_children(&path)?;
+        }
+        Ok(())
+    }
+
+    pub fn check_children(self, path: &Path) -> Result<()> {
+        for child in self.children {
+            child.check_tree(path)?;
         }
         Ok(())
     }

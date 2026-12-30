@@ -195,3 +195,41 @@ fn batch_name_checks_scan_each_parent_three_times_regardless_of_file_count() {
             .all(|path| std::fs::read(path).unwrap() == b"new")
     );
 }
+
+#[test]
+fn package_layout_shares_the_spelling_scan_and_rechecks_new_entries() {
+    use std::fs;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("package");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("Panda.toml"), "").unwrap();
+    let interface = dir.join(pack::INTERFACE);
+    let object = dir.join(pack::OBJECT);
+    let inspect = || layout::package_layout(&dir, Some([&interface, &object]));
+    paths::SCANS.set(0);
+    assert!(!inspect().unwrap().1);
+    assert_eq!(paths::SCANS.get(), 1);
+    fs::create_dir(dir.join("src")).unwrap();
+    paths::SCANS.set(0);
+    assert!(!inspect().unwrap().1);
+    // Each sibling set is local to this call. The two remaining checks in
+    // src/ are the nested-package exclusion and the standalone build tree.
+    assert_eq!(paths::SCANS.get(), 3);
+    fs::write(&object, "packed").unwrap();
+    assert!(inspect().unwrap().1);
+    fs::remove_file(&object).unwrap();
+    for name in ["panda.lock", "TARGET", "Panda.PNDI", "panda.pndo"] {
+        fs::write(dir.join(name), "bad").unwrap();
+        assert!(inspect().is_err(), "{name}");
+        fs::remove_file(dir.join(name)).unwrap();
+    }
+    assert!(!inspect().unwrap().1);
+}
+
+#[test]
+fn reserved_directory_names_follow_the_whole_artifact_tree() {
+    for key in ["target", "standalone", "wasm", "native"] {
+        assert!(artifact::ROOT.reserves(key));
+    }
+    assert!(!artifact::ROOT.reserves("station"));
+}

@@ -116,6 +116,24 @@ fn observed(path: &Path, found: bool, intent: Intent) -> Result<Option<fs::FileT
     }
 }
 
+// Share one spelling scan for a fixed set of siblings. Metadata and the
+// retry rule are checked when the caller inspects each slot.
+pub(super) struct Siblings<'a>(BTreeMap<&'a Path, bool>);
+
+impl<'a> Siblings<'a> {
+    pub fn inspect(parent: &Path, paths: impl IntoIterator<Item = &'a Path>) -> Result<Self> {
+        Ok(Self(scan(parent, paths)?.collect()))
+    }
+
+    pub fn layout(&self, path: &Path) -> Result<Option<fs::FileType>> {
+        observed(path, self.0[path], Intent::InspectLayout)
+    }
+
+    pub fn entry(&self, path: &Path) -> Result<Option<fs::FileType>> {
+        observed(path, self.0[path], Intent::Exact)
+    }
+}
+
 fn exact_entry(path: &Path) -> Result<bool> {
     let parent = path.parent().unwrap_or(Path::new("."));
     Ok(scan(parent, [path])?.any(|(_, exact)| exact))

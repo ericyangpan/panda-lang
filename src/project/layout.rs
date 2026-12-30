@@ -48,15 +48,20 @@ fn role(path: &Path) -> Result<Role> {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return Ok(Role::Ordinary);
     };
+    let key = names::collision_key(name);
+    let source = names::source_suffix(path);
+    let project = names::project_file(name);
+    if !source && !project && key != "src" && !super::artifact::ROOT.reserves(&key) {
+        return Ok(Role::Ordinary);
+    }
     let parent = paths::directory(path.parent().unwrap());
     let parent = parent
         .canonicalize()
         .map_err(|e| Problem::input(parent, e))?;
-    let key = names::collision_key(name);
-    if names::source_suffix(path) && source_directory(&parent) {
+    if source && source_directory(&parent) {
         return Ok(Role::SourceFile);
     }
-    if names::project_file(name) && super::has_manifest(&parent) {
+    if project && super::has_manifest(&parent) {
         return Ok(Role::ProjectFile);
     }
     if key == "src" && super::has_manifest(&parent) {
@@ -142,22 +147,45 @@ pub(super) fn check_destination(path: &Path) -> Result<()> {
 // The named path can include a link, or omit the final component entirely
 // when starting in the package or using '..'. Check the physical slot too.
 pub(super) fn package_directory(root: &Path) -> Result<PathBuf> {
+    Ok(package_layout(root, None)?.0)
+}
+
+pub(super) fn package_layout(root: &Path, binary: Option<[&Path; 2]>) -> Result<(PathBuf, bool)> {
     let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
     check_destination(root)?;
     if dir != root {
         check_destination(&dir)?;
     }
-    for file in names::PROJECT_FILES {
-        let path = root.join(file);
-        if paths::layout_entry(&path)?.is_some_and(|ty| !ty.is_file()) {
-            return Err(Problem::input(&path, "expected a regular file"));
+    let files = names::PROJECT_FILES.map(|file| root.join(file));
+    let src = root.join("src");
+    let target = root.join(super::artifact::ROOT.name);
+    let siblings = paths::Siblings::inspect(
+        root,
+        files
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([src.as_path(), target.as_path()])
+            .chain(binary.into_iter().flatten()),
+    )?;
+    for path in &files {
+        if siblings.layout(path)?.is_some_and(|ty| !ty.is_file()) {
+            return Err(Problem::input(path, "expected a regular file"));
         }
     }
-    if real_directory(&root.join("src"))? {
-        super::artifact::ROOT.check_tree(&root.join("src"))?;
+    if let Some(kind) = siblings.layout(&src)? {
+        require_real_directory(&src, kind)?;
+        super::artifact::ROOT.check_tree(&src)?;
     }
-    super::artifact::ROOT.check_tree(root)?;
-    Ok(dir)
+    if let Some(kind) = siblings.layout(&target)? {
+        require_real_directory(&target, kind)?;
+        super::artifact::ROOT.check_children(&target)?;
+    }
+    let compiled = if let Some([interface, object]) = binary {
+        siblings.entry(interface)?.is_some() || siblings.entry(object)?.is_some()
+    } else {
+        false
+    };
+    Ok((dir, compiled))
 }
 
 // AppleDouble stores metadata for files on volumes without native support.
