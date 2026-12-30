@@ -1753,7 +1753,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             let mutable = access == Access::Mut;
             let checked = if let Some(g) = &mut generic {
-                g.argument(self, i + receiver_count, &arg.value)
+                g.argument(self, i + receiver_count, ty, &arg.value)
             } else {
                 self.expect(&arg.value, ty)
             };

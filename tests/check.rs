@@ -1637,6 +1637,57 @@ fn check_path?(_ ready: Bool)
 }
 
 #[test]
+fn mismatched_generic_arguments_point_to_the_value_without_losing_inference_hints() {
+    let program = |call: &str| {
+        format!(
+            r#"use std.collections
+
+fn empty[T]() -> Array[T]
+  []
+
+fn nested[T](_ items: Array[Array[T]]) -> Int
+  items.length()
+
+fn main()
+  let numbers = [1, 2]
+  discard {call}
+"#
+        )
+    };
+    for (call, at, expected, actual) in [
+        (
+            "collections.sorted(numbers.view())",
+            "numbers.view",
+            "Array[T]",
+            "View[Int]",
+        ),
+        ("collections.unique(1)", "1", "Array[T]", "Int"),
+        (
+            "nested(numbers)",
+            "numbers",
+            "Array[Array[T]]",
+            "Array[Int]",
+        ),
+    ] {
+        let source = program(call);
+        let error = check(&source).unwrap_err();
+        let data = error.json("generic.pnd");
+        assert_eq!(data["code"], "E0301");
+        assert_eq!(data["expected"], expected);
+        assert_eq!(data["actual"], actual);
+        assert_eq!(&source[error.span.start..error.span.end], at);
+    }
+    rejected(&program("collections.sorted(empty())"), "cannot infer 'T'");
+    for call in [
+        "collections.sorted([])",
+        "collections.sorted[String](empty())",
+        "nested([[1]])",
+    ] {
+        check(&program(call)).unwrap();
+    }
+}
+
+#[test]
 fn generic_records_check_unused_fields_inference_and_storage() {
     for (source, reason) in [
         ("type Bad[T]\n  value: Missing", "unknown type 'Missing'"),

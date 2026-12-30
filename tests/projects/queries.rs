@@ -448,6 +448,49 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
 }
 
 #[test]
+fn bundled_parameter_errors_point_only_to_the_offending_arguments() {
+    let source = r#"use std.math
+use std.collections
+
+fn main()
+  fails Overflow
+
+  mut items = [1, 2]
+  items.append!(3)
+  mut table = Map[Int, String]()
+  table.set!(1, "a")
+  discard try math.abs(12)
+  discard collections.sorted(items)
+  items.append!(true)
+  discard items.replace!(0, value: 3)
+  discard table.get(false)
+  table.set!(1, 8)
+  discard math.min(left: 1, 2)
+  discard collections.unique(items: items)
+"#;
+    let (_temp, p) = program(&[("main", source)]);
+    let result = json_output(p.directory(), &["check", "--json"], 1);
+    let errors = result["diagnostics"].as_array().unwrap();
+    let expected = [
+        ("E0301", "true"),
+        ("E0307", "value"),
+        ("E0301", "false"),
+        ("E0301", "8"),
+        ("E0307", "left"),
+        ("E0307", "items"),
+    ];
+    assert_eq!(errors.len(), expected.len(), "{result}");
+    for (issue, (code, argument)) in errors.iter().zip(expected) {
+        let primary = &issue["primary"];
+        let start = primary["startByte"].as_u64().unwrap() as usize;
+        let end = primary["endByte"].as_u64().unwrap() as usize;
+        assert_eq!(issue["code"], code, "{issue}");
+        assert_eq!(&source[start..end], argument, "{issue}");
+        assert!(issue.get("related").is_none(), "{issue}");
+    }
+}
+
+#[test]
 fn diagnostics_keep_failure_types_and_propagation_decisions_explicit() {
     for (contract, can_propagate) in [("", false), ("  fails Overflow\n", true)] {
         let main = format!("fn compute()\n{contract}  1 + Int.max");

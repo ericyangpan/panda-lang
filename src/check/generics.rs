@@ -56,11 +56,16 @@ pub(super) fn signature(
             .iter()
             .map(|p| p.label.as_ref().map(|n| n.text.clone()))
             .collect(),
-        param_spans: f
-            .params
-            .iter()
-            .map(|p| p.label.as_ref().unwrap_or(&p.name).span)
-            .collect(),
+        // Bundled declarations reuse an application span for linking. It
+        // may belong to an unrelated call or import, never a parameter.
+        param_spans: if library::bundled(f) {
+            vec![]
+        } else {
+            f.params
+                .iter()
+                .map(|p| p.label.as_ref().unwrap_or(&p.name).span)
+                .collect()
+        },
     };
     signature.check_layout(types, f.name.span)?;
     Ok(signature)
@@ -164,6 +169,7 @@ impl Application<'_> {
         &mut self,
         checker: &mut Checker<'_, '_>,
         index: usize,
+        declared: Type,
         arg: &ast::Expr,
     ) -> Result<Expr> {
         let pattern = self.pattern(&self.decl.params[index].ty);
@@ -176,6 +182,11 @@ impl Application<'_> {
             checker.infer_arguments(&self.decl.generics, ty, t, &mut self.sub, arg.span)?;
             bind_owner(checker.types, self.decl, &mut self.sub, arg.span)?;
             associated::project(checker.types, self.decl, &mut self.sub, arg.span)?;
+            // A mismatched outer type (e.g. View for Array[T]) can leave T
+            // unbound. Report the original parameter at the argument site.
+            if self.needs_inference(ty) {
+                return Err(checker.mismatch(arg.span, declared, actual.ty));
+            }
             let expected = checker.types.signature_type(ty, &self.sub)?;
             if t != expected {
                 return Err(checker.mismatch(arg.span, expected, actual.ty));
