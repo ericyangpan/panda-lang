@@ -1,6 +1,6 @@
 # Programs, standard library and JSON
 
-The [project guide](../compiler/projects.md) covers layout, dependencies and builds. This page defines the entry and library surface for Panda 1.0.
+The [project guide](../compiler/projects.md) covers layout, dependencies and builds. This page defines the entry and library surface targeted for Panda 1.0.
 
 ## Entry and scripts
 
@@ -95,7 +95,7 @@ fn main()
 
 The [Config declaration](derivation.md) and the [three-host matrix](../../tests/console.rs) use the following wire contract.
 
-| Input or change | Panda 1.0 behavior |
+| Input or change | Supported behavior |
 | --- | --- |
 | `{"host":"local"}` | Construct `Config(host: "local", port: 8080)`. |
 | `{"port":9000,"host":"local"}` | Decode by key, then construct in field declaration order. |

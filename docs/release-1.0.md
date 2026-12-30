@@ -1,6 +1,6 @@
-# Panda 1.0 supported profile
+# Target profile for Panda 1.0
 
-This page defines the compatibility boundary for Panda 1.x. The [language guides](language/core-scope.md) also contain proposals, fragments and historical examples. Only the subset below and the linked executable contracts are stable. The [release checks](roadmap.md#shared-release-checks) apply to each candidate revision.
+Panda is in 0.x development. The compiler version comes from [Cargo.toml](../Cargo.toml) and is reported by `panda --version`. The compatibility commitments below take effect with the first public 1.0 release. The [language guides](language/core-scope.md) also contain proposals, fragments and historical examples. The planned 1.x guarantee covers only the subset below and the linked executable contracts. The [release checks](roadmap.md#shared-release-checks) apply to each candidate revision.
 
 ## Build and run
 

@@ -34,6 +34,7 @@ fn guide_examples_match_their_programs() {
     assert_eq!(line, "🐼\n".as_bytes());
 
     let readme = include_str!("../README.md");
+    assert!(readme.contains(concat!("**Panda ", env!("CARGO_PKG_VERSION"), "**")));
     let intro = snippets(readme, "panda").next().unwrap();
     assert_eq!(intro, include_str!("../examples/0.1/square.pnd"));
     let style = include_str!("../docs/language/style.md");
