@@ -205,7 +205,7 @@ impl Body<'_> {
                     .i32_eqz()
                     .if_(wasm_encoder::BlockType::Result(I32));
                 if lane == Lane::Text {
-                    self.host_text(id, span, lo, "json");
+                    self.host_text(id, span, lo, "json", None);
                 } else {
                     self.host_array(id, span, lane, lo, "json");
                 }
@@ -217,27 +217,36 @@ impl Body<'_> {
         }
     }
 
-    fn host_text(&mut self, id: u32, span: crate::Span, lo: u32, site: &'static str) {
+    fn host_text(
+        &mut self,
+        id: u32,
+        span: crate::Span,
+        lo: u32,
+        site: &'static str,
+        input_bytes: Option<u32>,
+    ) {
         let (handle, size) = (self.temp(I32), self.temp(I32));
+        self.w.local_get(lo);
+        if let Some(bytes) = input_bytes {
+            self.w.local_get(bytes).i64_extend_i32_u();
+        } else {
+            self.w.i64_const(crate::INPUT_LIMIT as i64);
+        }
+        self.w.i64_gt_u().if_(Empty).unreachable().end();
+        // Round up in 64 bits. The allocator checks the word count and header.
         self.w
             .local_get(lo)
-            .i64_const(crate::INPUT_LIMIT as i64)
-            .i64_gt_u()
-            .if_(Empty)
-            .unreachable()
-            .end();
-        self.w
-            .local_get(lo)
-            .i32_wrap_i64()
-            .local_tee(size)
-            .i32_const(7)
-            .i32_add()
-            .i32_const(3)
-            .i32_shr_u();
+            .i64_const(7)
+            .i64_add()
+            .i64_const(3)
+            .i64_shr_u()
+            .i32_wrap_i64();
         self.storage_call(span, site, HeapOp::Alloc);
         self.w
             .local_tee(handle)
-            .local_get(size)
+            .local_get(lo)
+            .i32_wrap_i64()
+            .local_tee(size)
             .i32_store(BYTES)
             .local_get(handle)
             .i32_const(HEADER)
@@ -337,7 +346,7 @@ impl Body<'_> {
         self.w.call(id + 2);
         if lane == Lane::TextArray {
             self.w.local_set(lo);
-            self.host_text(id, span, lo, site);
+            self.host_text(id, span, lo, site, None);
             self.w.i64_extend_i32_u();
         }
         self.w.i64_store(storage::field(HEADER as u64));
@@ -350,11 +359,18 @@ impl Body<'_> {
 // import a named function for each capability. Scalar slots hold raw bits.
 impl Body<'_> {
     pub(super) fn standard(&mut self, op: crate::standard::Op, span: crate::Span, id: u32) {
-        use crate::standard::Lane as Field;
+        use crate::standard::{Lane as Field, Op as Std};
         if op.uses_memory() {
             self.ensure_memory();
         }
         let c = op.contract();
+        // These infallible operations cannot grow their single string input.
+        // Save its byte count before the host call and the handle release.
+        let input_bytes = matches!(
+            op,
+            Std::Trim | Std::Lower | Std::Upper | Std::PathName | Std::Parent | Std::Extension
+        )
+        .then(|| self.temp(I32));
         let (lo, hi, status) = (self.temp(I64), self.temp(I64), self.temp(I32));
         let mut strings = Vec::new();
         self.w.i64_const(0).local_set(lo).i64_const(0).local_set(hi);
@@ -387,6 +403,9 @@ impl Body<'_> {
                 .i32_add()
                 .local_get(s)
                 .i32_load(BYTES);
+            if let Some(bytes) = input_bytes {
+                self.w.local_tee(bytes);
+            }
         }
         for _ in strings.len()..3 {
             self.w.i32_const(0).i32_const(0);
@@ -411,7 +430,7 @@ impl Body<'_> {
                     .i32_eqz()
                     .if_(wasm_encoder::BlockType::Result(I32));
                 if c.output == Field::Text {
-                    self.host_text(id, span, lo, c.name);
+                    self.host_text(id, span, lo, c.name, input_bytes);
                 } else {
                     self.host_array(id, span, Lane::TextArray, lo, c.name);
                 }

@@ -256,3 +256,64 @@ fn main()
     assert_eq!(compile(source).unwrap(), compile(source).unwrap());
     assert_eq!(run(source), "2\n");
 }
+
+#[test]
+fn host_text_rejects_invalid_lengths_before_copy() {
+    use wasmi::{Caller, Engine, Linker, Module, Store};
+    let engine = Engine::default();
+    let limit = panda_lang::INPUT_LIMIT as i64;
+    for (name, arg, bound) in [
+        ("text.trim", "\"é\"", 2),
+        ("text.lower_ascii", "\"é\"", 2),
+        ("text.upper_ascii", "\"é\"", 2),
+        ("path.name", "\"é\"", 2),
+        ("path.parent", "\"é\"", 2),
+        ("path.extension", "\"é\"", 2),
+        ("text.from_int", "1", limit),
+    ] {
+        let (library, _) = name.split_once('.').unwrap();
+        let source = format!("use std.{library}\nfn main()\n  discard {name}({arg})");
+        let module = Module::new(&engine, &compile(&source).unwrap()[..]).unwrap();
+        let mut linker = Linker::<(i64, bool)>::new(&engine);
+        linker
+            .func_wrap(
+                "panda.std",
+                &format!("std.{name}"),
+                |c: Caller<'_, (i64, bool)>,
+                 _: i64,
+                 _: i64,
+                 _: i32,
+                 _: i32,
+                 _: i32,
+                 _: i32,
+                 _: i32,
+                 _: i32| (c.data().0, 0i32),
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                "panda.std",
+                "copy",
+                |mut c: Caller<'_, (i64, bool)>, _: i32, _: i32| c.data_mut().1 = true,
+            )
+            .unwrap();
+        linker.func_wrap("panda.std", "next", || 0i64).unwrap();
+        linker
+            .func_wrap("panda.std", "push", |_: i64, _: i32, _: i32| {})
+            .unwrap();
+
+        // A 64-bit result must be checked before conversion to a Wasm address.
+        for size in [0, bound, bound + 1, -1, i64::MIN, 1 << 32, i64::MAX] {
+            let mut store = Store::new(&engine, (size, false));
+            let instance = linker
+                .instantiate(&mut store, &module)
+                .unwrap()
+                .ensure_no_start(&mut store)
+                .unwrap();
+            let start = instance.get_typed_func::<(), ()>(&store, "_start").unwrap();
+            let valid = (0..=bound).contains(&size);
+            assert_eq!(start.call(&mut store, ()).is_ok(), valid, "{name}: {size}");
+            assert_eq!(store.data().1, valid, "{name}: {size}");
+        }
+    }
+}
