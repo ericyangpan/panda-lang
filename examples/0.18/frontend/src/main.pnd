@@ -1,7 +1,9 @@
+use std.env
 use std.json
 
 type SourceError
   InvalidSource
+  InvalidMode
 
 type Event
   pub kind: String
@@ -11,22 +13,60 @@ type Event
 extend Event as json.Encodable
   derive
 
-fn emit(_ token: Token)
-  fails json.EncodeError
+type Binding
+  pub name: String
+  pub value: Int
+  pub start: Int
+  pub end: Int
+
+extend Binding as json.Encodable
+  derive
+
+fn constants?(_ args: Array[String])
+  fails SourceError
+
+  if args.length() == 0
+    false
+  else
+    if args.length() == 1 and try args.first().require(InvalidMode) == "constants"
+      true
+    else
+      fail InvalidMode
+
+fn reject(_ problem: Event)
+  fails SourceError, json.EncodeError
   uses Console
 
-  let event = Event(kind: token.label(), start: token.start, end: token.end)
-  do print(try json.encode(event))
+  do print(try json.encode(problem))
+  fail InvalidSource
+
+fn constants(_ tokens: View[Token], _ bytes: View[Byte])
+  fails ParseError, SourceError, json.EncodeError
+  uses Console
+
+  match try parse_module(tokens, bytes)
+    Malformed(problem) -> try do reject(problem)
+    Parsed(definitions) ->
+      match try resolve(definitions)
+        InvalidModule(problem) -> try do reject(problem)
+        Resolved(values) ->
+          for row in definitions
+            let value = try values.get(row.name).require(Bounds)
+            let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
+            do print(try json.encode(binding))
 
 fn main()
-  fails InputError, ScanError, SourceError, json.EncodeError
-  uses Console
+  fails InputError, ParseError, SourceError, json.EncodeError
+  uses Console, Arguments
 
+  let parse = try constants?(do env.args())
   let source = try do read_stdin()
-  match try lex(source.bytes())
+  let bytes = source.bytes()
+  match try lex(bytes)
     Complete(tokens) ->
-      for token in tokens
-        try do emit(token)
-    Rejected(problem) ->
-      try do emit(problem)
-      fail InvalidSource
+      if parse
+        try do constants(tokens.view(), bytes)
+      else
+        for token in tokens
+          do print(try json.encode(issue(token.label(), token)))
+    Rejected(problem) -> try do reject(issue(problem.label(), problem))

@@ -1,0 +1,145 @@
+use std.text
+
+errors ParseError = ScanError, text.TextError
+
+# A postorder tree keeps the operands of each operation before their parent.
+type Operation
+  Add
+  Subtract
+  Multiply
+  Divide
+  Floor
+  Modulo
+
+type Expression
+  Literal(_ value: Int)
+  Reference(_ name: String)
+  Binary(_ op: Operation)
+
+type Node
+  kind: Expression
+  site: Token
+
+type Parser
+  mut cursor: Int
+  mut nodes: Array[Node]
+
+fn issue(_ code: String, _ token: Token) -> Event
+  Event(kind: code, start: token.start, end: token.end)
+
+fn spelling(_ bytes: View[Byte], _ token: Token) -> String
+  fails Bounds, text.TextError
+
+  try text.from_utf8(try bytes.view(token.start..token.end))
+
+# This grammar accepts lower-case ASCII names and has no normalization step.
+fn plain_name?(_ name: String)
+  for reserved in "fn mut pub pkg use let const discard take type extend interface within as if else while for loop break continue in match do try effects errors restrictions forbids alias derive where uses fails fail and or true false _".words()
+    if reserved == name
+      break false
+  else
+    for byte in name.bytes()
+      if (byte >= 97 and byte <= 122) or digit?(byte) or byte == 95
+        continue
+      break false
+    else
+      true
+
+type Infix
+  op: Operation
+  level: Int
+
+fn binary(_ raw: String) -> Option[Infix]
+  loop
+    if raw == "+"
+      break Some(Infix(op: Add, level: 5))
+    if raw == "-"
+      break Some(Infix(op: Subtract, level: 5))
+    if raw == "*"
+      break Some(Infix(op: Multiply, level: 6))
+    if raw == "/"
+      break Some(Infix(op: Divide, level: 6))
+    if raw == "//"
+      break Some(Infix(op: Floor, level: 6))
+    if raw == "%"
+      break Some(Infix(op: Modulo, level: 6))
+    break None
+
+fn literal(mut _ parser: Parser, _ bytes: View[Byte], _ token: Token, from start: Int) -> Option[Event]
+  fails ParseError
+
+  let span = Token(kind: Number, start: start, end: token.end)
+  let raw = try spelling(bytes, token)
+  for byte in raw.bytes()
+    if digit?(byte) == false
+      break Some(issue("expected_integer", span))
+  else
+    let signed = if start < token.start
+      try text.concat("-", raw)
+    else
+      raw
+    match text.parse_int(signed)
+      Ok(n) ->
+        parser.nodes.append!(Node(kind: Literal(n), site: span))
+        try parser.cursor += 1
+        None
+      Err(_) -> Some(issue("literal_range", span))
+
+fn operand(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], _ depth: Int) -> Option[Event]
+  fails ParseError
+
+  let token = try tokens.get(parser.cursor).require(Bounds)
+  loop
+    if token.kind == Number
+      break try literal(mut parser, bytes, token, from: token.start)
+    let raw = try spelling(bytes, token)
+    if raw == "-"
+      try parser.cursor += 1
+      let next = try tokens.get(parser.cursor).require(Bounds)
+      if next.kind == Number
+        break try literal(mut parser, bytes, next, from: token.start)
+      parser.nodes.append!(Node(kind: Literal(0), site: token))
+      match try expression(mut parser, tokens, bytes, minimum: 7, depth: depth)
+        Some(problem) -> break Some(problem)
+        None ->
+          parser.nodes.append!(Node(kind: Binary(Subtract), site: token))
+          break None
+    if raw == "("
+      try parser.cursor += 1
+      match try expression(mut parser, tokens, bytes, minimum: 0, depth: depth)
+        Some(problem) -> break Some(problem)
+        None ->
+          let close = try tokens.get(parser.cursor).require(Bounds)
+          if try spelling(bytes, close) == ")"
+            try parser.cursor += 1
+            break None
+          break Some(issue("expected_close", close))
+    if token.kind == Word and plain_name?(raw)
+      parser.nodes.append!(Node(kind: Reference(raw), site: token))
+      try parser.cursor += 1
+      break None
+    break Some(issue("expected_operand", token))
+
+fn expression(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], minimum: Int, depth: Int) -> Option[Event]
+  fails ParseError
+
+  if depth >= 64
+    Some(issue("expression_too_deep", try tokens.get(parser.cursor).require(Bounds)))
+  else
+    let nested = try (depth + 1)
+    match try operand(mut parser, tokens, bytes, nested)
+      Some(problem) -> Some(problem)
+      None ->
+        loop
+          let token = try tokens.get(parser.cursor).require(Bounds)
+          if (token.kind == Symbol) == false
+            break None
+          let infix = match binary(try spelling(bytes, token))
+            Some(symbol) -> symbol
+            None -> break None
+          if infix.level < minimum
+            break None
+          try parser.cursor += 1
+          match try expression(mut parser, tokens, bytes, minimum: try (infix.level + 1), depth: nested)
+            Some(problem) -> break Some(problem)
+            None -> parser.nodes.append!(Node(kind: Binary(infix.op), site: token))

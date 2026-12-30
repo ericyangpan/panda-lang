@@ -1,0 +1,117 @@
+errors Arithmetic = Overflow, DivisionByZero, InexactDivision
+
+type Value
+  Computed(_ value: Int)
+  InvalidValue(_ diagnostic: Event)
+
+fn apply(_ op: Operation, _ left: Int, _ right: Int) -> Int
+  fails Arithmetic
+
+  match op
+    Add -> try (left + right)
+    Subtract -> try (left - right)
+    Multiply -> try (left * right)
+    Divide -> try (left / right)
+    Floor -> try (left // right)
+    Modulo -> try (left % right)
+
+fn evaluate(_ nodes: Array[Node], _ values: Map[String, Int]) -> Value
+  fails Bounds, Overflow
+
+  mut stack = try Array(nodes.length(), 0)
+  mut size = 0
+  for node in nodes
+    let item = match node.kind
+      Literal(n) -> n
+      Reference(name) ->
+        match values.get(name)
+          Some(n) -> n
+          None -> break InvalidValue(issue("unknown_constant", node.site))
+      Binary(op) ->
+        try size -= 2
+        let left = try stack.get(size).require(Bounds)
+        let right = try stack.get(try (size + 1)).require(Bounds)
+        match apply(op, left, right)
+          Ok(n) -> n
+          Err(problem) ->
+            let code = match problem
+              Overflow -> "overflow"
+              DivisionByZero -> "division_by_zero"
+              InexactDivision -> "inexact_division"
+            break InvalidValue(issue(code, node.site))
+    try stack.set!(size, item)
+    try size += 1
+  else
+    Computed(try stack.get(0).require(Bounds))
+
+type Link
+  user: Int
+  next: Int
+
+type Module
+  Resolved(_ values: Map[String, Int])
+  InvalidModule(_ diagnostic: Event)
+
+# Each reference adds a link from its definition to its user. Prepending
+# in reverse source order visits ready users in declaration order.
+fn resolve(_ definitions: Array[Definition]) -> Module
+  fails Bounds, Overflow
+
+  let size = definitions.length()
+  mut names = Map[String, Int]()
+  mut current = 0
+  for definition in definitions
+    match names.replace!(definition.name, current)
+      Some(_) -> break InvalidModule(issue("duplicate_constant", definition.site))
+      None -> try current += 1
+  else
+    mut pending = try Array(size, 0)
+    mut heads = try Array(size, -1)
+    mut links: Array[Link] = []
+    while current > 0
+      try current -= 1
+      let row = try definitions.get(current).require(Bounds)
+      mut count = 0
+      for node in row.nodes
+        match node.kind
+          Literal(_) -> continue
+          Binary(_) -> continue
+          Reference(name) ->
+            match names.get(name)
+              None -> continue
+              Some(id) ->
+                let next = try heads.replace!(id, links.length())
+                links.append!(Link(user: current, next: next))
+                try count += 1
+      try pending.set!(current, count)
+
+    mut ready: Array[Int] = []
+    while current < size
+      if try pending.get(current).require(Bounds) == 0
+        ready.append!(current)
+      try current += 1
+
+    mut values = Map[String, Int]()
+    mut cursor = 0
+    while cursor < ready.length()
+      let index = try ready.get(cursor).require(Bounds)
+      try cursor += 1
+      let row = try definitions.get(index).require(Bounds)
+      match try evaluate(row.nodes, values)
+        InvalidValue(problem) -> break InvalidModule(problem)
+        Computed(value) -> values.set!(row.name, value)
+      mut link = try heads.get(index).require(Bounds)
+      while link >= 0
+        let edge = try links.get(link).require(Bounds)
+        let remaining = try (try pending.get(edge.user).require(Bounds) - 1)
+        try pending.set!(edge.user, remaining)
+        if remaining == 0
+          ready.append!(edge.user)
+        link = edge.next
+    else
+      for entry in definitions
+        match values.get(entry.name)
+          Some(_) -> continue
+          None -> break InvalidModule(issue("cyclic_constant", entry.site))
+      else
+        Resolved(values)

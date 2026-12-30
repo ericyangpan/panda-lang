@@ -32,6 +32,7 @@ class Case:
 REPORT = "42\n1\n-2\n7\n9223372036854775807\n-1\n-5\n"
 STATEMENT = "小熊猫\n0\n120\nCNY\n"
 CONFIG = '{"host":"local","port":8080,"enabled":true}\n'
+CONSTANTS = b"const answer = base * 2\nconst base = 10 + 22 // 2\n"
 SCRIPTS = {
     "0.1/square.pnd": "144\n",
     "0.1/countdown.pnd": "3\n2\n1\n",
@@ -133,6 +134,16 @@ PROGRAMS = {
         Case('{"kind":"missing_exponent","start":0,"end":3}\n', b"1E+x",
              failure="frontend.SourceError.InvalidSource"),
         Case(stdin=b"\xff", failure="InputError"),
+        Case('{"name":"answer","value":42,"start":6,"end":12}\n'
+             '{"name":"base","value":21,"start":30,"end":34}\n',
+             CONSTANTS, grants=("--", "constants")),
+        Case('{"kind":"cyclic_constant","start":6,"end":7}\n',
+             b"const x = y\nconst y = x\n", failure="frontend.SourceError.InvalidSource",
+             grants=("--", "constants")),
+        Case('{"kind":"inexact_division","start":13,"end":14}\n',
+             b"const n = 10 / 3\n", failure="frontend.SourceError.InvalidSource",
+             grants=("--", "constants")),
+        Case(failure="frontend.SourceError.InvalidMode", grants=("--", "unknown")),
     ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),

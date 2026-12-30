@@ -1,7 +1,7 @@
 //! Check the Panda front end against the seed, including Unicode data.
-use super::{Kind, lex};
 use crate::{
-    EntryFailure, Span, execute_with_input,
+    EntryFailure, Grants, Span, execute_with_grants, execute_with_input,
+    lexer::{Kind, lex},
     project::{Lock, Project},
 };
 use std::{
@@ -109,8 +109,8 @@ fn panda_frontend_lexes_its_own_source_and_matches_seed_spans() {
     );
     corpus.push_str(&deep);
     corpus.push_str(&format!("{}  # 256 tokens\n", "+ ".repeat(256)));
-    corpus.push_str(include_str!("../../sdk/std/collections.pnd"));
-    corpus.push_str(include_str!("../../examples/0.12/orders/src/main.pnd"));
+    corpus.push_str(include_str!("../sdk/std/collections.pnd"));
+    corpus.push_str(include_str!("../examples/0.12/orders/src/main.pnd"));
     // Compare every source file in the bootstrap package, including Unicode data.
     let mut paths = fs::read_dir(frontend().join("src"))
         .unwrap()
@@ -194,4 +194,147 @@ fn panda_frontend_rejects_the_same_first_invalid_source_range() {
     let err = execute_with_input(&wasm, &[0xff][..], &mut out).unwrap_err();
     assert_eq!(err.downcast_ref::<EntryFailure>().unwrap().0, "InputError");
     assert!(out.is_empty());
+}
+
+fn seed_constants(source: &str) -> Result<String, crate::Diagnostic> {
+    let module = crate::parser::parse_at(source, 0, false)?.module;
+    let values = crate::constant::collect(&module)?;
+    let mut output = String::new();
+    for (name, _) in module.constants {
+        let (span, crate::constant::Constant::Int(n)) = &values[&name.text] else {
+            panic!("expected an integer")
+        };
+        writeln!(
+            output,
+            r#"{{"name":"{}","value":{n},"start":{},"end":{}}}"#,
+            name.text, span.start, span.end
+        )
+        .unwrap();
+    }
+    Ok(output)
+}
+
+fn compare_constants(wasm: &[u8], source: &str, expected: &str, ok: bool) {
+    let mut out = vec![];
+    let run = execute_with_grants(
+        wasm,
+        source.as_bytes(),
+        &mut out,
+        Grants {
+            arguments: vec!["constants".into()],
+            ..Grants::default()
+        },
+    );
+    if ok {
+        run.unwrap();
+    } else {
+        assert_eq!(
+            run.unwrap_err().downcast_ref::<EntryFailure>().unwrap().0,
+            "frontend.SourceError.InvalidSource"
+        );
+    }
+    compare(out, expected);
+}
+
+#[test]
+fn panda_frontend_matches_seed_constant_expressions_and_dependencies() {
+    let wasm = Project::open(&frontend(), Lock::Locked)
+        .unwrap()
+        .compile(false, true)
+        .unwrap();
+    let mut source = String::from(
+        "# 🐼\r\nconst twice = price + price\r\n\
+         const price = 10 + ( - 4 * -3 ) // 2 - -5\n\
+         const least = -9223372036854775808\n\
+         const largest = 9223372036854775807\n\
+         const neg = -(price + -2) * 3\n\
+         const previous = 100 - 50 - 25 - 12\n\
+         const exact = -120 / 5 / 8\n\
+         const remainder = least % -1\n\
+         const repeated = twice + price + twice\n",
+    );
+    writeln!(
+        source,
+        "const nested = {}42{}",
+        "(".repeat(63),
+        ")".repeat(63)
+    )
+    .unwrap();
+    for (i, first) in ["+", "-", "*", "//", "%"].iter().enumerate() {
+        for (j, second) in ["+", "-", "*", "//", "%"].iter().enumerate() {
+            writeln!(source, "const term{i}_{j} = -97 {first} 13 {second} -3").unwrap();
+        }
+    }
+    for i in 0..512 {
+        writeln!(source, "const item{i} = item{} + twice - price", i + 1).unwrap();
+    }
+    source.push_str("const item512 = -5");
+    for s in ["", &source] {
+        compare_constants(&wasm, s, &seed_constants(s).unwrap(), true);
+    }
+}
+
+#[test]
+fn panda_frontend_reports_the_seed_failure_span_without_partial_output() {
+    let wasm = Project::open(&frontend(), Lock::Locked)
+        .unwrap()
+        .compile(false, true)
+        .unwrap();
+    let nested = format!("const x = {}1{}", "(".repeat(64), ")".repeat(64));
+    for (statement, message, code) in [
+        ("const if = 1", "reserved", "expected_name"),
+        ("const x = (1 + 2", "expected ')'", "expected_close"),
+        (
+            "const x = 1 + * 2",
+            "expected an expression",
+            "expected_operand",
+        ),
+        (&nested, "expression nesting", "expression_too_deep"),
+        (
+            "const x = 9223372036854775808",
+            "signed 64-bit",
+            "literal_range",
+        ),
+        (
+            "const x = - 9223372036854775809",
+            "signed 64-bit",
+            "literal_range",
+        ),
+        (
+            "const x = unseen + 1",
+            "not a compile-time constant",
+            "unknown_constant",
+        ),
+        ("const x = y\nconst y = x", "cyclic", "cyclic_constant"),
+        (
+            "const x = 1\nconst x = 2",
+            "duplicate",
+            "duplicate_constant",
+        ),
+        ("const x = 10 / 3", "inexact division", "inexact_division"),
+        ("const x = 1 // 0", "division by zero", "division_by_zero"),
+        ("const x = 1 % 0", "division by zero", "division_by_zero"),
+        (
+            "const x = 9223372036854775807 + 1",
+            "integer overflow",
+            "overflow",
+        ),
+        (
+            "const x = -9223372036854775808 // -1",
+            "integer overflow",
+            "overflow",
+        ),
+        (
+            "const x = -(-9223372036854775808)",
+            "integer overflow",
+            "overflow",
+        ),
+    ] {
+        let source = format!("const ok = 1 # 🐼\r\n{statement}");
+        let error = seed_constants(&source).unwrap_err();
+        assert!(error.message.contains(message), "{error:?}");
+        let mut expected = String::new();
+        event(&mut expected, code, error.span);
+        compare_constants(&wasm, &source, &expected, false);
+    }
 }

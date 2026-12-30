@@ -10,6 +10,8 @@ mod derive;
 mod diagnostic;
 mod effects;
 mod format;
+#[cfg(test)]
+mod frontend_tests;
 mod host;
 mod identifier;
 mod input;

@@ -1,0 +1,58 @@
+type Definition
+  name: String
+  site: Token
+  nodes: Array[Node]
+
+type Syntax
+  Parsed(_ definitions: Array[Definition])
+  Malformed(_ diagnostic: Event)
+
+fn parse_module(_ tokens: View[Token], _ bytes: View[Byte]) -> Syntax
+  fails ParseError
+
+  mut definitions: Array[Definition] = []
+  mut cursor = 0
+  loop
+    let keyword = try tokens.get(cursor).require(Bounds)
+    if keyword.kind == Eof
+      break Parsed(definitions)
+    if (try spelling(bytes, keyword) == "const") == false
+      break Malformed(issue("expected_const", keyword))
+    try cursor += 1
+    let site = try tokens.get(cursor).require(Bounds)
+    let name = try spelling(bytes, site)
+    if (site.kind == Word and plain_name?(name)) == false
+      break Malformed(issue("expected_name", site))
+    try cursor += 1
+    let equals = try tokens.get(cursor).require(Bounds)
+    if (try spelling(bytes, equals) == "=") == false
+      break Malformed(issue("expected_equals", equals))
+
+    mut parser = Parser(cursor: try (cursor + 1), nodes: [])
+    match try expression(mut parser, tokens, bytes, minimum: 0, depth: 0)
+      Some(problem) -> break Malformed(problem)
+      None ->
+        let end = try tokens.get(parser.cursor).require(Bounds)
+        if (end.kind == Newline) == false
+          break Malformed(issue("expected_newline", end))
+        definitions.append!(Definition(name: name, site: site, nodes: parser.nodes))
+        cursor = try (parser.cursor + 1)
+
+fn test_forward_reference()
+  let source = "const answer = base * 2\nconst base = 10 + 22 // 2\n"
+  let bytes = source.bytes()
+  match lex(bytes)
+    Ok(Complete(tokens)) ->
+      match parse_module(tokens.view(), bytes)
+        Ok(Parsed(definitions)) ->
+          match resolve(definitions)
+            Ok(Resolved(values)) ->
+              match values.get("answer")
+                Some(n) -> assert(n == 42)
+                None -> assert(false)
+            Ok(InvalidModule(_)) -> assert(false)
+            Err(_) -> assert(false)
+        Ok(Malformed(_)) -> assert(false)
+        Err(_) -> assert(false)
+    Ok(Rejected(_)) -> assert(false)
+    Err(_) -> assert(false)

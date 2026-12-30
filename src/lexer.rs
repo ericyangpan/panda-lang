@@ -4,8 +4,6 @@ use crate::{Span, diagnostic::Result};
 use unicode_ident::{is_xid_continue, is_xid_start};
 
 #[cfg(test)]
-mod frontend_tests;
-#[cfg(test)]
 mod layout_tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
