@@ -18,6 +18,10 @@ function keyPath(key) {
 
 function decodeString(token) {
   if (token[0] !== '"') throw new Invalid();
+  const plain = token.slice(1, -1);
+  if (token.length >= 2 && token.endsWith('"') && !/["\\\x00-\x1f\ud800-\udfff]/u.test(plain)) {
+    return plain;
+  }
   let value;
   try { value = JSON.parse(token); }
   catch { throw new Invalid(); }
@@ -50,10 +54,10 @@ function scan(source) {
     }
     throw new Invalid();
   }
-  function nested(depth, path) {
+  function nested(depth, key) {
     try { value(depth + 1); }
     catch (e) {
-      if (e instanceof Invalid) e.path = path + e.path;
+      if (e instanceof Invalid) e.path = (typeof key === "number" ? "[" + key + "]" : keyPath(key)) + e.path;
       throw e;
     }
   }
@@ -69,7 +73,7 @@ function scan(source) {
         if (members.has(key) || !take(":")) throw new Invalid(keyPath(key));
         match(whitespace);
         const start = pos;
-        nested(depth, keyPath(key));
+        nested(depth, key);
         members.set(key, source.slice(start, pos));
         match(whitespace);
         if (take("}")) return members;
@@ -82,7 +86,7 @@ function scan(source) {
       match(whitespace);
       if (!take("]")) for (let i = 0; ; i++) {
         const start = pos;
-        nested(depth, "[" + i + "]");
+        nested(depth, i);
         if (depth === 0) entries.push(source.slice(start, pos));
         match(whitespace);
         if (take("]")) break;
@@ -132,7 +136,7 @@ export function errorClass(tag) {
 }
 
 export function codec(text, memory) {
-  let cached, fields, pending;
+  let cached, fields, pending, shape, allowed;
   let decoded = [], encoded = [], size = 2;
   const paths = [], ids = new Map();
   const bits = new DataView(new ArrayBuffer(8));
@@ -175,14 +179,19 @@ export function codec(text, memory) {
         cached = x;
         return string(x);
       case 3: {
-        const allowed = new Set(y.split("|"));
+        if (y !== shape) {
+          allowed = new Set(y.split("|"));
+          shape = y;
+        }
         for (const key of object(x).keys()) if (!allowed.has(key)) throw new Invalid(keyPath(key));
         return scalar(0);
       }
       case 4: return string(object(x).get(y) ?? "");
       case 5: return string(x + y);
       case 6: {
-        const [n, scale] = exact(x);
+        const integral = !/[.eE]/.test(x);
+        if (integral && x.length > 20) throw new Invalid();
+        const [n, scale] = integral ? [BigInt(x), 0] : exact(x);
         if (scale || BigInt.asIntN(64, n) !== n) throw new Invalid();
         return scalar(n);
       }
@@ -210,7 +219,7 @@ export function codec(text, memory) {
       case 16: case 17: return scalar(tag(op === 16 ? decode : encode, keyPath(x) + suffix(Number(lo))));
       case 18: case 19: return string("$" + suffix(Number(lo)));
       case 20: case 21: case 24: {
-        const raw = scan(x);
+        const raw = x === cached ? fields : scan(x);
         if (!Array.isArray(raw)) throw new Invalid();
         decoded = raw.map((token, i) => {
           if (op === 24) return token;

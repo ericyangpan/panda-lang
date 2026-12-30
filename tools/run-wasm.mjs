@@ -145,9 +145,11 @@ function createFileGrant(requested, bytes) {
   return 1;
 }
 
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function text(offset, length) {
-  const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  const buffer = instance.exports.memory.buffer;
+  if (length === 0 && (offset >>> 0) <= buffer.byteLength) return "";
+  return decoder.decode(new Uint8Array(buffer, offset >>> 0, length >>> 0));
 }
 
 function copy(offset, length) {

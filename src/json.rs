@@ -1,7 +1,7 @@
 //! The host codec handles wire syntax and scalar conversions. Panda code
 //! selects fields, validates refinements and constructs values.
 use crate::{decimal::Decimal, numbers};
-use std::{collections::BTreeMap, fmt::Write, ops::Range};
+use std::{borrow::Cow, collections::BTreeMap, fmt::Write, ops::Range};
 
 pub const DECODE: i32 = 10;
 pub const ENCODE: i32 = 11;
@@ -184,10 +184,54 @@ fn quote(s: &str) -> String {
     out
 }
 
+// Keep source ranges for unescaped keys. The cache owns the exact input
+// bytes, so field names and values can both refer to the same document.
+enum Key {
+    Plain(Range<usize>),
+    Escaped(String),
+}
+
+impl Key {
+    fn text<'a>(&'a self, source: &'a str) -> &'a str {
+        match self {
+            Key::Plain(range) => &source[range.clone()],
+            Key::Escaped(text) => text,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Object {
-    fields: BTreeMap<String, Range<usize>>,
-    keys: Vec<String>,
+    entries: Vec<(Key, Range<usize>)>,
+    index: BTreeMap<String, usize>,
+}
+
+impl Object {
+    fn get(&self, source: &str, name: &str) -> Option<&Range<usize>> {
+        let slot = if self.index.is_empty() {
+            self.entries
+                .iter()
+                .position(|(key, _)| key.text(source) == name)?
+        } else {
+            *self.index.get(name)?
+        };
+        Some(&self.entries[slot].1)
+    }
+
+    fn push(&mut self, source: &str, key: Key, value: Range<usize>) {
+        // Small records need no second allocation. Large objects still have
+        // bounded lookup costs for every duplicate check and field read.
+        if self.entries.len() == 8 {
+            for (i, (previous, _)) in self.entries.iter().enumerate() {
+                self.index.insert(previous.text(source).to_owned(), i);
+            }
+        }
+        if !self.index.is_empty() {
+            self.index
+                .insert(key.text(source).to_owned(), self.entries.len());
+        }
+        self.entries.push((key, value));
+    }
 }
 
 struct Parser<'a> {
@@ -256,7 +300,7 @@ impl<'a> Parser<'a> {
         }
         Ok(value)
     }
-    fn string(&mut self) -> Parse<String> {
+    fn string(&mut self) -> Parse<Cow<'a, str>> {
         if !self.take(b'"') {
             return Err(wrong());
         }
@@ -266,10 +310,15 @@ impl<'a> Parser<'a> {
             while matches!(self.peek(),Some(b) if b>=32 && b!=b'"'&&b!=b'\\') {
                 self.pos += 1;
             }
-            value.push_str(&self.source[start..self.pos]);
+            let run = &self.source[start..self.pos];
             if self.take(b'"') {
-                return Ok(value);
+                if value.is_empty() {
+                    return Ok(Cow::Borrowed(run));
+                }
+                value.push_str(run);
+                return Ok(Cow::Owned(value));
             }
+            value.push_str(run);
             if !self.take(b'\\') {
                 return Err(wrong());
             }
@@ -307,25 +356,30 @@ impl<'a> Parser<'a> {
             return Ok(obj);
         }
         loop {
+            let name_start = self.pos + 1;
             let key = self.string()?;
             self.ws();
-            if obj.fields.contains_key(&key) || !self.take(b':') {
+            if obj.get(self.source, &key).is_some() || !self.take(b':') {
                 return Err(key_path(&key));
             }
             self.ws();
             let start = self.pos;
             self.value(depth + 1)
                 .map_err(|suffix| key_path(&key) + &suffix)?;
-            obj.fields.insert(key.clone(), start..self.pos);
+            let end = self.pos;
             self.ws();
-            if self.take(b'}') {
-                obj.keys.push(key);
-                return Ok(obj);
-            }
-            if !self.take(b',') {
+            let last = self.take(b'}');
+            if !last && !self.take(b',') {
                 return Err(key_path(&key));
             }
-            obj.keys.push(key);
+            let key = match key {
+                Cow::Borrowed(s) => Key::Plain(name_start..name_start + s.len()),
+                Cow::Owned(s) => Key::Escaped(s),
+            };
+            obj.push(self.source, key, start..end);
+            if last {
+                return Ok(obj);
+            }
             self.ws();
         }
     }
@@ -543,16 +597,24 @@ impl State {
                 text(x.to_owned())
             }
             Shape => {
-                let keys = y.split('|').collect::<std::collections::BTreeSet<_>>();
                 let obj = self.object(x)?;
-                if let Some(key) = obj.keys.iter().find(|k| !keys.contains(k.as_str())) {
-                    return Err(key_path(key));
+                let index = (y.len() > 128)
+                    .then(|| y.split('|').collect::<std::collections::BTreeSet<_>>());
+                for (key, _) in &obj.entries {
+                    let field = key.text(x);
+                    let allowed = match &index {
+                        Some(names) => names.contains(field),
+                        None => y.split('|').any(|name| name == field),
+                    };
+                    if !allowed {
+                        return Err(key_path(field));
+                    }
                 }
                 scalar(0)
             }
             Field => {
                 let obj = self.object(x)?;
-                text(obj.fields.get(y).map_or("", |r| &x[r.clone()]).to_owned())
+                text(obj.get(x, y).map_or("", |r| &x[r.clone()]).to_owned())
             }
             Concat => {
                 if x.len() + y.len() > LIMIT {
@@ -566,7 +628,7 @@ impl State {
                 if p.pos != x.len() {
                     return Err(wrong());
                 }
-                text(value)
+                text(value.into_owned())
             }
             DecodeBool => scalar(match x {
                 "true" => 1,
@@ -575,6 +637,9 @@ impl State {
             }),
             DecodeInt | DecodeDecimal => {
                 let token = number()?;
+                if op == DecodeInt && !token.contains(['.', 'e', 'E']) {
+                    return token.parse::<i64>().map(scalar).map_err(|_| wrong());
+                }
                 let value = Decimal::parse(token.trim_start_matches('-'), token.starts_with('-'))
                     .map_err(|_| wrong())?;
                 if op == DecodeInt {
@@ -598,13 +663,13 @@ impl State {
             DecodeKeys | DecodeValues => {
                 let obj = self.object(x)?;
                 self.decoded = obj
-                    .keys
+                    .entries
                     .iter()
-                    .map(|key| {
+                    .map(|(key, range)| {
                         text(if op == DecodeKeys {
-                            key.clone()
+                            key.text(x).to_owned()
                         } else {
-                            x[obj.fields[key].clone()].to_owned()
+                            x[range.clone()].to_owned()
                         })
                     })
                     .collect();
@@ -679,6 +744,71 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn object_index_preserves_key_order_escapes_and_duplicate_detection() {
+        let mut state = State::default();
+        for width in [0, 1, 6, 7, 8, 9, 64, 1024] {
+            let mut keys = vec!["🐼".to_string(), "a\nb".to_string(), "".to_string()];
+            keys.extend((0..width).map(|i| format!("field{i}")));
+            let wire = format!(
+                "{{{}}}",
+                keys.iter()
+                    .enumerate()
+                    .map(|(i, key)| format!("{}:{i}", quote(key)))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            let encoded = wire.replace('🐼', r"\ud83d\udc3c");
+            for body in [&wire, &encoded] {
+                assert_eq!(state.invoke(Op::Validate, 0, 0, body, "").status, 0);
+                assert_eq!(
+                    state.invoke(Op::Shape, 0, 0, body, &keys.join("|")).status,
+                    0
+                );
+                let items = state.invoke(Op::DecodeKeys, 0, 0, body, "");
+                assert_eq!(items.lo, keys.len() as i64);
+                for (i, key) in keys.iter().enumerate() {
+                    assert_eq!(state.next_element().unwrap().text.as_ref(), Some(key));
+                    assert_eq!(
+                        state.invoke(Op::Field, 0, 0, body, key).text,
+                        Some(i.to_string())
+                    );
+                }
+                let duplicate = format!("{},\"🐼\":0}}", &body[..body.len() - 1]);
+                let status = state.invoke(Op::Validate, 0, 0, &duplicate, "").status;
+                assert_eq!(state.path(status), "$[\"🐼\"]");
+            }
+        }
+    }
+
+    #[test]
+    fn exact_int_tokens_and_decimal_forms_agree_at_the_boundaries() {
+        let mut state = State::default();
+        for value in [i64::MIN, -1, 0, 1, 9007199254740993, i64::MAX] {
+            for suffix in ["", ".0", "e0", "0e-1"] {
+                if value == 0 && suffix == "0e-1" {
+                    continue;
+                }
+                let reply = state.invoke(Op::DecodeInt, 0, 0, &format!("{value}{suffix}"), "");
+                assert_eq!((reply.status, reply.lo), (0, value));
+            }
+        }
+        for input in [
+            "1.5",
+            "01",
+            "+1",
+            "1e-1",
+            "9223372036854775808",
+            "-9223372036854775809",
+        ] {
+            assert_eq!(
+                state.invoke(Op::DecodeInt, 0, 0, input, "").status,
+                DECODE,
+                "{input}"
+            );
+        }
+    }
+
     #[test]
     fn array_limits_include_the_root_and_reset_after_failure() {
         let mut state = State::default();
