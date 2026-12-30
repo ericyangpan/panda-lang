@@ -129,6 +129,9 @@ fn analyze(
                 transfer_locals(item, &transfers, function.params.len(), &function.locals);
                 if let Kind::Get(place) = item.kind
                     && moves.contains(&std::ptr::from_ref(item))
+                    // Moving one field out of a read-only parameter would
+                    // force the caller to retain every sibling as well.
+                    && !(shared.contains(&place.slot) && place.ty != function.locals[place.slot])
                 {
                     item.kind = Kind::Move(place);
                 }

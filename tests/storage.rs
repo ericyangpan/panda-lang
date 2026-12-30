@@ -1354,6 +1354,37 @@ fn shared_arguments_hold_snapshots_only_as_long_as_the_call_needs_them() {
 }
 
 #[test]
+fn projected_results_retain_the_selected_field_without_retaining_its_siblings() {
+    let source = r#"type Columns
+  keys: Array[Int]
+  amounts: Array[Int]
+  counts: Array[Int]
+
+fn amounts(_ data: Columns) -> Array[Int]
+  forbids HeapAlloc
+
+  data.amounts
+
+fn main()
+  uses Console
+
+  let data = Columns(keys: Array(16, 1), amounts: Array(16, 2), counts: Array(16, 3))
+  for i in Array(64, 0)
+    let selected = amounts(data)
+    discard selected.get(i)
+  do print(data.keys.length())
+  do print(data.counts.length())
+  do print(data.amounts.length())
+"#;
+    for last_use in [true, false] {
+        let memory = measure_with(source, "16\n16\n16\n", last_use);
+        assert_eq!(memory["retains"], 64);
+        assert_eq!(memory["allocations"], 4);
+        assert_eq!(memory["copiedBytes"], 0);
+    }
+}
+
+#[test]
 fn repeated_map_lookups_borrow_the_index_keys_and_values() {
     let source = r#"fn main()
   fails Bounds
