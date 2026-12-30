@@ -1,0 +1,10 @@
+use std.env
+
+fn main()
+  uses Arguments, Console
+
+  let args = do env.args()
+  do print(args.length())
+  match args.first()
+    Some(value) -> do print(value)
+    None -> do print("missing")

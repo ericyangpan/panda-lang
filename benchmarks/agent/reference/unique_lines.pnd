@@ -1,0 +1,14 @@
+use std.collections
+use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  mut names: Array[String] = []
+  for line in try text.lines(try do read_stdin())
+    let name = text.trim(line)
+    if name.bytes().length() > 0
+      names.append!(name)
+  for name in collections.unique(names)
+    do print(name)

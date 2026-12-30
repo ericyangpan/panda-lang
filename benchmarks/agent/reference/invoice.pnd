@@ -1,0 +1,24 @@
+use std.json
+
+type Order
+  pub init
+  pub customer: String
+  pub amount: Decimal
+
+extend type Order as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.EncodeError, Overflow, PrecisionLoss
+  uses Console
+
+  match json.decode[Array[Order]](try do read_stdin())
+    Ok(orders) ->
+      mut totals = Map[String, Decimal]()
+      for order in orders
+        let old = match totals.get(order.customer)
+          Some(total) -> total
+          None -> 0d
+        totals.set!(order.customer, try (old + order.amount))
+      do print(try json.encode(totals))
+    Err(_) -> do print("invalid")

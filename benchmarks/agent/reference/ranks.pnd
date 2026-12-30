@@ -1,0 +1,11 @@
+use std.collections
+use std.json
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let scores = try json.decode[Array[Int]](try do read_stdin())
+  let sorted = collections.sorted(collections.unique(scores))
+  do print(try json.encode(sorted.reversed()))
+  do print(try json.encode(scores))

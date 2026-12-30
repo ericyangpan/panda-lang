@@ -47,6 +47,10 @@ jobs:
         run: ./target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --version
       - name: Test project lifecycle and filesystem protections
         run: python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check agent tasks and submission scoring
+        run: |
+          python tools/agent-benchmark.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+          python tools/test-agent-benchmark.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Verify the native zlib adapter
         if: runner.os != 'Windows'
         run: python tools/check-zlib.py --panda target/release/panda

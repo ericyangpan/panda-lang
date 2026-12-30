@@ -1,0 +1,8 @@
+fn main()
+  fails Bounds
+  uses Console
+
+  let data = Buffer(2, 7)
+  let saved = Array(take data)
+  do print(saved.length())
+  do print(try saved.last().require(Bounds))

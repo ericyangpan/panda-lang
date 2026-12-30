@@ -14,7 +14,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.10 | A development build of the initial language profile | Compatibility corpus and cross-platform build checks |
 | 0.11 | Composable types and collections | Growable arrays, ordered maps, nested values, rollback and storage measurements |
 | 0.12 | Practical standard library | A standalone command-line data processing tool |
-| 0.13 | Agent and editor support | Multiple diagnostics, capability discovery, a language server and a reproducible agent benchmark |
+| 0.13 | Agent and editor support | [Multiple diagnostics and capability discovery](tooling/agent-interface.md), a [language server](tooling/editor.md) and a reproducible [agent benchmark](tooling/agent-benchmark.md) |
 | 0.14 | Interoperability and networking | General foreign bindings, real HTTP requests and a SQLite application |
 | 0.15 | Concurrent services | A defined concurrency model and an executable HTTP service |
 | 0.16 | Packages and distribution | Pinned Git dependencies, portable source packages, cross-platform installation and upgrades |

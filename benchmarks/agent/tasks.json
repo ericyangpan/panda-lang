@@ -1,0 +1,79 @@
+[
+  {
+    "id": "unique_lines",
+    "prompt": "Read UTF-8 from stdin. Trim whitespace on each LF or CRLF line. Drop blank lines and repeated names, preserving first occurrence and case. Print each remaining name on its own line.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": "  Ada \r\n熊猫\nAda\n\nada\n 熊猫  ", "output": "Ada\n熊猫\nada\n"},
+      {"input": "", "output": ""},
+      {"input": " a b \n a   b\nx\nx\n", "output": "a b\na   b\nx\n"}
+    ]
+  },
+  {
+    "id": "square",
+    "prompt": "Read a signed base-10 Int from stdin, ignoring surrounding whitespace. Print its exact square. Print invalid for a parse failure and overflow for an unrepresentable square.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": " -17 \n", "output": "289\n"},
+      {"input": "3037000499", "output": "9223372030926249001\n"},
+      {"input": "3037000500", "output": "overflow\n"},
+      {"input": "12x", "output": "invalid\n"}
+    ]
+  },
+  {
+    "id": "invoice",
+    "prompt": "Decode a JSON array of records with String customer and Decimal amount from stdin. Sum exact amounts per customer. Print the resulting JSON object with keys in first occurrence order and no spaces. Print invalid for malformed input.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": "[{\"customer\":\"Z\",\"amount\":0.1},{\"customer\":\"A\",\"amount\":-3},{\"customer\":\"Z\",\"amount\":0.2}]", "output": "{\"Z\":0.3,\"A\":-3}\n"},
+      {"input": "[]", "output": "{}\n"},
+      {"input": "[{\"customer\":\"X\",\"amount\":true}]", "output": "invalid\n"}
+    ]
+  },
+  {
+    "id": "ranks",
+    "prompt": "Read a JSON array of Int scores from stdin. Print a JSON array of distinct scores in descending order, then print the original array. Use compact JSON.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": "[2,-5,2,9,0,9]", "output": "[9,2,0,-5]\n[2,-5,2,9,0,9]\n"},
+      {"input": "[]", "output": "[]\n[]\n"},
+      {"input": "[3,3]", "output": "[3]\n[3,3]\n"}
+    ]
+  },
+  {
+    "id": "transaction",
+    "prompt": "Start a mutable one-element array containing saved. In a fallible function append the trimmed input line. If it is cancel, fail after the write. Handle the failure at the caller and print the resulting array as compact JSON in both cases.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": " next\n", "output": "[\"saved\",\"next\"]\n"},
+      {"input": "cancel", "output": "[\"saved\"]\n"},
+      {"input": "🐼", "output": "[\"saved\",\"🐼\"]\n"}
+    ]
+  },
+  {
+    "id": "arguments",
+    "prompt": "Given a sequence of command-line arguments, print the number of arguments and then the first argument or missing, on separate lines. Preserve spaces and leading dashes. Use only Arguments and Console.",
+    "uses": ["Arguments", "Console"],
+    "cases": [
+      {"args": ["--dry-run", "file.txt"], "output": "2\n--dry-run\n"},
+      {"args": [], "output": "0\nmissing\n"},
+      {"args": ["a b"], "output": "1\na b\n"}
+    ]
+  },
+  {
+    "id": "refactor",
+    "prompt": "Repair both call sites after rename changed its external labels to from and to. Keep the function contract, the two distinct calls and their order. Print one line per result.",
+    "starter": "use std.text\n\nfn rename(from source: String, to target: String) -> String\n  fails text.TextError\n\n  try text.join([source, target], with: \"->\")\n\nfn main()\n  fails text.TextError\n  uses Console\n\n  do print(try rename(source: \"x\", target: \"y\"))\n  do print(try rename(source: \"a\", target: \"b\"))\n",
+    "expectedDiagnostics": ["E0307", "E0307"],
+    "uses": ["Console"],
+    "cases": [{"output": "x->y\na->b\n"}]
+  },
+  {
+    "id": "transfer",
+    "prompt": "Repair this use after transfer. Keep the exclusive buffer, transfer into an Array exactly once, and print the length and the final value.",
+    "starter": "fn main()\n  fails Bounds\n  uses Console\n\n  let data = Buffer(2, 7)\n  let saved = Array(take data)\n  do print(data.length())\n  do print(try saved.last().require(Bounds))\n",
+    "expectedDiagnostics": ["E0801"],
+    "uses": ["Console"],
+    "cases": [{"output": "2\n7\n"}]
+  }
+]

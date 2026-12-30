@@ -1,0 +1,12 @@
+use std.text
+
+fn main()
+  fails InputError
+  uses Console
+
+  match text.parse_int(text.trim(try do read_stdin()))
+    Ok(n) ->
+      match n * n
+        Ok(square) -> do print(square)
+        Err(_) -> do print("overflow")
+    Err(_) -> do print("invalid")

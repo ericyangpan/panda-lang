@@ -1,0 +1,21 @@
+use std.json
+use std.text
+
+type Rejected
+  Cancelled
+
+fn update(mut _ items: Array[String], _ name: String)
+  fails Rejected
+
+  items.append!(name)
+  if name == "cancel"
+    fail Cancelled
+
+fn main()
+  fails InputError, json.EncodeError
+  uses Console
+
+  mut items = ["saved"]
+  match update(mut items, text.trim(try do read_stdin()))
+    Ok(_) -> do print(try json.encode(items))
+    Err(_) -> do print(try json.encode(items))

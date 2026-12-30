@@ -1,0 +1,13 @@
+use std.text
+
+fn rename(from source: String, to target: String) -> String
+  fails text.TextError
+
+  try text.join([source, target], with: "->")
+
+fn main()
+  fails text.TextError
+  uses Console
+
+  do print(try rename(from: "x", to: "y"))
+  do print(try rename(from: "a", to: "b"))
