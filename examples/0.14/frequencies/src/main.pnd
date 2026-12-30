@@ -1,0 +1,15 @@
+use sqlite
+use std.env
+use std.text
+
+fn main()
+  fails InputError, NativeError, text.TextError
+  uses Arguments, Console, Native
+
+  let minimum = match (do env.args()).first()
+    Some(value) -> try text.parse_int(value)
+    None -> 1
+  let rows = try do read_stdin()
+  let report = try do sqlite.frequencies(rows, minimum: minimum)
+  if report.bytes().length() > 0
+    do print(report)

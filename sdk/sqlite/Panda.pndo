@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "abi": "c-values-1",
+  "package": "sqlite",
+  "version": "0.1.0",
+  "operations": [
+    {
+      "name": "frequencies",
+      "symbol": "sqlite_frequencies",
+      "mode": "status",
+      "parameters": [
+        {"label": "_", "type": "String"},
+        {"label": "minimum", "type": "Int"}
+      ],
+      "returns": "String"
+    }
+  ]
+}

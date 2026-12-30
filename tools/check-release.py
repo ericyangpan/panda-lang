@@ -90,6 +90,10 @@ PROGRAMS = {
              failure="std.json.DecodeError at $[0].amount"),
         Case(failure="orders.UsageError.TooManyArguments", grants=("--", "a", "b", "c")),
     ],
+    "0.14/frequencies": [
+        Case(failure="NativeError", stdin=b"a\nb"),
+        Case(failure="std.text.TextError", grants=("--", "invalid")),
+    ],
     "0.14/fetch": [
         Case("online\n", grants=("--mock-network", '{"message":"online"}', "--", "http://example.test/status")),
         Case(failure="std.net.NetworkError", grants=("--", "http://example.test/status")),
@@ -241,7 +245,7 @@ def package(root, cli, version, producer, consumer):
 
 def prepare(root, cli):
     root.mkdir()
-    for path in ("examples", "sdk/zlib"):
+    for path in ("examples", "sdk/zlib", "sdk/sqlite"):
         shutil.copytree(ROOT / path, root / path,
                         ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
     examples = root / "examples"

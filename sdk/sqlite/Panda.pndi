@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "target": "panda-bridge",
+  "abi": "c-values-1",
+  "compiler": "panda-bridge-1",
+  "package": "sqlite",
+  "version": "0.1.0",
+  "implementationSha256": "1c6b2a8ffa54e871e7d2adfdaefe634dcc9bd63aeff23eb7894fcedc475e912c",
+  "symbols": {
+    "sqlite.frequencies": {
+      "contract": {
+        "effects": [
+          "Native"
+        ],
+        "fails": [
+          "NativeError"
+        ],
+        "kind": "function",
+        "parameters": [
+          {
+            "access": "value",
+            "name": "_",
+            "type": "String"
+          },
+          {
+            "access": "value",
+            "name": "minimum",
+            "type": "Int"
+          }
+        ],
+        "returns": "String"
+      },
+      "hostEffects": [
+        "Native"
+      ]
+    }
+  }
+}

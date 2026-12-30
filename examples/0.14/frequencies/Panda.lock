@@ -1,0 +1,13 @@
+format = 1
+root = "frequencies"
+
+[[package]]
+name = "frequencies"
+version = "0.1.0"
+dependencies = ["sqlite ^0.1"]
+
+[[package]]
+name = "sqlite"
+version = "0.1.0"
+dependencies = []
+sha256 = "1848b99dd157c6c6417959631a87efe1ba3fbef871f3c70d441a0201de23c92f"

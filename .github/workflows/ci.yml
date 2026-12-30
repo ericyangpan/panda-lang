@@ -51,6 +51,9 @@ jobs:
         run: |
           python tools/agent-benchmark.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
           python tools/test-agent-benchmark.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Test the SQLite value adapter
+        if: runner.os != 'Windows'
+        run: python tools/check-sqlite.py --panda target/release/panda
       - name: Verify the native zlib adapter
         if: runner.os != 'Windows'
         run: python tools/check-zlib.py --panda target/release/panda

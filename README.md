@@ -54,6 +54,10 @@ The [orders application](examples/0.12/orders/src/main.pnd) groups orders by cus
 panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
 ```
 
+## Network and native adapters
+
+The [status client](examples/0.14/fetch/src/main.pnd) reads JSON from a [granted HTTP(S) endpoint](docs/language/programs.md#host-backed-standard-modules). The [SQLite application](docs/compiler/foreign-bindings.md#sqlite-example) counts labels using a checked C adapter. Both programs run on WebAssembly and native targets. The runtime requires an explicit grant for each external resource.
+
 ## Collections and numbers
 
 The [order index](examples/0.11/order_index.pnd) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.pnd) and [ordered maps](sdk/std/map.pnd) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).

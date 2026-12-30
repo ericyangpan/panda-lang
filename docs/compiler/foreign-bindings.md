@@ -32,3 +32,18 @@ Each call starts one explicitly selected executable, sends bounded length-prefix
 The input and output limits are 16 MiB each. Missing permission, a plan mismatch, nonzero status, a failed process, timeout, excess size, invalid UTF-8 and malformed integer output yield `NativeError`. Private output becomes visible only on success. The child process has a ten-second time limit. Native code runs under the host user's operating-system permissions. The protocol checks compatibility. It cannot authenticate a hostile binary, revoke its filesystem or network access or roll back external effects. Review the executable and any libraries it loads before granting it. Reserve standard output for the protocol.
 
 Process isolation keeps native pointers outside Panda memory. Batch work to amortize process startup. For a separately audited, in-process adapter see [native zlib](module-interfaces.md#native-zlib). The [integration suite](../../tests/projects/ffi.rs) exercises both approaches.
+
+## SQLite example
+
+The [frequency report](../../examples/0.14/frequencies/src/main.pnd) counts nonempty input lines in a temporary in-memory SQLite database. The optional first argument is a positive minimum frequency. Results are ordered by descending count, then by UTF-8 byte order. The [shim](../../sdk/bridge/sqlite.c) binds each label as a parameter and finalizes statements and closes the database on every path. Its limit is 250,000 nonempty rows per call.
+
+On macOS or Linux with C11, the SQLite development headers and `libsqlite3`, run the following from the repository root.
+
+```sh
+mkdir -p target
+panda pkg bind sdk/sqlite/Panda.pndo -o target/sqlite-binding
+cc -std=c11 -O2 target/sqlite-binding/adapter.c sdk/bridge/sqlite.c -lsqlite3 -o target/frequencies-adapter
+printf 'Ada\nPanda\nAda\n' | panda run examples/0.14/frequencies --locked --allow-native target/frequencies-adapter -- 2
+```
+
+The result is `2 Ada`. The application imports the [checked package](../../sdk/sqlite/Panda.pndi). The [host comparison](../../tools/check-sqlite.py) regenerates its interface, checks byte identity and compares query output with an independent counter on all three hosts.
