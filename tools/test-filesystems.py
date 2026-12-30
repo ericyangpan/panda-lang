@@ -108,8 +108,6 @@ def check_roles(panda, app):
             assert (foreign / "keep").read_bytes() == b"keep"
             assert not (foreign / "target").exists()
 
-    if os.name == "nt":
-        print("Windows directory junction protections passed", flush=True)
     panda(app, "verify")
 
 
@@ -321,6 +319,8 @@ if __name__ == "__main__":
         host = directory / "host"
         host.mkdir()
         exercise(binary, directory, host, "host")
+    if os.name == "nt":
+        print("Windows directory junction protections passed", flush=True)
     print("Host filesystem passed", flush=True)
     if sys.platform == "darwin":
         for kind in MAC_VOLUMES:
