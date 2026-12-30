@@ -668,7 +668,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 59);
+    assert_eq!(count, 60);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
@@ -691,11 +691,14 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
 }
 
 #[test]
-fn map_remove_reports_one_possible_copy_and_charges_only_its_public_call() {
+fn map_edits_report_public_calls_and_distinguish_clear_from_copying() {
     let temp = Temp::new();
     let app = temp.package("deletion", false);
     let source = r#"fn drop_key(mut _ table: Map[String, Int])
   discard table.remove!("x")
+
+fn empty(mut _ table: Map[String, Int])
+  table.clear!()
 
 fn main()
   mut table = Map[String, Int]()
@@ -703,11 +706,17 @@ fn main()
   drop_key(mut table)
   discard table.get_or_insert!("x", 2)
   table.merge!(table)
+  empty(mut table)
 "#;
     fs::write(app.join("src/main.pnd"), source).unwrap();
     let report = json_output(&app, &["inspect", "drop_key", "--memory", "--json"], 0);
     assert_eq!(report["memory"]["counts"]["possibleCopy"], 1);
     assert_eq!(report["builtinCalls"][0]["name"], "Map.remove!");
+    assert_eq!(report["builtinCalls"][0]["receiver"], "Map[String, Int]");
+    let report = json_output(&app, &["inspect", "empty", "--memory", "--json"], 0);
+    assert_eq!(report["memory"]["counts"]["possibleAllocation"], 1);
+    assert!(report["memory"]["counts"].get("possibleCopy").is_none());
+    assert_eq!(report["builtinCalls"][0]["name"], "Map.clear!");
     assert_eq!(report["builtinCalls"][0]["receiver"], "Map[String, Int]");
     let run = panda(&app, &["run", "--profile", "memory"], 0);
     let profile = serde_json::from_slice(&run.stderr).unwrap();
@@ -728,17 +737,16 @@ fn main()
             source.find(&format!("table.{name}")).unwrap()
         );
     }
-    let site = sites
-        .iter()
-        .find(|site| site["operation"] == "remove!")
-        .unwrap();
-    assert_eq!(
-        site["location"]["startByte"],
-        source.find("table.remove!").unwrap()
-    );
-    assert_eq!(site["allocations"], 0);
-    assert_eq!(site["copiedBytes"], 0);
-    assert_eq!(site["inPlaceWrites"], 3);
+    for name in ["remove!", "clear!"] {
+        let site = sites.iter().find(|site| site["operation"] == name).unwrap();
+        assert_eq!(
+            site["location"]["startByte"],
+            source.find(&format!("table.{name}")).unwrap()
+        );
+        assert_eq!(site["allocations"], 0);
+        assert_eq!(site["copiedBytes"], 0);
+        assert_eq!(site["inPlaceWrites"], 3);
+    }
 }
 
 #[test]

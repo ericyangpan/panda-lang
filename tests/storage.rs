@@ -1110,6 +1110,89 @@ fn map_remove_detaches_only_shared_columns_once_and_never_on_a_miss() {
 }
 
 #[test]
+fn map_clear_detaches_only_shared_columns_and_skips_empty_tables() {
+    // A shared key or value column needs only an empty header. A full map
+    // snapshot also requires a new hash index with 16 slots.
+    for (retain, read, blocks, bytes) in [
+        ("table.length()", "saved", 0, 0),
+        ("table.keys()", "saved.length()", 1, 16),
+        ("table.values()", "saved.length()", 1, 16),
+        ("table", "saved.length()", 3, 3 * 16 + 16 * 8),
+    ] {
+        let source = format!(
+            "fn main()
+  uses Console
+
+  mut table = Map[Int, Int]()
+  table.set!(49, 1)
+  table.set!(0, 2)
+  table.set!(61, 3)
+  let saved = {retain}
+  table.clear!()
+  let empty = table
+  table.clear!()
+  do print({read})
+  do print(empty.length())
+  do print(table.contains?(61))"
+        );
+        for last_use in [false, true] {
+            let mut output = vec![];
+            let report = panda_lang::trace(&source, "memory.pnd", last_use)
+                .unwrap()
+                .execute(&mut output)
+                .unwrap();
+            assert_eq!(output, b"3\n0\nfalse\n");
+            check_sites(&source, &report);
+            let memory = &report["memory"];
+            assert_eq!(memory["liveBlocks"], 0);
+            assert_eq!(memory["liveBytes"], 0);
+            assert_eq!(memory["copiedBytes"], 0);
+            assert_eq!(memory["poolHits"], 0);
+            let clears = report["sites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["operation"] == "clear!")
+                .collect::<Vec<_>>();
+            let [first, empty] = clears.as_slice() else {
+                panic!("{report}");
+            };
+            assert_eq!(first["allocations"], blocks);
+            assert_eq!(first["heapBytes"], bytes);
+            assert_eq!(first["inPlaceWrites"], 3 - blocks);
+            assert_eq!(empty["executions"], 1);
+            assert_eq!(empty["allocations"], 0);
+            assert_eq!(empty["inPlaceWrites"], 0);
+        }
+    }
+}
+
+#[test]
+fn map_clear_reuses_all_three_columns_after_growth() {
+    let source = "fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut table = Map[Int, Int]()
+  mut round = 0
+  while round < 4
+    mut i = 0
+    while i < 64
+      table.set!(i, round)
+      try i += 1
+    do print(table.length())
+    do print(try table.get(61).require(Bounds))
+    table.clear!()
+    try round += 1";
+    for last_use in [false, true] {
+        let memory = measure_with(source, "64\n0\n64\n1\n64\n2\n64\n3\n", last_use);
+        // Only the first round acquires storage at capacities 8, 16, 32 and 64.
+        assert_eq!(memory["allocations"] + memory["poolHits"], 4 * 3);
+        assert_eq!(memory["copiedBytes"], 2 * (8 + 16 + 32) * 8);
+    }
+}
+
+#[test]
 fn nested_maps_keep_old_children_alive_during_rehash_and_rollback() {
     for last_use in [false, true] {
         measure_with(

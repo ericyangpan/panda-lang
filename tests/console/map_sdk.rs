@@ -322,6 +322,83 @@ missing
 }
 
 #[test]
+fn map_clear_preserves_active_iteration_nested_snapshots_and_rollback() {
+    let source = r#"use std.json
+
+type Catalog
+  mut rows: Map[String, Option[Array[String]]]
+
+fn cancel[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+  fails Bounds
+
+  table.clear!()
+  table.set!(key, value)
+  fail Bounds
+
+fn main()
+  fails InputError, Bounds, json.EncodeError
+  uses Console
+
+  let key = try do read_stdin()
+  mut catalog = Catalog(rows: Map[String, Option[Array[String]]]())
+  catalog.rows.clear!()
+  catalog.rows.set!("empty", None)
+  catalog.rows.set!(key, Some([key, "β"]))
+  catalog.rows.set!("last", Some(["tail"]))
+  match cancel(mut catalog.rows, key, None)
+    Ok(_) -> fail Bounds
+    Err(_) -> do print(try json.encode(catalog.rows))
+  let original = catalog.rows
+  let names = catalog.rows.keys()
+  let values = catalog.rows.values()
+  for name in catalog.rows
+    catalog.rows.clear!()
+    do print(name)
+    do print(catalog.rows.contains?(name))
+  do print(try json.encode(catalog.rows))
+  do print(catalog.rows.values().length())
+  catalog.rows.set!("last", None)
+  catalog.rows.set!(key, Some(["new"]))
+  catalog.rows.set!("empty", Some([key]))
+  do print(try json.encode(catalog.rows))
+  do print(original.contains?(key))
+  do print(try json.encode(original))
+  do print(try json.encode(names))
+  do print(try json.encode(values))
+  catalog.rows.clear!()
+  do print(catalog.rows.length())
+"#;
+    let expected = r#"{"empty":null,"🍐":["🍐","β"],"last":["tail"]}
+empty
+false
+🍐
+false
+last
+false
+{}
+0
+{"last":null,"🍐":["new"],"empty":["🍐"]}
+true
+{"empty":null,"🍐":["🍐","β"],"last":["tail"]}
+["empty","🍐","last"]
+[null,["🍐","β"],["tail"]]
+0
+"#;
+    let input = "🍐".as_bytes();
+    Program::new(source).verify(input, expected, None);
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "clear.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
 fn map_updates_match_ordered_batches_across_collisions_and_growth() {
     use std::fmt::Write;
     let program = Program::new(
@@ -526,12 +603,25 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.remove!(\"a\", \"b\")", "expects 1 argument"),
         ("try table.remove!(\"a\")", "requires a fallible expression"),
         ("do table.remove!(\"a\")", "pure call"),
+        ("table.clear!(0)", "expects 0 argument"),
+        (
+            "table.clear![String, Int]()",
+            "infer their types from the receiver",
+        ),
+        ("Map[String, Int]().clear!()", "writable binding or field"),
+        ("try table.clear!()", "requires a fallible expression"),
+        ("do table.clear!()", "pure call"),
     ] {
         let source = format!("fn main()\n  mut table = Map[String, Int]()\n  discard {expr}\n");
         let issue = check(&source).unwrap_err();
         assert!(issue.message.contains(reason), "{expr}: {issue:?}");
     }
-    for call in ["remove!(1)", "get_or_insert!(1, 2)", "merge!(table)"] {
+    for call in [
+        "remove!(1)",
+        "get_or_insert!(1, 2)",
+        "merge!(table)",
+        "clear!()",
+    ] {
         let source = format!("fn main()\n  let table = Map[Int, Int]()\n  discard table.{call}\n");
         let error = check(&source).unwrap_err();
         assert!(error.message.contains("immutable"), "{error:?}");

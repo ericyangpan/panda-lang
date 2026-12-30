@@ -296,6 +296,7 @@ impl Checker<'_, '_> {
                         | "set!"
                         | "replace!"
                         | "remove!"
+                        | "clear!"
                         | "get_or_insert!"
                         | "merge!"
                 )

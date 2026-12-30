@@ -134,6 +134,12 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Map.remove!",
         ),
         (
+            "data.clear!()",
+            "data.clear!",
+            "array copy-on-write",
+            "Map.clear!",
+        ),
+        (
             "discard collections.sorted(items)",
             "collections.sorted",
             "collection construction",

@@ -427,7 +427,10 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
             "mut fixed = Buffer(2, 0)\n  try fixed.truncate!(0)",
             Code::UNKNOWN,
         ),
-        ("mut map = Map[Int, Int]()\n  map.clear!()", Code::UNKNOWN),
+        (
+            "mut map = Map[Int, Int]()\n  try map.truncate!(0)",
+            Code::UNKNOWN,
+        ),
         ("discard try items.remove!()", Code::ARITY),
         ("try items.insert!(0)", Code::ARITY),
         ("discard try items.remove!(index: 0)", Code::LABEL),

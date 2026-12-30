@@ -123,6 +123,10 @@ Removal preserves the order of the remaining entries. If the keys are `["b", "a"
 
 The [map library](../../sdk/std/map.pnd) repairs the affected chain of hash slots and keeps the current capacity. Removing an entry before the last one also shifts later rows left and scans the slots once to adjust row indices. Unique storage is updated in place. A write can detach shared storage, so `remove!` cannot be used under `forbids HeapAlloc`.
 
+`table.clear!()` removes all entries from a writable map and returns `Unit` with no declared effects or failures. Existing map, key and value snapshots keep their contents. An active loop continues in the original key order. The first insertion after a clear starts a new order.
+
+Clearing an empty map takes O(1) time with no writes or allocations. For a nonempty map, `clear!` resets every hash slot in O(slot count) time, plus the cost of releasing unshared keys and values. Unique storage retains its capacity. Each shared key or value array is replaced with an empty array, and a shared hash index is replaced with a fresh index of the same size. No old entries or slots are copied. These replacements can allocate, so `clear!` is unavailable under `forbids HeapAlloc`.
+
 ## Ordering and deduplication
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.

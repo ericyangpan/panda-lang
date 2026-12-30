@@ -569,7 +569,7 @@ fn main()
 }
 
 #[test]
-fn map_removal_has_its_own_contract_and_references() {
+fn map_removal_and_clear_have_their_own_contracts_and_references() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("remove.pnd"));
     let source = r#"fn main()
@@ -582,10 +582,12 @@ fn map_removal_has_its_own_contract_and_references() {
   discard table.remove!("b")
   discard table.get_or_insert!("a", 1)
   table.merge!(table)
+  items.clear!()
+  table.clear!()
 "#;
     let column = "  discard table.rem".len();
     let read_only = file_uri(&temp.0.join("immutable.pnd"));
-    let partial = "fn main()\n  let table = Map[String, Int]()\n  discard table.rem";
+    let partial = "fn main()\n  let table = Map[String, Int]()\n  discard table.";
     let messages = session(vec![
         open(&uri, source),
         ask(1, "hover", &uri, 6, column),
@@ -594,8 +596,10 @@ fn map_removal_has_its_own_contract_and_references() {
         ask(5, "hover", &uri, 8, column),
         ask(6, "hover", &uri, 9, "  table.mer".len()),
         ask(7, "completion", &uri, 9, "  table.".len()),
+        ask(8, "hover", &uri, 11, "  table.cl".len()),
+        ask(9, "references", &uri, 11, "  table.cl".len()),
         open(&read_only, partial),
-        ask(4, "completion", &read_only, 2, column),
+        ask(4, "completion", &read_only, 2, "  discard table.".len()),
     ]);
     assert_eq!(messages[1]["params"]["diagnostics"], json!([]));
     let signature = "Map[K, V].remove!(_ key: K) -> Option[V]";
@@ -607,6 +611,7 @@ fn map_removal_has_its_own_contract_and_references() {
             "Map[K, V].get_or_insert!(_ key: K, _ value: V) -> V",
         ),
         (6, "merge!", "Map[K, V].merge!(_ other: Map[K, V]) -> Unit"),
+        (8, "clear!", "Map[K, V].clear!() -> Unit"),
     ] {
         assert_eq!(result(&messages, id)["contents"]["value"], contract);
         assert!(
@@ -617,18 +622,27 @@ fn map_removal_has_its_own_contract_and_references() {
                 .any(|item| item["label"] == label && item["detail"] == contract)
         );
     }
-    let lines = result(&messages, 2)
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v["range"]["start"]["line"].as_u64().unwrap())
-        .collect::<Vec<_>>();
-    assert_eq!(lines, [6, 7]);
+    let lines = |id| {
+        result(&messages, id)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["range"]["start"]["line"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(2), [6, 7]);
+    assert_eq!(lines(9), [11]);
     let completions = result(&messages, 3).as_array().unwrap();
     assert_eq!(completions.len(), 1);
     assert_eq!(completions[0]["label"], "remove!");
     assert_eq!(completions[0]["detail"], signature);
-    assert!(result(&messages, 4).as_array().unwrap().is_empty());
+    let read_only = result(&messages, 4).as_array().unwrap();
+    assert!(read_only.iter().any(|item| item["label"] == "get"));
+    assert!(
+        read_only
+            .iter()
+            .all(|item| !item["label"].as_str().unwrap().ends_with('!'))
+    );
 }
 
 #[test]

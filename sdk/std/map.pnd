@@ -177,6 +177,13 @@ fn remove[K, V](mut _ table: Map[K, V], _ key: K) -> Option[V]
       Ok(value) -> Some(value)
       Err(_) -> invariant_failed()
 
+## Discard both dense columns and overwrite every slot without copying old entries.
+fn clear[K, V](mut _ table: Map[K, V])
+  if table.length() > 0
+    table.keys.clear!()
+    table.values.clear!()
+    table.slots.fill!(-1)
+
 ## Return an existing dense index or insert a new entry and return None.
 fn insert_or_find[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[Int]
   let slot = table.probe(key)

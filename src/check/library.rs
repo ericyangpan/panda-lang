@@ -144,7 +144,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     if let Some(at) = maps {
-        for name in ["append!", "remove!"] {
+        for name in ["append!", "remove!", "clear!"] {
             arrays.entry(name.into()).or_insert(at);
         }
         let sdk =
