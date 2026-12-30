@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,10 @@ def linked_directory(link, target):
     else:
         link.symlink_to(target, target_is_directory=True)
     try:
+        if os.name == "nt" and link.lstat().st_reparse_tag != stat.IO_REPARSE_TAG_MOUNT_POINT:
+            raise AssertionError(f"Expected a directory junction at {link}")
+        if not link.samefile(target):
+            raise AssertionError(f"{link} does not resolve to {target}")
         yield
     finally:
         if os.name == "nt":
@@ -103,6 +108,8 @@ def check_roles(panda, app):
             assert (foreign / "keep").read_bytes() == b"keep"
             assert not (foreign / "target").exists()
 
+    if os.name == "nt":
+        print("Windows directory junction protections passed", flush=True)
     panda(app, "verify")
 
 
