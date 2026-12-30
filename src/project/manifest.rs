@@ -30,6 +30,12 @@ use toml_edit::{DocumentMut, InlineTable, Table, value};
 
 const MAX_PACKAGES_PER_PATH: usize = 64;
 
+#[derive(Default)]
+struct Traversal {
+    stack: Vec<String>,
+    paths: super::paths::DependencyPaths,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -247,9 +253,10 @@ impl Project {
         proposed: Option<&str>,
         expected: Option<(&str, &str)>,
         checkout: Option<&Path>,
-        stack: &mut Vec<String>,
+        traversal: &mut Traversal,
         inputs: &mut Inputs,
     ) -> Result<usize> {
+        let stack = &mut traversal.stack;
         let dir = super::layout::package_directory(path)?;
         inputs.directories.insert(path.to_owned());
         let manifest_path = path.join(names::MANIFEST);
@@ -385,7 +392,7 @@ impl Project {
                 if let Some(root) = checkout {
                     git::inside(root, path, relative)?
                 } else {
-                    super::paths::dependency(path, relative)?
+                    traversal.paths.resolve(path, relative)?
                 }
             };
             let boundary = pin.map(|_| dependency.as_path()).or(checkout);
@@ -394,7 +401,7 @@ impl Project {
                 None,
                 Some((dep, &spec.version)),
                 boundary,
-                stack,
+                traversal,
                 inputs,
             )?;
             if let Some(pin) = pin {
@@ -411,7 +418,7 @@ impl Project {
             }
             height = height.max(1 + child_height);
         }
-        stack.pop();
+        traversal.stack.pop();
         let sources = load_sources(path, &name, inputs)?;
         if sources.is_empty() {
             return Err(Problem::input(&path.join("src"), "no .pnd source files"));
@@ -450,7 +457,14 @@ impl Project {
             packages: BTreeMap::new(),
             sources: vec![],
         };
-        project.visit(root, proposed, None, checkout, &mut vec![], &mut inputs)?;
+        project.visit(
+            root,
+            proposed,
+            None,
+            checkout,
+            &mut Traversal::default(),
+            &mut inputs,
+        )?;
         project.inputs = Some(Arc::new(inputs));
         project
             .sources

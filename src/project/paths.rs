@@ -21,6 +21,16 @@ fn key(name: &OsStr) -> OsString {
         .map_or_else(|| name.to_owned(), |s| names::collision_key(s).into())
 }
 
+fn spelling_error(path: &Path, actual: &OsStr) -> Problem {
+    Problem::input(
+        path,
+        format!(
+            "filename conflicts with '{}' on disk, use the exact spelling",
+            actual.to_string_lossy()
+        ),
+    )
+}
+
 // Some macOS drivers return decomposed names even when the caller created a
 // composed spelling. APFS preserves spelling, so it must keep the exact check.
 pub(super) fn decomposes(dir: &Path) -> bool {
@@ -76,13 +86,7 @@ fn scan<'a>(
         let actual = item.map_err(|e| Problem::input(parent, e))?.file_name();
         if let Some((path, name, found)) = wanted.get_mut(&key(&actual)) {
             if *found || !spelling_matches(parent, name, &actual) {
-                return Err(Problem::input(
-                    path,
-                    format!(
-                        "filename conflicts with '{}' on disk, use the exact spelling",
-                        actual.to_string_lossy()
-                    ),
-                ));
+                return Err(spelling_error(path, &actual));
             }
             *found = true;
         }
@@ -144,7 +148,12 @@ pub(super) fn required(path: &Path) -> Result<fs::FileType> {
 
 // Only names persisted in manifests are subject to portable filename rules.
 // Do not simplify '..' lexically: first check the directory it traverses.
-fn walk(root: &Path, relative: &Path, portable: bool) -> Result<PathBuf> {
+fn walk(
+    root: &Path,
+    relative: &Path,
+    portable: bool,
+    mut lookup: impl FnMut(&Path) -> Result<fs::FileType>,
+) -> Result<PathBuf> {
     let mut path = root.to_path_buf();
     for component in relative.components() {
         if let Component::Normal(part) = component {
@@ -155,7 +164,7 @@ fn walk(root: &Path, relative: &Path, portable: bool) -> Result<PathBuf> {
                 ));
             }
             path.push(part);
-            super::layout::check_component(&path, required(&path)?)?;
+            super::layout::check_component(&path, lookup(&path)?)?;
         } else {
             path.push(component);
         }
@@ -164,7 +173,7 @@ fn walk(root: &Path, relative: &Path, portable: bool) -> Result<PathBuf> {
 }
 
 pub(super) fn check_directory(path: &Path) -> Result<()> {
-    walk(Path::new(""), path, false).map(|_| ())
+    walk(Path::new(""), path, false, required).map(|_| ())
 }
 
 pub(super) fn check_parents(path: &Path) -> Result<()> {
@@ -172,18 +181,112 @@ pub(super) fn check_parents(path: &Path) -> Result<()> {
 }
 
 pub(super) fn dependency(root: &Path, relative: &str) -> Result<PathBuf> {
+    dependency_with(root, relative, required)
+}
+
+fn dependency_with(
+    root: &Path,
+    relative: &str,
+    lookup: impl FnMut(&Path) -> Result<fs::FileType>,
+) -> Result<PathBuf> {
     if relative.is_empty() || relative.starts_with('/') || relative.contains(['\\', ':']) {
         return Err(Problem::input(
             &root.join(names::MANIFEST),
             "expected a relative path using '/' without a drive prefix",
         ));
     }
-    walk(root, Path::new(relative), true)
+    walk(root, Path::new(relative), true, lookup)
+}
+
+// Only dependency discovery within a single read pass may share directory
+// spellings. Never reuse them for publication or the next revision check.
+// Keep actual names for diagnostics. A second folded match is ambiguous.
+type Spellings = HashMap<OsString, (OsString, bool)>;
+
+#[derive(Default)]
+pub(super) struct DependencyPaths {
+    by_parent: HashMap<PathBuf, Spellings>,
+    entries: usize,
+}
+
+impl DependencyPaths {
+    pub fn resolve(&mut self, root: &Path, relative: &str) -> Result<PathBuf> {
+        dependency_with(root, relative, |path| self.lookup(path))
+    }
+
+    fn lookup(&mut self, path: &Path) -> Result<fs::FileType> {
+        // Avoid unbounded indexes for large unrelated parent directories.
+        const LIMIT: usize = 16_384;
+        let parent = directory(path.parent().unwrap());
+        let fail = |e| Problem::input(parent, e);
+        let physical = parent.canonicalize().map_err(fail)?;
+        let names = match self.by_parent.entry(physical) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                if self.entries >= LIMIT {
+                    return required(path);
+                }
+                let mut names = Spellings::new();
+                #[cfg(test)]
+                SCANS.set(SCANS.get() + 1);
+                for file in fs::read_dir(parent).map_err(fail)? {
+                    self.entries += 1;
+                    if self.entries > LIMIT {
+                        return required(path);
+                    }
+                    let actual = file.map_err(fail)?.file_name();
+                    names
+                        .entry(key(&actual))
+                        .and_modify(|(_, conflict)| *conflict = true)
+                        .or_insert((actual, false));
+                }
+                e.insert(names)
+            }
+        };
+        let name = path.file_name().unwrap();
+        let found = names.get(&key(name));
+        if let Some((actual, conflict)) = found
+            && (*conflict || !spelling_matches(parent, name, actual))
+        {
+            return Err(spelling_error(path, actual));
+        }
+        observed(path, found.is_some(), Intent::Exact)?
+            .ok_or_else(|| Problem::input(path, "missing directory entry"))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dependencies_share_spelling_scans_only_within_one_resolution() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        for name in ["left", "right", "library"] {
+            fs::create_dir(dir.join(name)).unwrap();
+        }
+        let mut lookup = DependencyPaths::default();
+        SCANS.set(0);
+        for from in ["left", "right"] {
+            lookup.resolve(&dir.join(from), "../library").unwrap();
+        }
+        assert_eq!(SCANS.get(), 1);
+        assert!(lookup.resolve(dir, "LIBRARY").is_err());
+        assert!(lookup.resolve(dir, "missing/../library").is_err());
+        fs::remove_dir(dir.join("library")).unwrap();
+        assert!(lookup.resolve(dir, "library").is_err());
+        fs::create_dir(dir.join("LIBRARY")).unwrap();
+        let mut fresh = DependencyPaths::default();
+        fresh.resolve(dir, "LIBRARY").unwrap();
+        assert!(fresh.resolve(dir, "library").is_err());
+        if fs::create_dir(dir.join("library")).is_ok() {
+            let mut fresh = DependencyPaths::default();
+            assert!(fresh.resolve(dir, "library").is_err());
+            assert!(fresh.resolve(dir, "LIBRARY").is_err());
+            fresh.resolve(dir, "right").unwrap();
+        }
+    }
 
     #[test]
     fn only_layout_checks_accept_exact_entries_created_during_a_scan() {
