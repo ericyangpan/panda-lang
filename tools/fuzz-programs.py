@@ -407,11 +407,65 @@ def sets(seed, index):
     return wire(request, index % 2 == 0), wire(reply), len(joined)
 
 
+def reorder(seed, index):
+    rng = random.Random(f"reorder/{seed}/{index}")
+    size = rng.choice([0, 1, 2, 3, 7, 8, 9, 16, 17, 33])
+    keys = rng.sample(CLUSTER if index % 4 == 0 else STRINGS, 12)
+
+    def value():
+        return None if rng.randrange(4) == 0 else [number(rng) for _ in range(rng.randrange(4))]
+
+    initial = [value() for _ in range(size)]
+    if size > 1:
+        initial[0], initial[-1] = [number(rng)], None
+    items, table = initial.copy(), {}
+    edits, outcomes = [], []
+
+    def step(first, second, key, default, incoming, *, probe=False, reverse=False, cancel=False):
+        edits.append(dict(probe=probe, first=first, second=second, reverse=reverse,
+                          key=key, value=default, incoming=incoming, cancel=cancel))
+        selected = None
+        if not reverse and not (0 <= first < size and 0 <= second < size):
+            status = "bounds"
+        elif cancel:
+            status = "cancelled"
+        else:
+            status = "swapped" if probe else "committed"
+            if not probe:
+                # A stored None is a hit. Keep the result even if the merge replaces it.
+                selected = table.setdefault(key, default)
+                table.update(incoming)
+            if reverse:
+                items.reverse()
+            else:
+                items[first], items[second] = items[second], items[first]
+        outcomes.append(dict(status=status, selected=selected, items=items.copy(),
+                             keys=list(table), values=list(table.values())))
+
+    step(0, 0, keys[0], None, {}, reverse=True)
+    bad = rng.choice([LOW, -1, size, HIGH])
+    for first, second in [(bad, 0), (0, bad), (bad, bad), (0, 0)]:
+        step(first, second, keys[0], None, {}, probe=True)
+    step(0, 0, keys[0], [1], {keys[1]: None, keys[0]: [], keys[2]: [2]}, reverse=True)
+    step(0, size, keys[3], [], {keys[0]: None})
+    step(0, 0, keys[3], [3], {keys[1]: []}, reverse=True, cancel=True)
+    step(0, size - 1, keys[0], [4], {keys[0]: None})
+    if index % 4 == 0:
+        step(0, 0, keys[1], [], {k: value() for k in keys[::-1]}, reverse=True)
+
+    for _ in range(rng.randint(5, 12)):
+        positions = [0, size - 1, rng.randrange(size + 1), bad]
+        incoming = {k: value() for k in rng.sample(keys, rng.randrange(6))}
+        step(rng.choice(positions), rng.choice(positions), rng.choice(keys), value(), incoming,
+             reverse=bool(rng.randrange(2)), cancel=rng.randrange(5) == 0)
+    return wire(dict(items=initial, edits=edits), index % 2 == 0), wire(outcomes), len(edits)
+
+
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
-            "mutations": mutations, "text": text, "sets": sets}
+            "mutations": mutations, "text": text, "sets": sets, "reorder": reorder}
 
 
-def execute(cmd, data=b"", profile=False):
+def execute(cmd, data=b"", profile=False, no_write=None):
     out = subprocess.run(cmd, input=data, capture_output=True, timeout=120)
     if out.returncode or (out.stderr and not profile):
         raise RuntimeError(f"{cmd}: exit {out.returncode} {out.stderr[:1200]!r}")
@@ -425,6 +479,11 @@ def execute(cmd, data=b"", profile=False):
         for name in ("allocations", "poolHits", "copiedBytes", "inPlaceWrites", "heapBytes"):
             if counters[name] != sum(site[name] for site in report["sites"]):
                 raise RuntimeError(f"memory profile does not balance: {name}")
+        if no_write is not None:
+            site = next(s for s in report["sites"] if s["location"]["startByte"] == no_write)
+            writes = ("allocations", "poolHits", "copiedBytes", "inPlaceWrites")
+            if not site["executions"] or any(site[name] for name in writes):
+                raise RuntimeError(f"expected a swap without detaching or writing: {site}")
     return out.stdout
 
 
@@ -442,6 +501,8 @@ def test(args, directory, app, generate):
         (["node", ROOT / "tools/run-wasm.mjs", wasm], False),
         ([native], False),
     ]
+    # The direct site receives only out-of-bounds and same-position swaps.
+    no_write = source.read_bytes().index(b"items.swap!") if app == "reorder" else None
     total, invalid = 0, 0
     checksum = sha256()
     stop = args.start + args.cases
@@ -457,7 +518,7 @@ def test(args, directory, app, generate):
         batch = f"{replay} --start {start} --cases {len(cases)}"
         for cmd, profile in runs:
             try:
-                actual = execute(cmd, data, profile)
+                actual = execute(cmd, data, profile, no_write)
             except Exception as error:
                 raise RuntimeError(f"batch {batch}: {error}") from error
             if actual != expected:

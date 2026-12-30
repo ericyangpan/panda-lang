@@ -1,0 +1,79 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub probe: Bool
+  pub first: Int
+  pub second: Int
+  pub reverse: Bool
+  pub key: String
+  pub value: Option[Array[Int]]
+  pub incoming: Map[String, Option[Array[Int]]]
+  pub cancel: Bool
+
+extend type Edit as json.Decodable
+  derive
+
+type Request
+  pub init
+  pub items: Array[Option[Array[Int]]]
+  pub edits: Array[Edit]
+
+extend type Request as json.Decodable
+  derive
+
+type Outcome
+  pub status: String
+  pub selected: Option[Array[Int]]
+  pub items: Array[Option[Array[Int]]]
+  pub keys: Array[String]
+  pub values: Array[Option[Array[Int]]]
+
+extend Outcome as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn apply(mut _ rows: Array[Option[Array[Int]]], mut _ table: Map[String, Option[Array[Int]]], _ edit: Edit) -> Option[Array[Int]]
+  fails Bounds, Rejected
+
+  let selected = table.get_or_insert!(edit.key, edit.value)
+  table.merge!(edit.incoming)
+  if edit.reverse
+    rows.reverse!()
+  else
+    try rows.swap!(edit.first, edit.second)
+  if edit.cancel
+    fail Cancelled
+  selected
+
+fn snapshot(_ items: Array[Option[Array[Int]]], _ table: Map[String, Option[Array[Int]]], _ status: String, _ selected: Option[Array[Int]]) -> Outcome
+  Outcome(status: status, selected: selected, items: items, keys: table.keys(), values: table.values())
+
+fn evaluate(_ request: Request) -> Array[Outcome]
+  mut items = request.items
+  mut table = Map[String, Option[Array[Int]]]()
+  mut outcomes: Array[Outcome] = []
+  for edit in request.edits
+    let outcome = if edit.probe
+      # Catch invalid and same-index swaps outside the transaction.
+      match items.swap!(edit.first, edit.second)
+        Ok(_) -> snapshot(items, table, "swapped", None)
+        Err(_) -> snapshot(items, table, "bounds", None)
+    else
+      match apply(mut items, mut table, edit)
+        Ok(value) -> snapshot(items, table, "committed", value)
+        Err(Bounds) -> snapshot(items, table, "bounds", None)
+        Err(Cancelled) -> snapshot(items, table, "cancelled", None)
+    outcomes.append!(outcome)
+  outcomes
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))
