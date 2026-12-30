@@ -85,6 +85,10 @@ impl Application<'_> {
         }
     }
 
+    pub(super) fn bind_item(&mut self, item: Type) {
+        self.sub.insert(self.decl.generics[0].text.clone(), item);
+    }
+
     pub(super) fn receiver(&mut self, checker: &Checker<'_, '_>, ty: Type, at: Span) -> Result<()> {
         checker.infer_arguments(
             &self.decl.generics,

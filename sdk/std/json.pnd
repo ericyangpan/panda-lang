@@ -1,0 +1,67 @@
+## Host operations split or assemble wire fragments. Panda checks each
+## element through its declared codec and attaches the precise error path.
+fn decode_array[T: Decodable](_ input: String) -> Array[T]
+  fails DecodeError
+
+  let parts = try decode_items(input)
+  mut result: Array[T] = []
+  for part in parts
+    match decode_value[T](part)
+      Ok(item) -> result.append!(item)
+      Err(problem) -> fail decode_index(problem, result.length())
+  result
+
+fn encode_array[T: Encodable](_ items: Array[T]) -> String
+  fails EncodeError
+
+  mut parts: Array[String] = []
+  for item in items
+    match encode_value(item)
+      Ok(part) -> parts.append!(part)
+      Err(problem) -> fail encode_index(problem, parts.length())
+  try encode_items(parts)
+
+fn decode_map[T: Decodable](_ input: String) -> Map[String, T]
+  fails DecodeError
+
+  let keys = try decode_keys(input)
+  let parts = try decode_values(input)
+  mut result = Map[String, T]()
+  for key in keys
+    let part = match parts.get(result.length())
+      Some(value) -> value
+      None -> invariant_failed()
+    match decode_value[T](part)
+      Ok(item) -> result.set!(key, item)
+      Err(problem) -> fail decode_prefix(problem, key)
+  result
+
+fn encode_map[T: Encodable](_ entries: Map[String, T]) -> String
+  fails EncodeError
+
+  mut parts: Array[String] = []
+  for key in entries
+    let item = match entries.get(key)
+      Some(value) -> value
+      None -> invariant_failed()
+    match encode_value(item)
+      Ok(part) ->
+        let prefix = try wire_concat(try wire_string(key), ":")
+        parts.append!(try wire_concat(prefix, part))
+      Err(problem) -> fail encode_prefix(problem, key)
+  try encode_entries(parts)
+
+fn decode_option[T: Decodable](_ input: String) -> Option[T]
+  fails DecodeError
+
+  if wire_null?(input)
+    None
+  else
+    Some(try decode_value[T](input))
+
+fn encode_option[T: Encodable](_ item: Option[T]) -> String
+  fails EncodeError
+
+  match item
+    None -> "null"
+    Some(value) -> try encode_value(value)

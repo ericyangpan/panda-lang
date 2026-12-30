@@ -209,10 +209,11 @@ export function codec(text, memory) {
       case 15: return string(JSON.stringify(x));
       case 16: case 17: return scalar(tag(op === 16 ? decode : encode, keyPath(x) + suffix(Number(lo))));
       case 18: case 19: return string("$" + suffix(Number(lo)));
-      case 20: case 21: {
+      case 20: case 21: case 24: {
         const raw = scan(x);
         if (!Array.isArray(raw)) throw new Invalid();
         decoded = raw.map((token, i) => {
+          if (op === 24) return token;
           try { return op === 20 ? invoke(6, 0n, 0n, token)[0] : decodeString(token); }
           catch (e) {
             if (e instanceof Invalid) e.path = "[" + i + "]" + e.path;
@@ -221,14 +222,21 @@ export function codec(text, memory) {
         }).reverse();
         return scalar(decoded.length);
       }
-      case 22: case 23: {
+      case 22: case 23: case 25: case 30: {
         const parts = encoded;
         const valid = size <= limit && parts.length === Number(lo);
         encoded = [];
         size = 2;
         if (!valid) throw new Invalid();
-        return string("[" + parts.join(",") + "]");
+        return op === 30 ? string("{" + parts.join(",") + "}") : string("[" + parts.join(",") + "]");
       }
+      case 26: case 27: return scalar(tag(op === 26 ? decode : encode, "[" + hi + "]" + suffix(Number(lo))));
+      case 28: case 29: {
+        const obj = object(x);
+        decoded = [...(op === 28 ? obj.keys() : obj.values())].reverse();
+        return scalar(decoded.length);
+      }
+      case 31: return scalar(x.trim() === "null" ? 1 : 0);
       default: throw new Error("Invalid JSON operation");
     }
   }
@@ -238,7 +246,7 @@ export function codec(text, memory) {
       try { return invoke(op, lo, hi, text(a, b), text(c, d)); }
       catch (error) {
         if (!(error instanceof Invalid)) throw error;
-        const kind = op === 2 || op === 5 || (op >= 11 && op <= 15) || op >= 22 ? encode : decode;
+        const kind = op === 2 || op === 5 || (op >= 11 && op <= 15) || [22, 23, 25, 30].includes(op) ? encode : decode;
         return [0n, 0n, tag(kind, error.path)];
       }
     },
@@ -253,7 +261,7 @@ export function codec(text, memory) {
         size = limit + 1;
         return;
       }
-      const token = len === -1 ? String(n) : JSON.stringify(text(ptr, len));
+      const token = len === -1 ? String(n) : n === 1n ? text(ptr, len) : JSON.stringify(text(ptr, len));
       size += Buffer.byteLength(token) + (encoded.length ? 1 : 0);
       encoded.push(token);
     },

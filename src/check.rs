@@ -1484,6 +1484,10 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             values.push(value);
             key
+        } else if self.library
+            && let Some(key) = codec::intrinsic(&name.text)
+        {
+            key.to_owned()
         } else if matches!(name.text.as_str(), "Array" | "Buffer") && args.len() == 1 {
             format!("{}.from", name.text)
         } else {
@@ -1617,14 +1621,16 @@ impl<'a, 'm> Checker<'a, 'm> {
             Some(Value(ty)) => self.collection_method(ty, name)?,
             _ => None,
         };
+        let codec_sig = self.codec_method(receiver, name, &values)?;
         let sig = if let Some(c) = &closure {
             for &place in &c.captures {
                 values.push(Expr::new(name.span, Value(place.ty), Kind::Get(place)));
             }
             Some(c.signature.as_ref())
         } else {
-            collection_sig
+            codec_sig
                 .as_ref()
+                .or(collection_sig.as_ref())
                 .or_else(|| self.signatures.get(&key))
         };
         let Some(sig) = sig else {

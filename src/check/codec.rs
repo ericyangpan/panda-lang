@@ -8,7 +8,7 @@ pub(crate) fn lane(v: Lane) -> Type {
         Lane::Text => Text,
         Lane::IntArray => ArrayInt,
         Lane::TextArray => ArrayText,
-        Lane::Int => Int,
+        Lane::Int | Lane::Index => Int,
         Lane::Float => Float,
         Lane::Decimal => Decimal,
         Lane::Unit => Unit,
@@ -86,5 +86,104 @@ pub(super) fn signatures(types: &mut Types, signatures: &mut Signatures) {
                 param_spans: vec![],
             },
         );
+    }
+}
+
+/// These names are resolved only inside the bundled library.
+pub(super) fn intrinsic(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "encode_value" => "std.json.encode",
+        "decode_value" => "std.json.decode",
+        "decode_items" => "$json.DecodeItems",
+        "encode_items" => "$json.EncodeItems",
+        "decode_keys" => "$json.DecodeKeys",
+        "decode_values" => "$json.DecodeValues",
+        "encode_entries" => "$json.EncodeEntries",
+        "decode_index" => "$json.DecodeIndex",
+        "encode_index" => "$json.EncodeIndex",
+        "decode_prefix" => "$json.DecodePrefix",
+        "encode_prefix" => "$json.EncodePrefix",
+        "wire_string" => "$json.EncodeString",
+        "wire_concat" => "$json.Concat",
+        "wire_null?" => "$json.IsNull",
+        _ => return None,
+    })
+}
+
+/// Only the standard codecs have these conditional implementations.
+/// A JSON object always has String keys. Two optional layers would give
+/// the same wire representation to different values.
+pub(crate) fn container(types: &Types, ty: Type) -> Option<(&'static str, Type)> {
+    match ty {
+        Array(id) => Some(("array", types.elements[id])),
+        Record(id) => {
+            let &(Text, value, _) = types.maps.get(&id)? else {
+                return None;
+            };
+            Some(("map", value))
+        }
+        Choice(id) if types.choices[&id].template == crate::records::OPTION => {
+            let inner = types.choices[&id].args[0];
+            if matches!(inner, Choice(n) if types.choices[&n].template == crate::records::OPTION) {
+                return None;
+            }
+            Some(("option", inner))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn supports(types: &Types, mut ty: Type, view: &str) -> bool {
+    if !matches!(view, crate::derive::ENCODABLE | crate::derive::DECODABLE) {
+        return false;
+    }
+    while let Some((_, item)) = container(types, ty) {
+        if types.associated.contains_key(&(item, view.to_owned())) {
+            return true;
+        }
+        ty = item;
+    }
+    false
+}
+
+impl Checker<'_, '_> {
+    /// Dispatch only after a nominal bound selected the JSON method.
+    /// Ordinary methods with the same spelling keep their own identity.
+    pub(super) fn codec_method(
+        &mut self,
+        receiver: Option<&ast::Expr>,
+        name: &Name,
+        args: &[Expr],
+    ) -> Result<Option<Signature>> {
+        let Some(view) = self.lifted.selections.get(&name.span.start) else {
+            return Ok(None);
+        };
+        let ty = match (view.as_str(), name.text.as_str(), receiver, args) {
+            (crate::derive::ENCODABLE, "encode", Some(_), [Expr { ty: Value(t), .. }]) => *t,
+            (
+                crate::derive::DECODABLE,
+                "decode",
+                Some(ast::Expr {
+                    kind: ast::Kind::Name(n),
+                    ..
+                }),
+                [],
+            ) => {
+                let Some(&t) = self.substitutions.get(&n.text) else {
+                    return Ok(None);
+                };
+                t
+            }
+            _ => return Ok(None),
+        };
+        let Some((kind, item)) = container(self.types, ty) else {
+            return Ok(None);
+        };
+        let key = format!("$std.json.{}_{kind}", name.text);
+        let mut app = self
+            .application(&self.signatures[&key], &[], name.span)?
+            .unwrap();
+        app.bind_item(item);
+        Ok(Some(app.finish(self, None, name.span)?))
     }
 }

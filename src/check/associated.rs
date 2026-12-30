@@ -179,6 +179,9 @@ pub(super) fn project(
             continue;
         };
         let Some(values) = types.associated.get(&(ty, bound.text.clone())) else {
+            if codec::supports(types, ty, &bound.text) {
+                continue;
+            }
             return Err(at
                 .issue(
                     Code::TYPE,

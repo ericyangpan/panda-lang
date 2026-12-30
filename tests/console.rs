@@ -650,7 +650,7 @@ fn main()
         decl.replace("  pub init\n",""),decl.replace("pub init","pkg init"),
         decl.replace("pub host","host"), decl.replace("pub port","pkg port"),
         decl.replace("pub port","port"),
-        decl.replace("pub host: String","pub host: Map[String, Int]"),
+        decl.replace("pub host: String","pub host: Map[Int, Int]"),
         decl.replace("pub host: String","pub host: Option[Option[Int]]"),
         decl.replace("  derive","  derive(host)"),
         decl.replace("  derive","  derive\n  fn encode() -> String => \"{}\""),
@@ -972,4 +972,125 @@ fn main()
             .to_string_lossy()
             .starts_with(".panda-create-")
     }));
+}
+
+#[test]
+fn json_collections_compose_with_checked_bounds_and_preserve_error_paths() {
+    let source = r#"use std.json
+
+type Line
+  pub init
+  pub amount: Decimal
+  pub name: String
+
+extend Line as json.Encodable
+  derive
+
+extend type Line as json.Decodable
+  derive
+
+type Order
+  pub init
+  pub id: Int
+  pub groups: Map[String, Array[Line]]
+  pub labels: Array[Option[String]]
+  pub sales: Array[Array[Decimal]]
+
+extend Order as json.Encodable
+  derive
+
+extend type Order as json.Decodable
+  derive
+
+fn decode[T: json.Decodable](_ input: String) -> Array[T]
+  fails json.DecodeError
+
+  try json.decode[Array[T]](input)
+
+fn encode[T: json.Encodable](_ item: T) -> String
+  fails json.EncodeError
+
+  try item.encode()
+
+fn main()
+  fails json.EncodeError, json.DecodeError, InputError
+  uses Console
+
+  let orders = try decode[Order](try do read_stdin())
+  do print(try encode(orders))
+  do print(try json.encode(try json.decode[Option[Bool]]("  null  ")))
+"#;
+    let program = Program::new(source);
+    let wire = r#"[{"id":9223372036854775807,"groups":{"α🐼":[{"name":"a","amount":16.50}],"bad.key":[]},"labels":[null,"buy"],"sales":[[],[1.25]]}]"#;
+    let expected = wire.replace(
+        r#""name":"a","amount":16.50"#,
+        r#""amount":16.5,"name":"a""#,
+    );
+    program.verify(wire.as_bytes(), &format!("{expected}\nnull\n"), None);
+    program.verify(b"[]", "[]\nnull\n", None);
+    for (bad, path) in [
+        (
+            wire.replace("16.50", "false"),
+            r#"$[0].groups["α🐼"][0].amount"#,
+        ),
+        (
+            wire.replace(r#""bad.key":[]"#, r#""bad.key":[{}]"#),
+            r#"$[0].groups["bad.key"][0].amount"#,
+        ),
+        (wire.replace("1.25", "null"), "$[0].sales[1][0]"),
+        (wire.replace("\"buy\"", "123"), "$[0].labels[1]"),
+        (
+            wire.replace("\"bad.key\":[]", r#""x":[],"\u0078":[]"#),
+            "$[0].groups.x",
+        ),
+    ] {
+        program.verify(
+            bad.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at {path}")),
+        );
+        for last_use in [true, false] {
+            let mut out = vec![];
+            let report = trace(&source.replace("let orders = try decode[Order](try do read_stdin())", "let orders = match decode[Order](try do read_stdin())\n    Ok(value) -> value\n    Err(problem) ->\n      do print(problem.path())\n      Array[Order]()"),"rows.pnd",last_use)
+                .unwrap().execute_with_input(bad.as_bytes(), &mut out).unwrap();
+            assert_eq!(out, format!("{path}\n[]\nnull\n").as_bytes());
+            assert_eq!(report["memory"]["liveBlocks"], 0);
+        }
+    }
+    for bad in [
+        "Map[Int, String]",
+        "Array[Option[Option[Bool]]]",
+        "Array[Unit]",
+    ] {
+        assert!(
+            check(&source.replace("Array[Option[String]]", bad)).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn manual_element_failures_keep_their_container_index() {
+    let source = r#"use std.json
+
+type Entry
+  valid: Bool
+
+extend Entry as json.Encodable
+  fn encode() -> String
+    if @valid
+      "42"
+    else
+      "invalid"
+
+fn main()
+  uses Console
+
+  mut groups = Map[String, Array[Entry]]()
+  groups.set!("key", [Entry(valid: true), Entry(valid: false)])
+  match json.encode(groups)
+    Ok(wire) -> do print(wire)
+    Err(problem) -> do print(problem.path())
+"#;
+    Program::new(source).verify(b"", "$.key[1]\n", None);
 }

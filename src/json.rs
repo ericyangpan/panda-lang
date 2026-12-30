@@ -15,6 +15,7 @@ pub enum Lane {
     IntArray,
     TextArray,
     Int,
+    Index,
     Float,
     Bool,
     Decimal,
@@ -50,6 +51,14 @@ pub enum Op {
     DecodeTextArray,
     EncodeIntArray,
     EncodeTextArray,
+    DecodeItems,
+    EncodeItems,
+    DecodeIndex,
+    EncodeIndex,
+    DecodeKeys,
+    DecodeValues,
+    EncodeEntries,
+    IsNull,
 }
 pub const OPS: &[Op] = &[
     Op::Validate,
@@ -75,6 +84,14 @@ pub const OPS: &[Op] = &[
     Op::DecodeTextArray,
     Op::EncodeIntArray,
     Op::EncodeTextArray,
+    Op::DecodeItems,
+    Op::EncodeItems,
+    Op::DecodeIndex,
+    Op::EncodeIndex,
+    Op::DecodeKeys,
+    Op::DecodeValues,
+    Op::EncodeEntries,
+    Op::IsNull,
 ];
 impl Op {
     pub fn inputs(self) -> &'static [Lane] {
@@ -82,9 +99,12 @@ impl Op {
         use Op::*;
         match self {
             Validate | CheckEncoding | DecodeString | EncodeString | DecodeInt | DecodeBool
-            | DecodeFloat | DecodeDecimal | DecodeIntArray | DecodeTextArray => &[Text],
+            | DecodeFloat | DecodeDecimal | DecodeIntArray | DecodeTextArray | DecodeItems
+            | DecodeKeys | DecodeValues | IsNull => &[Text],
             EncodeIntArray => &[IntArray],
-            EncodeTextArray => &[TextArray],
+            EncodeTextArray | EncodeItems | EncodeEntries => &[TextArray],
+            DecodeIndex => &[DecodeError, Index],
+            EncodeIndex => &[EncodeError, Index],
             Shape | Field | Concat => &[Text, Text],
             EncodeInt => &[Int],
             EncodeBool => &[Bool],
@@ -102,13 +122,13 @@ impl Op {
         match self {
             DecodeInt => Int,
             DecodeIntArray => IntArray,
-            DecodeTextArray => TextArray,
-            DecodeBool => Bool,
+            DecodeTextArray | DecodeItems | DecodeKeys | DecodeValues => TextArray,
+            DecodeBool | IsNull => Bool,
             DecodeFloat => Float,
             DecodeDecimal => Decimal,
             Shape => Unit,
-            DecodePrefix => DecodeError,
-            EncodePrefix => EncodeError,
+            DecodePrefix | DecodeIndex => DecodeError,
+            EncodePrefix | EncodeIndex => EncodeError,
             _ => Text,
         }
     }
@@ -116,10 +136,14 @@ impl Op {
         use Op::*;
         match self {
             Validate | Shape | Field | DecodeString | DecodeInt | DecodeBool | DecodeFloat
-            | DecodeDecimal | DecodeIntArray | DecodeTextArray => Some(DECODE),
+            | DecodeDecimal | DecodeIntArray | DecodeTextArray | DecodeItems | DecodeKeys
+            | DecodeValues => Some(DECODE),
             CheckEncoding | Concat | EncodeString | EncodeInt | EncodeBool | EncodeFloat
-            | EncodeDecimal | EncodeIntArray | EncodeTextArray => Some(ENCODE),
-            DecodePrefix | EncodePrefix | DecodePath | EncodePath => None,
+            | EncodeDecimal | EncodeIntArray | EncodeTextArray | EncodeItems | EncodeEntries => {
+                Some(ENCODE)
+            }
+            DecodePrefix | EncodePrefix | DecodePath | EncodePath | DecodeIndex | EncodeIndex
+            | IsNull => None,
         }
     }
 }
@@ -478,7 +502,12 @@ impl State {
             return;
         }
         if let Some(s) = text {
-            encoded.push_str(&quote(s));
+            // Text lanes carry either a String or a validated wire fragment.
+            if n == 1 {
+                encoded.push_str(s);
+            } else {
+                encoded.push_str(&quote(s));
+            }
         } else {
             write!(encoded, "{n}").unwrap();
         }
@@ -565,7 +594,23 @@ impl State {
                 }
                 scalar(n.to_bits() as i64)
             }
-            DecodeIntArray | DecodeTextArray => {
+            IsNull => scalar(i64::from(x.trim_matches([' ', '\t', '\r', '\n']) == "null")),
+            DecodeKeys | DecodeValues => {
+                let obj = self.object(x)?;
+                self.decoded = obj
+                    .keys
+                    .iter()
+                    .map(|key| {
+                        text(if op == DecodeKeys {
+                            key.clone()
+                        } else {
+                            x[obj.fields[key].clone()].to_owned()
+                        })
+                    })
+                    .collect();
+                scalar(self.decoded.len() as i64)
+            }
+            DecodeIntArray | DecodeTextArray | DecodeItems => {
                 let mut p = Parser::new(x);
                 p.ws();
                 if x.len() > LIMIT || !p.take(b'[') {
@@ -579,7 +624,11 @@ impl State {
                 };
                 let mut decoded = std::collections::VecDeque::new();
                 p.array(0, |token| {
-                    decoded.push_back(self.operation(element, 0, 0, token, "")?);
+                    decoded.push_back(if op == DecodeItems {
+                        text(token.to_owned())
+                    } else {
+                        self.operation(element, 0, 0, token, "")?
+                    });
                     Ok(())
                 })?;
                 p.ws();
@@ -589,13 +638,17 @@ impl State {
                 self.decoded = decoded;
                 scalar(self.decoded.len() as i64)
             }
-            EncodeIntArray | EncodeTextArray => {
+            EncodeIntArray | EncodeTextArray | EncodeItems | EncodeEntries => {
                 let encoded = std::mem::take(&mut self.encoded);
                 let count = std::mem::take(&mut self.count);
                 if std::mem::take(&mut self.exceeded) || lo != count as i64 {
                     return Err(wrong());
                 }
-                text(format!("[{encoded}]"))
+                text(if op == EncodeEntries {
+                    format!("{{{encoded}}}")
+                } else {
+                    format!("[{encoded}]")
+                })
             }
             EncodeInt => text(lo.to_string()),
             EncodeFloat => {
@@ -609,6 +662,11 @@ impl State {
             EncodeBool => text((lo != 0).to_string()),
             EncodeString => text(quote(x)),
             DecodePath | EncodePath => text(self.path(lo as i32)),
+            DecodeIndex | EncodeIndex => {
+                let kind = if op == DecodeIndex { DECODE } else { ENCODE };
+                let path = format!("[{hi}]{}", self.suffix(lo as i32));
+                scalar(self.tag(kind, path).into())
+            }
             DecodePrefix | EncodePrefix => {
                 let kind = if op == DecodePrefix { DECODE } else { ENCODE };
                 let path = key_path(x) + self.suffix(lo as i32);

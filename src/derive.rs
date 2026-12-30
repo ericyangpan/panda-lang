@@ -217,6 +217,14 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         builtin_codec(module, anchor, ty, true);
         builtin_codec(module, anchor, ty, false);
     }
+    let sdk = crate::parser::parse_mapped(include_str!("../sdk/std/json.pnd"), false, |_| anchor)?;
+    for mut f in sdk.module.functions {
+        f.name.text = format!("$std.json.{}", f.name.text);
+        for n in f.bounds.values_mut().chain(&mut f.fails) {
+            n.text = format!("std.json.{}", n.text);
+        }
+        module.functions.push(f);
+    }
     if module.implementations.iter().all(|i| i.derive.is_none()) {
         return Ok(());
     }
@@ -399,6 +407,17 @@ impl Builder<'_, '_> {
         )
     }
 
+    fn syntax(&self, ty: Type) -> A {
+        match crate::check::codec::container(self.types, ty) {
+            Some(("array", item)) => A::Applied(name(self.at, "Array"), vec![self.syntax(item)]),
+            Some(("map", item)) => {
+                A::Applied(name(self.at, "Map"), vec![A::Text, self.syntax(item)])
+            }
+            Some(("option", item)) => A::Applied(name(self.at, "Option"), vec![self.syntax(item)]),
+            _ => A::Named(name(self.at, self.types.label(ty))),
+        }
+    }
+
     fn convert(&self, ty: Type, key: &Name, value: Expr) -> Result<Expr> {
         let at = self.at;
         let missing = || {
@@ -434,6 +453,20 @@ impl Builder<'_, '_> {
                 let some = invoke(at, "Some", vec![self.convert(inner, key, value.clone())?]);
                 choose(value, "null", load(&name(at, "None")), some)
             });
+        }
+        if crate::check::codec::container(self.types, ty).is_some() {
+            let function = if self.encode {
+                "std.json.encode"
+            } else {
+                "std.json.decode"
+            };
+            let mut nested = invoke(at, function, vec![value]);
+            if !self.encode
+                && let Kind::Call { type_args, .. } = &mut nested.kind
+            {
+                type_args.push(self.syntax(ty));
+            }
+            return Ok(self.checked(nested, key, false));
         }
         let domain = self.types.domain(ty);
         let base = domain.map_or(ty, |d| d.base);

@@ -18,7 +18,15 @@ impl Body<'_> {
                     text.push(slot);
                 }
                 Lane::IntArray | Lane::TextArray => {
-                    self.json_push_array(id, *t, lo);
+                    self.json_push_array(
+                        id,
+                        *t,
+                        lo,
+                        matches!(op, Op::EncodeItems | Op::EncodeEntries),
+                    );
+                }
+                Lane::Index => {
+                    self.w.local_set(hi);
                 }
                 Lane::Int | Lane::Float => {
                     self.w.local_set(lo);
@@ -54,7 +62,7 @@ impl Body<'_> {
         }
         match op.output() {
             Lane::Unit => {}
-            Lane::Int | Lane::Float => {
+            Lane::Int | Lane::Float | Lane::Index => {
                 self.w.local_get(lo);
             }
             Lane::Decimal => {
@@ -143,7 +151,7 @@ impl Body<'_> {
             .end();
     }
 
-    fn json_push_array(&mut self, id: u32, lane: Lane, lo: u32) {
+    fn json_push_array(&mut self, id: u32, lane: Lane, lo: u32, raw: bool) {
         let (root, count) = (self.temp(I32), self.temp(I32));
         self.w
             .local_tee(root)
@@ -157,7 +165,7 @@ impl Body<'_> {
             self.w
                 .i32_load(storage::field(HEADER as u64))
                 .local_set(s)
-                .i64_const(0)
+                .i64_const(i64::from(raw))
                 .local_get(s)
                 .i32_const(HEADER)
                 .i32_add()

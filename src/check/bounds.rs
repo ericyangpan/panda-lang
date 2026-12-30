@@ -20,7 +20,11 @@ impl Checker<'_, '_> {
         {
             self.lifted.selections.insert(name.span.start, view.clone());
         }
-        if let Some(view) = self.lifted.selections.get(&name.span.start) {
+        // Standard library bodies share an import anchor with generated
+        // declarations. Their collection calls use their own receiver.
+        if !self.library
+            && let Some(view) = self.lifted.selections.get(&name.span.start)
+        {
             return resolved_key(ty, self.types, view, &name.text);
         }
         format!("{}.{}", self.types.label(ty), name.text)

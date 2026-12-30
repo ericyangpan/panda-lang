@@ -283,9 +283,14 @@ impl<'a> Body<'a> {
                 }
                 TextArray => {
                     lo = format!("j{i}.len() as i64");
-                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for text in j{i}.iter(){{s.push_element(0,Some(text.as_str()));}}}});").unwrap();
+                    let raw = i64::from(matches!(
+                        op,
+                        crate::json::Op::EncodeItems | crate::json::Op::EncodeEntries
+                    ));
+                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for text in j{i}.iter(){{s.push_element({raw},Some(text.as_str()));}}}});").unwrap();
                 }
                 Int => lo = format!("j{i}"),
+                Index => hi = format!("j{i}"),
                 Float => lo = format!("j{i}.to_bits() as i64"),
                 Decimal => {
                     lo = format!("j{i}.0 as i64");
@@ -310,7 +315,7 @@ impl<'a> Body<'a> {
             TextArray => {
                 "CODEC.with(|s|{let mut s=s.borrow_mut();Rc::new((0..reply.lo).map(|_|Text::Owned(Rc::new(s.next_element().unwrap().text.unwrap()))).collect::<Vec<_>>())})"
             }
-            Int => "reply.lo",
+            Int | Index => "reply.lo",
             Float => "f64::from_bits(reply.lo as u64)",
             Decimal => "decimal::Decimal((reply.lo as u64 as u128)|((reply.hi as u128)<<64))",
             Bool => "reply.lo!=0",
