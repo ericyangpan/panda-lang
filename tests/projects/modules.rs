@@ -337,6 +337,168 @@ fn main()
     check_error(&root, "E0206");
 }
 
+fn exported_cache(main: &str) -> (Temp, PathBuf) {
+    let temp = Temp::new();
+    let lib = temp.package("cache", true);
+    let api = r#"use std.collections
+use std.math
+
+fn value_or[T](_ item: Option[T], _ fallback: T) -> T
+  forbids HeapAlloc
+
+  item.value_or(fallback)
+
+pub fn power[T](_ items: Array[T], _ exponent: Option[Int]) -> Int
+  fails DivisionByZero, InexactDivision, Overflow
+  forbids HeapAlloc
+
+  try math.pow(items.length(), value_or(exponent, 2))
+
+pub fn reset[T](mut _ items: Array[T], mut _ table: Map[T, Int]) -> Bool
+  let separate = collections.disjoint?(items, table.keys())
+  items.clear!()
+  table.clear!()
+  separate
+"#;
+    fs::write(lib.join("src/cache.pnd"), api).unwrap();
+    panda(&lib, &["pkg", "pack", "--source", "-o", "../exported"], 0);
+    fs::remove_dir_all(lib).unwrap();
+    let app = temp.package("demo", false);
+    fs::write(app.join("src/main.pnd"), main).unwrap();
+    edit_dependency(&app, "cache", Some(("../exported", "*"))).unwrap();
+    (temp, app)
+}
+
+#[test]
+fn exported_generics_keep_private_helpers_and_caller_contracts_distinct() {
+    let source = r#"use cache
+
+fn value_or[T](_ item: Option[T], _ fallback: T) -> T
+  uses Console
+
+  do print("local")
+  fallback
+
+fn cube(_ items: Array[String]) -> Int
+  fails DivisionByZero, InexactDivision, Overflow
+  forbids HeapAlloc
+
+  try cache.power(items, Some(3))
+
+fn main()
+  fails DivisionByZero, InexactDivision, Overflow
+  uses Console
+
+  do print(try cube(["a", "b"]))
+  do print(try cache.power([1, 2, 3], None))
+  match cache.power([1, 2], Some(-1))
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("overflow")
+    Err(DivisionByZero) -> do print("zero")
+    Err(InexactDivision) -> do print("inexact")
+  do print(do value_or(Some(1), 2))
+"#;
+    let (_temp, app) = exported_cache(source);
+    assert_eq!(
+        panda(&app, &["run", "--locked"], 0).stdout,
+        b"8\n9\ninexact\nlocal\n2\n"
+    );
+    let inspect = |name| json_output(&app, &["inspect", name, "--locked", "--json"], 0);
+    let helper = inspect("cache.value_or");
+    assert_eq!(helper["builtinCalls"][0]["name"], "Option.value_or");
+    assert_eq!(helper["builtinCalls"][0]["receiver"], "Option[T]");
+    assert_eq!(inspect("cube")["hostRequirements"]["effects"], json!([]));
+    assert_eq!(
+        inspect("demo.value_or")["hostRequirements"]["effects"],
+        json!(["Console"])
+    );
+
+    let main = app.join("src/main.pnd");
+    fs::write(&main, source.replacen("try cache.power", "cache.power", 1)).unwrap();
+    check_error(&app, "E0601");
+    fs::write(
+        &main,
+        source.replacen("DivisionByZero, InexactDivision, ", "", 1),
+    )
+    .unwrap();
+    assert_eq!(
+        check_error(&app, "E0602")["missingFailures"],
+        json!(["DivisionByZero", "InexactDivision"])
+    );
+    fs::write(&main, source.replace("do value_or(", "value_or(")).unwrap();
+    assert_eq!(
+        check_error(&app, "E0502")["requiredEffects"],
+        json!(["Console"])
+    );
+    fs::write(main, source.replace("do value_or(", "cache.value_or(")).unwrap();
+    check_error(&app, "E0203");
+}
+
+#[test]
+fn exported_generics_resolve_both_clear_methods_for_consumer_types() {
+    let source = r#"use cache
+
+type Color
+  Red
+  Blue
+
+fn disjoint_keys?[T](_ left: View[T], _ right: View[T])
+  uses Console
+
+  do print("local")
+  false
+
+fn main()
+  uses Console
+
+  mut letters = ["a", "b"]
+  mut labels = Map[String, Int]()
+  labels.set!("c", 1)
+  mut colors = [Red, Blue]
+  mut prices = Map[Color, Int]()
+  prices.set!(Blue, 1)
+  do print(cache.reset(mut letters, mut labels))
+  do print(cache.reset(mut colors, mut prices))
+  do print(letters.length())
+  do print(prices.length())
+"#;
+    let (_temp, app) = exported_cache(source);
+    assert_eq!(
+        panda(&app, &["run", "--locked"], 0).stdout,
+        b"true\nfalse\n0\n0\n"
+    );
+    let info = json_output(
+        &app,
+        &["inspect", "cache.reset", "--memory", "--locked", "--json"],
+        0,
+    );
+    let calls = info["builtinCalls"].as_array().unwrap();
+    let expected = [
+        ("Map.keys", "Map[T, Int]"),
+        ("Array.clear!", "Array[T]"),
+        ("Map.clear!", "Map[T, Int]"),
+    ];
+    assert_eq!(calls.len(), expected.len());
+    for (call, (name, receiver)) in calls.iter().zip(expected) {
+        assert_eq!(call["name"], name);
+        assert_eq!(call["receiver"], receiver);
+    }
+    assert_eq!(info["hostRequirements"]["effects"], json!([]));
+    assert_eq!(info["memory"]["counts"]["possibleAllocation"], 2);
+
+    let restricted = r#"
+fn sealed(mut _ items: Array[Color], mut _ table: Map[Color, Int]) -> Bool
+  forbids HeapAlloc
+
+  cache.reset(mut items, mut table)
+"#;
+    fs::write(app.join("src/main.pnd"), format!("{source}{restricted}")).unwrap();
+    assert_eq!(
+        check_error(&app, "E0807")["callPath"],
+        json!(["demo.sealed", "cache.reset"])
+    );
+}
+
 #[test]
 fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     let temp = Temp::new();
