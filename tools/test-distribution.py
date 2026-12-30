@@ -45,6 +45,8 @@ def invalid_archives():
         ("docs/CON.txt", metadata),
         ("docs/linked", metadata),
         (dist.BIN, dict(metadata, host="wrong")),
+        (dist.BIN, dict(metadata, format=True)),
+        (dist.BIN, dict(metadata, format=1.0)),
         (dist.BIN, dict(metadata, files={dist.BIN: "0" * 64})),
     ]:
         if entry != dist.BIN:
@@ -113,6 +115,20 @@ def exercise(root, compiler):
     assert dist.binary_version(exe) == new
     assets = Path(info["resources"])
     assert (assets / "sdk/std/map.pnd").is_file()
+    # Resolve the installed projects and their relative dependencies from
+    # outside the checkout. Include standalone scripts and design examples.
+    examples = assets / "examples"
+    packages = sorted(examples.rglob("Panda.toml"))
+    scripts = sorted(examples.glob("*/*.pnd"))
+    assert packages and scripts
+    for manifest in packages:
+        run(exe, "verify", manifest.parent, cwd=root)
+    for source in scripts:
+        run(exe, "check", source, cwd=root)
+        run(exe, "lint", source, cwd=root)
+    for check in ("numbers", "service", "sqlite", "stream", "workspace", "zlib"):
+        run(sys.executable, assets / f"tools/check-{check}.py", "--help", cwd=root)
+    run(sys.executable, assets / "tools/test-agent-benchmark.py", exe, cwd=root)
     app = assets / "examples/0.4/report"
     expected = run(exe, "run", app, "--locked", cwd=root)
     assert expected.startswith(b"42\n")
@@ -133,6 +149,7 @@ def exercise(root, compiler):
     (assets / "sdk/std/map.pnd").write_bytes(b"changed")
     tool("status", *dest, fail=True)
     print(json.dumps({"host": release["host"], "previous": old, "active": new,
+                      "projectsVerified": len(packages), "scriptsChecked": len(scripts),
                       "sha256": release["sha256"], "archiveBytes": Path(current[0]).stat().st_size,
                       "previousCompiler": "Panda" if len(sys.argv) > 2 else "fixture"}))
 

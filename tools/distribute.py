@@ -26,7 +26,8 @@ HEX = re.compile(r"[a-f0-9]{64}")
 TOOLS = {"tools/" + name for name in (
     "run-wasm.mjs", "json.mjs", "decimal.mjs", "standard.mjs", "distribute.py",
     "memory-workloads.mjs", "agent-benchmark.py", "benchmark.py", "fuzz-programs.py", "check-workspace.py",
-    "check-stream.py",
+    "check-stream.py", "check-service.py", "check-numbers.py", "check-zlib.py", "check-sqlite.py",
+    "test-agent-benchmark.py",
 )}
 
 
@@ -68,7 +69,7 @@ def checked_manifest(raw):
     require(len(raw) <= 4 << 20, "oversized distribution manifest")
     doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
     require(isinstance(doc, dict) and set(doc) == {"format", "version", "host", "files"}
-            and doc["format"] == 1, "invalid distribution manifest")
+            and type(doc["format"]) is int and doc["format"] == 1, "invalid distribution manifest")
     require(isinstance(doc["version"], str) and VERSION.fullmatch(doc["version"]),
             "expected an exact release version")
     require(doc["host"] == host(), f"expected a {host()} package")

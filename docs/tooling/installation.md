@@ -28,6 +28,8 @@ panda verify hello
 
 `status` checks the installation and prints JSON containing `active`, `versions`, `executable` and the active `resources` directory. Copy examples elsewhere before editing them. Modifying managed files blocks switching versions.
 
+From the active resources directory, `panda verify examples/0.17/tail` checks an application and its sibling library. Keep the relative layout of `examples` and `sdk` when copying the projects. The bundled checks for numbers, streaming input, worker services, multi-package builds, zlib and SQLite each list their arguments with `--help`. Native and Node tests require their respective toolchains. Compiler source, Rust tests and the release comparison harness require a source checkout.
+
 ## Upgrade and rollback
 
 Point `KIT` and `SHA256` at a newer verified archive.
@@ -54,4 +56,4 @@ python3 tools/test-distribution.py target/release/panda
 
 `create` prints the version, host, new ZIP path and SHA-256 as JSON. It includes tracked resources from disk, uses fixed ZIP metadata and refuses to overwrite an archive. Two runs with identical input bytes, Python and compression library should produce identical archives. Compiler binaries can differ by host and toolchain.
 
-The [distribution checks](../../tools/test-distribution.py) accept a previous Panda binary as an optional second argument. Without one, the test uses a small host executable as the earlier version. They cover rejected archives, a failed activation, recovery, tamper detection and running the installed compiler and Wasm host in a temporary directory.
+The [distribution checks](../../tools/test-distribution.py) accept a previous Panda binary as an optional second argument. Without one, the test uses a small host executable as the earlier version. They cover rejected archives, a failed activation, recovery and tamper detection. They verify the installed projects, check the standalone examples and exercise the installed compiler, agent scorer and Wasm host in a temporary directory.
