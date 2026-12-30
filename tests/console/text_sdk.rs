@@ -1,0 +1,152 @@
+use super::Program;
+use panda_lang::INPUT_LIMIT;
+
+#[test]
+fn text_transfer_limits_count_pieces_and_utf8_bytes_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.text
+
+fn count(_ result: Result[Array[String], text.TextError])
+  uses Console
+
+  match result
+    Ok(items) -> do print(items.length())
+    Err(_) -> do print("too many")
+
+fn size(_ result: Result[String, text.TextError])
+  uses Console
+
+  match result
+    Ok(value) -> do print(value.bytes().length())
+    Err(_) -> do print("too large")
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let input = try do read_stdin()
+  let terminated = try text.concat(input, "\n")
+  do count(text.split(input, by: "\n"))
+  do count(text.lines(terminated))
+  do count(text.split(terminated, by: "\n"))
+  do count(text.lines(try text.concat(terminated, "\n")))
+  do size(text.join(Array(65536, ""), with: ""))
+  let block = try text.replace(input, "🐼", with: "é")
+  let blocks = Array(256, block)
+  let limit = try text.join(blocks, with: "")
+  do print(limit.bytes().length())
+  do size(text.concat(limit, "\0"))
+  do size(text.replace(limit, "é", with: "🐼"))
+  do size(text.join(blocks, with: "\0"))
+  do print(try text.join(["still", "ready"], with: "-"))
+"#,
+    );
+    // The final LF produces an extra split field but no extra line.
+    // After replacing the last scalar, each block occupies 65,536 bytes.
+    let input = format!("{}🐼", "\n".repeat(65_534));
+    let expected = format!(
+        "65535\n65535\ntoo many\ntoo many\ntoo large\n{INPUT_LIMIT}\ntoo large\ntoo large\ntoo large\nstill-ready\n"
+    );
+    program.verify(input.as_bytes(), &expected, None);
+}
+
+#[test]
+fn text_boundaries_keep_scalars_fields_and_integer_signs_on_all_hosts() {
+    let source = r#"use std.text
+
+fn show(_ pieces: Array[String])
+  fails text.TextError
+  uses Console
+
+  do print(pieces.length())
+  do print(try text.join(pieces, with: "|"))
+
+fn main()
+  fails InputError, text.TextError, Bounds
+  uses Console
+
+  let sample = text.trim(try do read_stdin())
+  do print(text.lower_ascii(sample))
+  do print(text.upper_ascii(sample))
+  do print(text.compare("🐼", sample))
+  do print(text.compare("a\0", "a\0b"))
+  do print(text.compare(sample, sample))
+  if text.starts_with?(sample, "") and text.ends_with?(sample, "")
+    do print("empty matches")
+  if text.starts_with?(sample, "A") or text.ends_with?(sample, "z")
+    do print("unexpected match")
+
+  try do show(try text.lines(""))
+  try do show(try text.split("", by: "🐼"))
+  try do show(try text.lines("\n\r\nA\r\r\nB\rC\n\n"))
+  try do show(try text.split("中\0中\0🐼中\0", by: "中\0"))
+  do print(try text.replace("aaaaa", "aa", with: "b"))
+  do print(try text.replace("a中\0b中\0", "中\0", with: ""))
+  match text.replace("a", "", with: "x")
+    Ok(value) -> do print(value)
+    Err(_) -> do print("empty pattern")
+
+  mut raw = Buffer[Byte](4, 191)
+  try raw.set!(0, 244)
+  try raw.set!(1, 143)
+  do print(try text.from_utf8(raw.view()))
+  try raw.set!(1, 144)
+  match text.from_utf8(raw.view())
+    Ok(value) -> do print(value)
+    Err(_) -> do print("out of range")
+
+  for token in ["+0009223372036854775807", "-0009223372036854775808", "-0", "9007199254740993"]
+    do print(text.from_int(try text.parse_int(token)))
+  for token in ["", "+", "-", " 7", "7\n", "3\0", "１２", "−1", "1_0", "1.0", "1e2", "0x10", "-9223372036854775809", "+9223372036854775808"]
+    match text.parse_int(token)
+      Ok(wrong) -> do print(wrong)
+      Err(_) -> ()
+"#;
+    // Unicode White_Space includes NEL. A BOM and a zero-width space are data.
+    // U+1F43C sorts after the BOM in UTF-8 and before it in UTF-16.
+    let space = "\t\u{85}\u{a0}\u{1680}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
+    let input = format!("{space}\u{feff}AKßİ\0z\u{200b}{space}");
+    let expected = concat!(
+        "\u{feff}aKßİ\0z\u{200b}\n\u{feff}AKßİ\0Z\u{200b}\n",
+        "1\n-1\n0\nempty matches\n",
+        "0\n\n1\n\n5\n||A\r|B\rC|\n4\n||🐼|\n",
+        "bba\nab\nempty pattern\n",
+        "\u{10ffff}\nout of range\n",
+        "9223372036854775807\n-9223372036854775808\n0\n9007199254740993\n",
+    );
+    Program::new(source).verify(input.as_bytes(), expected, None);
+}
+
+#[test]
+fn node_text_limits_apply_to_actual_output_bytes() {
+    // Large string literals can exceed the stdin bound. Feed the host directly
+    // to avoid compiling a multi-megabyte program on each test run.
+    let test = r#"
+import assert from "node:assert/strict";
+import { standard } from "./tools/standard.mjs";
+const limit = 16 * 1024 * 1024;
+const error = [0n, 12];
+function invoke(name, ...args) {
+  const host = standard(i => args[i]);
+  const slices = args.flatMap((s, i) => [i, Buffer.byteLength(s)]);
+  return host["std.text." + name](0n, 0n, ...slices);
+}
+const half = "é".repeat(limit / 4);
+const lines = half + "\r\n" + half;
+assert.deepEqual(invoke("lines", lines), [2n, 0]);
+assert.deepEqual(invoke("lines", lines + "X"), error);
+assert.deepEqual(invoke("split", lines, "\r\n"), [2n, 0]);
+assert.deepEqual(invoke("split", lines, "\n"), error);
+const large = half + half + "X";
+assert.deepEqual(invoke("replace", large, "q", ""), error);
+assert.deepEqual(invoke("replace", large, "X", "Y"), error);
+assert.deepEqual(invoke("replace", large, "q", "qq"), error);
+assert.deepEqual(invoke("replace", large, "X", ""), [BigInt(limit), 0]);
+"#;
+    let out = std::process::Command::new("node")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--input-type=module", "--eval", test])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}

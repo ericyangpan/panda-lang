@@ -90,7 +90,9 @@ All four operations leave the input array unchanged and have no declared effects
 | `try math.abs(n)` | Return the integer magnitude. `Int.min` fails with `Overflow`. |
 | `try math.sqrt(f)` | Return a binary64 square root. A nonfinite result fails with `NonFinite`. |
 
-Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a transfer exceeding 16 MiB. Splitting and joining preserve embedded NULs. Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.
+Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a result exceeding 16 MiB of UTF-8. `text.lines` and `text.split` count the combined bytes of the returned pieces, excluding separators. `text.join` counts the inserted separators. `text.replace` counts bytes after substitution. Splitting and joining preserve embedded NULs.
+
+Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.
 
 ## Integer array reductions
 

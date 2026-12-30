@@ -20,16 +20,18 @@ function float(n) {
 function split(input, separator, lines) {
   if (!separator) return fail(textError);
   const parts = [];
-  let start = 0;
+  let start = 0, remaining = limit;
   for (;;) {
     const end = input.indexOf(separator, start);
     if (end < 0 && lines && start === input.length) break;
     if (parts.length >= maxItems) return fail(textError);
-    if (end < 0) {
-      parts.push(input.slice(start));
-      break;
-    }
-    parts.push(input.slice(start, lines && input[end - 1] === "\r" ? end - 1 : end));
+    let stop = end < 0 ? input.length : end;
+    if (lines && end > start && input[end - 1] === "\r") stop--;
+    const value = input.slice(start, stop);
+    remaining -= Buffer.byteLength(value);
+    if (remaining < 0) return fail(textError);
+    parts.push(value);
+    if (end < 0) break;
     start = end + separator.length;
   }
   return parts;
@@ -38,13 +40,16 @@ function split(input, separator, lines) {
 function replace(x, y, z) {
   if (!y) return fail(textError);
   const growth = Buffer.byteLength(z) - Buffer.byteLength(y);
-  if (growth > 0) {
-    let size = Buffer.byteLength(x);
+  let size = Buffer.byteLength(x);
+  // An oversized literal may shrink to a valid result.
+  if (growth > 0 || (growth < 0 && size > limit)) {
     for (let i = x.indexOf(y); i >= 0; i = x.indexOf(y, i + y.length)) {
       size += growth;
-      if (size > limit) return fail(textError);
+      if (growth > 0 && size > limit) return fail(textError);
+      if (growth < 0 && size <= limit) break;
     }
   }
+  if (size > limit) return fail(textError);
   // A replacement is literal, even if it contains dollar signs.
   return x.replaceAll(y, () => z);
 }

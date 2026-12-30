@@ -135,14 +135,14 @@ impl Output {
 }
 
 fn pieces<'a>(values: impl Iterator<Item = &'a str>) -> Result<Output, i32> {
-    let mut out = vec![];
+    let mut out = Parts::default();
     for value in values {
-        if out.len() == LIMIT {
+        out.push(value);
+        if out.bytes > INPUT_LIMIT {
             return Err(TEXT_ERROR);
         }
-        out.push(value.to_owned());
     }
-    Ok(Output::strings(out))
+    Ok(Output::strings(out.values))
 }
 
 #[derive(Default)]
@@ -403,4 +403,15 @@ pub fn invoke(
             number(n.to_bits() as i64)
         }
     })
+}
+
+#[test]
+fn text_pieces_count_output_bytes_after_removing_separators() {
+    let half = "é".repeat(INPUT_LIMIT / 4);
+    let mut input = format!("{half}\r\n{half}");
+    assert_eq!(pieces(input.lines()).unwrap().number, 2);
+    assert_eq!(pieces(input.split("\r\n")).unwrap().number, 2);
+    assert_eq!(pieces(input.split('\n')).err(), Some(TEXT_ERROR));
+    input.push('X');
+    assert_eq!(pieces(input.lines()).err(), Some(TEXT_ERROR));
 }
