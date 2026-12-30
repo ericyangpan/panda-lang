@@ -406,12 +406,19 @@ pub fn invoke(
 }
 
 #[test]
-fn text_pieces_count_output_bytes_after_removing_separators() {
+fn text_limits_count_output_bytes_after_splitting_and_replacing() {
     let half = "é".repeat(INPUT_LIMIT / 4);
     let mut input = format!("{half}\r\n{half}");
     assert_eq!(pieces(input.lines()).unwrap().number, 2);
     assert_eq!(pieces(input.split("\r\n")).unwrap().number, 2);
     assert_eq!(pieces(input.split('\n')).err(), Some(TEXT_ERROR));
+    assert_eq!(replaced(&input, "\r\n", "\n").err(), Some(TEXT_ERROR));
     input.push('X');
     assert_eq!(pieces(input.lines()).err(), Some(TEXT_ERROR));
+
+    let input = format!("{half}X{half}X");
+    assert_eq!(
+        replaced(&input, "X", "").unwrap().number,
+        INPUT_LIMIT as i64
+    );
 }

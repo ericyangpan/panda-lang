@@ -137,6 +137,8 @@ assert.deepEqual(invoke("lines", lines), [2n, 0]);
 assert.deepEqual(invoke("lines", lines + "X"), error);
 assert.deepEqual(invoke("split", lines, "\r\n"), [2n, 0]);
 assert.deepEqual(invoke("split", lines, "\n"), error);
+assert.deepEqual(invoke("replace", lines, "\r\n", "\n"), error);
+assert.deepEqual(invoke("replace", half + "X" + half + "X", "X", ""), [BigInt(limit), 0]);
 const large = half + half + "X";
 assert.deepEqual(invoke("replace", large, "q", ""), error);
 assert.deepEqual(invoke("replace", large, "X", "Y"), error);
