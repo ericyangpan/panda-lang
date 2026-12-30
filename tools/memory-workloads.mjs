@@ -1,4 +1,4 @@
-// Run after cargo build --locked --release. The printed Markdown is
+// Run after python3 tools/distribute.py build. The printed Markdown is
 // deterministic. No timings from machine-specific process startup are used.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -156,6 +156,6 @@ The expected sums are ${expected.trim().split("\n").join(", ")}. The [workload g
 Run these commands from the repository root with Rust and Node.js on PATH.
 
 \`\`\`sh
-cargo build --locked --release
+python3 tools/distribute.py build
 node tools/memory-workloads.mjs target/release/panda ${size}
 \`\`\``);

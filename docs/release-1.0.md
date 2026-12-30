@@ -4,10 +4,10 @@ Panda is in 0.x development. The compiler version comes from [Cargo.toml](../Car
 
 ## Build and run
 
-Use stable Rust 1.88 or newer, Cargo and the platform linker. For a pinned rebuild use the [seed recipe](#rebuild-the-seed). A native build also needs `rustc` on PATH when the Panda CLI runs. Wasm emission and embedded execution work without a separate Wasm toolchain. Run trusted programs only.
+Use stable Rust 1.88 or newer, Cargo and the platform linker. The [distribution builder](tooling/installation.md#build-paths) also requires Python 3.9+. For a pinned rebuild use the [seed recipe](#rebuild-the-seed). A native build also needs `rustc` on PATH when the Panda CLI runs. Wasm emission and embedded execution work without a separate Wasm toolchain. Run trusted programs only.
 
 ```sh
-cargo install --path . --locked --root "$PWD/target/install"
+python3 tools/distribute.py build --install "$PWD/target/install"
 export PATH="$PWD/target/install/bin:$PATH"
 panda --version
 panda init target/hello
@@ -33,7 +33,7 @@ The output is `{"host":"local","port":8080,"enabled":true}`. Running from the pa
 | Native zlib | macOS or Linux, C11 `cc`, `zlib.h`, system zlib 1.2.9 through 1.x | The [adapter](compiler/module-interfaces.md#native-zlib) is rejected on Wasm and Windows. No implicit substitution. |
 | `panda pkg generate` | Locked project, explicit generator input, bounded embedded Wasm | The [generation profile](compiler/module-interfaces.md#bounded-source-generation) restricts imports, input, execution and output. Builds do not run generators. |
 
-[CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pndi` interface and `.pndo` object. The native compiler binaries and zlib support vary by host.
+[CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pndi` interface and `.pndo` object. The native compiler binaries and zlib support vary by host. The report also counts path scans of the two compilers, native executables, Wasm builds and library artifacts.
 
 The Windows checks require a real directory junction. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response or one exact HTTP(S) URL. Live GET requires system `curl`.
 
@@ -153,7 +153,7 @@ revision=$(git rev-parse HEAD)
 git clone --no-local --no-checkout . "$work/source"
 git -C "$work/source" checkout --detach "$revision"
 rustup toolchain install 1.100.1 --profile minimal
-rustup run 1.100.1 cargo install --path "$work/source" --locked --root "$work/seed" --target-dir "$work/build"
+rustup run 1.100.1 python3 "$work/source/tools/distribute.py" build --install "$work/seed" --target-dir "$work/build"
 printf '%s\n' "$revision" > "$work/revision"
 rustup run 1.100.1 rustc -vV > "$work/rustc"
 node --version > "$work/node"

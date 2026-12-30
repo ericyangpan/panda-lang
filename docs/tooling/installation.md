@@ -44,12 +44,20 @@ The installer validates the archive digest, platform, version, inventory, portab
 
 Rollback chooses the largest installed version below the active version. `--version X.Y.Z` selects a particular older kit. Upgrades reject same-version replacement and downgrades. To reactivate a newer version, repeat its verified upgrade. The installer retains inactive versions. Its checks assume a trusted local prefix and do not authenticate changes made by a party able to rewrite all local receipts and files.
 
+## Build paths
+
+`python3 tools/distribute.py build` builds a locked release compiler and checks its bytes for local paths. Use `--install <prefix>` to install a seed or `--target-dir <directory>` to isolate Cargo output. A direct `cargo build` remains available for local work. It skips the distribution builder's path mapping. Rebuild through the distribution tool before sharing a compiler.
+
+The builder applies [rustc path mappings](https://doc.rust-lang.org/rustc/remap-source-paths.html) to the checkout, target, temporary directory, user home, Cargo dependencies and toolchain. [Symbol stripping](https://doc.rust-lang.org/cargo/reference/profiles.html#strip) removes separate linker records. The native Panda target applies its own mappings when translating a program and the bundled zlib bridge. Logical locations such as `/rustc/` and `/cargo/registry/` can still appear. Source literals and explicit program output retain their original bytes.
+
+`create` also checks the supplied compiler before packaging. The [release corpus](../../tools/check-release.py) scans the compiler, seed and generated sample artifacts for known local prefixes in UTF-8 and UTF-16LE. This is a regression check with a finite set of patterns. External linkers can introduce other metadata. Keep build directories, debug companions, remapping tables and logs out of a distributed kit.
+
 ## Create a kit
 
 Run from a clean Git checkout on the target host. The compiler version must match `Cargo.toml`. Use `target/release/panda.exe` on Windows.
 
 ```sh
-cargo build --release --locked
+python3 tools/distribute.py build
 python3 tools/distribute.py create --panda target/release/panda --out target/kits
 python3 tools/test-distribution.py target/release/panda
 ```

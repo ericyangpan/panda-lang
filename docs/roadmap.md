@@ -110,7 +110,7 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --release
-cargo build --locked --release
+python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
 panda --version
 panda verify examples/0.4/report --json

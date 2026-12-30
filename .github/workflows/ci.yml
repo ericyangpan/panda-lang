@@ -43,7 +43,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - run: cargo build --locked --release
+      - name: Build the release compiler and check for local paths
+        run: python tools/distribute.py build
       - name: Check the compiler version
         run: ./target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --version
       - name: Test project lifecycle and filesystem protections
@@ -76,7 +77,7 @@ jobs:
       - name: Check out the tested revision independently
         run: git worktree add --detach target/seed-source HEAD
       - name: Rebuild and install the seed compiler
-        run: cargo install --path target/seed-source --locked --root target/seed --target-dir target/seed-build
+        run: python target/seed-source/tools/distribute.py build --install target/seed --target-dir target/seed-build
       - name: Compare locked applications, library objects and upgrades
         run: |
           python target/seed-source/tools/check-release.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --reference target/seed/bin/panda${{ runner.os == 'Windows' && '.exe' || '' }} --json > target/corpus.json

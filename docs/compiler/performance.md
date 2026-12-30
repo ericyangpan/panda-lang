@@ -21,7 +21,7 @@ The [offset workload](../../tests/fixtures/key_spacing.pnd) inserts 4,096 entrie
 [`tools/benchmark.py`](../../tools/benchmark.py) compares one workload implemented in [Panda](../../benchmarks/runtime/workload.pnd), [Rust](../../benchmarks/runtime/rust/src/main.rs), [Go](../../benchmarks/runtime/workload.go) and [TypeScript](../../benchmarks/runtime/workload.mts). It needs Python 3.9+, a release compiler, Rust and Cargo, Go and Node with `--experimental-strip-types`. Use `--panda-only` to omit the three reference programs. The Rust reference uses its own lockfile. The Go build uses the standard library with module downloads disabled.
 
 ```sh
-cargo build --release --locked
+python3 tools/distribute.py build
 python3 tools/benchmark.py --panda target/release/panda --scale 16 --samples 7 > target/runtime.json
 ```
 

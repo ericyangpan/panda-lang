@@ -17,6 +17,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tools"))
+from distribute import check_paths
 NODE = ROOT / "tools/run-wasm.mjs"
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -377,6 +380,7 @@ def build(root, cli, key, target):
     out = root / "out" / (key.replace("/", "-").removesuffix(".pnd") + suffix)
     run(cwd, cli, "build", *args, "--target", target, "-o", out)
     require(out.is_file() and out.stat().st_size > 0, f"missing {out}")
+    check_paths(out.read_bytes(), [root, cli.parent])
     return cwd, args, out
 
 
@@ -402,6 +406,7 @@ def check_release(root, cli, reference):
     a, b = root / "first", root / "separate-checkout"
     label = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
     for binary in (cli, reference):
+        check_paths(binary.read_bytes(), [binary.parent])
         require(run(root, binary, "--version").stdout == f"panda {label}\n".encode(),
                 f"compiler does not match this checkout: {binary}")
     require(prepare(a, cli) == prepare(b, reference), "generator receipts differ")
@@ -415,6 +420,7 @@ def check_release(root, cli, reference):
         for part in ("Panda.pndi", "Panda.pndo"):
             key = f"packages/{version}/{lib}/{part}"
             objects[key] = same(a / key, b / key)
+            check_paths((a / key).read_bytes(), [a, b])
     for version, _, app in SOURCE_LIBRARIES:
         programs[f"sources/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
     wasm = {}
@@ -440,6 +446,8 @@ def check_release(root, cli, reference):
     return {"compiler": label, "compilerSha256": digest(cli),
             "referenceSha256": digest(reference), "platform": sys.platform,
             "hostRuns": runs, "zlib": compression(a, cli),
+            "pathChecks": {"compilers": 2, "native": len(programs) + int(sys.platform in ("darwin", "linux")),
+                           "wasm": 2 * len(programs), "libraryFiles": len(objects)},
             "wasmSha256": wasm, "packageSha256": objects}
 
 

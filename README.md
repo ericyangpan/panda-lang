@@ -24,10 +24,10 @@ The program prints `144`. Multiplication is pure, but the square of a signed 64-
 
 ## Quick start
 
-For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). To build from source, use stable Rust and Cargo (Rust 1.88 or newer). Run the following commands from the repository root.
+For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). The [release builder](docs/tooling/installation.md#build-paths) needs stable Rust and Cargo (Rust 1.88 or newer) and Python 3.9+. Run the following commands from the repository root.
 
 ```sh
-cargo build --locked --release
+python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
 panda capabilities std.text.split --json
 panda capabilities Array.get --json

@@ -86,6 +86,16 @@ def check_guides(files):
 
 
 def exercise(root, compiler):
+    for spelling in [str(root / "private.rs"), "/home/other/.cargo/dep.rs",
+                     r"C:\Users\other\project\main.rs"]:
+        for encoding in ("utf-8", "utf-16-le"):
+            try:
+                dist.check_paths(b"\0binary" + spelling.encode(encoding) + b"\0", [root])
+            except ValueError as error:
+                assert "local build path" in str(error)
+                assert spelling not in str(error)
+            else:
+                raise AssertionError("private path passed distribution checks")
     release = tool("create", "--panda", compiler, "--out", root / "one")
     other = tool("create", "--panda", compiler, "--out", root / "two")
     new = release["version"]

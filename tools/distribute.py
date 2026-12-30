@@ -98,6 +98,72 @@ def binary_version(panda):
     return version[6:]
 
 
+def local_roots():
+    home = Path.home()
+    return [(home, "/panda/user"), (ROOT, "/panda/compiler"),
+            (Path(tempfile.gettempdir()), "/panda/tmp"),
+            (Path(os.getenv("CARGO_HOME", home / ".cargo")), "/cargo"),
+            (Path(os.getenv("RUSTUP_HOME", home / ".rustup")), "/rustup")]
+
+
+def spellings(path):
+    # rustc remaps textually. Include both a symlink spelling and its target.
+    for name in (path.absolute(), path.resolve()):
+        if name.parent != name:
+            yield str(name)
+            if os.name == "nt":
+                yield name.as_posix()
+                yield "\\\\?\\" + str(name)
+
+
+def check_paths(data, extra=()):
+    """Inspect the final bytes, including native linker strings on Windows."""
+    roots = [p for p, _ in local_roots()] + list(extra)
+    # Shared system defaults such as /tmp can also be ordinary OS constants.
+    paths = {p for root in roots for p in spellings(root)
+             if p not in {"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"}}
+    data = data.lower()
+    needles = {p.replace("\\", "/") for p in paths}
+    needles.update(("/Users/", "/home/", "/.cargo/registry/src/", "/.rustup/toolchains/"))
+    for path in needles:
+        for value in {path, path.replace("/", "\\")}:
+            for encoding in ("utf-8", "utf-16-le"):
+                require(value.encode(encoding).lower() not in data,
+                        "artifact contains a local build path. Rebuild with tools/distribute.py build")
+
+
+def build(target, install):
+    target = target.resolve()
+    rustc = os.getenv("RUSTC", "rustc")
+    sysroot = Path(subprocess.check_output([rustc, "--print", "sysroot"], cwd=ROOT,
+                                           encoding="utf-8").rstrip("\r\n"))
+    require(sysroot.is_absolute(), "expected an absolute rustc sysroot")
+    roots = [*local_roots(), (target, "/panda/target"), (sysroot, "/rustc")]
+    if install:
+        install = install.resolve()
+        roots.append((install, "/panda/install"))
+        args = ["install", "--path", str(ROOT), "--root", str(install)]
+        binary = install / BIN
+    else:
+        args = ["build", "--release"]
+        binary = target / "release" / Path(BIN).name
+    # Applies to dependencies too. Cargo 1.88 does not accept trim-paths.
+    # Last match wins, so bind the most specific directory last.
+    remaps = {key: to for root, to in roots for key in spellings(root)}
+    env = os.environ.copy()
+    flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
+    options = [flags] if flags else []
+    for key in sorted(remaps, key=lambda path: (len(path), path)):
+        require("\x1f" not in key, "invalid build path separator")
+        options.append(f"--remap-path-prefix={key}={remaps[key]}")
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(options)
+    subprocess.run(["cargo", *args, "--locked", "--target-dir", str(target)],
+                   cwd=ROOT, env=env, check=True)
+    data = binary.read_bytes()
+    check_paths(data, [target, sysroot / "lib/rustlib"])
+    return {"compiler": str(binary), "version": binary_version(binary), "sha256": digest(data)}
+
+
 def locations(names):
     return set(names) | {str(p) for name in names for p in PurePosixPath(name).parents}
 
@@ -176,7 +242,9 @@ def create(panda, out):
     version = binary_version(panda)
     expected = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)
     require(expected and expected[1] == version, "compiler and checkout versions differ")
-    data = bundle(version, inputs(panda))
+    files = inputs(panda)
+    check_paths(files[BIN], [panda.parent])
+    data = bundle(version, files)
     unpack(data)
     path = out / f"panda-{version}-{host()}.zip"
     out.mkdir(parents=True, exist_ok=True)
@@ -345,6 +413,9 @@ def switch(prefix, update=None, selected=None):
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    compile_cmd = commands.add_parser("build", help="build a path-remapped release compiler from source")
+    compile_cmd.add_argument("--target-dir", type=Path, default=ROOT / "target")
+    compile_cmd.add_argument("--install", type=Path, help="install a seed under this prefix")
     pack = commands.add_parser("create", help="build an archive from a matching local compiler")
     pack.add_argument("--panda", type=Path, required=True)
     pack.add_argument("--out", type=Path, required=True)
@@ -357,6 +428,8 @@ def run():
         elif name == "rollback":
             cmd.add_argument("--version", help="select an earlier installed version")
     args = parser.parse_args()
+    if args.action == "build":
+        return build(args.target_dir, args.install)
     if args.action == "create":
         return create(args.panda.resolve(), args.out)
     prefix = args.prefix.expanduser().absolute()
