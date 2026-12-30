@@ -3,6 +3,7 @@
 import errno
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import socket
 import stat
@@ -13,6 +14,25 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 MAC_VOLUMES = ("Case-sensitive APFS", "HFS+", "ExFAT", "MS-DOS FAT32")
+
+
+def eject_image(image, mount):
+    # Unmounting an APFS volume can remove its mount point before the backing
+    # disk is released. Resolve the temporary image again on every attempt.
+    target = image.resolve()
+    for _ in range(3):
+        info = plistlib.loads(subprocess.check_output(["hdiutil", "info", "-plist"]))
+        disks = [entry["system-entities"][0]["dev-entry"] for entry in info["images"]
+                 if entry.get("image-path") and Path(entry["image-path"]).resolve() == target]
+        if not disks:
+            if mount.is_mount():
+                raise RuntimeError(f"cannot locate test image for {mount}")
+            return
+        device, = disks
+        result = subprocess.run(["diskutil", "eject", device], capture_output=True)
+        if result.returncode == 0:
+            return
+    result.check_returncode()
 
 
 @contextmanager
@@ -31,7 +51,7 @@ def volume(root, filesystem):
     try:
         yield mount
     finally:
-        subprocess.run(["hdiutil", "detach", "-quiet", mount], check=True)
+        eject_image(image, mount)
 
 
 @contextmanager
