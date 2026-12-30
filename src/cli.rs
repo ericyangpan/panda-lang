@@ -72,7 +72,7 @@ fn help(command: &str) -> Result<(), String> {
             "pkg add <name> --path <relative-path> [--version <requirement>]
        panda pkg remove <name>
        panda pkg lock [<directory>]
-       panda pkg pack [<directory>] -o <new-directory>
+       panda pkg pack [--source] [<directory>] -o <new-directory>
        panda pkg bind <plan.pndo> -o <new-directory>
        panda pkg generate [<directory>] --input <filename> [--json]"
         }
@@ -83,7 +83,7 @@ fn help(command: &str) -> Result<(), String> {
             "pkg bind <plan.pndo> -o <new-directory>\nValidate a C binding and emit the package and adapter source."
         }
         "pkg pack" => {
-            "pkg pack [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a portable interface and implementation pair."
+            "pkg pack [--source] [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a library pair, or a relocatable project with --source."
         }
         "pkg generate" => {
             "pkg generate [<directory>] --input <filename> [--json]\nRun generate.pnd against one project-root file and check src/generated.pnd. Requires an exact Panda.lock."
@@ -120,6 +120,7 @@ pub enum Action {
         output: PathBuf,
     },
     Pack {
+        source: bool,
         output: PathBuf,
     },
     Lsp,
@@ -300,6 +301,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 .into(),
         },
         "pkg pack" => Action::Pack {
+            source: flags.remove("--source"),
             output: values
                 .remove("-o")
                 .ok_or("missing -o <new-directory>")?

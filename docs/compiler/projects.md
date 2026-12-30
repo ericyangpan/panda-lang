@@ -151,6 +151,14 @@ panda check --locked
 
 `pkg add` and `pkg remove` validate the proposed graph and the original revisions of both `Panda.toml` and `Panda.lock` before the first write. If the proposed lock already matches, Panda leaves it in place and checks it again before accepting the manifest. A conflicting edit stops the operation and triggers [rollback of any writes already made](../tooling/cli.md#output-paths). Both commands preserve unrelated manifest comments.
 
+## Source packages
+
+`panda pkg pack --source demo -o demo-source` checks the locked library or application and creates a relocatable project. Run `panda verify demo-source` or `panda build demo-source --locked` from the parent. A consumer can add the exported library with `panda pkg add numbers --path ../numbers-source`. The output directory must be new, outside `src/`, with an existing parent.
+
+The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved `src/` files. Each direct or transitive dependency appears once under `deps/<package>`. The manifests use relative paths inside the export. A source dependency includes all checked modules and tests, including generated `.pnd` files. A [precompiled package](module-interfaces.md#portable-libraries) retains its verified `Panda.pndi` and `Panda.pndo` pair. The project can be rebuilt offline after the originals are removed.
+
+The export contains compilation inputs. It omits repository history, manifest comments, build products, generator inputs outside `src/`, runtime data and unrelated files. Check the source for private information and include applicable license notices before redistribution. A program that needs host permissions, system libraries or an external adapter still needs them at run time.
+
 ## Reproducible builds
 
 Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over all source files sorted by relative path components. Each file contributes a dotted ASCII key of its directories and file stem (for example `math.square` for `src/math/square.pnd`), followed by its exact UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.

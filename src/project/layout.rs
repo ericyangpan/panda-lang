@@ -16,7 +16,7 @@ enum Role {
     Ordinary,
 }
 
-fn source_directory(path: &Path) -> bool {
+pub(super) fn source_directory(path: &Path) -> bool {
     for ancestor in path.ancestors() {
         if ancestor.ends_with("target") {
             return false;

@@ -56,6 +56,15 @@ impl CreatedDirectories {
         Ok(created)
     }
 
+    pub fn verify(&self) -> Result<()> {
+        for created in &self.0 {
+            if identity(&created.path)? != created.directory {
+                return Err(Problem::input(&created.path, "output directory changed"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn keep(mut self) {
         self.0.clear();
     }

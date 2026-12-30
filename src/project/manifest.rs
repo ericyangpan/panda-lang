@@ -2,6 +2,8 @@
 //! Only relative paths from the declaring manifest are accepted.
 mod publication;
 mod scaffold;
+mod sources;
+mod tree;
 
 pub use publication::Lock;
 pub(super) use publication::Publication;

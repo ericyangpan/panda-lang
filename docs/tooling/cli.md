@@ -76,6 +76,7 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Refresh the lockfile | `panda pkg lock` |
 | Generate an isolated C binding | `panda pkg bind meter.pndo -o meter` |
 | Package a locked portable library | `panda pkg pack numbers -o numbers-bin` |
+| [Export a complete source project](../compiler/projects.md#source-packages) | `panda pkg pack --source demo -o demo-source` |
 | [Generate checked source](../compiler/module-interfaces.md#bounded-source-generation) | `panda pkg generate demo --input options.json --json` |
 
 `--name` sets only the package name and accepts a portable ASCII `snake_case` identifier. It works in both new and existing directories, including with `--lib`. When the directory cannot supply a valid name, `panda init` exits with status 1 before creating a directory or writing any files. For example, `panda init 气象站` requests `--name`. Missing or repeated option values are usage errors (exit 2).

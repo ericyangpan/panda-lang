@@ -685,3 +685,70 @@ fn hard_links_to_precompiled_inputs_cannot_be_outputs() {
         fs::remove_file(alias).unwrap();
     }
 }
+
+#[test]
+fn source_pack_moves_the_entire_checked_graph_and_rebuilds_identical_wasm() {
+    let temp = Temp::new();
+    let lib = library(&temp);
+    pack(&lib, "../compiled");
+    let mid = temp.package("mid", true);
+    let app = temp.package("demo", false);
+    fs::write(
+        mid.join("src/data.pnd"),
+        "use vault.math.square\n\npub fn amount() -> Int\n  fails Overflow\n\n  try square(11)\n",
+    )
+    .unwrap();
+    edit_dependency(&mid, "vault", Some(("../compiled", "^0.1"))).unwrap();
+    edit_dependency(&app, "mid", Some(("../mid", "*"))).unwrap();
+    edit_dependency(&app, "vault", Some(("../compiled", "=0.1.0"))).unwrap();
+    fs::write(app.join("src/main.pnd"), "use mid.amount\nuse vault.math.square\n\nfn main()\n  fails Overflow\n  uses Console\n\n  do print(try square(try amount()))\n").unwrap();
+    fs::write(app.join("src/private.txt"), "do not distribute").unwrap();
+    fs::write(mid.join(".env"), "secret").unwrap();
+    panda(&app, &["build", "--locked", "-o", "original.wasm"], 0);
+    let expected = fs::read(app.join("original.wasm")).unwrap();
+    panda(&app, &["pkg", "pack", "--source", "-o", "../bundle"], 0);
+    let bundle = temp.0.join("bundle");
+    assert!(!bundle.join("src/private.txt").exists());
+    assert!(!bundle.join("deps/mid/.env").exists());
+    assert!(!bundle.join("original.wasm").exists());
+    assert!(bundle.join("deps/vault/Panda.pndi").is_file());
+    assert!(bundle.join("deps/mid/src/math/square.pnd").is_file());
+    assert_eq!(
+        fs::read(bundle.join("Panda.lock")).unwrap(),
+        fs::read(app.join("Panda.lock")).unwrap()
+    );
+    for dir in [app, mid, lib, temp.0.join("compiled")] {
+        fs::remove_dir_all(dir).unwrap();
+    }
+    let moved = temp.0.join("moved");
+    fs::rename(bundle, &moved).unwrap();
+    panda(&moved, &["verify"], 0);
+    panda(&moved, &["build", "--locked", "-o", "copy.wasm"], 0);
+    assert_eq!(fs::read(moved.join("copy.wasm")).unwrap(), expected);
+    assert_eq!(panda(&moved, &["run", "--locked"], 0).stdout, b"14641\n");
+}
+
+#[test]
+fn source_pack_needs_a_current_lock_and_an_unused_destination_outside_src() {
+    let temp = Temp::new();
+    let lib = library(&temp);
+    let export = |out: &str| panda(&lib, &["pkg", "pack", "--source", "-o", out], 1);
+    for out in ["src/copy", "src/math/copy", "Panda.pndi", "src", "target"] {
+        export(out);
+    }
+    assert!(!lib.join("src/copy").exists());
+    assert!(!lib.join("src/math/copy").exists());
+    assert!(!lib.join("target").exists());
+    panda(&lib, &["pkg", "pack", "--source", "-o", "../copy"], 0);
+    let output = temp.0.join("copy/src/balance.pnd");
+    fs::write(&output, "mine").unwrap();
+    export("../copy");
+    assert_eq!(fs::read_to_string(output).unwrap(), "mine");
+    fs::remove_file(lib.join("Panda.lock")).unwrap();
+    export("../stale");
+    assert!(!temp.0.join("stale").exists());
+    panda(&lib, &["pkg", "lock"], 0);
+    fs::write(lib.join("src/balance.pnd"), "bad").unwrap();
+    export("../broken");
+    assert!(!temp.0.join("broken").exists());
+}

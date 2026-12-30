@@ -222,7 +222,14 @@ fn perform(request: Request) -> Result<bool> {
             }
         }
         Action::Bind { output } => project::bind(&input, &output)?,
-        Action::Pack { output } => Project::open(&input, Lock::Locked)?.pack(&output)?,
+        Action::Pack { source, output } => {
+            let project = Project::open(&input, Lock::Locked)?;
+            if source {
+                project.pack_source(&output)?;
+            } else {
+                project.pack(&output)?;
+            }
+        }
         Action::Lock => {
             Project::open(&input, Lock::Update)?;
         }
