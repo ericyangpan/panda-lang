@@ -510,8 +510,61 @@ def reorder(seed, index):
     return wire(dict(items=initial, edits=edits), index % 2 == 0), wire(outcomes), len(edits)
 
 
+def shrink(seed, index):
+    rng = random.Random(f"shrink/{seed}/{index}")
+    keys = rng.sample(CLUSTER, 10) if index % 8 == 0 else rng.sample(STRINGS, rng.randint(2, 4))
+    items, table = [], {}
+    edits, outcomes = [], []
+
+    def step(key, keep, *, clear_map=False, append=False, value=None, cancel=False, probe=False):
+        edits.append(dict(probe=probe, keep=keep, clear_map=clear_map, append=append,
+                          key=key, value=value, cancel=cancel))
+        was_missing = key not in table
+        # A slice starting at None clears the list. Reject lengths Python would clamp.
+        if keep is not None and not 0 <= keep <= len(items):
+            status = "bounds"
+        elif cancel:
+            status = "cancelled"
+        else:
+            status = "committed"
+            del items[keep:]
+            if clear_map:
+                table.clear()
+            if append:
+                items.append(value)
+                table[key] = value
+        outcomes.append(dict(status=status, items=items.copy(), entries=table.copy(),
+                             was_missing=was_missing, present=key in table, selected=table.get(key, [])))
+
+    first, second = keys[:2]
+    step(first, None, clear_map=True)
+    for key in keys:
+        step(key, len(items), append=True, value=[number(rng)])
+    step(first, len(items), append=True)  # Replace a present value with None.
+    bad = [LOW, -1, len(items) + 1, 1 << 32, HIGH][index % 5]
+    step(first, len(items), probe=True)
+    step(second, bad, probe=True)
+    step(second, bad, clear_map=True)
+    step(first, None, clear_map=True, append=True, value=[], cancel=True)
+    step(first, 1, clear_map=True, cancel=True)
+    step(second, rng.randrange(1, len(items)))
+    step(first, None, clear_map=True)
+    step(second, 0, append=True, value=[])
+    step(first, 1, append=True, value=[number(rng)])
+    step(first, 0, clear_map=True)
+
+    for _ in range(rng.randint(5, 12)):
+        size = len(items)
+        keep = rng.choice([None, 0, size, size - 1, size + 1, rng.randrange(size + 1), bad])
+        value = None if rng.randrange(4) == 0 else [number(rng) for _ in range(rng.randrange(4))]
+        step(rng.choice(keys), keep, clear_map=rng.randrange(3) == 0,
+             append=rng.randrange(3) != 0, value=value, cancel=rng.randrange(5) == 0)
+    return wire(edits, index % 2 == 0), wire(outcomes), len(edits)
+
+
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
-            "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder}
+            "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
+            "shrink": shrink}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):
@@ -532,7 +585,7 @@ def execute(cmd, data=b"", profile=False, no_write=None):
             site = next(s for s in report["sites"] if s["location"]["startByte"] == no_write)
             writes = ("allocations", "poolHits", "copiedBytes", "inPlaceWrites")
             if not site["executions"] or any(site[name] for name in writes):
-                raise RuntimeError(f"expected a swap without detaching or writing: {site}")
+                raise RuntimeError(f"expected an edit without detaching or writing: {site}")
     return out.stdout
 
 
@@ -550,8 +603,9 @@ def test(args, directory, app, generate):
         (["node", ROOT / "tools/run-wasm.mjs", wasm], False),
         ([native], False),
     ]
-    # The direct site receives only out-of-bounds and same-position swaps.
-    no_write = source.read_bytes().index(b"items.swap!") if app == "reorder" else None
+    # Direct probes receive only invalid or unchanged positions and lengths.
+    probe = {"reorder": b"items.swap!", "shrink": b"items.truncate!"}.get(app)
+    no_write = source.read_bytes().index(probe) if probe else None
     total, invalid = 0, 0
     checksum = sha256()
     stop = args.start + args.cases

@@ -1,0 +1,73 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub probe: Bool
+  pub keep: Option[Int]
+  pub clear_map: Bool
+  pub append: Bool
+  pub key: String
+  pub value: Option[Array[Int]]
+  pub cancel: Bool
+
+extend type Edit as json.Decodable
+  derive
+
+type Outcome
+  pub status: String
+  pub items: Array[Option[Array[Int]]]
+  pub entries: Map[String, Option[Array[Int]]]
+  pub was_missing: Bool
+  pub present: Bool
+  pub selected: Option[Array[Int]]
+
+extend Outcome as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn apply(mut _ rows: Array[Option[Array[Int]]], mut _ table: Map[String, Option[Array[Int]]], _ edit: Edit)
+  fails Bounds, Rejected
+
+  if edit.clear_map
+    table.clear!()
+  match edit.keep
+    Some(length) -> try rows.truncate!(length)
+    None -> rows.clear!()
+  if edit.append
+    rows.append!(edit.value)
+    table.set!(edit.key, edit.value)
+  if edit.cancel
+    fail Cancelled
+
+fn evaluate(_ edits: Array[Edit]) -> Array[Outcome]
+  mut items: Array[Option[Array[Int]]] = []
+  mut table = Map[String, Option[Array[Int]]]()
+  mut outcomes: Array[Outcome] = []
+  for edit in edits
+    let previous = table
+    let status = if edit.probe
+      # Check invalid and unchanged lengths without transaction rollback.
+      match items.truncate!(edit.keep.value_or(0))
+        Ok(_) -> "committed"
+        Err(_) -> "bounds"
+    else
+      match apply(mut items, mut table, edit)
+        Ok(_) -> "committed"
+        Err(Bounds) -> "bounds"
+        Err(Cancelled) -> "cancelled"
+    let was_missing = previous.get(edit.key).none?()
+    let found = table.get(edit.key)
+    let selected = found.value_or(Some([]))
+    outcomes.append!(Outcome(status: status, items: items, entries: table, was_missing: was_missing, present: found.some?(), selected: selected))
+  outcomes
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let edits = try json.decode[Array[Edit]](line)
+    do print(try json.encode(evaluate(edits)))

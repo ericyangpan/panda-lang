@@ -172,6 +172,8 @@ The [set operations test](../../benchmarks/fuzz/sets.pnd) checks first-occurrenc
 
 The [reordering test](../../benchmarks/fuzz/reorder.pnd) checks that invalid and same-position swaps neither detach nor write array storage. It pairs swaps and reversals with `get_or_insert!` and `merge!` on maps of optional arrays. Each step retains the array and the map’s ordered keys and values. A failed swap or cancellation rolls back both collections.
 
+The [collection shrinking test](../../benchmarks/fuzz/shrink.pnd) combines `Array.truncate!`, `Array.clear!` and `Map.clear!` with appends and repeated keys. It retains both collections after each step, checks rollback after a bounds failure or cancellation and verifies insertion order after reuse. Lookups on the previous and current maps use `some?`, `none?` and `value_or` to distinguish absent keys, stored `None` values and empty arrays. Direct truncation checks verify that invalid and unchanged lengths cause no allocations, copies or writes.
+
 Python computes the complete expected output for each program, including the path of each decoding error.
 
 ```sh
@@ -187,6 +189,7 @@ python3 tools/fuzz-programs.py --panda target/release/panda --program text --see
 python3 tools/fuzz-programs.py --panda target/release/panda --program paths --seed 70439 --cases 1024
 python3 tools/fuzz-programs.py --panda target/release/panda --program sets --seed 70439 --start 3 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program reorder --seed 70439 --start 3 --cases 1
+python3 tools/fuzz-programs.py --panda target/release/panda --program shrink --seed 70439 --start 3 --cases 1
 ```
 
 ## Multi-package projects
