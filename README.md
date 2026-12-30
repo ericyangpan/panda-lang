@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.10.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.11.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -42,6 +42,8 @@ panda run --profile memory examples/0.3/exclusive.pnd
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing `Int`, `Float`, `Decimal` and `String` values and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
 
 ## Collections and numbers
+
+The [order index](examples/0.11/order_index.pnd) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.pnd) and [ordered maps](sdk/std/map.pnd) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).
 
 The [word counter](examples/0.7/word_count/src/main.pnd) uses a map and matches `Some` and `None` on lookup. The [calculator](examples/0.7/calculator/src/main.pnd) demonstrates checked arithmetic, exact decimal division and explicit rounding. Run their [properties and documentation examples](docs/tooling/testing.md) with the same runner as fixed tests.
 

@@ -42,6 +42,9 @@ SCRIPTS = {
     "design/transfer.pnd": "0\n1000\n500\n",
     "0.3/views.pnd": "3\n5\n-1\n4\n",
     "0.3/exclusive.pnd": "1\n-1\n0\n42\n0\n",
+    "0.11/exchange.pnd": "1\n2\n3\n",
+    "0.11/orders.pnd": "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
+    "0.11/order_index.pnd": "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
 }
 PROGRAMS = {
     "0.4/report": [Case(REPORT)],

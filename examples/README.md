@@ -162,6 +162,10 @@ panda verify examples/0.9/features
 panda run examples/0.9/features --locked
 ```
 
+## 0.11 collections
+
+Run `panda run examples/0.11/orders.pnd` to traverse nested records and typed arrays. The [order index](0.11/order_index.pnd) groups them by customer and calculates exact totals. The [exchange example](0.11/exchange.pnd) extracts and replaces a nested array. `panda run --profile memory examples/0.11/exchange.pnd` reports the copied bytes separately from program output.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
