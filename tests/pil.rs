@@ -35,7 +35,7 @@ fn a_pass_cannot_forge_managed_array_elements() {
         Type::ViewByte,
     ] {
         m.elements[0] = invalid;
-        reject(&m, "array element layout");
+        reject(&m, "collection element layout");
     }
     m.elements[0] = Type::Float;
     reject(&m, "invalid Collection");

@@ -331,24 +331,32 @@ impl Check<'_> {
             return false;
         };
         let Value(src) = first.ty else { return false };
-        let int_storage = matches!(src, ArrayInt | ViewInt | BufferInt);
-        let byte_storage = matches!(src, ViewByte | BufferByte);
-        let element = src.array_element(&self.module.elements).unwrap_or(Int);
+        let elements = &self.module.elements;
+        let row = src.row_element(elements);
+        let is_array = src.array_element(elements).is_some();
+        let writable = is_array || src.exclusive();
         let bounds = |ok| self.numeric_result(t, ok, &[crate::records::BOUNDS_TAG]);
+        let same_view = |v: Type| {
+            row.is_some()
+                && v.view()
+                && src.byte_storage() == v.byte_storage()
+                && v.row_element(elements) == row
+                && (src.view() || matches!(first.kind, Kind::Borrow(_)))
+        };
         match op {
             Elements(_) => unreachable!(),
             Append => {
-                src.array_element(&self.module.elements).is_some()
-                    && signature(rest, &[element, Int])
+                is_array
+                    && row.is_some_and(|item| signature(rest, &[item, Int]))
                     && t == Value(Unit)
             }
             Allocate { ty, checked } => {
-                let array = ty.array_element(&self.module.elements);
-                let element = array.unwrap_or(Int);
-                let valid_type = array.is_some() || matches!(ty, BufferInt | BufferByte);
-                valid_type
+                self.valid(ty)
+                    && !ty.view()
                     && src == Int
-                    && ((array.is_some() && rest.is_empty()) || signature(rest, &[element]))
+                    && ty.row_element(elements).is_some_and(|item| {
+                        (!ty.exclusive() && rest.is_empty()) || signature(rest, &[item])
+                    })
                     && if checked {
                         bounds(ty)
                     } else {
@@ -357,39 +365,41 @@ impl Check<'_> {
                             && (ty != BufferByte || matches!(rest[0].kind, Kind::Int(0..=255)))
                     }
             }
-            Freeze => src == BufferInt && rest.is_empty() && t == Value(ArrayInt),
-            Thaw => src == ArrayInt && rest.is_empty() && t == Value(BufferInt),
+            Freeze => {
+                src.exclusive()
+                    && !src.byte_storage()
+                    && rest.is_empty()
+                    && matches!(first.kind, Kind::Move(_))
+                    && matches!(t, Value(array) if array.array_element(elements) == row)
+            }
+            Thaw => {
+                is_array
+                    && rest.is_empty()
+                    && matches!(t, Value(buf) if buf.exclusive() && !buf.byte_storage() && buf.row_element(elements) == row)
+            }
             View => {
                 rest.is_empty()
-                    && match src {
-                        Text => matches!(t, Value(ViewByte | Graphemes | Scalars)),
-                        _ if int_storage => t == Value(ViewInt),
-                        _ => byte_storage && t == Value(ViewByte),
+                    && match (src, t) {
+                        (Text, Value(ViewByte | Graphemes | Scalars)) => true,
+                        (_, Value(v)) => same_view(v),
+                        _ => false,
                     }
             }
             Slice => {
                 signature(rest, &[Int, Int])
-                    && ((int_storage && bounds(ViewInt)) || (byte_storage && bounds(ViewByte)))
+                    && matches!(t, Value(Outcome(i))
+                if same_view(self.module.outcomes[i].success) && bounds(self.module.outcomes[i].success))
             }
-            Length => {
-                rest.is_empty()
-                    && (int_storage || byte_storage || matches!(src, ArrayText | Array(_)))
-                    && t == Value(Int)
-            }
-            Read => {
-                signature(rest, &[Int])
-                    && (int_storage || byte_storage || matches!(src, ArrayText | Array(_)))
-                    && self.option(t) == Some(element)
-            }
+            Length => rest.is_empty() && row.is_some() && t == Value(Int),
+            Read => signature(rest, &[Int]) && row.is_some() && self.option(t) == row,
             Write => {
-                matches!(
-                    src,
-                    Array(_) | ArrayText | ArrayInt | BufferInt | BufferByte
-                ) && signature(rest, &[Int, element])
-                    && bounds(Unit)
+                writable && row.is_some_and(|item| signature(rest, &[Int, item])) && bounds(Unit)
             }
             Fill => {
-                matches!(src, ArrayInt | BufferInt) && signature(rest, &[Int]) && t == Value(Unit)
+                writable
+                    && !src.byte_storage()
+                    && row.is_some_and(|item| signature(rest, &[item]))
+                    && t == Value(Unit)
             }
             Words => src == Text && rest.is_empty() && t == Value(ArrayText),
             Count => matches!(src, Scalars | Graphemes) && rest.is_empty() && t == Value(Int),

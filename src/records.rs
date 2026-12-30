@@ -46,6 +46,12 @@ pub(crate) fn builtin_error(name: &str) -> bool {
     BUILTIN_ERRORS.iter().any(|(error, _)| *error == name)
 }
 
+struct RowNames {
+    array: String,
+    buffer: String,
+    view: String,
+}
+
 pub(crate) struct Types<'a> {
     pub source: &'a ast::Module,
     pub aliases: crate::effects::Aliases<'a>,
@@ -64,7 +70,7 @@ pub(crate) struct Types<'a> {
     pub elements: Vec<Type>,
     pub maps: HashMap<usize, (Type, Type, Span)>,
     map_ids: HashMap<(Type, Type), usize>,
-    array_names: Vec<String>,
+    row_names: Vec<RowNames>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
     pub variants: HashMap<String, (usize, i32)>,
@@ -198,7 +204,7 @@ impl<'a> Types<'a> {
             elements: vec![],
             maps: HashMap::new(),
             map_ids: HashMap::new(),
-            array_names: vec![],
+            row_names: vec![],
             record_args: HashMap::new(),
             record_ids: HashMap::new(),
             open_records: vec![],
@@ -303,17 +309,50 @@ impl<'a> Types<'a> {
             }
             _ => {}
         }
+        self.intern_row(element, at).map(Type::Array)
+    }
+
+    pub fn buffer(&mut self, element: Type, at: Span) -> Result<Type> {
+        if element == Type::Int {
+            return Ok(Type::BufferInt);
+        }
+        self.checked_row("Buffer", element, at)
+            .map(Type::BufferRows)
+    }
+
+    pub fn view(&mut self, element: Type, at: Span) -> Result<Type> {
+        if element == Type::Int {
+            return Ok(Type::ViewInt);
+        }
+        self.checked_row("View", element, at).map(Type::ViewRows)
+    }
+
+    fn checked_row(&mut self, name: &str, element: Type, at: Span) -> Result<usize> {
+        if element.view()
+            || element.exclusive()
+            || matches!(element, Type::Outcome(_) | Type::Errors(_))
+        {
+            return Err(at.unsupported_element(name, self.label(element)));
+        }
+        self.intern_row(element, at)
+    }
+
+    fn intern_row(&mut self, element: Type, at: Span) -> Result<usize> {
         if let Some(index) = self.elements.iter().position(|&t| t == element) {
-            return Ok(Type::Array(index));
+            return Ok(index);
         }
         let index = self.elements.len();
-        let name = format!("Array[{}]", self.label(element));
-        if index >= 4096 || name.len() > 16384 {
-            return Err(at.issue(Code::LIMIT, "array specialization limit exceeded"));
+        let name = self.label(element);
+        if index >= 4096 || name.len() + "Buffer[]".len() > 16384 {
+            return Err(at.issue(Code::LIMIT, "collection specialization limit exceeded"));
         }
+        self.row_names.push(RowNames {
+            array: format!("Array[{name}]"),
+            buffer: format!("Buffer[{name}]"),
+            view: format!("View[{name}]"),
+        });
         self.elements.push(element);
-        self.array_names.push(name);
-        Ok(Type::Array(index))
+        Ok(index)
     }
 
     pub fn resolve(&mut self, ty: &ast::Type) -> Result<Type> {
@@ -326,14 +365,21 @@ impl<'a> Types<'a> {
         substitutions: &HashMap<String, Type>,
     ) -> Result<Type> {
         Ok(match ty {
-            ast::Type::Applied(name, params) if name.text == "Array" => {
+            ast::Type::Applied(name, params)
+                if matches!(name.text.as_str(), "Array" | "Buffer" | "View") =>
+            {
                 let [member] = params.as_slice() else {
-                    return Err(name
-                        .span
-                        .issue(Code::ARITY, "Array requires one type argument"));
+                    return Err(name.span.issue(
+                        Code::ARITY,
+                        format!("{} requires one type argument", name.text),
+                    ));
                 };
                 let element = self.substitute(member, substitutions)?;
-                self.array(element, name.span)?
+                match name.text.as_str() {
+                    "Buffer" => self.buffer(element, name.span)?,
+                    "View" => self.view(element, name.span)?,
+                    _ => self.array(element, name.span)?,
+                }
             }
             ast::Type::Applied(name, params) if name.text == "Map" => {
                 let [key, value] = params.as_slice() else {
@@ -484,7 +530,9 @@ impl<'a> Types<'a> {
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
-            Type::Array(i) => &self.array_names[i],
+            Type::Array(i) => &self.row_names[i].array,
+            Type::BufferRows(i) => &self.row_names[i].buffer,
+            Type::ViewRows(i) => &self.row_names[i].view,
             Type::ArrayText => "Array[String]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",

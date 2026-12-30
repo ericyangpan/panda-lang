@@ -277,8 +277,12 @@ impl Body<'_> {
             self.append(span, args, writes[0], element);
             return;
         }
-        if let Ty::Value(Type::Array(id)) = args[0].ty {
-            self.array_operation(span, op, args, writes, self.program.elements[id]);
+        if matches!(op, Collection::Read | Collection::Write | Collection::Fill)
+            && let Ty::Value(t) = args[0].ty
+            && let Some(item) = t.row_element(&self.program.elements)
+            && item != Type::Int
+        {
+            self.row_operation(span, op, args, writes, item);
             return;
         }
         let view = matches!(args[0].ty,Ty::Value(t) if t.view());
@@ -354,16 +358,15 @@ impl Body<'_> {
                 if op == Collection::Slice {
                     self.expr(&args[1]);
                     self.expr(&args[2]);
-                    self.heap(if bytes {
-                        HeapOp::SliceBytes
-                    } else {
-                        HeapOp::Slice
-                    });
+                    self.w
+                        .i32_const(super::iteration_stride(args[0].ty, self.program));
+                    self.heap(HeapOp::Slice);
                 }
             }
             Collection::Freeze => {}
             Collection::Thaw => {
-                self.w.i32_const(1);
+                self.w
+                    .i32_const(super::iteration_stride(args[0].ty, self.program) / 8);
                 self.storage_call(span, "thaw", HeapOp::Unique);
             }
             Collection::Allocate { .. } => unreachable!(),
@@ -394,11 +397,6 @@ impl Body<'_> {
                     self.w.local_get(root).i32_load(length);
                     self.expr(&args[1]);
                     self.heap(read);
-                    if args[0].ty == Ty::Value(Type::ArrayText) {
-                        self.w.local_set(self.status).i32_wrap_i64();
-                        self.heap(HeapOp::Retain);
-                        self.w.local_get(self.status);
-                    }
                 } else {
                     self.w.local_get(root).i32_load(length).i64_extend_i32_u();
                 }
@@ -413,9 +411,6 @@ impl Body<'_> {
                 }
                 let dst = self.range(writes[0]).start;
                 if op == Collection::Write {
-                    if args[0].ty == Ty::Value(Type::ArrayText) {
-                        self.w.i64_extend_i32_u();
-                    }
                     self.storage_call(
                         span,
                         "set!",
@@ -431,8 +426,8 @@ impl Body<'_> {
                         .local_get(self.status);
                 } else {
                     let value = self.temp(super::I64);
-                    self.w.local_set(value).i32_const(0);
-                    self.storage_call(span, "fill!", HeapOp::Unique);
+                    self.w.local_set(value).i32_const(1);
+                    self.storage_call(span, "fill!", HeapOp::Overwrite);
                     self.w.local_get(value);
                     self.heap(HeapOp::Fill);
                     self.w.local_set(dst);

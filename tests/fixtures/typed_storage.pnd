@@ -1,0 +1,64 @@
+type Row
+  id: Int
+  name: String
+  tags: Array[String]
+  price: Decimal
+
+fn allocate[T](_ n: Int, _ item: T) -> Buffer[T]
+  fails Bounds
+
+  try Buffer[T](n, item)
+
+fn first[T](_ rows: View[T]) -> Option[T]
+  forbids HeapAlloc
+
+  rows.get(0)
+
+fn clear[T](mut _ data: Buffer[T], _ item: T)
+  forbids HeapAlloc
+
+  data.fill!(item)
+
+fn freeze[T](take _ data: Buffer[T]) -> Array[T]
+  forbids HeapAlloc
+
+  Array(take data)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let tags = "α β γ".words()
+  let a = Row(id: 11, name: try tags.get(0).require(Bounds), tags: tags, price: 1.25d)
+  let b = Row(id: 22, name: try tags.get(2).require(Bounds), tags: ["🐼"], price: 2.75d)
+  mut items = try allocate(4, a)
+  try items.set!(2, b)
+  let end = try items.view(1..4)
+  let one = try end.view(1..2)
+  for row in one
+    do print(row.name)
+    do print(row.price)
+  let held = try first(one).require(Bounds)
+  clear(mut items, a)
+  do print(try held.tags.get(0).require(Bounds))
+  let original = freeze(take items)
+  mut scratch = Buffer(original)
+  try scratch.set!(0, b)
+  let part = scratch.view()
+  let other = try first(part).require(Bounds)
+  do print(other.id)
+  do print((try first(original.view()).require(Bounds)).id)
+  mut copy = Array(take scratch)
+  let old = copy
+  copy.fill!(a)
+  do print((try first(old.view()).require(Bounds)).id)
+  do print((try first(copy.view()).require(Bounds)).id)
+  let names = "one two".words()
+  mut labels = Buffer(names)
+  let start = try first(labels.view()).require(Bounds)
+  labels.fill!("new")
+  do print(start)
+  for word in labels
+    do print(word)
+  for word in names.view()
+    do print(word)

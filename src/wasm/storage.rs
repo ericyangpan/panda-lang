@@ -59,7 +59,7 @@ pub(super) enum Op {
     NewBytes,
     ReadByte,
     WriteByte,
-    SliceBytes,
+    Overwrite,
     PrepareWrite,
     GrowArray,
     Decode,
@@ -188,12 +188,12 @@ impl Storage {
         add(Op::Alloc, &[I32], &[I32], self.alloc(pool));
         add(Op::Retain, &[I32], &[I32], self.retain());
         add(Op::Release, &[I32], &[], self.release(pool));
-        add(Op::Unique, &[I32, I32], &[I32], self.unique());
+        add(Op::Unique, &[I32, I32], &[I32], self.unique(false));
         add(Op::Fill, &[I32, I64], &[I32], self.fill());
         add(Op::New, &[I64, I64], &[I32], self.new_array());
         add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
         add(Op::Write, &[I32, I64, I64], &[I32, I32], self.write());
-        add(Op::Slice, &[I64, I64, I64], &[I64, I32], self.slice(8));
+        add(Op::Slice, &[I64, I64, I64, I32], &[I64, I32], self.slice());
         add(
             Op::CompareText,
             &[I32, I32, I32],
@@ -215,7 +215,7 @@ impl Storage {
             &[I32, I32],
             self.write_byte(),
         );
-        add(Op::SliceBytes, &[I64, I64, I64], &[I64, I32], self.slice(1));
+        add(Op::Overwrite, &[I32, I32], &[I32], self.unique(true));
         add(
             Op::PrepareWrite,
             &[I32, I64, I32],
@@ -536,9 +536,9 @@ impl Storage {
 
     // Transfer one owning reference to a unique block. A complete overwrite
     // needs no copy even if another value still observes the old elements.
-    // The second argument is the row width in words, or zero for a full
-    // overwrite. Spare capacity has no live elements to copy or retain.
-    fn unique(self) -> Function {
+    // The second argument is the row width in words. Spare capacity has
+    // no live elements to copy, release or retain.
+    fn unique(self, overwrite: bool) -> Function {
         let mut f = Function::new([(2, I32)]);
         let mut w = f.instructions();
         w.local_get(0)
@@ -547,39 +547,34 @@ impl Storage {
             .i32_eq()
             .if_(Empty);
         self.count(&mut w, InPlace, 1);
+        if overwrite {
+            w.local_get(0).i32_const(0).call(self.id(Op::Children));
+        }
         w.local_get(0).return_().end();
-        // A detached value owns the initialized rows. Spare capacity can
-        // stay with the original allocation. A full Int fill uses width 1.
         w.local_get(0)
             .i32_load(COUNT)
             .local_get(1)
-            .i32_const(1)
-            .local_get(1)
-            .select()
             .i32_mul()
             .local_tee(2)
             .call(self.id(Op::Alloc))
             .local_set(3);
         w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
-        w.local_get(1).if_(Empty);
-        w.local_get(3)
-            .i32_const(HEADER)
-            .i32_add()
-            .local_get(0)
-            .i32_const(HEADER)
-            .i32_add();
-        w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
         w.local_get(3)
             .local_get(0)
             .i32_load(STRIDE)
             .i32_store(STRIDE);
-        w.local_get(3).i32_const(1).call(self.id(Op::Children));
-        self.bytes(&mut w, CopiedBytes, 2, 8);
-        w.end()
-            .local_get(0)
-            .call(self.id(Op::Release))
-            .local_get(3)
-            .end();
+        if !overwrite {
+            w.local_get(3)
+                .i32_const(HEADER)
+                .i32_add()
+                .local_get(0)
+                .i32_const(HEADER)
+                .i32_add();
+            w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
+            w.local_get(3).i32_const(1).call(self.id(Op::Children));
+            self.bytes(&mut w, CopiedBytes, 2, 8);
+        }
+        w.local_get(0).call(self.id(Op::Release)).local_get(3).end();
         f
     }
 
@@ -844,7 +839,7 @@ impl Storage {
 
     // A view packs its element count above a 32-bit data address.
     // Both comparisons are unsigned, so negative endpoints are invalid.
-    fn slice(self, stride: i32) -> Function {
+    fn slice(self) -> Function {
         let mut f = Function::new([]);
         let mut w = f.instructions();
         w.local_get(1).local_get(2).i64_gt_u();
@@ -868,7 +863,7 @@ impl Storage {
             .i32_wrap_i64()
             .local_get(1)
             .i32_wrap_i64()
-            .i32_const(stride)
+            .local_get(3)
             .i32_mul()
             .i32_add()
             .i64_extend_i32_u()

@@ -156,7 +156,10 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Data<Text>".into(),
-        Type::Array(id) => format!("Data<{}>", rust_type(module, module.elements[id])),
+        Type::Array(id) | Type::BufferRows(id) => {
+            format!("Data<{}>", rust_type(module, module.elements[id]))
+        }
+        Type::ViewRows(id) => format!("Window<{}>", rust_type(module, module.elements[id])),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::ViewByte => "ByteWindow".into(),

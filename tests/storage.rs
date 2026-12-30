@@ -1089,3 +1089,70 @@ fn main()
     assert_eq!(m["heapBytes"], (32 + 176) * 8 + 2 * 16);
     assert_eq!(m["poolHits"], 4);
 }
+
+#[test]
+fn typed_views_hold_children_and_detach_only_initialized_rows() {
+    for last_use in [true, false] {
+        let bounds = measure_with(
+            include_str!("fixtures/typed_bounds.pnd"),
+            "1\n0\n2\n3\n4\ninitial\nfresh\nfresh\nfresh\nafter\n3\n7\n7\n1.5\n1.5\n",
+            last_use,
+        );
+        assert_eq!(bounds["copiedBytes"], 0);
+        let source = include_str!("fixtures/typed_storage.pnd");
+        measure_with(
+            source,
+            "γ\n2.75\n🐼\n22\n11\n22\n11\none\nnew\nnew\none\ntwo\n",
+            last_use,
+        );
+        let mut output = vec![];
+        let trace = panda_lang::trace(source, "memory.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        let mut copied = Vec::new();
+        for site in trace["sites"].as_array().unwrap() {
+            match site["operation"].as_str().unwrap() {
+                "thaw" => copied.push(site["copiedBytes"].as_u64().unwrap()),
+                "fill!" | "set!" => assert_eq!(site["copiedBytes"], 0),
+                _ => {}
+            }
+        }
+        // Each of four records owns two handles alongside one Int and a
+        // two-word Decimal. The other shared allocation has two Strings.
+        copied.sort();
+        assert_eq!(copied, [2 * 8, 4 * 5 * 8]);
+    }
+}
+
+#[test]
+fn fixed_storage_moves_and_slices_have_no_hidden_heap_work() {
+    let program = r#"type Point
+  x: Int
+  y: Int
+
+fn freeze[T](take _ data: Buffer[T]) -> Array[T]
+  forbids HeapAlloc
+
+  Array(take data)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut data = Buffer(32, Point(x: 4, y: 1))
+  let region = try data.view(1..31)
+  let value = try region.get(2).require(Bounds)
+  try data.set!(0, value)
+  data.fill!(value)
+  let rows = freeze(take data)
+  let part = try rows.view(0..1)
+  do print((try part.get(0).require(Bounds)).x)"#;
+    for last_use in [true, false] {
+        let m = measure_with(program, "4\n", last_use);
+        assert_eq!(m["allocations"], 1);
+        assert_eq!(m["poolHits"], 0);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 2);
+    }
+}

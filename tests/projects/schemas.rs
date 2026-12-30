@@ -559,22 +559,28 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
         json_output(&temp.0, &["capabilities", "std.f", "--json"], 0)["symbols"],
         json!([])
     );
-    for (container, code) in [
-        ("Buffer", "fn main()\n  let b = Buffer[String](2, 0)\n"),
+    for (container, requested, code) in [
+        (
+            "Buffer",
+            "View[Int]",
+            "fn main()\n  let b = Buffer[View[Int]](2, 0)\n",
+        ),
         (
             "View",
-            "fn show(_ a: View[String])\n  discard a\n\nfn main()\n  discard 1\n",
+            "Buffer[String]",
+            "fn show(_ a: View[Buffer[String]])\n  discard a\n\nfn main()\n  discard 1\n",
         ),
         (
             "Buffer",
-            "fn main()\n  let b: Buffer[String] = Buffer(1, 1)\n",
+            "Buffer[Int]",
+            "fn main()\n  let b: Buffer[Buffer[Int]] = Buffer(1, 1)\n",
         ),
     ] {
         fs::write(temp.0.join("input.pnd"), code).unwrap();
         let issue = &json_output(&temp.0, &["check", "input.pnd", "--json"], 1)["diagnostics"][0];
         assert_eq!(issue["kind"], "unsupported_feature", "{issue}");
         assert_eq!(issue["feature"], container);
-        assert_eq!(issue["requested"], "String");
+        assert_eq!(issue["requested"], requested);
         let supported = &json_output(&temp.0, &["capabilities", container, "--json"], 0)["symbols"]
             [0]["constraints"];
         assert_eq!(&issue["supported"], supported);

@@ -1,0 +1,62 @@
+type Cell
+  Present(_ words: Array[String])
+  Absent
+
+fn allocated(_ n: Int) -> Buffer[Cell]
+  fails Bounds
+
+  try Buffer(n, Present(["initial"]))
+
+fn main()
+  fails Bounds
+  uses Console
+
+  match allocated(-1)
+    Err(_) -> do print(1)
+    Ok(_) -> do print(0)
+  let empty = try allocated(0)
+  let edge = try empty.view(0..0)
+  do print(edge.length())
+  mut data = try allocated(3)
+  let part = try data.view(1..3)
+  match part.get(Int.max)
+    Some(_) -> do print(-1)
+    None -> do print(2)
+  match part.view(1..3)
+    Err(_) -> do print(3)
+    Ok(_) -> do print(-3)
+  match data.set!(-1, Present(["outside"]))
+    Err(_) -> do print(4)
+    Ok(_) -> do print(-4)
+  let keep = try data.get(1).require(Bounds)
+  data.fill!(Absent)
+  data.fill!(Present(["fresh"]))
+  let old = Array[Cell](take data)
+  mut after = old
+  after.fill!(Absent)
+  after.fill!(Present(["after"]))
+  match keep
+    Present(words) -> do print(try words.get(0).require(Bounds))
+    Absent -> do print(-1)
+  for item in old.view()
+    match item
+      Present(words) -> do print(try words.get(0).require(Bounds))
+      Absent -> do print(-1)
+  let v = try after.view(2..3)
+  match try v.get(0).require(Bounds)
+    Present(words) -> do print(try words.get(0).require(Bounds))
+    Absent -> do print(-1)
+  mut units = Buffer[Unit](3, ())
+  units.fill!(())
+  let vv = units.view()
+  match vv.get(1)
+    Some(_) -> do print(vv.length())
+    None -> do print(-1)
+  mut flags = Buffer([true, false])
+  try flags.set!(1, true)
+  for flag in flags.view()
+    if flag
+      do print(7)
+  let values = Buffer[Float](2, 1.5)
+  for value in values.view()
+    do print(value)

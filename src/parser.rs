@@ -655,41 +655,24 @@ impl<'s> Parser<'s> {
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
         }
-        if let Some(span) = self.eat(Word("Array")) {
+        if let Word(name @ ("Array" | "Buffer" | "View")) = self.peek() {
+            let span = self.current().span;
+            self.pos += 1;
             let params = self.type_arguments()?;
-            return Ok(match params.as_slice() {
-                [Type::Int] => Type::ArrayInt,
-                [Type::Text] => Type::ArrayText,
+            return Ok(match (name, params.as_slice()) {
+                ("Array", [Type::Int]) => Type::ArrayInt,
+                ("Array", [Type::Text]) => Type::ArrayText,
+                ("Buffer", [Type::Int]) => Type::BufferInt,
+                ("View", [Type::Int]) => Type::ViewInt,
+                ("Buffer", [Type::Byte(_)]) => Type::BufferByte,
+                ("View", [Type::Byte(_)]) => Type::ViewByte,
                 _ => Type::Applied(
                     Name {
-                        text: "Array".into(),
+                        text: name.into(),
                         span,
                     },
                     params,
                 ),
-            });
-        }
-        if let Word(name @ ("Buffer" | "View")) = self.peek() {
-            self.pos += 1;
-            self.expect(Symbol("["))?;
-            if self.eat(Word("Byte")).is_some() {
-                self.expect(Symbol("]"))?;
-                return Ok(if name == "Buffer" {
-                    Type::BufferByte
-                } else {
-                    Type::ViewByte
-                });
-            }
-            if let Word(other) = self.peek()
-                && other != "Int"
-            {
-                return Err(self.current().span.unsupported_element(name, other));
-            }
-            self.expect(Word("Int"))?;
-            self.expect(Symbol("]"))?;
-            return Ok(match name {
-                "Buffer" => Type::BufferInt,
-                _ => Type::ViewInt,
             });
         }
         let ty = match self.peek() {

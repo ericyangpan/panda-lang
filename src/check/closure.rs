@@ -173,6 +173,12 @@ impl Checker<'_, '_> {
             A::Call { receiver, name, .. } => {
                 if let Some(base) = receiver {
                     let ty = self.operand_type(base, known)?;
+                    if name.text == "length"
+                        && (ty.row_element(&self.types.elements).is_some()
+                            || matches!(ty, Record(id) if self.types.maps.contains_key(&id)))
+                    {
+                        return Some(Int);
+                    }
                     let key = format!("{}.{}", self.types.label(ty), name.text);
                     self.signatures.get(&key).map(|s| s.result)
                 } else if let Some(local) = self.scopes.lookup(name) {

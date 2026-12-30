@@ -172,13 +172,11 @@ impl Check<'_> {
                         Loop::For(i, source) => {
                             nested(source);
                             let item = match source.ty {
-                                Value(ArrayText | Scalars | Graphemes) => Text,
-                                Value(Array(id)) if id < m.elements.len() => m.elements[id],
-                                Value(ArrayInt | BufferByte | BufferInt | ViewByte | ViewInt) => {
-                                    Int
-                                }
-                                _ => return Err(self.error(at, "invalid iteration source")),
-                            };
+                                Value(Scalars | Graphemes) => Some(Text),
+                                Value(t) => t.row_element(&m.elements),
+                                Never => None,
+                            }
+                            .ok_or_else(|| self.error(at, "invalid iteration source"))?;
                             f.locals.get(*i) == Some(&item) && fits(tail(otherwise), t)
                         }
                     };

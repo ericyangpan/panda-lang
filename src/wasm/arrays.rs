@@ -1,4 +1,4 @@
-//! Arrays use one row per initialized element. Owned handles form a
+//! Storage uses one row per initialized element. Owned handles form a
 //! contiguous prefix in storage, so the allocator can visit children without
 //! a compiler-provided callback. PIL and stack order remain declaration order.
 use super::*;
@@ -95,8 +95,8 @@ impl Body<'_> {
         args: &[Expr],
     ) {
         let element = storage_type
-            .array_element(&self.program.elements)
-            .unwrap_or(Type::Int);
+            .row_element(&self.program.elements)
+            .expect("verified collection");
         let row = Row::new(self.program, element);
         let count = self.temp(I64);
         let root = self.temp(I32);
@@ -157,39 +157,12 @@ impl Body<'_> {
                 .i32_const(row.descriptor)
                 .i32_store(storage::STRIDE);
             if fill {
-                let cursor = self.temp(I32);
-                let end = self.temp(I32);
-                self.w
-                    .local_get(root)
-                    .local_tee(cursor)
-                    .local_get(count)
-                    .i32_wrap_i64()
-                    .i32_const(row.words * 8)
-                    .i32_mul()
-                    .i32_add()
-                    .local_set(end);
-                self.w.block(BlockType::Empty).loop_(BlockType::Empty);
-                self.w.local_get(cursor).local_get(end).i32_eq().br_if(1);
-                for (&slot, lane) in values.iter().zip(&row.lanes) {
-                    self.w.local_get(slot);
-                    if lane.managed {
-                        self.heap(HeapOp::Retain);
-                    }
-                }
-                row.write(self, cursor, HEADER as u64, &values, false);
-                self.w
-                    .local_get(cursor)
-                    .i32_const(row.words * 8)
-                    .i32_add()
-                    .local_set(cursor)
-                    .br(0)
-                    .end()
-                    .end();
                 self.w
                     .local_get(root)
                     .local_get(count)
                     .i32_wrap_i64()
                     .i32_store(storage::COUNT);
+                self.fill_rows(&row, root, &values);
             }
         }
         if checked {
@@ -282,7 +255,40 @@ impl Body<'_> {
         self.store(Place::new(slot, 0, item));
     }
 
-    pub(super) fn array_operation(
+    /// The destination is unique and has no live children. The initializer
+    /// owns one reference to each of its handles across the whole loop.
+    fn fill_rows(&mut self, row: &Row, root: u32, values: &[u32]) {
+        let cursor = self.temp(I32);
+        let end = self.temp(I32);
+        self.w
+            .local_get(root)
+            .local_tee(cursor)
+            .local_get(root)
+            .i32_load(storage::COUNT)
+            .i32_const(row.words * 8)
+            .i32_mul()
+            .i32_add()
+            .local_set(end);
+        self.w.block(BlockType::Empty).loop_(BlockType::Empty);
+        self.w.local_get(cursor).local_get(end).i32_eq().br_if(1);
+        for (&slot, lane) in values.iter().zip(&row.lanes) {
+            self.w.local_get(slot);
+            if lane.managed {
+                self.heap(HeapOp::Retain);
+            }
+        }
+        row.write(self, cursor, HEADER as u64, values, false);
+        self.w
+            .local_get(cursor)
+            .i32_const(row.words * 8)
+            .i32_add()
+            .local_set(cursor)
+            .br(0)
+            .end()
+            .end();
+    }
+
+    pub(super) fn row_operation(
         &mut self,
         span: Span,
         op: Collection,
@@ -292,24 +298,99 @@ impl Body<'_> {
     ) {
         let row = Row::new(self.program, item);
         let root = self.temp(I32);
+        let view = matches!(args[0].ty, Ty::Value(t) if t.view());
         self.expr(&args[0]);
-        self.w.local_set(root);
-        let owned = !matches!(args[0].kind, Kind::Borrow(_));
-        if owned {
-            self.pending.push(root);
-        }
-        if op == Collection::Length {
-            self.w
-                .local_get(root)
-                .i32_load(storage::COUNT)
-                .i64_extend_i32_u();
-        } else {
+        if op == Collection::Read {
+            let count = self.temp(I64);
             let index = self.temp(I64);
             let ptr = self.temp(I32);
+            let tag = self.temp(I32);
+            let owned = !view && !matches!(args[0].kind, Kind::Borrow(_));
+            if view {
+                let packed = self.temp(I64);
+                self.w
+                    .local_tee(packed)
+                    .i32_wrap_i64()
+                    .local_set(root)
+                    .local_get(packed)
+                    .i64_const(32)
+                    .i64_shr_u()
+                    .local_set(count);
+            } else {
+                self.w
+                    .local_tee(root)
+                    .i32_load(storage::COUNT)
+                    .i64_extend_i32_u()
+                    .local_set(count);
+            }
+            if owned {
+                self.pending.push(root);
+            }
             self.expr(&args[1]);
-            self.w.local_set(index);
-            let address = |body: &mut Body<'_>| {
-                body.w
+            self.w
+                .local_tee(index)
+                .local_get(count)
+                .i64_ge_u()
+                .local_tee(tag)
+                .if_(block_type(Ty::Value(item), self.program));
+            self.inactive(item);
+            self.w.else_();
+            self.w
+                .local_get(root)
+                .local_get(index)
+                .i32_wrap_i64()
+                .i32_const(row.words * 8)
+                .i32_mul()
+                .i32_add()
+                .local_set(ptr);
+            row.load(self, ptr, if view { 0 } else { HEADER as u64 });
+            self.w.end().local_get(tag);
+            if owned {
+                self.pending.pop();
+                self.release_local(root);
+            }
+            return;
+        }
+
+        self.w.local_set(root);
+        let target = self.range(writes[0]).start;
+        let temps = row.temps(self);
+        match op {
+            Collection::Fill => {
+                self.expr(&args[1]);
+                for &t in temps.iter().rev() {
+                    self.w.local_set(t);
+                }
+                self.w.local_get(root).i32_const(row.words);
+                self.storage_call(span, "fill!", HeapOp::Overwrite);
+                self.w.local_tee(root).local_set(target);
+                self.fill_rows(&row, root, &temps);
+                for (&t, lane) in temps.iter().zip(&row.lanes) {
+                    if lane.managed {
+                        self.release_local(t);
+                    }
+                }
+            }
+            Collection::Write => {
+                let index = self.temp(I64);
+                let ptr = self.temp(I32);
+                self.expr(&args[1]);
+                self.w.local_set(index);
+                self.expr(&args[2]);
+                for &t in temps.iter().rev() {
+                    self.w.local_set(t);
+                }
+                self.w.local_get(root).local_get(index).i32_const(row.words);
+                self.storage_call(span, "set!", HeapOp::PrepareWrite);
+                self.w.local_set(self.status).local_set(root);
+                self.w.local_get(self.status).if_(BlockType::Empty);
+                for (&t, lane) in temps.iter().zip(&row.lanes) {
+                    if lane.managed {
+                        self.release_local(t);
+                    }
+                }
+                self.w.else_();
+                self.w
                     .local_get(root)
                     .local_get(index)
                     .i32_wrap_i64()
@@ -317,58 +398,17 @@ impl Body<'_> {
                     .i32_mul()
                     .i32_add()
                     .local_set(ptr);
-            };
-            match op {
-                Collection::Read => {
-                    let tag = self.temp(I32);
-                    self.w
-                        .local_get(index)
-                        .local_get(root)
-                        .i32_load(storage::COUNT)
-                        .i64_extend_i32_u()
-                        .i64_ge_u()
-                        .local_tee(tag)
-                        .if_(block_type(Ty::Value(item), self.program));
-                    self.inactive(item);
-                    self.w.else_();
-                    address(self);
-                    row.load(self, ptr, HEADER as u64);
-                    self.w.end().local_get(tag);
+                for &t in &temps {
+                    self.w.local_get(t);
                 }
-                Collection::Write => {
-                    let temps = row.temps(self);
-                    self.expr(&args[2]);
-                    for &t in temps.iter().rev() {
-                        self.w.local_set(t);
-                    }
-                    self.w.local_get(root).local_get(index).i32_const(row.words);
-                    self.storage_call(span, "set!", HeapOp::PrepareWrite);
-                    self.w.local_set(self.status).local_set(root);
-                    self.w.local_get(self.status).if_(BlockType::Empty);
-                    for (&t, lane) in temps.iter().zip(&row.lanes) {
-                        if lane.managed {
-                            self.release_local(t);
-                        }
-                    }
-                    self.w.else_();
-                    address(self);
-                    for &t in &temps {
-                        self.w.local_get(t);
-                    }
-                    row.write(self, ptr, HEADER as u64, &temps, true);
-                    let target = self.range(writes[0]).start;
-                    self.w
-                        .local_get(root)
-                        .local_set(target)
-                        .end()
-                        .local_get(self.status);
-                }
-                _ => unreachable!(),
+                row.write(self, ptr, HEADER as u64, &temps, true);
+                self.w
+                    .local_get(root)
+                    .local_set(target)
+                    .end()
+                    .local_get(self.status);
             }
-        }
-        if owned {
-            self.pending.pop();
-            self.release_local(root);
+            _ => unreachable!(),
         }
     }
 }

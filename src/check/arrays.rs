@@ -38,22 +38,44 @@ impl Checker<'_, '_> {
             _ => true,
         };
         let mut values = vec![length];
-        let ty = if name.text == "Buffer" {
-            let ty = match type_args {
-                [] | [ast::Type::Int] => BufferInt,
-                [ast::Type::Byte(_)] => BufferByte,
-                [t] => {
-                    let requested = self.types.substitute(t, &self.substitutions)?;
-                    return Err(site.unsupported_element("Buffer", self.types.label(requested)));
+        let buffer = name.text == "Buffer";
+        let explicit = if type_args.is_empty() {
+            hint.filter(|ty| {
+                if buffer {
+                    ty.exclusive()
+                } else {
+                    ty.array_element(&self.types.elements).is_some()
                 }
-                _ => return Err(site.issue(Code::ARITY, "Buffer requires one element type")),
+            })
+        } else if buffer && matches!(type_args, [ast::Type::Byte(_)]) {
+            Some(BufferByte)
+        } else {
+            Some(self.types.substitute(
+                &ast::Type::Applied(name.clone(), type_args.to_vec()),
+                &self.substitutions,
+            )?)
+        };
+        let ty = if reserve {
+            explicit.ok_or_else(|| {
+                site.issue(
+                    Code::TYPE,
+                    "Array capacity requires an element type or a typed context",
+                )
+            })?
+        } else {
+            let init = if let Some(t) = explicit {
+                self.expect(&args[1].value, t.row_element(&self.types.elements).unwrap())?
+            } else {
+                self.value(&args[1].value)?
             };
-            let value = self.expect(&args[1].value, Int)?;
-            if ty == BufferByte {
-                match value.kind {
+            let Value(element) = init.ty else {
+                return Err(init.span.issue(Code::TYPE, "expected an initial value"));
+            };
+            if explicit == Some(BufferByte) {
+                match init.kind {
                     Kind::Int(0..=255) => {}
                     Kind::Int(_) => {
-                        return Err(value.span.issue(
+                        return Err(init.span.issue(
                             Code::TYPE,
                             "a byte buffer initializer must be from 0 through 255",
                         ));
@@ -61,37 +83,12 @@ impl Checker<'_, '_> {
                     _ => checked = true,
                 }
             }
-            values.push(value);
-            ty
-        } else {
-            let explicit = if type_args.is_empty() {
-                hint.filter(|ty| ty.array_element(&self.types.elements).is_some())
+            values.push(init);
+            if let Some(t) = explicit {
+                t
+            } else if buffer {
+                self.types.buffer(element, site)?
             } else {
-                Some(self.types.substitute(
-                    &ast::Type::Applied(name.clone(), type_args.to_vec()),
-                    &self.substitutions,
-                )?)
-            };
-            if reserve {
-                explicit.ok_or_else(|| {
-                    site.issue(
-                        Code::TYPE,
-                        "Array capacity requires an element type or a typed context",
-                    )
-                })?
-            } else {
-                let init = if let Some(t) = explicit {
-                    self.expect(
-                        &args[1].value,
-                        t.array_element(&self.types.elements).unwrap(),
-                    )?
-                } else {
-                    self.value(&args[1].value)?
-                };
-                let Value(element) = init.ty else {
-                    return Err(init.span.issue(Code::TYPE, "expected an initial value"));
-                };
-                values.push(init);
                 self.types.array(element, site)?
             }
         };
@@ -106,6 +103,85 @@ impl Checker<'_, '_> {
             Kind::Call {
                 target: Target::Collection(Collection::Allocate { ty, checked }),
                 args: values,
+                writes: vec![],
+            },
+        ))
+    }
+
+    /// Freeze transfers an exclusive allocation. Thawing an array preserves
+    /// any other live owners. Packed bytes have no array representation.
+    pub(super) fn transfer_collection(
+        &mut self,
+        name: &Name,
+        type_args: &[ast::Type],
+        arg: &ast::Argument,
+        hint: Option<Type>,
+        site: Span,
+    ) -> Result<Expr> {
+        let freeze = name.text == "Array";
+        self.argument_access(arg, if freeze { Access::Take } else { Access::Value }, 0)?;
+        if let Some(label) = &arg.label {
+            return Err(label
+                .span
+                .issue(Code::LABEL, "expected a positional argument"));
+        }
+        let dest = if type_args.is_empty() {
+            hint.filter(|ty| {
+                if freeze {
+                    ty.array_element(&self.types.elements).is_some()
+                } else {
+                    ty.exclusive()
+                }
+            })
+        } else {
+            Some(self.types.substitute(
+                &ast::Type::Applied(name.clone(), type_args.to_vec()),
+                &self.substitutions,
+            )?)
+        };
+        let value = if let Some(ty) = dest {
+            if ty.byte_storage() {
+                return Err(site.issue(
+                    Code::TYPE,
+                    "a packed byte buffer requires a length and an initial byte",
+                ));
+            }
+            let element = ty.row_element(&self.types.elements).unwrap();
+            let input = if freeze {
+                self.types.buffer(element, site)?
+            } else {
+                self.types.array(element, site)?
+            };
+            self.expect(&arg.value, input)?
+        } else {
+            self.value(&arg.value)?
+        };
+        let (op, ty) = match value.ty {
+            Value(t) if freeze && t.exclusive() && !t.byte_storage() => {
+                let item = t.row_element(&self.types.elements).unwrap();
+                (Collection::Freeze, self.types.array(item, site)?)
+            }
+            Value(t) if !freeze && t.array_element(&self.types.elements).is_some() => {
+                let item = t.array_element(&self.types.elements).unwrap();
+                (Collection::Thaw, self.types.buffer(item, site)?)
+            }
+            _ => {
+                return Err(arg.value.span.issue(
+                    Code::TYPE,
+                    if freeze {
+                        "expected a buffer with an array-compatible element type"
+                    } else {
+                        "expected an array"
+                    },
+                ));
+            }
+        };
+        Ok(Expr::new(
+            site,
+            Value(ty),
+            Kind::Call {
+                target: Target::Collection(op),
+                args: vec![value],
                 writes: vec![],
             },
         ))
@@ -148,7 +224,15 @@ impl Checker<'_, '_> {
         ))
     }
 
-    pub(super) fn collection_method(&mut self, ty: Type, name: &Name) -> Result<Option<Signature>> {
+    pub(super) fn collection_method(
+        &mut self,
+        ty: Type,
+        name: &Name,
+        range: bool,
+    ) -> Result<Option<Signature>> {
+        if range && name.text != "view" {
+            return Ok(None);
+        }
         if let Record(id) = ty
             && self.types.maps.contains_key(&id)
         {
@@ -181,13 +265,14 @@ impl Checker<'_, '_> {
             }));
         }
         use Access::{Mut, Value as Input};
-        let Some(element) = ty.array_element(&self.types.elements) else {
+        let Some(element) = ty.row_element(&self.types.elements) else {
             return Ok(None);
         };
+        let array = ty.array_element(&self.types.elements).is_some();
         let input = (ty, Input);
         let index = (Int, Input);
         let (op, params, success, checked) = match name.text.as_str() {
-            "write_next!" if self.library => (
+            "write_next!" if self.library && array => (
                 Collection::Append,
                 vec![(ty, Mut), (element, Input), index],
                 Unit,
@@ -200,12 +285,31 @@ impl Checker<'_, '_> {
                         .instantiate(crate::records::OPTION, vec![element], name.span)?;
                 (Collection::Read, vec![input, index], read, false)
             }
-            "set!" => (
+            "view" => {
+                let view = if ty.byte_storage() {
+                    ViewByte
+                } else {
+                    self.types.view(element, name.span)?
+                };
+                if range {
+                    (Collection::Slice, vec![input, index, index], view, true)
+                } else {
+                    (Collection::View, vec![input], view, false)
+                }
+            }
+            "fill!" if !ty.view() && !ty.byte_storage() => (
+                Collection::Fill,
+                vec![(ty, Mut), (element, Input)],
+                Unit,
+                false,
+            ),
+            "set!" if !ty.view() => (
                 Collection::Write,
                 vec![(ty, Mut), index, (element, Input)],
                 Unit,
                 true,
             ),
+            _ if !array => return Ok(None),
             _ => {
                 return Ok(self
                     .signatures

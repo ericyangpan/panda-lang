@@ -101,6 +101,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Float
             | Type::Domain { text: false, .. }
             | Type::ViewInt
+            | Type::ViewRows(_)
             | Type::ViewByte
             | Type::Scalars
             | Type::Graphemes => Some(I64),
@@ -111,6 +112,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Array(_)
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::BufferRows(_)
             | Type::BufferByte
             | Type::Parameter(_)
             | Type::Enum(_)
@@ -125,7 +127,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
 
 fn iteration_stride(ty: Ty, program: &ir::Module) -> i32 {
     match ty {
-        Ty::Value(Type::Array(id)) => {
+        Ty::Value(Type::Array(id) | Type::ViewRows(id) | Type::BufferRows(id)) => {
             (program.scalars(&program.elements[id]).len().max(1) * 8) as i32
         }
         Ty::Value(Type::BufferByte | Type::ViewByte | Type::Scalars | Type::Graphemes) => 1,
@@ -147,6 +149,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             | Type::Float
             | Type::Domain { text: false, .. }
             | Type::ViewInt
+            | Type::ViewRows(_)
             | Type::ViewByte
             | Type::Scalars
             | Type::Graphemes,
@@ -159,6 +162,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             | Type::Array(_)
             | Type::ArrayInt
             | Type::BufferInt
+            | Type::BufferRows(_)
             | Type::BufferByte
             | Type::Parameter(_)
             | Type::Enum(_)
@@ -696,7 +700,9 @@ impl Body<'_> {
                 self.w.local_tee(ptr);
                 self.storage_call(values.span, "segment", HeapOp::CopyText);
                 self.w.local_set(dest);
-            } else if let Ty::Value(Type::Array(id)) = values.ty {
+            } else if let Ty::Value(Type::Array(id) | Type::ViewRows(id) | Type::BufferRows(id)) =
+                values.ty
+            {
                 self.bind_item(*slot, self.program.elements[id], ptr);
             } else if matches!(values.ty, Ty::Value(Type::ArrayText)) {
                 self.release_local(dest);

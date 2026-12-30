@@ -113,162 +113,31 @@ pub(crate) fn key(f: &ast::Function) -> String {
     }
 }
 
-fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
-    let optional =
-        types.instantiate(crate::records::OPTION, vec![Int], Span { start: 0, end: 0 })?;
-    use Access::{Mut, Value as Input};
+fn text_collections(signatures: &mut Signatures) {
     use Collection::*;
-    let int = (Int, Input);
-    let mut builtin = |name: &str, operation, params, success, checked| {
-        let failures = if checked {
-            Some(crate::records::BOUNDS_SET)
-        } else {
-            None
-        };
-        let result = failures.map_or(success, |id| types.outcome(success, id));
+    for (name, operation, receiver, result) in [
+        ("String.bytes", View, Text, ViewByte),
+        ("String.words", Words, Text, ArrayText),
+        ("String.scalars", View, Text, Scalars),
+        ("String.graphemes", View, Text, Graphemes),
+        ("String.Scalars.count", Count, Scalars, Int),
+        ("String.Graphemes.count", Count, Graphemes, Int),
+    ] {
         signatures.insert(
             name.into(),
             Signature {
                 target: Target::Collection(operation),
-                params,
+                params: vec![(receiver, Access::Value)],
                 result,
-                success,
-                failures,
+                success: result,
+                failures: None,
                 effects: Effects::new(),
                 span: None,
                 labels: vec![],
                 param_spans: vec![],
             },
         );
-    };
-    builtin("String.bytes", View, vec![(Text, Input)], ViewByte, false);
-    builtin("String.words", Words, vec![(Text, Input)], ArrayText, false);
-    builtin("String.scalars", View, vec![(Text, Input)], Scalars, false);
-    builtin(
-        "String.graphemes",
-        View,
-        vec![(Text, Input)],
-        Graphemes,
-        false,
-    );
-    builtin(
-        "String.Scalars.count",
-        Count,
-        vec![(Scalars, Input)],
-        Int,
-        false,
-    );
-    builtin(
-        "String.Graphemes.count",
-        Count,
-        vec![(Graphemes, Input)],
-        Int,
-        false,
-    );
-    builtin(
-        "Buffer[Byte].set!",
-        Write,
-        vec![(BufferByte, Mut), int, int],
-        Unit,
-        true,
-    );
-    for (key, ty) in [("Buffer[Byte]", BufferByte), ("View[Byte]", ViewByte)] {
-        builtin(
-            &format!("{key}.length"),
-            Length,
-            vec![(ty, Input)],
-            Int,
-            false,
-        );
-        builtin(
-            &format!("{key}.get"),
-            Read,
-            vec![(ty, Input), int],
-            optional,
-            false,
-        );
-        builtin(
-            &format!("{key}.view"),
-            View,
-            vec![(ty, Input)],
-            ViewByte,
-            false,
-        );
-        builtin(
-            &format!("{key}.view.."),
-            Slice,
-            vec![(ty, Input), int, int],
-            ViewByte,
-            true,
-        );
     }
-    for (name, ty) in [
-        ("Array", ArrayInt),
-        ("Buffer", BufferInt),
-        ("View", ViewInt),
-    ] {
-        let receiver = (ty, Input);
-        builtin(
-            &format!("{name}[Int].length"),
-            Length,
-            vec![receiver],
-            Int,
-            false,
-        );
-        builtin(
-            &format!("{name}[Int].get"),
-            Read,
-            vec![receiver, int],
-            optional,
-            false,
-        );
-        builtin(
-            &format!("{name}[Int].view"),
-            View,
-            vec![receiver],
-            ViewInt,
-            false,
-        );
-        builtin(
-            &format!("{name}[Int].view.."),
-            Slice,
-            vec![receiver, int, int],
-            ViewInt,
-            true,
-        );
-        if ty == ViewInt {
-            continue;
-        }
-        builtin(
-            &format!("{name}[Int].set!"),
-            Write,
-            vec![(ty, Mut), int, int],
-            Unit,
-            true,
-        );
-        builtin(
-            &format!("{name}[Int].fill!"),
-            Fill,
-            vec![(ty, Mut), int],
-            Unit,
-            false,
-        );
-    }
-    builtin(
-        "Array.from",
-        Freeze,
-        vec![(BufferInt, Access::Take)],
-        ArrayInt,
-        false,
-    );
-    builtin(
-        "Buffer.from",
-        Thaw,
-        vec![(ArrayInt, Input)],
-        BufferInt,
-        false,
-    );
-    Ok(())
 }
 
 pub(crate) struct MethodSite {
@@ -437,7 +306,7 @@ fn lower_inner(
             param_spans: vec![],
         },
     );
-    collections(&mut types, &mut signatures)?;
+    text_collections(&mut signatures);
     for (index, record) in types.records.iter().take(module.records.len()).enumerate() {
         let span = module.records[index].name.span;
         if signatures.contains_key(&record.name) {
@@ -1228,29 +1097,25 @@ impl<'a, 'm> Checker<'a, 'm> {
                     let column = self.types.records[id].fields[0].ty;
                     array = self.project(array, source.span, column, 0, None)?;
                 }
-                match array.ty {
-                    Value(ArrayInt | ArrayText | Array(_)) => {}
-                    Value(ViewInt | ViewByte | Scalars | Graphemes) => {
-                        self.lock_view(&array, source.span)?
-                    }
-                    Value(BufferInt | BufferByte) => {
-                        if matches!(array.kind, Kind::Get(_)) {
-                            self.shared(&mut array, source.span)?;
-                        }
-                    }
-                    _ => {
-                        return Err(source.span.issue(
+                let Value(ty) = array.ty else {
+                    return Err(source.span.issue(Code::TYPE, "expected a collection"));
+                };
+                let item = if matches!(ty, Scalars | Graphemes) {
+                    Text
+                } else {
+                    ty.row_element(&self.types.elements).ok_or_else(|| {
+                        source.span.issue(
                             Code::TYPE,
                             "expected Array, Buffer, Map or an iterable view",
-                        ));
-                    }
+                        )
+                    })?
+                };
+                if ty.view() {
+                    self.lock_view(&array, source.span)?;
+                } else if ty.exclusive() && matches!(array.kind, Kind::Get(_)) {
+                    self.shared(&mut array, source.span)?;
                 }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
-                let item = match array.ty {
-                    Value(Array(i)) => self.types.elements[i],
-                    Value(ArrayText | Scalars | Graphemes) => Text,
-                    _ => Int,
-                };
                 let slot = self.declare(name, item, false)?;
                 ir::Loop::For(slot, Box::new(array))
             }
@@ -1587,7 +1452,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     let loan = Expr::new(source.span, Value(Text), Kind::Borrow(temp));
                     value = Expr::new(source.span, Value(Text), Kind::Sequence(vec![set, loan]));
                 }
-            } else if matches!(ty, ArrayInt | BufferInt | BufferByte) && name.text == "view" {
+            } else if name.text == "view" && ty.row_element(&self.types.elements).is_some() {
                 if !matches!(value.kind, Kind::Get(_)) {
                     return Err(source.span.issue(
                         Code::ESCAPE,
@@ -1604,8 +1469,6 @@ impl<'a, 'm> Checker<'a, 'm> {
             && let Some(key) = library::intrinsic(&name.text)
         {
             key.to_owned()
-        } else if matches!(name.text.as_str(), "Array" | "Buffer") && args.len() == 1 {
-            format!("{}.from", name.text)
         } else {
             name.text.clone()
         })
@@ -1631,11 +1494,15 @@ impl<'a, 'm> Checker<'a, 'm> {
         let mut values = Vec::new();
         if receiver.is_none()
             && matches!(name.text.as_str(), "Array" | "Buffer")
-            && (args.len() == 2
-                || (name.text == "Array" && args.len() == 1 && args[0].label.is_some()))
+            && matches!(args.len(), 1 | 2)
         {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "collection construction is pure"));
+            }
+            if let [arg] = args.as_slice()
+                && (name.text == "Buffer" || arg.label.is_none())
+            {
+                return self.transfer_collection(name, type_args, arg, hint, site);
             }
             return self.sized_collection(name, type_args, args, hint, site);
         }
@@ -1681,12 +1548,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         {
             return Ok(Expr::new(site, Never, Kind::Unreachable));
         }
-        let bytes = receiver.is_none()
-            && name.text == "Buffer"
-            && matches!(type_args.as_slice(), [ast::Type::Byte(_)]);
-        let key = if bytes {
-            "Buffer[Byte]".to_owned()
-        } else if receiver.is_none()
+        let key = if receiver.is_none()
             && let Some(Record(id)) = self.types.named(&name.text)
         {
             let key = self
@@ -1698,7 +1560,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else {
             self.call_key(receiver, name, args, site, &mut values)?
         };
-        let type_args = if bytes { &[][..] } else { type_args.as_slice() };
+        let type_args = type_args.as_slice();
         if receiver.is_none()
             && let Some(ty @ Domain { .. }) = self.types.named(name.text.as_str())
         {
@@ -1739,7 +1601,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             None
         };
         let intrinsic = match values.first().map(|v| v.ty) {
-            Some(Value(ty)) => self.collection_method(ty, name)?,
+            Some(Value(ty)) => self.collection_method(ty, name, key.ends_with(".."))?,
             None if key == "std.io.read_line" => {
                 let success =
                     self.types

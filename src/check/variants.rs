@@ -138,9 +138,18 @@ impl Checker<'_, '_> {
                 }
             }
             ast::Type::Applied(n, args) => {
-                if n.text == "Array"
-                    && let [param] = args.as_slice()
-                    && let Some(element) = actual.array_element(&self.types.elements)
+                let row = match n.text.as_str() {
+                    "Array" => actual.array_element(&self.types.elements),
+                    "Buffer" if actual.exclusive() && !actual.byte_storage() => {
+                        actual.row_element(&self.types.elements)
+                    }
+                    "View" if actual.view() && !actual.byte_storage() => {
+                        actual.row_element(&self.types.elements)
+                    }
+                    _ => None,
+                };
+                if let [param] = args.as_slice()
+                    && let Some(element) = row
                 {
                     self.infer_arguments(vars, param, element, sub, at)?;
                 } else if n.text == "Map"

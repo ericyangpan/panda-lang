@@ -64,16 +64,18 @@ Use methods for collection and text access. Reject subscript reads, assignments 
 
 | Value | Iteration | Access |
 | --- | --- | --- |
-| `Array[T]` | Elements in order | `get(i)`, `first()`, `last()`, checked `set!(i, value)` and `replace!(i, value)`, `append!(value)`, `append_all!(items)`, `reversed()` |
+| `Array[T]` | Elements in order | `get(i)`, `first()`, `last()`, checked `set!(i, value)` and `replace!(i, value)`, `append!(value)`, `append_all!(items)`, `reversed()`, `fill!(value)`, `view()` and checked `view(start..end)` |
 | `Map[K, V]` | Keys in first insertion order | `get(key)`, `set!(key, value)`, `replace!(key, value)`. Replacing a value keeps the original position. |
-| `Buffer[Int]`, `Buffer[Byte]` | Elements in order | `get(i)`, checked `set!(i, value)`, `view()` |
-| `View[Int]`, `View[Byte]` | Elements in order | `get(i)` and checked `view(start..end)` |
+| `Buffer[T]` | Elements in order | `get(i)`, checked `set!(i, value)`, `fill!(value)`, `view()` and checked `view(start..end)` |
+| `View[T]` | Elements in order | `get(i)`, `view()` and checked `view(start..end)` |
 
 Byte buffers store one byte per element. Reads and iteration yield an `Int` between 0 and 255. A write outside the byte range or the index range fails with `Bounds`. A `String` byte view borrows the original UTF-8 storage. A slice excludes its end position.
 
 An array can hold ordinary values including records, enums, optional values and other collections. Use `Array[Order]()` or `let orders: Array[Order] = []` for an empty typed array. A nonempty literal takes its element type from the expected array type or its first element. A bare `[]` retains the `Array[Int]` default. A borrowed view or an exclusive buffer cannot be copied into an array. The [order example](../../examples/0.11/orders.pnd) passes records through `Array[T]` parameters and iterates nested snapshots.
 
-`Array(count, initial)` evaluates the initializer once and fills the array with that value. Nested values follow the usual snapshot semantics. `Array[T](capacity: count)` reserves space for at least that many elements with length zero. A declared array type can supply `T`. The initial size or reservation for an array or buffer must be between 0 and 16,777,216 inclusive. Byte initializers must be in 0 through 255. The checker verifies literals and rejects impossible requests. A dynamic check produces `Result` with `Bounds` on failure, for example `mut bytes = try Buffer[Byte](size, 0)`. A successful `match` arm takes ownership of the new buffer. Initial size limits are independent of available host memory.
+`Array[T]`, `Buffer[T]` and `View[T]` support the same ordinary element types. A fixed-size buffer grants exclusive access. `Buffer(items)` converts an array to a buffer, `Array(take buffer)` consumes that buffer, and `items.view()` borrows the elements through the last read. [Ownership rules](../compiler/ownership.md) cover generic calls and nested slices. `Byte` is a special packed unit for buffers and views. Reads produce `Option[Int]`. Packed buffers support checked `set!` and have no `fill!` or array conversion.
+
+`Array(count, initial)` and `Buffer(count, initial)` evaluate the initializer once and fill the collection with that value. Nested values follow the usual snapshot semantics. `Array[T](capacity: count)` reserves space for at least that many elements with length zero. A declared array type can supply `T`. The initial size or reservation for an array or buffer must be between 0 and 16,777,216 inclusive. Byte initializers must be in 0 through 255. The checker verifies literals and rejects impossible requests. A dynamic check produces `Result` with `Bounds` on failure, for example `mut bytes = try Buffer[Byte](size, 0)`. A successful `match` arm takes ownership of the new buffer. Initial size limits are independent of available host memory.
 
 The [Panda array library](../../sdk/std/array.pnd) chooses a geometric growth target. A single append to unique storage takes amortized O(1) time for fixed-width elements. An append that also detaches a snapshot copies the initialized rows once. Appending an array to itself traverses the original elements. `first()` and `last()` return `Option[T]`. `reversed()` returns an independent array in reverse order.
 

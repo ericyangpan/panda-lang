@@ -1512,6 +1512,18 @@ fn generic_arrays_support_records_nested_collections_and_enums_on_all_hosts() {
 }
 
 #[test]
+fn typed_buffers_and_slices_preserve_snapshots_and_children_on_all_hosts() {
+    all_targets(
+        include_str!("fixtures/typed_bounds.pnd"),
+        "1\n0\n2\n3\n4\ninitial\nfresh\nfresh\nfresh\nafter\n3\n7\n7\n1.5\n1.5\n",
+    );
+    all_targets(
+        include_str!("fixtures/typed_storage.pnd"),
+        "γ\n2.75\n🐼\n22\n11\n22\n11\none\nnew\nnew\none\ntwo\n",
+    );
+}
+
+#[test]
 fn arrays_of_strings_preserve_snapshots_while_iterating() {
     all_targets(
         r#"fn fallback(_ text: String) -> String => text

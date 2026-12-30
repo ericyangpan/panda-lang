@@ -68,13 +68,12 @@ pub struct Span {
     pub end: usize,
 }
 
-pub(crate) const BUFFER_ELEMENTS: &[&str] = &["Int", "Byte"];
+pub(crate) const BUFFER_ELEMENTS: &[&str] = &["T is a storable value or Byte"];
 
 impl Span {
     pub(crate) fn unsupported_element(self, container: &str, element: &str) -> Diagnostic {
         self.issue(Code::UNSUPPORTED, format!(
-            "{container} does not support '{element}' elements in this compiler profile (supported: {})",
-            BUFFER_ELEMENTS.join(", ")
+            "'{element}' cannot be stored in {container}. Expected an ordinary value type or Byte"
         )).with(json!({"feature":container, "requested":element, "supported": BUFFER_ELEMENTS}))
     }
 

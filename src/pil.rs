@@ -84,7 +84,8 @@ impl Check<'_> {
             Errors(id) => id < m.error_sets.len(),
             Enum(id) => id < m.enums.len(),
             Parameter(id) => id < m.parameters.len(),
-            Array(id) => id < m.elements.len(),
+            Array(id) => m.elements.get(id).is_some_and(|t| *t != Text),
+            BufferRows(id) | ViewRows(id) => id < m.elements.len(),
             Domain { id, text } => m
                 .domains
                 .get(id)
@@ -115,10 +116,10 @@ impl Check<'_> {
             if !self.valid(element)
                 || element.exclusive()
                 || element.view()
-                || matches!(element, Outcome(_) | Errors(_) | Int | Text)
+                || matches!(element, Outcome(_) | Errors(_) | Int)
                 || matches!(element, Array(i) if i >= id)
             {
-                return Err(self.error(ZERO, "invalid array element layout"));
+                return Err(self.error(ZERO, "invalid collection element layout"));
             }
         }
         if m.domains.iter().any(|d| {

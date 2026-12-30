@@ -1,6 +1,6 @@
-# Panda 0.3 · Ownership, collections and native code
+# Ownership, collections and native code
 
-Panda 0.3 extends [function contracts](contracts.md) with exclusive storage, borrowed reads and explicit ownership transfers. The same checked program can run as a Wasm module or a native executable.
+Panda extends [function contracts](contracts.md) with exclusive storage, borrowed reads and explicit ownership transfers. The same checked program can run as a Wasm module or a native executable.
 
 ```sh
 panda run examples/0.3/exclusive.pnd
@@ -13,17 +13,17 @@ panda build examples/0.3/views.pnd --target native -o target/views
 
 | Type | Ordinary assignment | Permitted operations |
 | --- | --- | --- |
-| `Array[Int]` | Independent value, possibly sharing storage | Read, iterate, update a mutable value, borrow a view |
-| `Buffer[Int]` | Requires an explicit transfer | Read, iterate, grant one writable loan, borrow a view or transfer ownership |
-| `View[Int]` | A read-only borrow with the same source | Read, iterate and take smaller views |
+| `Array[T]` | Independent value, possibly sharing storage | Read, iterate, update a mutable value, borrow a view |
+| `Buffer[T]` | Requires an explicit transfer | Read, iterate, grant one writable loan, borrow a view or transfer ownership |
+| `View[T]` | A read-only borrow with the same source | Read, iterate and take smaller views |
 
 `Array(1024, 0)` creates a growable array with 1,024 initialized elements. `Buffer(1024, 0)` has a fixed length. `Array[Int](capacity: 1024)` reserves space while keeping the length at zero. A dynamic size requires handling `Bounds`. See [construction limits](../language/types.md#collections-and-text). Exhausting host memory is a resource failure.
 
 - `data.length()` returns `Int`.
-- `data.get(i)` returns `Option[Int]`. Indices start at zero. Negative indices and indices at or above the length produce `None`. Use `.require(Bounds)` when absence should give a recoverable failure.
+- `data.get(i)` returns `Option[T]` for ordinary elements. Indices start at zero. Negative indices and indices at or above the length produce `None`. Use `.require(Bounds)` when absence should give a recoverable failure.
 - `data.set!(i, value)` returns `Result[Unit, Bounds]`. It checks the full signed 64-bit index before modifying any element.
-- `data.fill!(n)` sets every element and returns `Unit`. Empty input is valid.
-- `data.view()` borrows all elements. `data.view(lo..hi)` borrows the half-open range and returns `Result[View[Int], Bounds]`. Valid endpoints satisfy `0 <= lo <= hi <= data.length()`.
+- `data.fill!(value)` sets every element of an ordinary array or buffer and returns `Unit`. Empty input is valid.
+- `data.view()` borrows all elements. `data.view(lo..hi)` borrows the half-open range and returns `Result[View[T], Bounds]`. Valid endpoints satisfy `0 <= lo <= hi <= data.length()`.
 
 `Bounds` is a built-in single-variant error like `Overflow`. Handle each fallible operation with [the usual result rules](../language/errors.md).
 
@@ -45,11 +45,15 @@ fn main()
 
 `take` transfers a whole binding. A consuming parameter requires `take` at both the declaration and the call. The caller loses access even when the callee fails. A mutable local becomes usable again after assignment of a complete replacement. Replacing just a field cannot restore a moved record. A transfer at the end of one iteration can invalidate a read in the next.
 
-`Buffer(array)` acquires unique storage. It can reuse a unique array. A shared array requires a copy to keep its other observers independent. `Array(take buffer)` transfers the same elements into an ordinary value. Buffers cannot be embedded in records or implicitly duplicated.
+For ordinary `T`, `Buffer(array)` acquires unique storage. It can reuse a unique array. A shared array requires a copy to keep its other observers independent. `Array(take buffer)` transfers the same elements into an ordinary value. Buffers cannot be embedded in records or implicitly duplicated.
 
-A `Buffer[Int]` parameter grants read access. A `mut` buffer parameter grants an exclusive loan. Neither loan grants permission to consume or replace the caller's binding. The checker rejects overlapping writable and shared loans, including conflicts between earlier and later arguments. Iterating a buffer borrows it through the loop body. Iterating an array observes its value on loop entry.
+A `Buffer[T]` parameter grants read access. A `mut` buffer parameter grants an exclusive loan. Neither loan grants permission to consume or replace the caller's binding. The checker rejects overlapping writable and shared loans, including conflicts between earlier and later arguments. Iterating a buffer borrows it through the loop body. Iterating an array observes its value on loop entry.
 
-A view refers to a named collection or a field of a named record. The source must remain valid and unchanged until the last read, including later arguments and loop iterations. Binding an alias or a checked slice preserves its original source. Views cannot be returned, stored in records, made mutable, consumed or borrowed from temporary collections. A view binding requires one known source. A branch that selects between different sources cannot supply that binding in 0.3.
+A view refers to a named collection or a field of a named record. The source must remain valid and unchanged until the last read, including later arguments and loop iterations. Binding an alias or a checked slice preserves its original source. Views cannot be returned, stored in records, made mutable, consumed or borrowed from temporary collections. A view binding requires one known source. A branch that selects between different sources cannot supply that binding.
+
+A read from a view returns an independent element value. A caller can keep that value after the last use of the view and change the original buffer. Nested strings, arrays and maps stay alive until their own last use. The [typed storage example](../../tests/fixtures/typed_storage.pnd) exercises generic helpers, slices of slices and transfers of records with managed fields.
+
+Packed `Byte` storage uses `Int` for individual reads and writes, with a checked range of 0 through 255. It has no array conversion or `fill!` operation.
 
 ## Failure atomicity
 
@@ -58,7 +62,7 @@ The storage contract determines how the compiler protects the caller's inputs.
 | Input | Protection against a recoverable failure |
 | --- | --- |
 | Ordinary `mut` argument or `!` receiver | Commit the updated value only on success. Array storage can detach on the first write. |
-| `mut data: Buffer[Int]` | Reject paths where failure may escape after the first possible in-place write. |
+| `mut data: Buffer[T]` | Reject paths where failure may escape after the first possible in-place write. |
 | Owned local or `take` parameter | The function owns its changes and releases unreturned data on exit. |
 
 This function prepares the only fallible computations before committing either write.

@@ -62,7 +62,7 @@ pub struct Module {
     pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
-    /// One handle per array, including recursive records through indirection.
+    /// Shared element layouts for arrays, exclusive buffers and read-only views.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<Type>,
     /// Charge standard library storage operations to their public call sites.
@@ -326,7 +326,9 @@ pub enum Type {
     ArrayText,
     Array(usize),
     BufferInt,
+    BufferRows(usize),
     ViewInt,
+    ViewRows(usize),
     BufferByte,
     ViewByte,
     Scalars,
@@ -405,6 +407,15 @@ impl Type {
         }
     }
 
+    /// Reads expose a Byte as Int, but a byte view has a distinct layout.
+    pub fn row_element(self, elements: &[Type]) -> Option<Type> {
+        match self {
+            Type::BufferInt | Type::ViewInt | Type::BufferByte | Type::ViewByte => Some(Type::Int),
+            Type::BufferRows(id) | Type::ViewRows(id) => elements.get(id).copied(),
+            _ => self.array_element(elements),
+        }
+    }
+
     pub(crate) fn map_key(self) -> bool {
         matches!(
             self,
@@ -418,12 +429,15 @@ impl Type {
     }
 
     pub fn exclusive(self) -> bool {
-        matches!(self, Type::BufferInt | Type::BufferByte)
+        matches!(
+            self,
+            Type::BufferInt | Type::BufferRows(_) | Type::BufferByte
+        )
     }
     pub fn view(self) -> bool {
         matches!(
             self,
-            Type::ViewInt | Type::ViewByte | Type::Scalars | Type::Graphemes
+            Type::ViewInt | Type::ViewRows(_) | Type::ViewByte | Type::Scalars | Type::Graphemes
         )
     }
     pub fn byte_storage(self) -> bool {
@@ -436,6 +450,7 @@ impl Type {
                 | Type::Array(_)
                 | Type::ArrayText
                 | Type::BufferInt
+                | Type::BufferRows(_)
                 | Type::BufferByte
                 | Type::Text
                 | Type::Domain { text: true, .. }

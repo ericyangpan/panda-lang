@@ -424,3 +424,52 @@ fn byte_windows_track_lifetimes_across_both_storage_kinds() {
     );
     rejected("fn main()\n  let b = Buffer[Byte](3, 256)", Code::TYPE);
 }
+
+#[test]
+fn typed_views_and_buffers_obey_the_same_loan_and_transfer_rules() {
+    for constructor in ["Buffer(2, [1])", "Array(2, [1])"] {
+        for change in ["a.fill!([2])", "let next = take a", "try a.set!(0, [2])"] {
+            let code = format!(
+                "fn main()\n  fails Bounds\n\n  mut a = {constructor}\n  let outer = a.view()\n  let inner = try outer.view(0..1)\n  {change}\n  discard inner.length()"
+            );
+            rejected(&code, Code::BORROW);
+        }
+    }
+    for source in [
+        "type Row\n  words: View[String]",
+        "type Row\n  words: Buffer[String]",
+        "fn local(_ data: Array[String]) -> View[String]\n  data.view()",
+        "fn saved[T](_ v: View[T]) -> Result[View[T], Bounds]\n  v.view(0..1)",
+        "fn main()\n  let v = Buffer(2, true).view()",
+        "fn main()\n  let v = [true].view()",
+        "fn main()\n  let v = Buffer(2, true)\n  let f = fn() => v.length()",
+    ] {
+        rejected(source, Code::ESCAPE);
+    }
+    rejected(
+        "fn main()\n  let b = Buffer(2, true)\n  let other = b",
+        Code::TAKE,
+    );
+    rejected(
+        "fn main()\n  let b = Buffer(2, true)\n  discard Array(b)",
+        Code::TAKE,
+    );
+    rejected(
+        "fn main()\n  let b = Buffer(2, true)\n  let frozen = Array(take b)\n  discard b.length()",
+        Code::MOVE,
+    );
+    rejected(
+        "fn main()\n  let b = Buffer(2, true)\n  discard Array[Int](take b)",
+        Code::TYPE,
+    );
+    rejected(
+        "fn main()\n  let b = Buffer[Byte](2, 1)\n  discard Array(take b)",
+        Code::TYPE,
+    );
+    rejected("fn main()\n  let b = Buffer[String](1, 5)", Code::TYPE);
+    rejected("fn main()\n  let b = Buffer[Bool]([1])", Code::TYPE);
+    rejected(
+        "fn main()\n  let b = Buffer(2, true)\n  discard b.view(0, 1)",
+        Code::ARITY,
+    );
+}
