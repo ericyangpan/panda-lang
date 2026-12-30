@@ -1,0 +1,6 @@
+[
+  {"customer":"Ada","status":"paid","amount":49.99},
+  {"customer":"小熊猫","status":"pending","amount":10.25},
+  {"customer":"小熊猫","status":"paid","amount":5},
+  {"customer":"Ada","status":"paid","amount":0.01}
+]

@@ -1,0 +1,82 @@
+use std.env
+use std.fs
+use std.json
+use std.text
+
+type UsageError
+  TooManyArguments
+  EmptyStatus
+
+type Order
+  pub init
+  pub customer: String
+  pub status: String
+  pub amount: Decimal
+
+extend type Order as json.Decodable
+  derive
+
+type Summary
+  pub count: Int
+  pub total: Decimal
+
+extend Summary as json.Encodable
+  derive
+
+fn include?(_ order: Order, _ status: Option[String])
+  match status
+    None -> true
+    Some(wanted) -> text.lower_ascii(text.trim(order.status)) == wanted
+
+fn summarize(_ orders: Array[Order], _ status: Option[String]) -> Map[String, Summary]
+  fails Overflow, PrecisionLoss
+
+  mut result = Map[String, Summary]()
+  for order in orders
+    if include?(order, status)
+      let old = match result.get(order.customer)
+        Some(value) -> value
+        None -> Summary(count: 0, total: 0d)
+      let count = try (old.count + 1)
+      let total = try (old.total + order.amount)
+      result.set!(order.customer, Summary(count: count, total: total))
+  result
+
+fn main()
+  fails UsageError, fs.FileError, InputError, json.DecodeError, json.EncodeError, Overflow, PrecisionLoss
+  uses Arguments, Console, FileSystem.Read
+
+  let args = do env.args()
+  if args.length() > 2
+    fail TooManyArguments
+  let status: Option[String] = match args.get(1)
+    None -> None
+    Some(value) ->
+      let cleaned = text.trim(value)
+      if cleaned == ""
+        fail EmptyStatus
+      Some(text.lower_ascii(cleaned))
+  let path = match args.first()
+    None -> "-"
+    Some(file) -> file
+  let input = if path == "-"
+    try do read_stdin()
+  else
+    try do fs.read(path)
+  let orders = try json.decode[Array[Order]](input)
+  let report = try summarize(orders, status)
+  do print(try json.encode(report))
+
+fn test_exact_paid_total()
+  let a = Order(customer: "Ada", status: "Paid", amount: 0.1d)
+  let b = Order(customer: "Ada", status: "paid", amount: 0.2d)
+  let c = Order(customer: "Ada", status: "pending", amount: 8d)
+  match summarize([a, b, c], Some("paid"))
+    Ok(report) ->
+      assert(report.length() == 1)
+      match report.get("Ada")
+        Some(item) ->
+          assert(item.count == 2)
+          assert(item.total == 0.3d)
+        None -> assert(false)
+    Err(_) -> assert(false)

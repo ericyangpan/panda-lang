@@ -41,6 +41,14 @@ panda run --profile memory examples/0.3/exclusive.pnd
 
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing `Int`, `Float`, `Decimal` and `String` values and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
 
+## Processing JSON
+
+The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md).
+
+```sh
+panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
+```
+
 ## Collections and numbers
 
 The [order index](examples/0.11/order_index.pnd) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.pnd) and [ordered maps](sdk/std/map.pnd) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).

@@ -81,6 +81,15 @@ PROGRAMS = {
         Case("receipt\n", grants=("--mock-network", "receipt")),
     ],
     "0.9/features": [Case("logging enabled\n")],
+    "0.12/orders": [
+        Case("{}\n", b"[]"),
+        Case('{"Ada":{"count":2,"total":50},"小熊猫":{"count":1,"total":5}}\n',
+             grants=("--allow-read", "orders.json", "--", "orders.json", " PAID ")),
+        Case(failure="std.fs.FileError", grants=("--", "orders.json")),
+        Case(stdin=b'[{"customer":"A","status":"paid","amount":false}]',
+             failure="std.json.DecodeError at $[0].amount"),
+        Case(failure="orders.UsageError.TooManyArguments", grants=("--", "a", "b", "c")),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),
@@ -255,7 +264,7 @@ def prepare(root, cli):
 
 def build(root, cli, key, target):
     path = root / key
-    cwd, args = (path.parent, [path.name]) if path.is_file() else (path, ["--locked"])
+    cwd, args = (path.parent, [path.name]) if path.is_file() else (path, [".", "--locked"])
     suffix = ".wasm" if target == "wasm" else EXE
     out = root / "out" / (key.replace("/", "-").removesuffix(".pnd") + suffix)
     run(cwd, cli, "build", *args, "--target", target, "-o", out)
