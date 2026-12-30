@@ -666,3 +666,22 @@ fn main()
     .unwrap();
     json_output(&app, &["check", "--json", "--locked"], 1);
 }
+
+#[test]
+fn hard_links_to_precompiled_inputs_cannot_be_outputs() {
+    let temp = Temp::new();
+    pack(&library(&temp), "../bin");
+    let app = temp.package("demo", false);
+    fs::write(app.join("src/main.pnd"), READ).unwrap();
+    edit_dependency(&app, "vault", Some(("../bin", "*"))).unwrap();
+    for name in ["Panda.pndo", "Panda.pndi"] {
+        let input = temp.0.join("bin").join(name);
+        let alias = app.join("report");
+        fs::hard_link(&input, &alias).unwrap();
+        for cmd in ["build", "doc"] {
+            panda(&app, &[cmd, "--locked", "-o", "report"], 1);
+            assert!(same_file::is_same_file(&input, &alias).unwrap());
+        }
+        fs::remove_file(alias).unwrap();
+    }
+}

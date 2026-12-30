@@ -16,14 +16,22 @@ pub(super) const MANIFEST: &str = "Panda.toml";
 pub(super) const LOCKFILE: &str = "Panda.lock";
 pub(super) const STAGING_PREFIX: &str = ".panda-stage-";
 pub(super) const PROJECT_FILES: [&str; 2] = [MANIFEST, LOCKFILE];
+pub(super) const RESERVED_FILES: [&str; 4] = [
+    MANIFEST,
+    LOCKFILE,
+    super::pack::INTERFACE,
+    super::pack::OBJECT,
+];
 
 pub(super) fn reserved_output(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
+    let name = collision_key(name);
     source_suffix(path)
-        || project_file(name)
-        || matches!(collision_key(name).as_str(), "panda.pndi" | "panda.pndo")
+        || RESERVED_FILES
+            .iter()
+            .any(|file| name.eq_ignore_ascii_case(file))
 }
 
 pub(super) fn project_file(name: &str) -> bool {

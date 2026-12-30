@@ -445,7 +445,7 @@ impl Project {
         encode_lock(&self.root, &self.name, package)
     }
 
-    fn project_inputs(&self) -> Result<&Arc<Inputs>> {
+    pub(super) fn project_inputs(&self) -> Result<&Arc<Inputs>> {
         self.inputs
             .as_ref()
             .ok_or_else(|| Problem::input(&self.root, "expected a project"))

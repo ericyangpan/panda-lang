@@ -1,5 +1,5 @@
 //! The same build tree defines default paths, reserved slots and layout checks.
-use super::{Output, Problem, Project, Result, install::CreatedDirectories, layout, paths};
+use super::{Problem, Project, Result, install::CreatedDirectories, layout, paths};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy)]
@@ -72,7 +72,8 @@ pub enum Artifact<'a> {
 }
 
 impl Artifact<'_> {
-    fn default_path(&self, native: bool) -> Result<(&Path, PathBuf)> {
+    // Return the target and the deepest existing directory in one pass.
+    pub(super) fn default_path(self, native: bool) -> Result<(PathBuf, PathBuf)> {
         let (root, mut name) = match self {
             Self::Package(project) => (project.directory(), project.app_name().into()),
             Self::Standalone(source) => (
@@ -94,43 +95,7 @@ impl Artifact<'_> {
             dir.push(SINGLE.name);
         }
         dir.push(kind.name);
-        Ok((root, dir.join(name)))
-    }
-
-    pub(super) fn destination(
-        self,
-        requested: Option<PathBuf>,
-        native: bool,
-    ) -> Result<(PathBuf, Option<PathBuf>)> {
-        if let Some(path) = requested {
-            return Ok((path, None));
-        }
-        let (root, path) = self.default_path(native)?;
-        super::output::check_filename(&path)?;
-        let parent = path.parent().unwrap();
-        let anchor = existing_prefix(root, parent)?;
-        let missing = (anchor != parent).then_some(anchor);
-        Ok((path, missing))
-    }
-
-    /// Capture the output and lock revisions before starting generation.
-    pub fn plan(
-        self,
-        requested: Option<PathBuf>,
-        native: bool,
-        policy: super::Lock,
-    ) -> Result<Output> {
-        match self {
-            Self::Package(project) => Output::package(project, requested, native, policy),
-            Self::Standalone(source) => {
-                Output::plan_standalone(source, requested, native).map(|(_, output)| output)
-            }
-        }
-    }
-
-    // Planning can run before compilation: it only observes the filesystem.
-    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
-        self.plan(requested, native, super::Lock::Read)
+        Ok((dir.join(name), existing_prefix(root, &dir)?))
     }
 }
 
@@ -168,11 +133,4 @@ pub(super) fn create_below(anchor: &Path, dir: &Path) -> Result<CreatedDirectori
         }
     }
     Ok(created)
-}
-
-pub fn build_directory(root: &Path) -> Result<PathBuf> {
-    let dir = root.join(ROOT.name);
-    let anchor = existing_prefix(root, &dir)?;
-    create_below(&anchor, &dir)?.keep();
-    Ok(dir)
 }

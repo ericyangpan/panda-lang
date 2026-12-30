@@ -103,8 +103,8 @@ pub fn has_manifest(root: &Path) -> bool {
 
 mod artifact;
 mod output;
-pub use artifact::{Artifact, build_directory};
-pub use output::{Output, validate_output_path};
+pub use artifact::Artifact;
+pub use output::Output;
 
 fn resolve_source_path(path: &Path) -> Result<PathBuf> {
     let invalid = || Problem::input(path, "expected a source file with the .pnd extension");

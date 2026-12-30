@@ -10,6 +10,7 @@ use std::{
 };
 
 struct Destination {
+    path: PathBuf,
     anchor: PathBuf,
     directory: Handle,
     file: Option<Snapshot>,
@@ -39,63 +40,94 @@ pub(super) fn check_filename(output: &Path) -> Result<()> {
 
 impl Destination {
     fn check_path(output: &Path) -> Result<(Handle, Option<fs::FileType>)> {
-        check_filename(output)?;
         let parent = paths::directory(output.parent().unwrap());
         paths::check_directory(parent)?;
         super::layout::check_destination(output)?;
         Ok((identity(parent)?, paths::entry(output)?))
     }
 
-    fn plan(
-        artifact: Artifact<'_>,
-        requested: Option<PathBuf>,
-        native: bool,
-    ) -> Result<(PathBuf, Self)> {
-        let (path, missing) = artifact.destination(requested, native)?;
-        let original = match missing {
-            Some(anchor) => Self {
-                directory: identity(&anchor)?,
-                anchor,
-                file: None,
-            },
-            None => Self::inspect(&path)?,
-        };
-        Ok((path, original))
-    }
-
-    fn inspect(output: &Path) -> Result<Self> {
-        let (directory, kind) = Self::check_path(output)?;
-        let file = match kind {
-            Some(ty) if ty.is_file() => Some(Snapshot::read(output)?),
-            Some(_) => return Err(Problem::input(output, "output must be a regular file")),
-            None => None,
+    fn capture(path: PathBuf, anchor: PathBuf) -> Result<Self> {
+        check_filename(&path)?;
+        // A missing suffix implies a new output even if another build
+        // creates the missing directories before this one finishes.
+        let (directory, file) = if anchor == paths::directory(path.parent().unwrap()) {
+            let (directory, kind) = Self::check_path(&path)?;
+            let file = match kind {
+                Some(ty) if ty.is_file() => Some(Snapshot::read(&path)?),
+                Some(_) => return Err(Problem::input(&path, "output must be a regular file")),
+                None => None,
+            };
+            (directory, file)
+        } else {
+            (identity(&anchor)?, None)
         };
         Ok(Self {
-            anchor: paths::directory(output.parent().unwrap()).to_owned(),
+            path,
+            anchor,
             directory,
             file,
         })
     }
 
-    fn check_inputs(&self, path: &Path, inputs: impl IntoIterator<Item = PathBuf>) -> Result<()> {
-        if let Some(dest) = &self.file {
-            let local = names::PROJECT_FILES.map(|f| path.with_file_name(f));
-            for input in inputs.into_iter().chain(local) {
-                match input.symlink_metadata() {
-                    Ok(ty) if ty.is_file() => (),
-                    Ok(_) => continue,
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(Problem::input(&input, e)),
+    fn check_anchor(&self) -> Result<()> {
+        if identity(&self.anchor)? != self.directory {
+            return Err(Problem::input(
+                &self.path,
+                "output directory changed during generation",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_inputs<'a>(
+        &self,
+        inputs: impl IntoIterator<Item = (&'a Path, &'a Snapshot)>,
+        locks: impl IntoIterator<Item = PathBuf>,
+    ) -> Result<()> {
+        let Some(dest) = &self.file else {
+            return Ok(());
+        };
+        let conflict = |input: &Path| {
+            Problem::input(
+                &self.path,
+                format!("output must be distinct from '{}'", input.display()),
+            )
+        };
+        for (path, snapshot) in inputs {
+            if dest.file_id() == snapshot.file_id() {
+                return Err(conflict(path));
+            }
+        }
+        // Lockfiles and reserved siblings need not have been read by the compiler.
+        let local = names::RESERVED_FILES.map(|name| self.path.with_file_name(name));
+        for path in locks.into_iter().chain(local) {
+            match path.symlink_metadata() {
+                Ok(meta) if meta.is_file() && dest.same_file(&path)? => {
+                    return Err(conflict(&path));
                 }
-                if dest.same_file(&input)? {
-                    return Err(Problem::input(
-                        path,
-                        format!("output must be distinct from '{}'", input.display()),
-                    ));
-                }
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(Problem::input(&path, e)),
             }
         }
         Ok(())
+    }
+
+    fn for_source(self, source: &Path) -> Result<(String, Output)> {
+        let resolved = super::resolve_source_path(source)?;
+        let revision = Revision::source(source, &resolved)?;
+        self.check_inputs([(resolved.as_path(), &revision.snapshot)], [])?;
+        let origin = Origin::Standalone {
+            source: source.to_owned(),
+            revision: revision.snapshot,
+        };
+        Ok((
+            revision.text,
+            Output {
+                destination: self,
+                origin,
+            },
+        ))
     }
 }
 
@@ -106,50 +138,63 @@ enum Origin {
 
 /// A destination checked against its inputs. Producers receive only a temporary path.
 pub struct Output {
-    path: PathBuf,
-    original: Destination,
+    destination: Destination,
     origin: Origin,
 }
 
-impl Output {
-    pub(super) fn package(
-        project: &Project,
-        requested: Option<PathBuf>,
-        native: bool,
-        policy: Lock,
-    ) -> Result<Self> {
-        let (path, original) = Destination::plan(Artifact::Package(project), requested, native)?;
-        let manifests = project
-            .packages
-            .values()
-            .flat_map(|package| names::PROJECT_FILES.map(|name| package.dir.join(name)));
-        original.check_inputs(&path, project.files().map(Path::to_owned).chain(manifests))?;
-        Ok(Self {
-            path,
-            original,
-            origin: Origin::Package(project.publication(policy)?),
-        })
+impl Artifact<'_> {
+    fn destination(self, requested: Option<PathBuf>, native: bool) -> Result<Destination> {
+        let (path, anchor) = match requested {
+            Some(path) => {
+                let parent = paths::directory(path.parent().unwrap_or(Path::new("."))).to_owned();
+                (path, parent)
+            }
+            None => self.default_path(native)?,
+        };
+        Destination::capture(path, anchor)
     }
 
-    /// Return the exact source text whose revision will be checked at publication.
+    /// Capture output and input revisions without creating any build files.
+    pub fn plan(self, requested: Option<PathBuf>, native: bool, policy: Lock) -> Result<Output> {
+        let destination = self.destination(requested, native)?;
+        match self {
+            Self::Standalone(source) => destination.for_source(source).map(|(_, output)| output),
+            Self::Package(project) => {
+                // The source view of a compiled package omits its object file.
+                // Use the complete set of files read during resolution.
+                let files = project
+                    .project_inputs()?
+                    .files
+                    .iter()
+                    .map(|(path, file)| (path.as_path(), file));
+                let locks = project
+                    .packages
+                    .values()
+                    .map(|pkg| pkg.dir.join(names::LOCKFILE));
+                destination.check_inputs(files, locks)?;
+                Ok(Output {
+                    destination,
+                    origin: Origin::Package(project.publication(policy)?),
+                })
+            }
+        }
+    }
+
+    pub fn output(self, requested: Option<PathBuf>, native: bool) -> Result<Output> {
+        self.plan(requested, native, Lock::Read)
+    }
+}
+
+impl Output {
+    /// Return the exact text whose revision will be checked at publication.
     pub fn plan_standalone(
         source: &Path,
         requested: Option<PathBuf>,
         native: bool,
     ) -> Result<(String, Self)> {
-        let (path, original) = Destination::plan(Artifact::Standalone(source), requested, native)?;
-        let resolved = super::resolve_source_path(source)?;
-        let revision = Revision::source(source, &resolved)?;
-        original.check_inputs(&path, [resolved])?;
-        let output = Self {
-            path,
-            original,
-            origin: Origin::Standalone {
-                source: source.to_owned(),
-                revision: revision.snapshot,
-            },
-        };
-        Ok((revision.text, output))
+        Artifact::Standalone(source)
+            .destination(requested, native)?
+            .for_source(source)
     }
 
     pub fn standalone(source: &Path, path: &Path) -> Result<Self> {
@@ -161,36 +206,30 @@ impl Output {
     }
 
     pub fn write_with(self, produce: impl FnOnce(&Path) -> io::Result<()>) -> Result<()> {
-        let parent = paths::directory(self.path.parent().unwrap());
-        paths::check_directory(&self.original.anchor)?;
-        if identity(&self.original.anchor)? != self.original.directory {
-            return Err(Problem::input(
-                &self.path,
-                "output directory changed during generation",
-            ));
-        }
-        let dirs = super::artifact::create_below(&self.original.anchor, parent)?;
-        let (directory, kind) = Destination::check_path(&self.path)?;
-        if (parent == self.original.anchor && directory != self.original.directory)
-            || kind.is_some() != self.original.file.is_some()
-        {
-            return Err(Problem::input(
-                &self.path,
-                "output changed during generation",
-            ));
+        let Self {
+            destination,
+            origin,
+        } = self;
+        let path = &destination.path;
+        let parent = paths::directory(path.parent().unwrap());
+        paths::check_directory(&destination.anchor)?;
+        destination.check_anchor()?;
+        let dirs = super::artifact::create_below(&destination.anchor, parent)?;
+        let (directory, kind) = Destination::check_path(path)?;
+        destination.check_anchor()?;
+        if kind.is_some() != destination.file.is_some() {
+            return Err(Problem::input(path, "output changed during generation"));
         }
         let staging = Staging::new(parent)?;
         let stage = staging
             .path()
             .join(format!("program{}", std::env::consts::EXE_SUFFIX));
-        produce(&stage).map_err(|e| Problem::input(&self.path, e))?;
+        produce(&stage).map_err(|e| Problem::input(path, e))?;
         let check = || {
-            let (current, kind) = Destination::check_path(&self.path)?;
-            if current != directory || kind.is_some() != self.original.file.is_some() {
-                return Err(Problem::input(
-                    &self.path,
-                    "output changed during generation",
-                ));
+            destination.check_anchor()?;
+            let (current, kind) = Destination::check_path(path)?;
+            if current != directory || kind.is_some() != destination.file.is_some() {
+                return Err(Problem::input(path, "output changed during generation"));
             }
             Ok(())
         };
@@ -199,16 +238,16 @@ impl Output {
             check()?;
             staging
                 .guard(guards)?
-                .publish(&stage, &self.path, self.original.file.as_ref())
+                .publish(&stage, path, destination.file.as_ref())
                 .map(drop)
         };
-        match &self.origin {
+        match &origin {
             Origin::Package(plan) => plan.publish(
                 Some(staging.parent()),
                 || {
                     check()?;
-                    if let Some(original) = &self.original.file {
-                        original.verify(&self.path)?;
+                    if let Some(original) = &destination.file {
+                        original.verify(path)?;
                     }
                     Ok(())
                 },
@@ -232,13 +271,9 @@ impl Output {
     }
 }
 
-pub fn validate_output_path(output: &Path) -> Result<()> {
-    Destination::inspect(output)?.check_inputs(output, [])
-}
-
 impl Project {
     pub fn output(&self, path: &Path) -> Result<Output> {
-        Output::package(self, Some(path.to_owned()), false, Lock::Read)
+        Artifact::Package(self).output(Some(path.to_owned()), false)
     }
 
     pub fn validate_output(&self, output: &Path) -> Result<()> {
