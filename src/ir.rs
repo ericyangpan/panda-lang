@@ -50,6 +50,20 @@ impl Binding {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+pub(crate) enum JsonDirection {
+    Decode,
+    Encode,
+}
+
+#[derive(Default, Debug, serde::Serialize, PartialEq, Eq)]
+pub(crate) struct JsonLayout {
+    pub directions: std::collections::BTreeSet<JsonDirection>,
+    /// Checked field defaults by ordinal. Only literals can occur here.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub defaults: std::collections::BTreeMap<usize, Kind>,
+}
+
 #[derive(Debug, serde::Serialize, PartialEq, Eq)]
 pub struct Module {
     #[serde(skip)]
@@ -65,6 +79,10 @@ pub struct Module {
     pub(crate) graphemes: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
+    /// Explicit JSON derivations and built-in options, by direction.
+    /// Manual codecs can have the same layout and a different wire format.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) json_layouts: std::collections::BTreeMap<usize, JsonLayout>,
     /// Shared element layouts for arrays, exclusive buffers and read-only views.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<Type>,

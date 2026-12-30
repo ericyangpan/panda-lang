@@ -26,6 +26,35 @@ fn reject(module: &panda_lang::ir::Module, part: &str) {
 }
 
 #[test]
+fn json_default_must_still_match_the_field_after_a_layout_change() {
+    let mut module = check(
+        r#"use std.json
+
+type Config
+  pub init
+  pub port: Int = 8080
+
+extend type Config as json.Decodable
+  derive
+
+fn main()
+  fails json.DecodeError
+
+  discard try json.decode[Config]("{}")
+"#,
+    )
+    .unwrap();
+    let config = module
+        .records
+        .iter_mut()
+        .find(|r| r.name == "Config")
+        .unwrap();
+    config.fields[0].ty = Type::Bool;
+    config.scalars[0] = Type::Bool;
+    reject(&module, "JSON layout");
+}
+
+#[test]
 fn a_pass_cannot_forge_managed_array_elements() {
     let mut m = check("fn main()\n  let data = [true]\n  discard data.length()").unwrap();
     for invalid in [

@@ -3,6 +3,45 @@
 use super::*;
 use crate::json::{self, Lane};
 
+/// These layouts have a standard wire format in the specified direction.
+/// User-defined methods retain their own semantics, even on public records.
+pub(super) fn layouts(types: &Types) -> BTreeMap<usize, ir::JsonLayout> {
+    use ir::JsonDirection::{Decode, Encode};
+    let mut layouts = BTreeMap::<usize, ir::JsonLayout>::new();
+    for implementation in &types.source.implementations {
+        let Some(at) = implementation.derive else {
+            continue;
+        };
+        let Some(Record(id)) = types.named(&implementation.owner.text) else {
+            continue;
+        };
+        let direction = match implementation.interface.text.as_str() {
+            crate::derive::ENCODABLE => Encode,
+            crate::derive::DECODABLE => Decode,
+            _ => continue,
+        };
+        let layout = layouts.entry(id).or_default();
+        layout.directions.insert(direction);
+        if direction == Decode {
+            for i in 0..types.records[id].fields.len() {
+                if let Some(value) = types.defaults.get(&(id, i)) {
+                    layout.defaults.insert(i, value.literal(at).kind);
+                }
+            }
+        }
+    }
+    for (&id, choice) in &types.choices {
+        if choice.template == crate::records::OPTION {
+            layouts
+                .entry(id)
+                .or_default()
+                .directions
+                .extend([Encode, Decode]);
+        }
+    }
+    layouts
+}
+
 // Expose the host's document limits to the bundled Panda codec. These
 // bindings never enter a user's prelude or require additional host calls.
 pub(super) fn constant(name: &Name) -> Option<Expr> {

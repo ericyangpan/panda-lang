@@ -13,6 +13,28 @@ fn push<'a>(stack: &mut Vec<Operand<'a>>, body: &'a Block, exit: Option<Ty>) {
 }
 
 impl Check<'_> {
+    pub(super) fn literal(self, kind: &Kind, t: Ty) -> bool {
+        match kind {
+            Kind::Int(n) => match t {
+                Value(Int) => true,
+                Value(Domain { id, text: false }) => self.module.domains[id]
+                    .bounds
+                    .is_none_or(|(a, b)| (a..=b).contains(n)),
+                _ => false,
+            },
+            Kind::Float(_) => t == Value(Float),
+            Kind::Decimal(bits) => {
+                t == Value(Decimal)
+                    && crate::decimal::Decimal::unpack(*bits as i64, (*bits >> 64) as i64).is_some()
+            }
+            Kind::Bool(_) => t == Value(Bool),
+            Kind::Text(_) => matches!(t,Value(ty) if self.underlying(ty)==Text),
+            Kind::Array(_) => t == Value(ArrayInt),
+            Kind::Unit => t == Value(Unit),
+            _ => false,
+        }
+    }
+
     pub(super) fn place(self, f: &Function, p: Place) -> bool {
         self.projection(f, p, false)
     }
@@ -110,23 +132,13 @@ impl Check<'_> {
             }
             let mut nested = |child| work.push((child, exit, false));
             let valid = match &e.kind {
-                Kind::Int(n) => match t {
-                    Value(Int) => true,
-                    Value(Domain { id, text: false }) => m.domains[id]
-                        .bounds
-                        .is_none_or(|(a, b)| (a..=b).contains(n)),
-                    _ => false,
-                },
-                Kind::Float(_) => t == Value(Float),
-                Kind::Decimal(bits) => {
-                    t == Value(Decimal)
-                        && crate::decimal::Decimal::unpack(*bits as i64, (*bits >> 64) as i64)
-                            .is_some()
-                }
-                Kind::Bool(_) => t == Value(Bool),
-                Kind::Text(_) => matches!(t,Value(ty) if self.underlying(ty)==Text),
-                Kind::Array(_) => t == Value(ArrayInt),
-                Kind::Unit => t == Value(Unit),
+                Kind::Int(_)
+                | Kind::Float(_)
+                | Kind::Decimal(_)
+                | Kind::Bool(_)
+                | Kind::Text(_)
+                | Kind::Array(_)
+                | Kind::Unit => self.literal(&e.kind, t),
                 Kind::Tag(tag) => {
                     matches!(t,Value(Enum(i)) if m.enums[i].variants.iter().any(|(_,n)|n==tag))
                 }

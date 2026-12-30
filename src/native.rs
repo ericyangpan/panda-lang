@@ -9,6 +9,8 @@ use crate::{
 };
 use std::fmt::Write;
 
+mod codec;
+
 /// Translate a checked single-file program for compilation by rustc.
 pub fn emit(module: &ir::Module) -> Result<String, crate::Diagnostic> {
     translation(module, Some(module.require_entry()?))
@@ -56,13 +58,16 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
         )
         .unwrap();
     }
+    let codecs = codec::Plan::for_module(module);
     if module.hosts.contains(&Host::Json)
         || module
             .entry_errors
             .keys()
             .any(|tag| matches!(*tag, crate::json::DECODE | crate::json::ENCODE))
     {
-        writeln!(out, "\nmod json {{\n{}\n}}", include_str!("json.rs")).unwrap();
+        writeln!(out, "\nmod json {{\n{}", include_str!("json.rs")).unwrap();
+        codecs.definitions(module, &mut out);
+        out.push_str("}\n");
         out.push_str(
             r#"
             thread_local!{static CODEC:RefCell<json::State>=RefCell::new(json::State::default());}
@@ -133,7 +138,7 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
             }
             out.push_str("})}\n");
         } else {
-            Body::new(module, function).function(id, &mut out);
+            Body::new(module, function).function(id, &codecs, &mut out);
         }
     }
     let Some(entry) = entry else { return Ok(out) };
@@ -161,6 +166,19 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
         writeln!(out, "fn main() {{ configure(); f{entry}() }}").unwrap();
     }
     Ok(out)
+}
+
+fn literal(kind: &Kind) -> String {
+    match kind {
+        Kind::Int(n) => format!("({n}i64)"),
+        Kind::Decimal(bits) => format!("decimal::Decimal({bits}u128)"),
+        Kind::Float(bits) => format!("f64::from_bits({bits}u64)"),
+        Kind::Text(text) => format!("Text::Literal({text:?})"),
+        Kind::Bool(b) => b.to_string(),
+        Kind::Unit => "()".into(),
+        Kind::Array(values) => format!("Data::from(vec!{values:?})"),
+        _ => unreachable!("checked literal"),
+    }
 }
 
 fn rust_type(module: &ir::Module, ty: Type) -> String {
@@ -208,7 +226,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    fn function(&mut self, id: usize, out: &mut String) {
+    fn function(&mut self, id: usize, codecs: &codec::Plan, out: &mut String) {
         let f = self.f;
         let result = rust_type(self.module, f.result);
         let value = {
@@ -247,6 +265,7 @@ impl<'a> Body<'a> {
             writeln!(out, "fn f{id}({args})->{ret} {{").unwrap();
             value
         };
+        codecs.entry(id, f, out);
         for (slot, &ty) in f.locals.iter().enumerate().skip(f.params.len()) {
             writeln!(out, "let mut v{slot}:{};", rust_type(self.module, ty)).unwrap();
         }
@@ -825,13 +844,13 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
 
     fn expr(&mut self, expr: &Expr) -> String {
         match &expr.kind {
-            Kind::Int(n) => format!("({n}i64)"),
-            Kind::Decimal(bits) => format!("decimal::Decimal({bits}u128)"),
-            Kind::Float(bits) => format!("f64::from_bits({bits}u64)"),
-            Kind::Text(text) => format!("Text::Literal({text:?})"),
-            Kind::Bool(b) => b.to_string(),
-            Kind::Unit => "()".into(),
-            Kind::Array(values) => format!("Data::from(vec!{values:?})"),
+            Kind::Int(_)
+            | Kind::Float(_)
+            | Kind::Decimal(_)
+            | Kind::Bool(_)
+            | Kind::Text(_)
+            | Kind::Array(_)
+            | Kind::Unit => literal(&expr.kind),
             Kind::Tag(tag) => format!("{tag}i32"),
             Kind::Get(p) | Kind::Borrow(p) => format!("{}.clone()", self.place(*p)),
             Kind::Move(p) => self.projection(*p, true),

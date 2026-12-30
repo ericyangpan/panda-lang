@@ -627,6 +627,11 @@ fn lower_inner(
         }
     }
     Ok(ir::Module {
+        json_layouts: if hosts.contains(&Host::Json) {
+            codec::layouts(&types)
+        } else {
+            Default::default()
+        },
         deep: module.deep,
         parameters: types.parameters,
         elements: types.elements,

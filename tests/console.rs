@@ -586,6 +586,223 @@ fn derived_json_preserves_exact_integers_and_distinguishes_absence() {
 }
 
 #[test]
+fn json_nested_derived_arrays_keep_defaults_exact_values_and_error_precedence() {
+    let source = r#"use std.json
+
+type Quote
+  pub init
+  pub symbol: String = "Z"
+  pub units: Int = -2
+  pub price: Decimal = 0.125d
+  pub ratio: Float = 0.5
+  pub active: Bool = true
+  pub points: Array[Int] = [1, 2]
+
+type Batch
+  pub init
+  pub quotes: Array[Option[Quote]]
+  pub note: Option[String]
+
+extend Quote as json.Encodable
+  derive
+
+extend type Quote as json.Decodable
+  derive
+
+extend Batch as json.Encodable
+  derive
+
+extend type Batch as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let batches = try json.decode[Array[Batch]](try do read_stdin())
+  do print(try json.encode(batches))
+"#;
+    let module = check(source).unwrap();
+    let native = panda_lang::native::emit(&module).unwrap();
+    for name in ["Quote", "Batch"] {
+        let id = module.records.iter().position(|r| r.name == name).unwrap();
+        for direction in ["Encode", "Decode"] {
+            assert!(native.contains(&format!("impl Wire{direction} for super::R{id} ")));
+        }
+    }
+    let program = Program::new(source);
+    program.verify(
+        br#"[{"quotes":[{}]}]"#,
+        concat!(r#"[{"quotes":[{"symbol":"Z","units":-2,"price":0.125,"ratio":0.5,"active":true,"points":[1,2]}],"note":null}]"#, "\n"),
+        None,
+    );
+    let wire = r#"[{"quotes":[null,{"symbol":"🐼\n\u0000","units":-9223372036854775808,"price":1234567890123456789.125,"ratio":0.5,"active":true,"points":[]}],"note":null}]"#;
+    let expected = format!("{wire}\n");
+    for input in [
+        wire.to_owned(),
+        wire.replace("-9223372036854775808", "-92233720368547758080e-1")
+            .replace("🐼", r#"\ud83d\udc3c"#)
+            .replace(r#""quotes""#, r#""qu\u006ftes""#),
+        wire.replace(r#""quotes":"#, r#""note":null, "quotes" : "#)
+            .replace(r#"],"note":null"#, "]"),
+        wire.replace(r#","note":null"#, ""),
+        wire.replace(r#","active":true"#, "")
+            .replace(r#","note":null"#, ""),
+    ] {
+        program.verify(input.as_bytes(), &expected, None);
+    }
+    let present = wire.replace(r#""note":null"#, r#""note":"ready""#);
+    program.verify(present.as_bytes(), &format!("{present}\n"), None);
+    for (input, path) in [
+        (wire.replace("0.5", "1e1000"), "$[0].quotes[1].ratio"),
+        (wire.replace("true", "0"), "$[0].quotes[1].active"),
+        (wire.replace(r#""note":null"#, ""), "$[0]"),
+        (
+            wire.replace("true", r#"true,"extra":1"#),
+            "$[0].quotes[1].extra",
+        ),
+        (
+            wire.replace("true", r#"true,"activ\u0065":true"#),
+            "$[0].quotes[1].active",
+        ),
+        // Whole-document syntax takes precedence over earlier field type errors.
+        (
+            wire.replace("true", "0")
+                .replace(r#""note":null"#, r#""note":"\ud800""#),
+            "$[0].note",
+        ),
+        (format!("{wire} false"), "$"),
+    ] {
+        program.verify(
+            input.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at {path}")),
+        );
+    }
+}
+
+#[test]
+fn json_recursive_arrays_count_depth_from_the_document_root() {
+    let program = Program::new(
+        r#"use std.json
+
+type Tree
+  pub init
+  pub nodes: Array[Tree]
+
+extend Tree as json.Encodable
+  derive
+
+extend type Tree as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  let rows = try json.decode[Array[Tree]](input)
+  do print(try json.encode(rows))
+"#,
+    );
+    let tree = |levels| {
+        format!(
+            "{}[]{}",
+            r#"[{"nodes":"#.repeat(levels),
+            "}]".repeat(levels)
+        )
+    };
+    // Each record and child array adds two steps. The outer array is depth zero.
+    let exact = tree(32);
+    program.verify(exact.as_bytes(), &format!("{exact}\n"), None);
+    let path = format!(
+        "main failed: std.json.DecodeError at ${}[0]",
+        "[0].nodes".repeat(32)
+    );
+    program.verify(tree(33).as_bytes(), "", Some(&path));
+}
+
+#[test]
+fn json_nested_manual_codecs_are_respected_per_direction() {
+    let source = r#"use std.json
+
+type Incoming
+  pub init
+  pub value: Int
+
+extend type Incoming as json.Decodable
+  fn decode(_ wire: String) -> Self
+    fails json.DecodeError
+
+    Incoming(value: try json.decode[Int](wire))
+
+extend Incoming as json.Encodable
+  derive
+
+type Outgoing
+  pub init
+  pub value: Int
+
+extend type Outgoing as json.Decodable
+  derive
+
+extend Outgoing as json.Encodable
+  fn encode() -> String
+    fails json.EncodeError
+
+    try json.encode(@value)
+
+type Packet
+  pub init
+  pub input: Incoming
+  pub output: Outgoing
+
+extend type Packet as json.Decodable
+  derive
+
+extend Packet as json.Encodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let packets = try json.decode[Array[Packet]](try do read_stdin())
+  do print(try json.encode(packets))
+"#;
+    let module = check(source).unwrap();
+    let native = panda_lang::native::emit(&module).unwrap();
+    for (name, encode, decode) in [
+        ("Incoming", true, false),
+        ("Outgoing", false, true),
+        ("Packet", false, false),
+    ] {
+        let id = module.records.iter().position(|r| r.name == name).unwrap();
+        assert_eq!(
+            native.contains(&format!("impl WireEncode for super::R{id} ")),
+            encode,
+            "{name}"
+        );
+        assert_eq!(
+            native.contains(&format!("impl WireDecode for super::R{id} ")),
+            decode,
+            "{name}"
+        );
+    }
+    let program = Program::new(source);
+    program.verify(
+        br#"[{"input":7,"output":{"value":9}}]"#,
+        "[{\"input\":{\"value\":7},\"output\":9}]\n",
+        None,
+    );
+    program.verify(
+        br#"[{"input":{"value":7},"output":{"value":9}}]"#,
+        "",
+        Some("main failed: std.json.DecodeError at $[0].input"),
+    );
+}
+
+#[test]
 fn json_nested_wire_validation_and_nullable_fields_keep_exact_paths() {
     let program = Program::new(
         r#"use std.json

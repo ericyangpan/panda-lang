@@ -111,6 +111,7 @@ impl Check<'_> {
         if m.specializations
             .iter()
             .any(|(&k, &v)| k >= m.functions.len() || v >= k)
+            || m.json_layouts.keys().any(|&i| i >= m.records.len())
             || m.variants.keys().any(|&i| i >= m.records.len())
             || m.error_sets.iter().flatten().any(|&i| i >= m.enums.len())
         {
@@ -155,6 +156,19 @@ impl Check<'_> {
                     || r.fields.last().is_none_or(|f| f.ty != Enum(0)))
             {
                 return Err(self.error(ZERO, "invalid tagged payload boundaries"));
+            }
+        }
+        for (&id, layout) in &m.json_layouts {
+            let record = &m.records[id];
+            if record.tagged && (m.variants[&id] != [0, 1, 1] || !layout.defaults.is_empty())
+                || layout.defaults.iter().any(|(&i, value)| {
+                    record
+                        .fields
+                        .get(i)
+                        .is_none_or(|field| !self.literal(value, Value(field.ty)))
+                })
+            {
+                return Err(self.error(ZERO, "invalid JSON layout or field default"));
             }
         }
         self.finite_records()?;
