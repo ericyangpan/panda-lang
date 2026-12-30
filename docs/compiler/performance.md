@@ -38,23 +38,49 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 | `text` | 1,024 lines | Split mixed-script words and weight their UTF-8 byte lengths by position |
 | `json` | 512 records | Decode and encode a typed array with Unicode, escapes, signed counts and Boolean fields |
 | `jsonDecode` | 512 records | Decode the same array and sum each UTF-8 city length, signed count and Boolean flag |
+| `jsonDecodeShuffled` | 512 records | Decode the same values with per-record field permutations, compact separators and ASCII escapes for non-ASCII characters |
 | `jsonEncode` | 512 records | Construct the typed records from a row count and encode them to the same compact JSON |
 
-`--json-only` selects startup, round-trip and both split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. For example, to amortize process startup over ten codec operations per sample, run the following command.
+`--json-only` selects startup, round-trip and the split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. To amortize process startup over ten codec operations per sample, run the following command.
 
 ```sh
-python3 tools/benchmark.py --panda target/release/panda --json-only --scale 16 --json-iterations 10
+python3 tools/benchmark.py --panda target/release/panda --json-only --scale 16 --json-iterations 10 --warmups 3 --samples 17
 ```
 
 Only the split cases repeat. Decoding reads stdin once, materializes fresh records on every iteration and checksums all their fields. Encoding constructs one array, sums the byte lengths of the first N − 1 encodings and prints the entire final encoding. The Python oracle checks the sum and the exact bytes. Timings cover the whole process including I/O, checksums and setup. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch. The combined `json` scenario always performs one round trip.
 
 Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector for the snapshot. TypeScript slices its array and replaces a whole element. Panda uses value semantics. The programs have equivalent results on the corpus and different validation and allocation strategies. The TypeScript and Go decoders do not implement Panda's full error contract. Process timings include runtime initialization and cannot establish a universal language speed ratio.
 
-The report includes tool versions, executable and Wasm sizes, compiler and artifact digests, check and build durations, input and output sizes and the expected output digest. An untimed `panda run --profile memory` pass records [guest storage counters](memory-report.md) and rejects retained managed blocks. Those counters exclude host allocations and do not measure process RSS. CI compares outputs and storage invariants and imposes no timing thresholds.
+The report includes tool versions, executable and Wasm sizes, compiler and artifact digests, check and build durations, and the sizes and digests of the input and expected output. An untimed `panda run --profile memory` pass records [guest storage counters](memory-report.md) and rejects retained managed blocks. Those counters exclude host allocations and do not measure process RSS. CI compares outputs and storage invariants and imposes no timing thresholds.
 
-### Development measurements
+### Native JSON
 
-The following wall times are medians in milliseconds at scale 16 on one macOS arm64 host. Each scenario had one warmup and seven measured launches per runner. The tools were rustc 1.100.1, Go 1.26.1 and Node 24.22.3. The first column of results uses the 0.16.0 compiler on the same machine in a separate run. The other columns belong to the 0.17.0 comparison.
+The [native backend](../../src/native/codec.rs) recognizes the two checked standard wrappers. The compiler records each requested [derivation](../language/derivation.md) separately and verifies the types of literal defaults in PIL. A [reader](../../src/native/json_decode.rs) builds the typed result in one traversal. A [writer](../../src/native/json_encode.rs) appends to one bounded string. Both use [the same token conversions and limits](../../src/json.rs) as the embedded host.
+
+The entire reachable type graph must qualify in the requested direction. Eligible types are JSON scalars, arrays, options and explicitly derived records. The reader accepts reordered and escaped keys. A missing field can use a checked constant or become `None`. The enclosing operation keeps its checked implementation when the graph includes a manual codec, a domain or a map. A nested standard call may still qualify independently.
+
+On a failed direct operation the checked implementation runs on the original input. This preserves whole-document validation, error precedence and paths. Invalid inputs can take longer because the direct attempt has already inspected part of the document. The Wasm targets retain the [collection codecs](../../sdk/std/json.pnd) and host operations. The [Node adapter](../../tools/json.mjs) writes UTF-8 text into the allocated guest destination.
+
+#### Typed records on macOS arm64
+
+The table gives median elapsed milliseconds per **process** on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 (`encoding/json`) and Node 24.22.3. Both Panda compilers report 0.17.0. The baseline is revision `157669f`. All runners use the same current workload. Each batch contains 8,192 records with `String`, `Int` and `Bool` fields. The ordered input is 435,788 bytes. The shuffled input is 411,217 bytes. The encoded array is 386,637 bytes before the final newline.
+
+| Operation | Baseline native | Panda native | Rust | Go | Panda Wasm on Node | `panda run` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Startup | 2.77 | 2.97 | 3.02 | 3.47 | 27.98 | 7.29 |
+| Decode and encode once | 15.84 | 6.52 | 6.35 | 9.95 | 124.47 | 48.62 |
+| Decode once | 9.97 | 5.90 | 5.70 | 8.83 | 71.80 | 27.05 |
+| Decode shuffled once | 10.75 | 6.04 | 5.78 | 9.22 | 71.47 | 27.14 |
+| Encode once | 8.87 | 4.29 | 3.79 | 4.68 | 84.69 | 31.65 |
+| Decode ten times | 53.21 | 10.48 | 11.06 | 35.57 | 373.27 | 181.05 |
+| Decode shuffled ten times | 59.65 | 12.91 | 12.40 | 39.20 | 370.84 | 183.48 |
+| Encode ten times | 57.75 | 6.40 | 6.68 | 9.45 | 445.49 | 221.40 |
+
+Single-batch rows use two warmups and 13 measured launches. Repeated rows use three warmups and 17 measured launches. Each repeated row includes ten batches in one process, with one input read or one array construction. No startup estimate is subtracted. The native workload executable measured 795,768 bytes with direct codecs and 793,672 bytes with the baseline compiler. These results apply to this schema and machine. They do not measure malformed input, arbitrary JSON trees, maps or application service latency.
+
+### Baseline comparison with 0.16
+
+The following wall times are medians in milliseconds at scale 16 on one macOS arm64 host. Each scenario had one warmup and seven measured launches per runner. The tools were rustc 1.100.1, Go 1.26.1 and Node 24.22.3. The first column of results uses the 0.16.0 compiler on the same machine in a separate run. The 0.17.0 columns use the six-scenario workload at `157669f`. See [native JSON](#native-json) for the expanded workload and direct codecs.
 
 | Scenario | 0.16 native | 0.17 native | 0.17 Wasm on Node | 0.17 `panda run` | Rust | Go | TypeScript |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -65,7 +91,7 @@ The following wall times are medians in milliseconds at scale 16 on one macOS ar
 | 16,384 lines of text | 9.63 | 7.36 | 33.74 | 38.03 | 5.88 | 8.89 | 58.75 |
 | 8,192 JSON records | 24.31 | 16.55 | 133.76 | 47.36 | 5.77 | 9.32 | 56.12 |
 
-The shortest timings are close to process startup. Native JSON still took about 2.9 times the Rust reference and 1.8 times the Go reference. The embedded interpreter spent considerably more time on the arithmetic loop than either compiled target. These observations describe this workload and host only.
+The shortest timings are close to process startup. The embedded interpreter spent considerably more time on the arithmetic loop than either compiled target. These observations describe this workload and host only.
 
 In the guest memory reports, sorting retained three handles in 0.17, down from 1,391,713 in 0.16. Peak active capacity stayed at 524,288 bytes. The [sort implementation](../../sdk/std/collections.pnd) reads borrowed views and writes exclusive buffers. [Direct word iteration](memory-report.md) reduced the text case's peak active capacity from 2,031,640 to 655,376 bytes, including the input. All six scenarios ended with zero live blocks.
 
