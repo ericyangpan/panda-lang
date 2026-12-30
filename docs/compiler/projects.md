@@ -155,12 +155,15 @@ panda check --locked
 
 A Git dependency specifies `git`, `rev` and `version`. The repository is an HTTPS URL without credentials, query or fragment, or a trusted repository directory relative to the declaring manifest. Use a full lowercase 40- or 64-digit commit ID. The version requirement independently checks the selected package. Branches, tags, abbreviated IDs and implicit upgrades are unavailable.
 
-For a local Git repository containing a committed `numbers` package, run these commands in its neighboring consumer.
+From the parent of the preceding `app` and `numbers` directories, after committing `numbers` to its own Git repository, run the following commands.
 
 ```sh
+cd app
 panda pkg add numbers --git ../numbers --rev "$(git -C ../numbers rev-parse HEAD)" --version '^0.1'
 panda verify
 panda pkg fetch --locked
+panda pkg pack --source -o ../snapshot
+panda verify ../snapshot
 ```
 
 `panda pkg update numbers --rev <commit>` changes one pin and preserves the repository and version requirement. Adding or updating a pin verifies the candidate before publishing the manifest and lock together. Removing a dependency leaves cached files in place. A failed operation can leave a previously verified snapshot in the cache.

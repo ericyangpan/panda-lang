@@ -23,7 +23,7 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
 
-fn commit(root: &Path) -> String {
+pub(super) fn commit(root: &Path) -> String {
     if !root.join(".git").exists() {
         git(root, &["init", "--template=", "--quiet"]);
     }

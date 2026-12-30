@@ -928,6 +928,15 @@ fn project_guide_commands_and_source_snippets_stay_executable() {
     for block in blocks("sh") {
         let mut dir = temp.0.clone();
         for line in block.lines() {
+            let substitution = r#""$(git -C ../numbers rev-parse HEAD)""#;
+            let expanded;
+            let line = if line.contains(substitution) {
+                let rev = git::commit(&temp.0.join("numbers"));
+                expanded = line.replace(substitution, &rev);
+                &expanded
+            } else {
+                line
+            };
             let args: Vec<_> = line
                 .split_ascii_whitespace()
                 .map(|s| s.trim_matches('\''))
