@@ -62,6 +62,29 @@ def invalid_archives():
         yield buf.getvalue()
 
 
+def check_guides(files):
+    # Every local link left in the kit must resolve against the kit alone.
+    shipped = dist.locations(files)
+    for name, data in files.items():
+        if name.endswith(".md"):
+            assert dist.offline_guide(name, data, shipped, shipped) == data
+    name = "docs/guide.md"
+    shipped = dist.locations({name, "examples/hello.pnd"})
+    tracked = shipped | {"tests/check.rs"}
+    keep = (b"[examples](../examples) [hello](../examples/hello.pnd#main)\n"
+            b"[top](#top) [external](https://example.com) `[inline](missing)`\n"
+            b"```panda\n[call](missing)\n```\n")
+    data = keep + b"[`Array[T]`](../tests/check.rs) [check.rs](../tests/check.rs)\n"
+    expected = keep + b"`Array[T]` (`tests/check.rs`) `tests/check.rs`\n"
+    assert dist.offline_guide(name, data, tracked, shipped) == expected
+    try:
+        dist.offline_guide(name, b"[missing](../tests/missing.rs)", tracked, shipped)
+    except ValueError as error:
+        assert "unresolved link" in str(error)
+    else:
+        raise AssertionError("untracked source link survived packaging")
+
+
 def exercise(root, compiler):
     release = tool("create", "--panda", compiler, "--out", root / "one")
     other = tool("create", "--panda", compiler, "--out", root / "two")
@@ -95,6 +118,7 @@ def exercise(root, compiler):
     tool("install", *current, *dest, fail=True)
     tool("rollback", *dest, fail=True)
     package = dist.unpack(Path(current[0]).read_bytes())
+    check_guides(package[1])
     with patch.object(dist.os, "replace", side_effect=OSError("busy")):
         try:
             dist.switch(prefix, update=package)

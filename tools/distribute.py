@@ -5,13 +5,15 @@ from hashlib import sha256
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import platform
+import posixpath
 import re
 import stat
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote, urlsplit
 import zipfile
 import zlib
 
@@ -96,16 +98,62 @@ def binary_version(panda):
     return version[6:]
 
 
+def locations(names):
+    return set(names) | {str(p) for name in names for p in PurePosixPath(name).parents}
+
+
+# The guides use inline links, sometimes with a type such as `Array[T]` in
+# the label. Ignore inline code and fenced samples containing Panda calls.
+DOC_LINK = re.compile(r"`+[^`\n]*`+|!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\(([^()\s]+)\)")
+
+
+def offline_guide(name, data, tracked, shipped):
+    def replace(match):
+        label, href = match.groups()
+        if href is None:
+            return match[0]
+        url = urlsplit(href)
+        if url.scheme or url.netloc or not url.path:
+            return match[0]
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(url.path)))
+        if path in shipped:
+            return match[0]
+        require(path in tracked and (path.startswith(("src/", "tests/", ".github/", "tools/"))
+                                    or path in {"Cargo.toml", "Cargo.lock"}),
+                f"unresolved link in {name}: {href}")
+        # A local kit needs to remain readable without a repository URL.
+        if label.strip("`") in {path, posixpath.basename(path)}:
+            return f"`{path}`"
+        return f"{label} (`{path}`)"
+
+    result = []
+    fence = None
+    for line in data.decode().splitlines(keepends=True):
+        marker = line.lstrip()[:3]
+        if marker in ("```", "~~~"):
+            if fence is None:
+                fence = marker
+            elif marker == fence:
+                fence = None
+        elif fence is None:
+            line = DOC_LINK.sub(replace, line)
+        result.append(line)
+    return "".join(result).encode()
+
+
 def inputs(panda):
     # Only tracked resources enter a kit. Never walk build trees or vendor caches.
-    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "README.md",
-                                     "docs", "examples", "benchmarks", "schemas", "sdk"],
-                                    cwd=ROOT).decode().split("\0")
+    paths = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0"))
+    names = {p for p in paths if p.startswith(("docs/", "examples/", "benchmarks/", "schemas/", "sdk/"))}
+    names |= TOOLS | {"README.md"}
+    require(names <= paths, "untracked distribution input")
+    tracked, shipped = locations(paths), locations(names)
     files = {BIN: panda.read_bytes()}
-    for name in sorted((set(paths) - {""}) | TOOLS):
+    for name in sorted(names):
         path = ROOT / name
         require(path.is_file() and not linked(path), f"missing or linked input {name}")
-        files[name] = path.read_bytes()
+        data = path.read_bytes()
+        files[name] = offline_guide(name, data, tracked, shipped) if name.endswith(".md") else data
     return files
 
 
