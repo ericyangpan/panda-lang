@@ -80,7 +80,7 @@ fn generate_with(root: &Path, name: &str, before_install: impl FnOnce()) -> Resu
     if !names::portable_filename(name)
         || !name.is_ascii()
         || name.eq_ignore_ascii_case(SCRIPT)
-        || names::reserved_output(Path::new(name))
+        || names::reserved_output(Path::new(name)).is_some()
     {
         return Err(Problem::input(
             root,

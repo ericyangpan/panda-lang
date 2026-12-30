@@ -17,23 +17,33 @@ struct Destination {
 }
 
 pub(super) fn check_filename(output: &Path) -> Result<()> {
-    let Some(_) = output.file_name().and_then(|s| s.to_str()).filter(|name| {
-        names::portable_filename(name)
-            && output
-                .as_os_str()
-                .as_encoded_bytes()
-                .ends_with(name.as_bytes())
-    }) else {
-        return Err(Problem::input(
+    let invalid = || {
+        Problem::input(
             output,
             "expected a portable output filename of at most 255 UTF-8 bytes",
-        ));
+        )
     };
-    if names::reserved_output(output) {
+    let name = output
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|name| {
+            name.len() <= 255
+                && output
+                    .as_os_str()
+                    .as_encoded_bytes()
+                    .ends_with(name.as_bytes())
+        })
+        .ok_or_else(invalid)?;
+    // A reserved alias such as Panda.locK is also nonportable. Report the
+    // collision first so the caller knows which input would be overwritten.
+    if let Some(input) = names::reserved_output(output) {
         return Err(Problem::input(
             output,
-            "output must be distinct from .pnd sources, Panda.toml and Panda.lock",
+            format!("output must be distinct from {input}"),
         ));
+    }
+    if !names::portable_filename(name) {
+        return Err(invalid());
     }
     Ok(())
 }

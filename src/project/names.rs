@@ -23,15 +23,15 @@ pub(super) const RESERVED_FILES: [&str; 4] = [
     super::pack::OBJECT,
 ];
 
-pub(super) fn reserved_output(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-        return false;
-    };
+pub(super) fn reserved_output(path: &Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_str()?;
+    if source_suffix(path) {
+        return Some(".pnd sources");
+    }
     let name = collision_key(name);
-    source_suffix(path)
-        || RESERVED_FILES
-            .iter()
-            .any(|file| name.eq_ignore_ascii_case(file))
+    RESERVED_FILES
+        .into_iter()
+        .find(|file| name.eq_ignore_ascii_case(file))
 }
 
 pub(super) fn project_file(name: &str) -> bool {
@@ -122,7 +122,7 @@ pub(super) fn portable_filename(name: &str) -> bool {
 
 pub(super) fn artifact_stem(name: &str) -> bool {
     // Leave room for the longest default suffix (.wasm) in a 255-byte component.
-    name.len() <= 250 && portable_filename(name) && !reserved_output(Path::new(name))
+    name.len() <= 250 && portable_filename(name) && reserved_output(Path::new(name)).is_none()
 }
 
 pub(super) fn identifier(name: &str) -> bool {

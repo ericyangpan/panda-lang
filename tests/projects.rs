@@ -240,7 +240,9 @@ fn project_filenames_require_exact_spelling_and_all_case_aliases_are_protected()
         )
         .unwrap();
         let out = panda(&app, &["build", "standalone.pnd", "-o", alias], 1);
-        assert!(String::from_utf8_lossy(&out.stderr).contains("distinct"));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(&format!("distinct from {original}"))
+        );
         assert_eq!(fs::read(app.join(alias)).unwrap(), before);
         let empty = temp.0.join("empty");
         fs::create_dir(&empty).unwrap();

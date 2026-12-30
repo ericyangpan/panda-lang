@@ -415,6 +415,20 @@ fn hard_links_to_inputs_cannot_be_outputs() {
 fn reserved_and_invisible_output_names_are_rejected() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
+    for (name, protected) in [
+        ("PANDA.PNDI", "Panda.pndi"),
+        ("panda.pndo", "Panda.pndo"),
+        ("data.PND", ".pnd sources"),
+    ] {
+        for cmd in ["build", "doc"] {
+            let error = panda(&app, &[cmd, "-o", name], 1);
+            assert!(
+                String::from_utf8_lossy(&error.stderr)
+                    .contains(&format!("distinct from {protected}"))
+            );
+            assert!(!app.join(name).exists());
+        }
+    }
     for name in [
         ".pnd",
         ".PND",
@@ -564,7 +578,8 @@ fn unstable_singletons_are_rejected_before_creating_files() {
     ] {
         panda(&temp.0, &["init", name, "--name", "test_app"], 1);
         for cmd in ["build", "doc"] {
-            panda(&app, &[cmd, "-o", name], 1);
+            let error = panda(&app, &[cmd, "-o", name], 1);
+            assert!(String::from_utf8_lossy(&error.stderr).contains("portable output"));
         }
         for path in [name, stored] {
             assert!(!temp.0.join(path).exists());
