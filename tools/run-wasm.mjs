@@ -8,6 +8,7 @@ import { dirname, sep } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { decimalText, floatText, math } from "./decimal.mjs";
 import { codec, errorClass } from "./json.mjs";
+import { standard } from "./standard.mjs";
 
 const inputLimit = 16 * 1024 * 1024;
 let pending;
@@ -43,15 +44,26 @@ function readText(fd) {
 }
 
 function usage() {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>]");
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
   process.exit(2);
 }
 
 if (process.argv.length < 3) usage();
 const grants = new Map();
+let args = [];
 for (let i = 3; i < process.argv.length; i += 2) {
   const [key, value] = process.argv.slice(i, i + 2);
-  if (!["--allow-read", "--allow-create", "--mock-network"].includes(key) || grants.has(key) ||
+  if (key === "--") {
+    args = process.argv.slice(i+1);
+    if (args.length > 65535 || args.reduce((n,s) => n+Buffer.byteLength(s),0) > inputLimit) usage();
+    break;
+  }
+  if (key === "--allow-clock" && !grants.has(key)) {
+    grants.set(key,true);
+    i--;
+    continue;
+  }
+  if (!["--allow-read", "--allow-create", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
       !value || value.startsWith("-")) usage();
   grants.set(key, value);
 }
@@ -123,6 +135,7 @@ if (!WebAssembly.validate(bytes)) throw new Error("Invalid WebAssembly module");
 const module = await WebAssembly.compile(bytes);
 const json = codec(text, () => instance.exports.memory.buffer);
 const instance = await WebAssembly.instantiate(module, {
+  "panda.std": standard(text, () => instance.exports.memory.buffer, grants, args),
   "panda.json": json,
   "panda.math": math,
   panda: {

@@ -6,6 +6,25 @@ use crate::{
 };
 use std::fmt;
 
+impl serde::Serialize for crate::standard::Op {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.contract().name)
+    }
+}
+
+impl crate::standard::Lane {
+    pub(crate) fn ty(self) -> Type {
+        match self {
+            Self::Int => Type::Int,
+            Self::Bool => Type::Bool,
+            Self::Float => Type::Float,
+            Self::Decimal => Type::Decimal,
+            Self::Text => Type::Text,
+            Self::Strings => Type::ArrayText,
+        }
+    }
+}
+
 pub(crate) const ZLIB_ERRORS: [&str; 5] = [
     "InvalidLevel",
     "InvalidLength",
@@ -145,6 +164,7 @@ pub enum Host {
     ReadFile,
     CreateFile,
     NetworkRequest,
+    Standard(crate::standard::Op),
     Json,
     DecimalArithmetic,
     DecimalCompare,

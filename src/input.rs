@@ -18,9 +18,22 @@ pub struct Grants {
     pub allow_read: Option<String>,
     pub allow_create: Option<String>,
     pub mock_network: Option<String>,
+    pub arguments: Vec<String>,
+    pub allow_env: Option<String>,
+    pub allow_list: Option<String>,
+    pub allow_clock: bool,
 }
 
 impl Grants {
+    pub fn valid_arguments(&self) -> bool {
+        self.arguments.len() <= 65_535
+            && self
+                .arguments
+                .iter()
+                .try_fold(INPUT_LIMIT, |n, s| n.checked_sub(s.len()))
+                .is_some()
+    }
+
     pub(crate) fn read_file(&self, requested: &str) -> Option<String> {
         if self.allow_read.as_deref() != Some(requested) {
             return None;

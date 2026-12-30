@@ -36,6 +36,14 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
     out.push_str(include_str!("native/grants.rs"));
     writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
     writeln!(out, "\nmod decimal {{\n{}\n}}", include_str!("decimal.rs")).unwrap();
+    if module.hosts.iter().any(|h| matches!(h, Host::Standard(_))) {
+        writeln!(
+            out,
+            "\nmod standard {{\n{}\n}}",
+            include_str!("standard.rs")
+        )
+        .unwrap();
+    }
     if module.hosts.contains(&Host::Json)
         || module
             .entry_errors
@@ -338,6 +346,9 @@ impl<'a> Body<'a> {
     fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
         if let Target::Collection(op) = target {
             return self.collection(ty, op, args, writes);
+        }
+        if let Target::Host(Host::Standard(op)) = target {
+            return self.standard(op, args);
         }
         if let Target::Json(op) = target {
             return self.json(op, args);
@@ -827,5 +838,57 @@ v{slot}=seq.read(cursor as i64).unwrap(); cursor+=1;
             Kind::Unreachable => "unreachable!()".into(),
             Kind::Continue => format!("continue 'l{}", self.loops.last().unwrap()),
         }
+    }
+}
+
+impl Body<'_> {
+    fn standard(&mut self, op: crate::standard::Op, args: &[Expr]) -> String {
+        use crate::standard::Lane::*;
+        let c = op.contract();
+        let mut code = "{".to_string();
+        let mut nums = ["0".to_owned(), "0".to_owned()];
+        let mut strings = vec![];
+        let mut items = "&standard::Parts::default()".to_owned();
+        for (i, (a, (lane, _))) in args.iter().zip(c.inputs).enumerate() {
+            write!(code, "let s{i}={};", self.expr(a)).unwrap();
+            match lane {
+                Text => strings.push(format!("s{i}.as_str()")),
+                Strings => {
+                    write!(code,"let mut list=standard::Parts::default();for s in s{i}.iter(){{list.push(s.as_str());}}").unwrap();
+                    items = "&list".to_owned();
+                }
+                Int => nums[i] = format!("s{i}"),
+                Float => nums[i] = format!("s{i}.to_bits() as i64"),
+                Decimal => {
+                    nums[0] = format!("s{i}.0 as i64");
+                    nums[1] = format!("(s{i}.0>>64) as i64");
+                }
+                Bool => unreachable!(),
+            }
+        }
+        strings.resize(3, "\"\"".to_owned());
+        write!(
+            code,
+            "let reply=standard::invoke(standard::Op::{op:?},grants(),[{}],[{}],{items});",
+            nums.join(","),
+            strings.join(",")
+        )
+        .unwrap();
+        let value = match c.output {
+            Text => "Text::Owned(Rc::new(r.text.unwrap()))",
+            Strings => {
+                "Rc::new(r.items.into_iter().map(|s|Text::Owned(Rc::new(s))).collect::<Vec<_>>())"
+            }
+            Bool => "r.number!=0",
+            Int => "r.number",
+            Float => "f64::from_bits(r.number as u64)",
+            Decimal => unreachable!(),
+        };
+        write!(code, "reply.map(|r|{value})").unwrap();
+        if c.failure.is_none() {
+            code.push_str(".unwrap()");
+        }
+        code.push('}');
+        code
     }
 }

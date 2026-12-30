@@ -6,13 +6,24 @@ fn grants() -> &'static Grants {
 
 fn configure() {
     fn usage() -> ! {
-        eprintln!("Usage: <program> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>]");
+        eprintln!("Usage: <program> [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--mock-network <response>] [-- <arguments>...]");
         std::process::exit(2)
     }
     let mut grants = Grants::default();
     let mut args = std::env::args_os().skip(1);
     while let Some(key) = args.next() {
         let slot = match key.to_str() {
+            Some("--") => {
+                grants.arguments = args.map(|arg|arg.into_string().unwrap_or_else(|_|usage())).collect();
+                if !grants.valid_arguments() {usage();}
+                break;
+            }
+            Some("--allow-clock") if !grants.allow_clock => {
+                grants.allow_clock=true;
+                continue;
+            }
+            Some("--allow-env") => &mut grants.allow_env,
+            Some("--allow-list") => &mut grants.allow_list,
             Some("--allow-read") => &mut grants.allow_read,
             Some("--allow-create") => &mut grants.allow_create,
             Some("--mock-network") => &mut grants.mock_network,

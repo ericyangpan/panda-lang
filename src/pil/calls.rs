@@ -69,6 +69,19 @@ impl Check<'_> {
             return Ok(false);
         }
         let result = match target {
+            Target::Host(host @ Host::Standard(op)) => {
+                let c = op.contract();
+                if c.effect.is_some_and(|effect| !f.allowed.contains(effect)) {
+                    return Err(self.error(at, "host effect exceeds the caller contract"));
+                }
+                facts.hosts.insert(host);
+                args.len() == c.inputs.len()
+                    && args
+                        .iter()
+                        .zip(c.inputs)
+                        .all(|(a, (lane, _))| a.ty == Value(lane.ty()))
+                    && self.numeric_result(t, c.output.ty(), c.failure.as_slice())
+            }
             Target::Host(host) => {
                 use Host::*;
                 let effect = match host {

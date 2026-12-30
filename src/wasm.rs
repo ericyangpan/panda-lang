@@ -31,6 +31,21 @@ type Import = (&'static str, &'static [ValType], &'static [ValType]);
 
 fn abi(host: Host) -> &'static [Import] {
     match host {
+        Host::Standard(op) if !op.uses_memory() => &[(
+            "invoke",
+            &[I64, I64, I32, I32, I32, I32, I32, I32],
+            &[I64, I32],
+        )],
+        Host::Standard(_) => &[
+            (
+                "invoke",
+                &[I64, I64, I32, I32, I32, I32, I32, I32],
+                &[I64, I32],
+            ),
+            ("copy", &[I32, I32], &[]),
+            ("next", &[], &[I64]),
+            ("push", &[I64, I32, I32], &[]),
+        ],
         Host::Json => &[
             (
                 "invoke",
@@ -197,6 +212,7 @@ fn module(
     }
     for &host in &program.hosts {
         let namespace = match host {
+            Host::Standard(_) => "panda.std",
             Host::Json => "panda.json",
             Host::DecimalArithmetic
             | Host::DecimalCompare
@@ -217,19 +233,24 @@ fn module(
             types
                 .ty()
                 .function(params.iter().copied(), results.iter().copied());
+            let name = match (host, name) {
+                (Host::Standard(op), "invoke") => op.contract().name,
+                _ => name,
+            };
             imports.import(namespace, name, EntityType::Function(index));
         }
     }
     if program.hosts.iter().any(|h| {
-        matches!(
-            h,
-            Host::Json
-                | Host::PrintText
-                | Host::ReadStdin
-                | Host::ReadFile
-                | Host::CreateFile
-                | Host::NetworkRequest
-        )
+        matches!(h,Host::Standard(op) if op.uses_memory())
+            || matches!(
+                h,
+                Host::Json
+                    | Host::PrintText
+                    | Host::ReadStdin
+                    | Host::ReadFile
+                    | Host::CreateFile
+                    | Host::NetworkRequest
+            )
     }) {
         exports.export("memory", ExportKind::Memory, 0);
     }

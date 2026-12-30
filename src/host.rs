@@ -4,6 +4,7 @@ use crate::Grants;
 mod decimal;
 pub(crate) mod generate;
 mod json;
+mod standard;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -143,6 +144,7 @@ pub(crate) fn linker<R: Read, W: Write>(
     let mut linker = Linker::new(engine);
     decimal::link(&mut linker)?;
     json::link(&mut linker, codec)?;
+    standard::link(&mut linker)?;
     linker.func_wrap(
         "panda",
         "print_decimal",
@@ -283,6 +285,9 @@ fn run<R: Read, W: Write>(
     sites: &mut [Value],
     generation: Option<generate::Generation>,
 ) -> Result<BTreeMap<String, u64>, Error> {
+    if !grants.valid_arguments() {
+        return Err(Error::new("program arguments exceed the host limit"));
+    }
     let bounded = generation.is_some();
     let mut config = wasmi::Config::default();
     config.consume_fuel(bounded);

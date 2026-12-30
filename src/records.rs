@@ -33,6 +33,10 @@ pub(crate) const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("std.net.NetworkError", NETWORK_TAG),
     ("std.json.DecodeError", crate::json::DECODE),
     ("std.json.EncodeError", crate::json::ENCODE),
+    ("std.text.TextError", crate::standard::TEXT_ERROR),
+    ("std.env.EnvError", crate::standard::ENV_ERROR),
+    ("std.time.ClockError", crate::standard::CLOCK_ERROR),
+    ("std.path.PathError", crate::standard::PATH_ERROR),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {

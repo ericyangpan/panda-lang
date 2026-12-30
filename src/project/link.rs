@@ -126,7 +126,17 @@ fn standard() -> BTreeMap<String, Symbols> {
         ("std.json.Decodable", Type),
         ("std.json.EncodeError", Type),
         ("std.json.DecodeError", Type),
-    ] {
+        ("std.text.TextError", Type),
+        ("std.env.EnvError", Type),
+        ("std.time.ClockError", Type),
+        ("std.path.PathError", Type),
+    ]
+    .into_iter()
+    .chain(
+        crate::standard::OPS
+            .iter()
+            .map(|op| (op.contract().name, Function)),
+    ) {
         let (owner, local) = path.rsplit_once('.').unwrap();
         table.entry(owner.to_owned()).or_default().insert(
             local.to_string(),

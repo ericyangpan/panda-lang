@@ -708,6 +708,10 @@ fn storage_op(
                 Target::Host(ir::Host::ReadFile | ir::Host::ReadStdin | ir::Host::NetworkRequest),
             ..
         } => "allocate",
+        K::Call {
+            target: Target::Host(ir::Host::Standard(op)),
+            ..
+        } if op.allocates() => "allocate",
         K::Move(p) if managed(p.ty) => "move",
         K::Borrow(_) => "borrow",
         K::Get(p) if managed(p.ty) => "retain",

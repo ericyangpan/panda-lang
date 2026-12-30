@@ -31,7 +31,7 @@ The prelude is fixed for every package and script. It supplies the following nam
 | Failure identities | `Bounds`, `InputError`, `Overflow`, `DivisionByZero`, `InexactDivision`, `PrecisionLoss`, `NonFinite` |
 | Storage | `Array`, `Map`, `Buffer`, `View` and the byte element marker `Byte`. The [collection table](types.md#collections-and-text) gives the supported combinations. The [storage guide](../compiler/ownership.md) covers integer initialization, `fill!` and explicit transfer. |
 | Text | `contains?`, `bytes`, `scalars`, `graphemes` and `words`. See [counting and iteration](types.md#collections-and-text). |
-| Contracts | `Console`, `FileSystem.Read`, `FileSystem.Write`, `Network`, `Clock` and the cost `HeapAlloc`. `Clock` is a contract identity only. |
+| Contracts | `Console`, `FileSystem.Read`, `FileSystem.Write`, `Network`, `Clock`, `Arguments`, `Environment` and the cost `HeapAlloc`. |
 | Console | `do print(value)` prints one `Int`, `Float`, `Decimal` or `String` and a newline. `do read_stdin()` returns a UTF-8 `String` or fails with `InputError`. Both require `uses Console`. |
 | Tests | [`assert(condition)`](../tooling/testing.md) is available in test contexts. It records an assertion and reports a broken assumption separately from `fails`. |
 
@@ -41,11 +41,16 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 
 | Module | Members |
 | --- | --- |
-| `std.fs` | `FileError`, `create`, `read` |
+| `std.env` | `EnvError`, `args`, `value` |
+| `std.fs` | `FileError`, `create`, `list`, `read`, `size` |
 | `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
+| `std.math` | `abs`, `max`, `min`, `sqrt` |
 | `std.net` | `NetworkError`, `request` |
+| `std.path` | `PathError`, `extension`, `join`, `name`, `parent` |
+| `std.text` | `TextError`, `compare`, `concat`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `join`, `lines`, `lower_ascii`, `parse_int`, `replace`, `split`, `starts_with?`, `trim`, `upper_ascii` |
+| `std.time` | `ClockError`, `unix_millis`, `utc` |
 
-No import supplies a live network transport, clock reading, environment lookup or process arguments. The [zlib adapter](../compiler/module-interfaces.md#native-zlib) is a separately declared dependency.
+See [the standard library reference](standard-library.md) for calls and host grants. The [zlib adapter](../compiler/module-interfaces.md#native-zlib) is a separately declared dependency.
 
 ### Host-backed standard modules
 

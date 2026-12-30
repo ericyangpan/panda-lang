@@ -52,6 +52,10 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             }
         },
         Kind::Call {
+            target: Target::Host(Host::Standard(op)),
+            ..
+        } if op.allocates() => Some(op.contract().name),
+        Kind::Call {
             target: Target::Host(Host::ReadStdin),
             ..
         } => Some("read_stdin"),

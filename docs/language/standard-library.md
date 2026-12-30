@@ -1,0 +1,53 @@
+# Standard library reference
+
+Use [explicit, file-local imports](namespaces.md#name-resolution). The compiler checks parameter labels, result handling, effects and allocation contracts. The [module inventory](programs.md#importable-modules) lists the available names. A grant applies to one invocation. All paths in the examples resolve from the process working directory.
+
+## Processing orders
+
+The [orders application](../../examples/0.12/orders/src/main.pnd) reads an array of records and produces a JSON object in first customer order. It keeps exact decimal totals. The optional second argument filters the status after trimming whitespace and lowercasing ASCII letters. With no path or a single dash it reads standard input.
+
+```sh
+cd examples/0.12/orders
+panda verify
+panda run . --allow-read orders.json -- orders.json paid
+panda run . -- - pending < orders.json
+```
+
+The first report contains `{"Ada":{"count":2,"total":50},"小熊猫":{"count":1,"total":5}}`. Changing an amount to `false` in the first input row fails with `std.json.DecodeError at $[0].amount`. See [JSON codecs](programs.md#json).
+
+## Program inputs
+
+Pass host options before `--` and program arguments after it. Use `panda run . -- ...` for the current project. Both the standalone native executable and `node tools/run-wasm.mjs app.wasm` support the same separator. The arguments exclude the executable path and grant options. The limit is 65,535 UTF-8 arguments and 16 MiB in total. Empty arguments, repeated arguments and leading dashes are preserved.
+
+| Call | Returns | Required effect | Host grant and failure |
+| --- | --- | --- | --- |
+| `do env.args()` | `Array[String]` | `Arguments` | Only forwarded arguments. Defaults to an empty array. |
+| `try do env.value("REGION")` | `String` | `Environment` | `--allow-env REGION`. Missing, invalid or denied values fail with `env.EnvError`. |
+| `try do time.unix_millis()` | `Int` | `Clock` | `--allow-clock`. An unavailable or denied system clock fails with `time.ClockError`. |
+| `try do fs.size("orders.json")` | `Int` bytes | `FileSystem.Read` | `--allow-read orders.json` for that exact ordinary file. |
+| `try do fs.list("data")` | `Array[String]` | `FileSystem.Read` | `--allow-list data` for that exact directory. Returns direct child names in UTF-8 byte order. |
+
+Both metadata operations fail with `fs.FileError` when access is unavailable. Listing a directory grants no read access to its children. It accepts at most 65,535 names and 16 MiB of UTF-8 names. Supply a trusted directory. See [reading and creating files](programs.md#host-backed-standard-modules) for the separate operations and filesystem limits.
+
+## Pure operations
+
+| Function | Behavior |
+| --- | --- |
+| `text.trim(s)` | Remove leading and trailing Unicode whitespace. |
+| `text.lower_ascii(s)`, `text.upper_ascii(s)` | Transform ASCII letters and preserve every other code point. |
+| `text.starts_with?(s, prefix)`, `text.ends_with?(s, suffix)` | Match the exact sequence. |
+| `text.compare(a, b)` | Return −1, 0 or 1 in UTF-8 byte order. |
+| `try text.lines(s)` | Split LF and CRLF lines. A terminal line ending adds no extra empty line. |
+| `try text.split(s, by: ",")` | Split on a nonempty literal and keep empty pieces. |
+| `try text.join(parts, with: ",")` | Insert the separator between strings. |
+| `try text.concat(a, b)`, `try text.replace(s, old, with: new)` | Concatenate or replace nonoverlapping literal occurrences. The pattern must be nonempty. |
+| `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
+| `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
+| `time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
+| `path.name(s)`, `path.parent(s)`, `path.extension(s)` | Inspect the last component, parent prefix or extension. A leading dot alone does not start an extension. |
+| `try path.join(base, child)` | Join a nonempty relative child, using slash separators. NUL, absolute children, drive prefixes or an oversized result fail with `path.PathError`. |
+| `math.min(a, b)`, `math.max(a, b)` | Choose between two integers. |
+| `try math.abs(n)` | Return the integer magnitude. `Int.min` fails with `Overflow`. |
+| `try math.sqrt(f)` | Return a binary64 square root. A nonfinite result fails with `NonFinite`. |
+
+Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a transfer exceeding 16 MiB. Splitting and joining preserve embedded NULs. Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.

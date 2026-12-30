@@ -14,6 +14,8 @@ pub type Effects = BTreeSet<String>;
 pub(crate) const CAPABILITIES: &[&str] = &[
     "Console",
     "Clock",
+    "Arguments",
+    "Environment",
     "FileSystem.Read",
     "FileSystem.Write",
     "Network",

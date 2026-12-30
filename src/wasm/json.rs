@@ -77,9 +77,9 @@ impl Body<'_> {
                     .i32_eqz()
                     .if_(wasm_encoder::BlockType::Result(I32));
                 if lane == Lane::Text {
-                    self.json_text(id, span, lo);
+                    self.host_text(id, span, lo, "json");
                 } else {
-                    self.json_array(id, span, lane, lo);
+                    self.host_array(id, span, lane, lo, "json");
                 }
                 self.w.else_().i32_const(0).end();
             }
@@ -89,7 +89,7 @@ impl Body<'_> {
         }
     }
 
-    fn json_text(&mut self, id: u32, span: crate::Span, lo: u32) {
+    fn host_text(&mut self, id: u32, span: crate::Span, lo: u32, site: &'static str) {
         let (handle, size) = (self.temp(I32), self.temp(I32));
         self.w
             .local_get(lo)
@@ -106,7 +106,7 @@ impl Body<'_> {
             .i32_add()
             .i32_const(3)
             .i32_shr_u();
-        self.storage_call(span, "json", HeapOp::Alloc);
+        self.storage_call(span, site, HeapOp::Alloc);
         self.w
             .local_tee(handle)
             .local_get(size)
@@ -182,7 +182,7 @@ impl Body<'_> {
         self.release_local(root);
     }
 
-    fn json_array(&mut self, id: u32, span: crate::Span, lane: Lane, lo: u32) {
+    fn host_array(&mut self, id: u32, span: crate::Span, lane: Lane, lo: u32, site: &'static str) {
         let (root, count) = (self.temp(I32), self.temp(I32));
         self.w
             .local_get(lo)
@@ -194,7 +194,7 @@ impl Body<'_> {
             .local_get(lo)
             .i32_wrap_i64()
             .local_tee(count);
-        self.storage_call(span, "json", HeapOp::Alloc);
+        self.storage_call(span, site, HeapOp::Alloc);
         self.w
             .local_tee(root)
             .local_get(count)
@@ -209,11 +209,83 @@ impl Body<'_> {
         self.w.call(id + 2);
         if lane == Lane::TextArray {
             self.w.local_set(lo);
-            self.json_text(id, span, lo);
+            self.host_text(id, span, lo, site);
             self.w.i64_extend_i32_u();
         }
         self.w.i64_store(storage::field(HEADER as u64));
         self.json_end_slots(i);
         self.w.local_get(root);
+    }
+}
+
+// Standard calls share the bounded UTF-8 and array transfer protocol, but
+// import a named function for each capability. Scalar slots hold raw bits.
+impl Body<'_> {
+    pub(super) fn standard(&mut self, op: crate::standard::Op, span: crate::Span, id: u32) {
+        use crate::standard::Lane as Field;
+        if op.uses_memory() {
+            self.ensure_memory();
+        }
+        let c = op.contract();
+        let (lo, hi, status) = (self.temp(I64), self.temp(I64), self.temp(I32));
+        let mut strings = Vec::new();
+        self.w.i64_const(0).local_set(lo).i64_const(0).local_set(hi);
+        for (i, (lane, _)) in c.inputs.iter().enumerate().rev() {
+            match lane {
+                Field::Text => {
+                    let s = self.temp(I32);
+                    self.w.local_set(s);
+                    strings.push(s);
+                }
+                Field::Strings => self.json_push_array(id, Lane::TextArray, lo, false),
+                Field::Int | Field::Float => {
+                    self.w.local_set(if i == 0 { lo } else { hi });
+                }
+                Field::Decimal => {
+                    self.w.local_set(hi).local_set(lo);
+                }
+                Field::Bool => unreachable!(),
+            }
+        }
+        self.w.local_get(lo).local_get(hi);
+        for &s in strings.iter().rev() {
+            self.w
+                .local_get(s)
+                .i32_const(HEADER)
+                .i32_add()
+                .local_get(s)
+                .i32_load(BYTES);
+        }
+        for _ in strings.len()..3 {
+            self.w.i32_const(0).i32_const(0);
+        }
+        self.w.call(id).local_set(status).local_set(lo);
+        for s in strings {
+            self.release_local(s);
+        }
+        match c.output {
+            Field::Int | Field::Float => {
+                self.w.local_get(lo);
+            }
+            Field::Bool => {
+                self.w.local_get(lo).i32_wrap_i64();
+            }
+            Field::Text | Field::Strings => {
+                self.w
+                    .local_get(status)
+                    .i32_eqz()
+                    .if_(wasm_encoder::BlockType::Result(I32));
+                if c.output == Field::Text {
+                    self.host_text(id, span, lo, c.name);
+                } else {
+                    self.host_array(id, span, Lane::TextArray, lo, c.name);
+                }
+                self.w.else_().i32_const(0).end();
+            }
+            Field::Decimal => unreachable!(),
+        }
+        if c.failure.is_some() {
+            self.w.local_get(status);
+        }
     }
 }

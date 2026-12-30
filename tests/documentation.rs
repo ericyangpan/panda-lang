@@ -97,7 +97,12 @@ fn program_and_import_examples_use_the_documented_standard_library() {
         .next()
         .unwrap();
     check(grouped).unwrap();
-    for module in ["std.process", "std.time", "std.fs.remove", "std.json.parse"] {
+    for module in [
+        "std.process",
+        "std.time.sleep",
+        "std.fs.remove",
+        "std.json.parse",
+    ] {
         let invalid = format!("use {module}\nfn main() => ()");
         assert_eq!(check(&invalid).unwrap_err().code, panda_lang::Code::IMPORT);
     }

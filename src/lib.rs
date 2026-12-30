@@ -25,6 +25,7 @@ pub mod project;
 mod records;
 mod sets;
 mod stack;
+mod standard;
 mod unicode;
 mod wasm;
 

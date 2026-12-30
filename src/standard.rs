@@ -1,0 +1,360 @@
+//! The standard operations shared by the compiler, embedded runtime and
+//! standalone executables. Each operation has a distinct Wasm import.
+//! Pure operations never consult process state.
+use crate::{Grants, INPUT_LIMIT};
+
+pub const TEXT_ERROR: i32 = 12;
+pub const ENV_ERROR: i32 = 13;
+pub const CLOCK_ERROR: i32 = 14;
+pub const PATH_ERROR: i32 = 15;
+const FILE_ERROR: i32 = 8;
+const LIMIT: usize = 65_535;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Lane {
+    Text,
+    Strings,
+    Int,
+    Float,
+    Decimal,
+    Bool,
+}
+
+pub struct Contract {
+    pub name: &'static str,
+    pub inputs: &'static [(Lane, Option<&'static str>)],
+    pub output: Lane,
+    pub failure: Option<i32>,
+    pub effect: Option<&'static str>,
+}
+
+macro_rules! standard {
+    ($( $op:ident => $name:literal, [$( $arg:ident $(=> $label:literal)? ),*], $result:ident, $error:expr, $effect:expr; )*) => {
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+        pub enum Op { $( $op, )* }
+        pub const OPS: &[Op] = &[$( Op::$op, )*];
+        impl Op {
+            pub fn contract(self) -> Contract {
+                match self {
+                    $( Self::$op => Contract {
+                        name: $name,
+                        inputs: &[$( (Lane::$arg, standard!(@label $($label)?)), )*],
+                        output: Lane::$result,
+                        failure: $error,
+                        effect: $effect,
+                    }, )*
+                }
+            }
+        }
+    };
+    (@label $label:literal) => { Some($label) };
+    (@label) => { None };
+}
+
+standard! {
+    Args => "std.env.args", [], Strings, None, Some("Arguments");
+    Env => "std.env.value", [Text], Text, Some(ENV_ERROR), Some("Environment");
+    Millis => "std.time.unix_millis", [], Int, Some(CLOCK_ERROR), Some("Clock");
+    Utc => "std.time.utc", [Int], Text, Some(CLOCK_ERROR), None;
+    FileSize => "std.fs.size", [Text], Int, Some(FILE_ERROR), Some("FileSystem.Read");
+    List => "std.fs.list", [Text], Strings, Some(FILE_ERROR), Some("FileSystem.Read");
+    Trim => "std.text.trim", [Text], Text, None, None;
+    Lines => "std.text.lines", [Text], Strings, Some(TEXT_ERROR), None;
+    Split => "std.text.split", [Text, Text => "by"], Strings, Some(TEXT_ERROR), None;
+    Join => "std.text.join", [Strings, Text => "with"], Text, Some(TEXT_ERROR), None;
+    Concat => "std.text.concat", [Text, Text], Text, Some(TEXT_ERROR), None;
+    Replace => "std.text.replace", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
+    Starts => "std.text.starts_with?", [Text, Text], Bool, None, None;
+    Ends => "std.text.ends_with?", [Text, Text], Bool, None, None;
+    Lower => "std.text.lower_ascii", [Text], Text, None, None;
+    Upper => "std.text.upper_ascii", [Text], Text, None, None;
+    Compare => "std.text.compare", [Text, Text], Int, None, None;
+    Parse => "std.text.parse_int", [Text], Int, Some(TEXT_ERROR), None;
+    IntText => "std.text.from_int", [Int], Text, None, None;
+    FloatText => "std.text.from_float", [Float], Text, None, None;
+    DecimalText => "std.text.from_decimal", [Decimal], Text, None, None;
+    PathName => "std.path.name", [Text], Text, None, None;
+    Parent => "std.path.parent", [Text], Text, None, None;
+    Extension => "std.path.extension", [Text], Text, None, None;
+    PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
+    Min => "std.math.min", [Int, Int], Int, None, None;
+    Max => "std.math.max", [Int, Int], Int, None, None;
+    Abs => "std.math.abs", [Int], Int, Some(1), None;
+    Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
+}
+
+impl Op {
+    pub fn uses_memory(self) -> bool {
+        let c = self.contract();
+        let dynamic = |lane| matches!(lane, Lane::Text | Lane::Strings);
+        dynamic(c.output) || c.inputs.iter().any(|(lane, _)| dynamic(*lane))
+    }
+
+    pub fn allocates(self) -> bool {
+        matches!(self.contract().output, Lane::Text | Lane::Strings) || self == Self::FileSize
+    }
+}
+
+#[derive(Default)]
+pub struct Output {
+    pub number: i64,
+    pub text: Option<String>,
+    pub items: Vec<String>,
+}
+
+impl Output {
+    fn scalar(number: i64) -> Self {
+        Self {
+            number,
+            ..Self::default()
+        }
+    }
+    fn text(text: String) -> Self {
+        Self {
+            number: text.len() as i64,
+            text: Some(text),
+            ..Self::default()
+        }
+    }
+    fn strings(items: Vec<String>) -> Self {
+        Self {
+            number: items.len() as i64,
+            items,
+            ..Self::default()
+        }
+    }
+}
+
+fn pieces<'a>(values: impl Iterator<Item = &'a str>) -> Result<Output, i32> {
+    let mut out = vec![];
+    for value in values {
+        if out.len() == LIMIT {
+            return Err(TEXT_ERROR);
+        }
+        out.push(value.to_owned());
+    }
+    Ok(Output::strings(out))
+}
+
+#[derive(Default)]
+pub struct Parts {
+    values: Vec<String>,
+    bytes: usize,
+}
+
+impl Parts {
+    pub fn push(&mut self, value: &str) {
+        if self.bytes > INPUT_LIMIT {
+            return;
+        }
+        self.bytes += value.len();
+        if self.values.len() >= LIMIT {
+            self.bytes = INPUT_LIMIT + 1;
+        }
+        if self.bytes <= INPUT_LIMIT {
+            self.values.push(value.to_owned());
+        }
+    }
+}
+
+fn joined(parts: &Parts, separator: &str) -> Result<Output, i32> {
+    if parts.bytes > INPUT_LIMIT {
+        return Err(TEXT_ERROR);
+    }
+    let values = &parts.values;
+    let size = parts.bytes.saturating_add(
+        separator
+            .len()
+            .saturating_mul(values.len().saturating_sub(1)),
+    );
+    if size > INPUT_LIMIT {
+        return Err(TEXT_ERROR);
+    }
+    Ok(Output::text(values.join(separator)))
+}
+
+fn replaced(input: &str, pattern: &str, replacement: &str) -> Result<Output, i32> {
+    if pattern.is_empty() {
+        return Err(TEXT_ERROR);
+    }
+    let mut out = String::new();
+    let mut rest = input;
+    while let Some((head, tail)) = rest.split_once(pattern) {
+        if out.len() + head.len() + replacement.len() > INPUT_LIMIT {
+            return Err(TEXT_ERROR);
+        }
+        out.push_str(head);
+        out.push_str(replacement);
+        rest = tail;
+    }
+    if out.len() + rest.len() > INPUT_LIMIT {
+        return Err(TEXT_ERROR);
+    }
+    out.push_str(rest);
+    Ok(Output::text(out))
+}
+
+// Split elapsed days into Gregorian 400-year eras starting on March 1.
+// Euclidean division keeps the time of day nonnegative before 1970.
+fn utc(ms: i64) -> Result<String, i32> {
+    let days = ms.div_euclid(86_400_000) + 719_468;
+    let d = days.rem_euclid(146_097);
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365;
+    let ord = d - (365 * y + y / 4 - y / 100);
+    let m = (5 * ord + 2) / 153;
+    let day = ord - (153 * m + 2) / 5 + 1;
+    let month = if m < 10 { m + 3 } else { m - 9 };
+    let year = days.div_euclid(146_097) * 400 + y + i64::from(month <= 2);
+    if !(0..=9999).contains(&year) {
+        return Err(CLOCK_ERROR);
+    }
+    let t = ms.rem_euclid(86_400_000);
+    Ok(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t / 3_600_000,
+        t / 60000 % 60,
+        t / 1000 % 60,
+        t % 1000
+    ))
+}
+
+fn entries(grants: &Grants, path: &str) -> Option<Output> {
+    if grants.allow_list.as_deref()? != path || !std::fs::symlink_metadata(path).ok()?.is_dir() {
+        return None;
+    }
+    let mut items = vec![];
+    let mut bytes = 0;
+    for entry in std::fs::read_dir(path).ok()? {
+        let name = entry.ok()?.file_name().into_string().ok()?;
+        bytes += name.len();
+        if bytes > INPUT_LIMIT || items.len() == LIMIT {
+            return None;
+        }
+        items.push(name);
+    }
+    items.sort_unstable();
+    Some(Output::strings(items))
+}
+
+pub fn invoke(
+    op: Op,
+    grants: &Grants,
+    [a, b]: [i64; 2],
+    [x, y, z]: [&str; 3],
+    items: &Parts,
+) -> Result<Output, i32> {
+    use Op::*;
+    use Output as Out;
+    let number = Out::scalar;
+    let text = Out::text;
+    let trimmed = || x.trim_end_matches(['/', '\\']);
+    let basename = || trimmed().rsplit(['/', '\\']).next().unwrap_or_default();
+    Ok(match op {
+        Args => Out::strings(grants.arguments.clone()),
+        Env => {
+            if grants.allow_env.as_deref() != Some(x) || x.is_empty() || x.contains(['=', '\0']) {
+                return Err(ENV_ERROR);
+            }
+            let s = std::env::var(x).map_err(|_| ENV_ERROR)?;
+            if s.len() > INPUT_LIMIT {
+                return Err(ENV_ERROR);
+            }
+            text(s)
+        }
+        Millis => {
+            if !grants.allow_clock {
+                return Err(CLOCK_ERROR);
+            }
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| CLOCK_ERROR)?;
+            number(i64::try_from(t.as_millis()).map_err(|_| CLOCK_ERROR)?)
+        }
+        Utc => text(utc(a)?),
+        FileSize => {
+            if grants.allow_read.as_deref() != Some(x) {
+                return Err(FILE_ERROR);
+            }
+            let metadata = std::fs::symlink_metadata(x).map_err(|_| FILE_ERROR)?;
+            if !metadata.is_file() {
+                return Err(FILE_ERROR);
+            }
+            number(i64::try_from(metadata.len()).map_err(|_| FILE_ERROR)?)
+        }
+        List => entries(grants, x).ok_or(FILE_ERROR)?,
+        Trim => text(x.trim().to_owned()),
+        Lines => pieces(x.lines())?,
+        Split => {
+            if y.is_empty() {
+                return Err(TEXT_ERROR);
+            }
+            pieces(x.split(y))?
+        }
+        Join => joined(items, x)?,
+        Concat => {
+            if x.len() + y.len() > INPUT_LIMIT {
+                return Err(TEXT_ERROR);
+            }
+            text(x.to_owned() + y)
+        }
+        Replace => replaced(x, y, z)?,
+        Starts => number(i64::from(x.starts_with(y))),
+        Ends => number(i64::from(x.ends_with(y))),
+        Lower => text(x.to_ascii_lowercase()),
+        Upper => text(x.to_ascii_uppercase()),
+        Compare => number(x.cmp(y) as i64),
+        Parse => number(x.parse().map_err(|_| TEXT_ERROR)?),
+        IntText => text(a.to_string()),
+        FloatText => text(crate::numbers::float_text(f64::from_bits(a as u64))),
+        DecimalText => text(
+            crate::decimal::Decimal::unpack(a, b)
+                .expect("checked Decimal")
+                .to_string(),
+        ),
+        PathName => text(basename().to_owned()),
+        Parent => {
+            let path = trimmed();
+            let end = path.rfind(['/', '\\']).unwrap_or_default();
+            let parent = if end == 0 && x.starts_with(['/', '\\']) {
+                &x[..1]
+            } else {
+                &path[..end]
+            };
+            text(parent.to_owned())
+        }
+        Extension => text(
+            basename()
+                .rsplit_once('.')
+                .filter(|(head, _)| !head.is_empty())
+                .map_or("", |(_, ext)| ext)
+                .to_owned(),
+        ),
+        PathJoin => {
+            if x.contains('\0')
+                || y.contains('\0')
+                || y.is_empty()
+                || y.starts_with(['/', '\\'])
+                || y.as_bytes().get(1) == Some(&b':')
+                || x.len() + y.len() + 1 > INPUT_LIMIT
+            {
+                return Err(PATH_ERROR);
+            }
+            let sep = if x.is_empty() || x.ends_with(['/', '\\']) {
+                ""
+            } else {
+                "/"
+            };
+            text(format!("{x}{sep}{y}").replace('\\', "/"))
+        }
+        Min => number(a.min(b)),
+        Max => number(a.max(b)),
+        Abs => number(a.checked_abs().ok_or(1)?),
+        Sqrt => {
+            let n = f64::from_bits(a as u64).sqrt();
+            if !n.is_finite() {
+                return Err(7);
+            }
+            number(n.to_bits() as i64)
+        }
+    })
+}

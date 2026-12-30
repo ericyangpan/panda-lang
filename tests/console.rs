@@ -1094,3 +1094,153 @@ fn main()
 "#;
     Program::new(source).verify(b"", "$.key[1]\n", None);
 }
+
+#[test]
+fn text_paths_math_and_utc_are_consistent_across_hosts() {
+    let source = r#"use std.time
+use std.text
+use std.math
+use std.path
+
+fn main()
+  fails text.TextError, path.PathError, time.ClockError, NonFinite, Overflow
+  uses Console
+
+  let input = text.trim("　🐼::hello::::world\r\n")
+  do print(try text.join(try text.split(input, by: "::"), with: ","))
+  do print(text.upper_ascii(try text.replace(input, "::", with: "$&")))
+  do print(try text.join(try text.lines("a\r\n\nb\r"), with: "|"))
+  do print(try text.parse_int("-9223372036854775808"))
+  do print(try text.parse_int("+0000"))
+  match text.parse_int("9223372036854775808")
+    Ok(_) -> do print(-1)
+    Err(_) -> do print("overflow")
+  match text.split(input, by: "")
+    Ok(_) -> do print(-1)
+    Err(_) -> do print("separator")
+  do print(try time.utc(-1))
+  do print(try time.utc(951782400000))
+  do print(try time.utc(-62167219200000))
+  do print(try time.utc(253402300799999))
+  do print(try math.sqrt(2.25))
+  do print(math.min(4, 10))
+  do print(try math.abs(-21))
+  do print(path.extension(try path.join("a", "b.txt")))
+  do print(path.name("a\\b\\one"))
+  do print(path.parent("/a"))
+  do print(text.from_decimal(4.20d))
+  do print(text.from_float(-0.25))
+  do print(try text.concat("max ", text.from_int(math.max(5, 6))))
+  if text.starts_with?(input, "🐼")
+    if text.ends_with?(input, "world")
+      do print(text.compare("🐼", "中"))
+  do print(text.lower_ascii("ℤA"))
+"#;
+    let expected = "🐼,hello,,world\n🐼$&HELLO$&$&WORLD\na||b\r\n-9223372036854775808\n0\noverflow\nseparator\n1969-12-31T23:59:59.999Z\n2000-02-29T00:00:00.000Z\n0000-01-01T00:00:00.000Z\n9999-12-31T23:59:59.999Z\n1.5\n4\n21\ntxt\none\n/\n4.2\n-0.25\nmax 6\n1\nℤa\n";
+    Program::new(source).verify(b"", expected, None);
+    let report = trace(source, "standard.pnd", true)
+        .unwrap()
+        .execute(io::sink())
+        .unwrap();
+    assert_eq!(report["memory"]["liveBlocks"], 0);
+    for (s, reason) in [
+        ("math.abs(Int.min)", "Overflow"),
+        ("math.sqrt(-1.0)", "NonFinite"),
+        ("time.utc(Int.max)", "std.time.ClockError"),
+        ("path.join(\"x\", \"/root\")", "std.path.PathError"),
+    ] {
+        let source = format!(
+            "use std.math\nuse std.time\nuse std.path\nfn main()\n  fails Overflow, NonFinite, time.ClockError, path.PathError\n\n  discard try {s}"
+        );
+        let error = panda_lang::execute(&compile(&source).unwrap(), io::sink()).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn program_arguments_and_grants_do_not_cross_boundaries() {
+    let source = r#"use std.env
+use std.time
+use std.text
+use std.fs
+
+fn main()
+  fails text.TextError
+  uses Arguments, Environment, Clock, Console, FileSystem.Read
+
+  let args = do env.args()
+  do print(try text.join(args, with: "|"))
+  match do fs.size("d/a")
+    Ok(size) -> do print(size)
+    Err(_) -> do print("no size")
+  match do fs.list("d")
+    Ok(files) -> do print(try text.join(files, with: ","))
+    Err(_) -> do print("no list")
+  match do env.value("PANDA_TEST_VALUE")
+    Ok(s) -> do print(s)
+    Err(_) -> do print("no env")
+  match do time.unix_millis()
+    Ok(t) ->
+      if t > 0
+        do print("clock")
+    Err(_) -> do print("no clock")
+"#;
+    let program = Program::new(source);
+    let dir = program.work.path().join("d");
+    fs::create_dir(&dir).unwrap();
+    for name in ["🐼", "b", "a"] {
+        fs::write(dir.join(name), "123").unwrap();
+    }
+    let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
+    embedded.arg("run").arg(&program.source);
+    let mut node = Command::new("node");
+    node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+        .arg(&program.wasm);
+    for mut command in [embedded, node, Command::new(&program.native)] {
+        let out = command
+            .current_dir(program.work.path())
+            .env("PANDA_TEST_VALUE", "🐼")
+            .args([
+                "--allow-read",
+                "d/a",
+                "--allow-env",
+                "PANDA_TEST_VALUE",
+                "--allow-clock",
+                "--allow-list",
+                "d",
+                "--",
+                "",
+                "-q",
+                "a b",
+                "--allow-env",
+                "🐼",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{command:?} {out:?}");
+        assert_eq!(
+            out.stdout,
+            "|-q|a b|--allow-env|🐼\n3\na,b,🐼\n🐼\nclock\n".as_bytes(),
+            "{command:?} {out:?}"
+        );
+    }
+    program.granted(
+        &["--", "--allow-clock", "--allow-list", "d"],
+        "--allow-clock|--allow-list|d\nno size\nno list\nno env\nno clock\n",
+        None,
+    );
+    program.granted(
+        &["--allow-list", "d"],
+        "\nno size\na,b,🐼\nno env\nno clock\n",
+        None,
+    );
+    for changed in [
+        source.replace("Arguments, ", ""),
+        source.replace("Environment, ", ""),
+        source.replace("Clock, ", ""),
+        source.replace("do env.args()", "env.args()"),
+        source.replace("with: \"|\"", "\"|\""),
+    ] {
+        assert!(check(&changed).is_err());
+    }
+}

@@ -302,6 +302,33 @@ fn lower_inner(
     associated::collect(&mut types)?;
     let mut signatures = Signatures::new();
     codec::signatures(&mut types, &mut signatures);
+    for &op in crate::standard::OPS {
+        let c = op.contract();
+        let success = c.output.ty();
+        let failures = c.failure.map(|tag| tag as usize - 1);
+        signatures.insert(
+            c.name.into(),
+            Signature {
+                target: Target::Host(Host::Standard(op)),
+                params: c
+                    .inputs
+                    .iter()
+                    .map(|(arg, _)| (arg.ty(), Access::Value))
+                    .collect(),
+                result: failures.map_or(success, |set| types.outcome(success, set)),
+                failures,
+                success,
+                effects: c.effect.into_iter().map(str::to_owned).collect(),
+                span: None,
+                labels: c
+                    .inputs
+                    .iter()
+                    .map(|(_, label)| label.map(str::to_owned))
+                    .collect(),
+                param_spans: vec![],
+            },
+        );
+    }
     signatures.insert(
         "assert".into(),
         Signature {

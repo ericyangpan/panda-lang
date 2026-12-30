@@ -42,7 +42,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked]"
+            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
@@ -181,8 +181,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     let mut values = BTreeMap::new();
     let mut input = None;
     let mut options = true;
+    let mut arguments = vec![];
     while let Some(arg) = args.next() {
-        if options && arg == "--" {
+        if options && arg == "--" && command == "run" && input.is_some() {
+            arguments = args.map(text).collect::<Result<Vec<_>, _>>()?;
+            break;
+        } else if options && arg == "--" {
             options = false;
         } else if options && (arg == "-h" || arg == "--help") {
             help(&command)?;
@@ -193,6 +197,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 key.as_str(),
                 "-o" | "--name"
                     | "--target"
+                    | "--allow-env"
+                    | "--allow-list"
                     | "--allow-read"
                     | "--allow-create"
                     | "--input"
@@ -345,12 +351,20 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 Some(p) if p == "memory" => true,
                 _ => return Err("expected --profile memory".into()),
             };
+            let grants = panda_lang::Grants {
+                arguments,
+                allow_env: values.remove("--allow-env").map(text).transpose()?,
+                allow_list: values.remove("--allow-list").map(text).transpose()?,
+                allow_clock: flags.remove("--allow-clock"),
+                allow_read: values.remove("--allow-read").map(text).transpose()?,
+                allow_create: values.remove("--allow-create").map(text).transpose()?,
+                mock_network: values.remove("--mock-network").map(text).transpose()?,
+            };
+            if !grants.valid_arguments() {
+                return Err("program arguments exceed the host limit".into());
+            }
             Action::Run {
-                grants: panda_lang::Grants {
-                    allow_read: values.remove("--allow-read").map(text).transpose()?,
-                    allow_create: values.remove("--allow-create").map(text).transpose()?,
-                    mock_network: values.remove("--mock-network").map(text).transpose()?,
-                },
+                grants,
                 profile,
                 last_use: !profile || !flags.remove("--no-last-use"),
             }

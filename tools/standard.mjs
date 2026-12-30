@@ -1,0 +1,188 @@
+// Independent Wasm adapter for the named standard library imports.
+import { lstatSync, opendirSync } from "node:fs";
+import { isUtf8 } from "node:buffer";
+import { decimalText, floatText } from "./decimal.mjs";
+
+const limit = 16 * 1024 * 1024;
+const maxItems = 65535;
+const file = 8, textError = 12, envError = 13, clockError = 14, pathError = 15;
+const fail = code => [0n, code];
+const number = n => [BigInt(n), 0];
+const order = (x, y) => Buffer.compare(Buffer.from(x), Buffer.from(y));
+const slash = c => c === "/" || c === "\\";
+const bits = new DataView(new ArrayBuffer(8));
+function float(n) {
+  bits.setBigInt64(0, n);
+  return bits.getFloat64(0);
+}
+
+function split(input, separator, lines) {
+  if (!separator) return fail(textError);
+  const parts = [];
+  let start = 0;
+  for (;;) {
+    const end = input.indexOf(separator, start);
+    if (end < 0 && lines && start === input.length) break;
+    if (parts.length >= maxItems) return fail(textError);
+    if (end < 0) {
+      parts.push(input.slice(start));
+      break;
+    }
+    parts.push(input.slice(start, lines && input[end - 1] === "\r" ? end - 1 : end));
+    start = end + separator.length;
+  }
+  return parts;
+}
+
+function replace(x, y, z) {
+  if (!y) return fail(textError);
+  const growth = Buffer.byteLength(z) - Buffer.byteLength(y);
+  if (growth > 0) {
+    let size = Buffer.byteLength(x);
+    for (let i = x.indexOf(y); i >= 0; i = x.indexOf(y, i + y.length)) {
+      size += growth;
+      if (size > limit) return fail(textError);
+    }
+  }
+  // A replacement is literal, even if it contains dollar signs.
+  return x.replaceAll(y, () => z);
+}
+
+function pathParts(path) {
+  let end = path.length;
+  while (end && slash(path[end - 1])) end--;
+  const name = path.slice(0, end);
+  const cut = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
+  return [name.slice(cut + 1), path.slice(0, Math.max(cut, slash(path[0]) ? 1 : 0))];
+}
+
+function list(path, grants) {
+  if (path !== grants.get("--allow-list")) return fail(file);
+  let dir;
+  try {
+    if (!lstatSync(path).isDirectory()) return fail(file);
+    dir = opendirSync(path, { encoding: "buffer" });
+    const names = [];
+    let size = 0;
+    for (let e; (e = dir.readSync());) {
+      const name = Buffer.from(e.name);
+      size += name.length;
+      if (!isUtf8(name) || size > limit || names.length >= maxItems) return fail(file);
+      names.push(name);
+    }
+    return names.sort(Buffer.compare).map(b => b.toString());
+  } catch {
+    return fail(file);
+  } finally {
+    dir?.closeSync();
+  }
+}
+
+export function standard(text, memory, grants, args) {
+  let pending, parts = [], items = [], size = 0;
+  const string = s => {
+    pending = Buffer.from(s);
+    return number(pending.length);
+  };
+  const functions = {
+    "std.env.args": () => args,
+    "std.env.value": x => {
+      if (x !== grants.get("--allow-env") || !x || /[\x00=]/.test(x) || !Object.hasOwn(process.env, x)) return fail(envError);
+      const value = process.env[x];
+      return Buffer.byteLength(value) <= limit ? value : fail(envError);
+    },
+    "std.time.unix_millis": () => grants.has("--allow-clock") ? number(Date.now()) : fail(clockError),
+    "std.time.utc": (_, y, z, n) => {
+      if (n < -62167219200000n || n > 253402300799999n) return fail(clockError);
+      return new Date(Number(n)).toISOString();
+    },
+    "std.fs.size": x => {
+      if (grants.get("--allow-read") !== x) return fail(file);
+      try {
+        const s = lstatSync(x, { bigint: true });
+        return s.isFile() && s.size <= 9223372036854775807n ? number(s.size) : fail(file);
+      } catch {
+        return fail(file);
+      }
+    },
+    "std.fs.list": x => list(x, grants),
+    "std.text.trim": x => {
+      let a = 0, b = x.length;
+      const ws = /\p{White_Space}/u;
+      while (a < b && ws.test(x[a])) a++;
+      while (b > a && ws.test(x[b - 1])) b--;
+      return x.slice(a, b);
+    },
+    "std.text.lines": x => split(x, "\n", true),
+    "std.text.split": (x,y) => split(x,y,false),
+    "std.text.join": x => {
+      const valid = size + Buffer.byteLength(x) * Math.max(parts.length - 1, 0) <= limit;
+      const result = valid ? parts.join(x) : fail(textError);
+      parts = [];
+      size = 0;
+      return result;
+    },
+    "std.text.concat": (x,y) => Buffer.byteLength(x) + Buffer.byteLength(y) > limit ? fail(textError) : x + y,
+    "std.text.replace": replace,
+    "std.text.starts_with?": (x,y) => number(x.startsWith(y)),
+    "std.text.ends_with?": (x,y) => number(x.endsWith(y)),
+    "std.text.lower_ascii": x => x.replace(/[A-Z]/g, c => c.toLowerCase()),
+    "std.text.upper_ascii": x => x.replace(/[a-z]/g, c => c.toUpperCase()),
+    "std.text.compare": (x,y) => number(order(x,y)),
+    "std.text.parse_int": x => {
+      if (!/^[+-]?[0-9]+$/.test(x)) return fail(textError);
+      const digits = x.replace(/^[+-]?0*/, "");
+      if (digits.length > 19) return fail(textError);
+      const value = BigInt(digits) * (x[0] === "-" ? -1n : 1n);
+      return BigInt.asIntN(64, value) === value ? number(value) : fail(textError);
+    },
+    "std.text.from_int": (x,y,z,a) => String(a),
+    "std.text.from_float": (x,y,z,a) => floatText(float(a)),
+    "std.text.from_decimal": (x,y,z,a,b) => decimalText(a,b),
+    "std.path.name": x => pathParts(x)[0],
+    "std.path.parent": x => pathParts(x)[1],
+    "std.path.extension": x => {
+      const name = pathParts(x)[0];
+      const i = name.lastIndexOf(".");
+      return i > 0 ? name.slice(i+1) : "";
+    },
+    "std.path.join": (x,y) => {
+      if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || (/^[\x00-\x7f]:/.test(y)) ||
+          Buffer.byteLength(x) + Buffer.byteLength(y) + 1 > limit) return fail(pathError);
+      return (x + (x && !slash(x.at(-1)) ? "/" : "") + y).replaceAll("\\", "/");
+    },
+    "std.math.min": (x,y,z,a,b) => number(a < b ? a : b),
+    "std.math.max": (x,y,z,a,b) => number(a > b ? a : b),
+    "std.math.abs": (x,y,z,a) => a === -9223372036854775808n ? fail(1) : number(a < 0n ? -a : a),
+    "std.math.sqrt": (x,y,z,a) => {
+      const value = Math.sqrt(float(a));
+      if (!Number.isFinite(value)) return fail(7);
+      bits.setFloat64(0,value);
+      return number(bits.getBigInt64(0));
+    },
+  };
+  const adapter = {
+    copy(p, n) {
+      if (pending?.length !== n) throw new Error("Invalid standard library transfer");
+      new Uint8Array(memory(), p >>> 0, n).set(pending);
+      pending = null;
+    },
+    next() { return string(items.pop())[0]; },
+    push(_, p, n) {
+      if (size > limit) return;
+      size += n;
+      if (parts.length === maxItems) size = limit + 1;
+      if (size <= limit) parts.push(text(p, n));
+    },
+  };
+  for (const [name, fn] of Object.entries(functions)) {
+    adapter[name] = (a,b,p,n,q,m,r,k) => {
+      const result = fn(n ? text(p,n) : "",m ? text(q,m) : "",k ? text(r,k) : "",a,b);
+      if (typeof result === "string") return string(result);
+      if (typeof result[0] === "bigint") return result;
+      items = result.slice().reverse();
+      return number(items.length);
+    };
+  }
+  return adapter;
+}
