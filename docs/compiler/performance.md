@@ -74,6 +74,25 @@ Wasm uses the [collection codecs](../../sdk/std/json.pnd) and host operations. T
 
 The [worker regression test](../../tests/workers.rs) decodes and encodes 3,072 [orders](../../tests/fixtures/orders_json.pnd) with three line items per order in a single invocation. The test uses the standard 25 million fuel budget. Fuel consumption depends on the document shape and code executed. The 1 MiB message limit alone cannot predict whether a particular request will fit.
 
+### 0.18.1 string handling on macOS arm64
+
+The [wire codec](../../src/json.rs) scans eight bytes at a time for quotes, backslashes and control bytes. It stops at the first matching byte and handles the short tail without reading past the input. Encoding checks escape expansion against the remaining byte budget. Decoding validates each four-digit Unicode escape and its surrogate pairing. The native target and the embedded Wasm host use this code. Node has a separate implementation.
+
+These medians use 17 measured launches after three warmups per scenario, with `--json-iterations 10`, `--scale 16` and `--baseline` pointing to 0.18.0 at `95ab699`. The compiler at `28ae658` and the baseline used the same workload and inputs. The machine was an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 and Node 24.22.3. All figures are **milliseconds per process**, including startup and I/O.
+
+| Work | 0.18.0 native | 0.18.1 native | Rust | Go | 0.18.1 Wasm on Node | 0.18.1 `panda run` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Startup | 2.83 | 2.89 | 2.86 | 3.21 | 26.38 | 7.85 |
+| Array round trip | 5.45 | 5.27 | 5.47 | 9.00 | 92.00 | 34.72 |
+| Grouped round trip | 6.46 | 6.28 | 6.36 | 10.12 | 104.07 | 49.20 |
+| Long UTF-8 round trip | 27.39 | 23.33 | 25.58 | 39.25 | 210.47 | 58.79 |
+| Dense escape round trip | 23.43 | 18.03 | 19.36 | 25.73 | 101.48 | 33.39 |
+| Decode ten times | 9.49 | 9.40 | 10.91 | 33.28 | 359.56 | 164.66 |
+| Decode shuffled ten times | 11.62 | 11.45 | 11.59 | 37.70 | 356.01 | 166.13 |
+| Encode ten times | 6.02 | 5.60 | 6.24 | 9.48 | 202.33 | 113.49 |
+
+The two string scenarios each contain 512 records. Native medians fell by 15% on 4,352,947 bytes of long UTF-8 and 23% on 2,780,083 bytes of dense escapes. The other scenarios contain 8,192 records per batch. These observations apply to the measured input shapes, versions and host. Small differences are sensitive to machine load.
+
 ### 0.18 typed JSON on macOS arm64
 
 The measurements below use the JSON command above with `--baseline` pointing to Panda 0.17.0 at `99f1606`. Panda 0.18.0 at `68bf905` and the baseline compiled the same workload. Each row reports median **milliseconds per process** across 17 launches after three warmups on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 and Node 24.22.3.
