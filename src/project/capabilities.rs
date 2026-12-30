@@ -203,6 +203,36 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item("std.math.abs", "function", "abs(_ value: Int) -> Int")
         },
         Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.math.sign", "function", "sign(_ value: Int) -> Int")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.math.even?", "function", "even?(_ value: Int) -> Bool")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.math.odd?", "function", "odd?(_ value: Int) -> Bool")
+        },
+        Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.gcd",
+                "function",
+                "gcd(_ left: Int, _ right: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.lcm",
+                "function",
+                "lcm(_ left: Int, _ right: Int) -> Int",
+            )
+        },
+        Item {
             fails: vec!["Overflow"],
             forbids: vec!["HeapAlloc"],
             ..item(

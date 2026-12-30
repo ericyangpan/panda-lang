@@ -144,6 +144,35 @@ Fallible text operations report `text.TextError` for a bad argument, an integer 
 
 Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.
 
+## Integer signs, parity and common factors
+
+These [`std.math` functions](../../sdk/std/math.pnd) take positional `Int` arguments, have no external effects and declare `forbids HeapAlloc`.
+
+| Call | Result |
+| --- | --- |
+| `math.sign(n)` | −1 for a negative integer, 0 for zero and 1 for a positive integer. |
+| `math.even?(n)`, `math.odd?(n)` | Test whether the integer is even or odd. Zero is even. |
+| `try math.gcd(a, b)` | The nonnegative greatest common divisor. Two zeros give zero. |
+| `try math.lcm(a, b)` | The nonnegative least common multiple. Either input being zero gives zero. |
+
+`gcd` and `lcm` fail with `Overflow` only when the result exceeds `Int.max`. For example, `math.gcd(Int.min, 0)` fails, while `math.gcd(Int.min, 1)` gives 1 and `math.lcm(Int.min, 0)` gives 0. Division precedes multiplication in `lcm`, so `math.lcm(Int.max, Int.max)` gives `Int.max`.
+
+```panda
+use std.math
+
+fn main()
+  fails Overflow
+  uses Console
+
+  do print(math.sign(-42))
+  do print(math.even?(Int.min))
+  do print(math.odd?(-3))
+  do print(try math.gcd(Int.min, 6))
+  do print(try math.lcm(-8, 12))
+```
+
+The output is `-1`, `true`, `true`, `2` and `24` on separate lines.
+
 ## Integer array reductions
 
 The [`std.math` reductions](../../sdk/std/math.pnd) read an `Array[Int]` through a read-only view. Each makes one pass in input order, uses constant extra space and declares `forbids HeapAlloc`. The input remains unchanged.

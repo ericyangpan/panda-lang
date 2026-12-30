@@ -1,7 +1,8 @@
-"""Check signed and fixed-point arithmetic with an independent rational oracle."""
+"""Check fixed-point arithmetic and integer functions against Python fractions and math."""
 
 import argparse
 from fractions import Fraction
+import math
 from pathlib import Path
 import random
 import subprocess
@@ -42,7 +43,7 @@ def integer(x):
     return str(x) if x.denominator == 1 else "PrecisionLoss"
 
 
-def expected(a, b):
+def expected(a, b, left, right):
     x, y = Fraction(a), Fraction(b)
     for z in [x + y, x - y, x * y]:
         yield canonical(z, "PrecisionLoss")
@@ -57,6 +58,11 @@ def expected(a, b):
     yield integer(Fraction(round(x)))
     yield "exact" if Fraction(float(x)) == x else "PrecisionLoss"
     yield "lt" if x < y else "eq" if x == y else "gt"
+    yield str((left > 0) - (left < 0))
+    yield str(left % 2 == 0).lower()
+    yield str(left % 2 == 1).lower()
+    yield integer(math.gcd(left, right))
+    yield integer(math.lcm(left, right))
 
 
 def samples(seed, count):
@@ -74,15 +80,23 @@ def samples(seed, count):
         str(2**53 + 1), str(-(2**63)), str(2**63 - 1),
         "9223372036854775807.1", "-9223372036854775808.5", str(MAXIMUM), str(-MAXIMUM),
     ]
-    for a in edges:
-        for b in edges:
-            yield a, b
+    # Pair two independent boundary grids in one program. Include divisors
+    # of Int.min and values on both sides of the square-root overflow edge.
+    low, high = -(1 << 63), (1 << 63) - 1
+    integers = [low, low + 1, -(1 << 62), -3037000500, -6, -3, -2, -1,
+                0, 1, 2, 3, 3037000499, 3037000500, high - 1, high]
+    assert len(edges) == len(integers)
+    for a, left in zip(edges, integers):
+        for b, right in zip(edges, integers):
+            yield a, b, left, right
+    int_rng = random.Random(f"std.math/{seed}")
     for _ in range(count):
-        yield number(), number()
+        limit = 1 << int_rng.choice([8, 31, 63])
+        yield number(), number(), int_rng.randrange(-limit, limit), int_rng.randrange(-limit, limit)
 
 
 def program(pairs):
-    yield "fn sample(_ x: Decimal, _ y: Decimal)\n  uses Console\n"
+    yield "use std.math\n\nfn sample(_ x: Decimal, _ y: Decimal, _ left: Int, _ right: Int)\n  uses Console\n"
     for expression, errors in EXPRESSIONS:
         yield f"  match {expression}"
         yield "    Ok(n) -> do print(n)"
@@ -98,12 +112,21 @@ def program(pairs):
       do print("eq")
     else
       do print("gt")
+  do print(math.sign(left))
+  do print(math.even?(left))
+  do print(math.odd?(left))
+  match math.gcd(left, right)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+  match math.lcm(left, right)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
 
 fn main()
   uses Console
 """
-    for a, b in pairs:
-        yield f"  do sample({a}d, {b}d)"
+    for a, b, left, right in pairs:
+        yield f"  do sample({a}d, {b}d, {left}, {right})"
 
 
 def main():
@@ -115,7 +138,9 @@ def main():
     if not 0 <= args.cases <= 4096:
         parser.error("--cases must be between 0 and 4096")
     pairs = list(samples(args.seed, args.cases))
-    labels = [expr for expr, _ in EXPRESSIONS] + ["Float(x)", "compare"]
+    labels = [expr for expr, _ in EXPRESSIONS] + [
+        "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm"
+    ]
     oracle = [v for pair in pairs for v in expected(*pair)]
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")
     with tempfile.TemporaryDirectory() as work:

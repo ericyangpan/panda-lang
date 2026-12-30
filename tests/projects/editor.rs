@@ -225,15 +225,32 @@ fn refuses_invalid_or_oversized_frames() {
 }
 
 #[test]
-fn math_reductions_offer_their_checked_signatures() {
+fn math_calls_offer_their_checked_signatures() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("math.pnd"));
-    let source = "use std.math\nfn main()\n  fails Overflow\n\n  let items = [1, 2]\n  discard try math.sum(items)\n  discard math.minimum(items)\n";
+    let source = r#"use std.math
+fn main()
+  fails Overflow
+
+  let items = [1, 2]
+  discard try math.sum(items)
+  discard math.minimum(items)
+  discard math.sign(0)
+  discard math.even?(2)
+  discard math.odd?(-1)
+  discard try math.gcd(4, 6)
+  discard try math.lcm(4, 6)
+"#;
     let answers = session(vec![
         open(&uri, source),
         ask(1, "hover", &uri, 5, 20),
         ask(2, "hover", &uri, 6, 16),
         ask(3, "completion", &uri, 6, 15),
+        ask(4, "hover", &uri, 7, 16),
+        ask(5, "hover", &uri, 8, 19),
+        ask(6, "hover", &uri, 9, 18),
+        ask(7, "hover", &uri, 10, 20),
+        ask(8, "hover", &uri, 11, 20),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     assert_eq!(
@@ -247,6 +264,26 @@ fn math_reductions_offer_their_checked_signatures() {
     let offered = result(&answers, 3).as_array().unwrap();
     for name in ["sum", "product", "minimum", "maximum", "min", "max"] {
         assert_eq!(offered.iter().filter(|v| v["label"] == name).count(), 1);
+    }
+    for (id, name, detail) in [
+        (4, "sign", "sign(_ value: Int) -> Int forbids HeapAlloc"),
+        (5, "even?", "even?(_ value: Int) -> Bool forbids HeapAlloc"),
+        (6, "odd?", "odd?(_ value: Int) -> Bool forbids HeapAlloc"),
+        (
+            7,
+            "gcd",
+            "gcd(_ left: Int, _ right: Int) -> Int fails Overflow forbids HeapAlloc",
+        ),
+        (
+            8,
+            "lcm",
+            "lcm(_ left: Int, _ right: Int) -> Int fails Overflow forbids HeapAlloc",
+        ),
+    ] {
+        assert_eq!(result(&answers, id)["contents"]["value"], detail);
+        let mut matches = offered.iter().filter(|item| item["label"] == name);
+        assert_eq!(matches.next().unwrap()["detail"], detail);
+        assert!(matches.next().is_none());
     }
 }
 

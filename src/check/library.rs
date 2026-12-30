@@ -95,7 +95,8 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                         arrays.entry(name.text.clone()).or_insert(expr.span);
                     }
                     if let Some(
-                        op @ ("min" | "max" | "abs" | "sum" | "product" | "minimum" | "maximum"),
+                        op @ ("min" | "max" | "abs" | "sign" | "even?" | "odd?" | "gcd" | "lcm"
+                        | "sum" | "product" | "minimum" | "maximum"),
                     ) = name.text.strip_prefix("std.math.")
                     {
                         math.entry(op.to_string()).or_insert(name.span);
@@ -114,6 +115,15 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     let mut result = Cow::Borrowed(module);
+    if let Some(&at) = math.get("odd?") {
+        math.entry("even?".into()).or_insert(at);
+    }
+    if let Some(&at) = math.get("lcm") {
+        math.entry("gcd".into()).or_insert(at);
+    }
+    if let Some(&at) = math.get("gcd") {
+        math.entry("abs".into()).or_insert(at);
+    }
     if let Some(&at) = math.values().next() {
         let sdk =
             crate::parser::parse_mapped(include_str!("../../sdk/std/math.pnd"), false, |_| at)?;
@@ -177,6 +187,9 @@ pub(super) fn bundled(f: &ast::Function) -> bool {
 
 pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
     match key {
+        "even?" => Some("std.math.even?"),
+        "gcd" => Some("std.math.gcd"),
+        "abs" => Some("std.math.abs"),
         "advance" => Some("$std.collections.advance"),
         "at" => Some("$std.collections.at"),
         "ordered?" => Some("$std.collections.ordered?"),

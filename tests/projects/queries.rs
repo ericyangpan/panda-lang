@@ -1067,13 +1067,20 @@ fn unhandled_result_paths_identify_the_binding_and_the_branch_without_a_repair()
 }
 
 #[test]
-fn math_reductions_keep_contracts_across_module_boundaries() {
+fn math_calls_keep_contracts_across_module_boundaries() {
     let (_temp, project) = program(&[
         (
             "stats",
             r#"use std.math
+  lcm
   minimum
   sum
+
+pub fn interval(_ a: Int, _ b: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  try lcm(a, b)
 
 pub fn total(_ items: Array[Int]) -> Int
   fails Overflow
@@ -1101,17 +1108,19 @@ fn main()
   do print(try math.product(items))
   do print(try stats.least(items).require(Bounds))
   do print(try math.maximum(items).require(Bounds))
+  do print(try stats.interval(-8, 12))
 "#,
         ),
     ]);
     let root = project.directory();
-    for (name, output, fails) in [
-        ("stats.total", "Int", json!(["Overflow"])),
-        ("stats.least", "Option[Int]", json!([])),
+    for (name, input, output, fails) in [
+        ("stats.total", "Array[Int]", "Int", json!(["Overflow"])),
+        ("stats.least", "Array[Int]", "Option[Int]", json!([])),
+        ("stats.interval", "Int", "Int", json!(["Overflow"])),
     ] {
         let view = json_output(root, &["inspect", name, "--memory", "--json"], 0);
         let contract = &view["symbol"]["contract"];
-        assert_eq!(contract["parameters"][0]["type"], "Array[Int]");
+        assert_eq!(contract["parameters"][0]["type"], input);
         assert_eq!(contract["returns"], output);
         assert_eq!(contract["fails"], fails);
         assert_eq!(contract["forbids"], json!(["HeapAlloc"]));
@@ -1121,6 +1130,6 @@ fn main()
     }
     assert_eq!(
         panda(root, &["run", "--locked"], 0).stdout,
-        b"6\n-30\n-2\n5\n"
+        b"6\n-30\n-2\n5\n24\n"
     );
 }

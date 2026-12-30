@@ -223,3 +223,164 @@ fn main()
         assert_eq!(memory["liveBytes"], 0);
     }
 }
+
+#[test]
+fn scalar_integer_contracts_link_only_the_required_panda_functions() {
+    for (name, result, linked) in [
+        ("sign", "Int", 1),
+        ("even?", "Bool", 1),
+        ("odd?", "Bool", 2),
+        ("gcd", "Int", 2),
+        ("lcm", "Int", 3),
+    ] {
+        let id = format!("std.math.{name}");
+        let catalog = capabilities(Some(&id));
+        let symbols = catalog.json["symbols"].as_array().unwrap();
+        assert_eq!(symbols.len(), 1);
+        let item = &symbols[0];
+        let (params, args, fails, marker) = if matches!(name, "gcd" | "lcm") {
+            assert_eq!(item["fails"], json!(["Overflow"]));
+            (
+                "_ left: Int, _ right: Int",
+                "left, right",
+                "  fails Overflow\n",
+                "try ",
+            )
+        } else {
+            assert_eq!(item["fails"], json!([]));
+            ("_ value: Int", "value", "", "")
+        };
+        assert_eq!(item["name"], id);
+        assert_eq!(item["kind"], "function");
+        assert_eq!(item["signature"], format!("{name}({params}) -> {result}"));
+        assert_eq!(item["uses"], json!([]));
+        assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+
+        let source = format!(
+            "use {id}
+fn scalar({params}) -> {result}
+{fails}  forbids HeapAlloc
+
+  discard {marker}{name}({args})
+  {marker}{name}({args})"
+        );
+        let checked = check(&source).unwrap();
+        assert!(checked.hosts.is_empty());
+        assert_eq!(checked.functions.len(), linked + 1, "{id}");
+    }
+}
+
+#[test]
+fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
+    for (call, code) in [
+        ("math.sign(true)", Code::TYPE),
+        ("math.even?(1.0)", Code::TYPE),
+        ("math.odd?(1d)", Code::TYPE),
+        ("math.gcd(1, false)", Code::TYPE),
+        ("math.lcm(1)", Code::ARITY),
+        ("math.even?(value: 2)", Code::LABEL),
+        ("math.gcd(left: 1, right: 2)", Code::LABEL),
+        ("math.gcd(6, 3)", Code::UNHANDLED),
+        ("math.lcm(6, 3)", Code::UNHANDLED),
+        ("try math.sign(2)", Code::PROPAGATION),
+        ("try math.lcm(2, 3)", Code::PROPAGATION),
+    ] {
+        let source = format!("use std.math\nfn main()\n  discard {call}");
+        assert_eq!(check(&source).unwrap_err().code, code, "{call}");
+    }
+}
+
+#[test]
+fn scalar_integer_edges_and_sdk_names_are_consistent_on_all_hosts() {
+    use std::fmt::Write;
+    // These application names must not capture calls inside the library.
+    let mut source = String::from(
+        r#"use std.math
+
+type abs = Int
+
+type gcd
+  value: Int
+
+fn even?(_ n: Int) => false
+
+fn show(_ result: Result[Int, Overflow])
+  uses Console
+
+  match result
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+
+fn sample(_ a: Int, _ b: Int)
+  uses Console
+
+  do print(math.sign(a))
+  do print(math.even?(a))
+  do print(math.odd?(a))
+  do show(math.gcd(a, b))
+  do show(math.lcm(a, b))
+
+fn main()
+  uses Console
+
+"#,
+    );
+    let mut expected = String::new();
+    let (low, high) = (i64::MIN, i64::MAX);
+    for (a, b, gcd, lcm) in [
+        (0, 0, Some(0), Some(0)),
+        (0, low, None, Some(0)),
+        (low, 0, None, Some(0)),
+        (low, low, None, None),
+        (low, -1, Some(1), None),
+        (low, 1, Some(1), None),
+        (low, -6, Some(2), None),
+        (high, low, Some(1), None),
+        (high, high, Some(high), Some(high)),
+        (-high, high, Some(high), Some(high)),
+        (-21, 6, Some(3), Some(42)),
+        (21, -6, Some(3), Some(42)),
+        (-21, -6, Some(3), Some(42)),
+        (
+            3_037_000_499,
+            3_037_000_500,
+            Some(1),
+            Some(9_223_372_033_963_249_500),
+        ),
+        (3_037_000_501, 3_037_000_500, Some(1), None),
+        // Consecutive Fibonacci numbers exercise a long remainder chain.
+        (
+            7_540_113_804_746_346_429,
+            4_660_046_610_375_530_309,
+            Some(1),
+            None,
+        ),
+    ] {
+        writeln!(source, "  do sample({a}, {b})").unwrap();
+        writeln!(expected, "{}\n{}\n{}", a.signum(), a % 2 == 0, a % 2 != 0).unwrap();
+        for value in [gcd, lcm] {
+            match value {
+                Some(n) => writeln!(expected, "{n}").unwrap(),
+                None => expected.push_str("Overflow\n"),
+            }
+        }
+    }
+    Program::new(&source).verify(b"", &expected, None);
+    for optimized in [false, true] {
+        let mut output = Vec::new();
+        let profile = trace(&source, "math.pnd", optimized)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        for counter in [
+            "allocations",
+            "poolHits",
+            "heapBytes",
+            "copiedBytes",
+            "retains",
+        ] {
+            assert_eq!(profile["memory"][counter], 0, "{counter}");
+        }
+    }
+}

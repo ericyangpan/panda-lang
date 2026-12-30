@@ -23,6 +23,60 @@ fn abs(_ value: Int) -> Int
   else
     value
 
+fn sign(_ value: Int) -> Int
+  forbids HeapAlloc
+
+  if value < 0
+    -1
+  else
+    if value > 0
+      1
+    else
+      0
+
+fn even?(_ value: Int)
+  forbids HeapAlloc
+
+  match value % 2
+    Ok(remainder) -> remainder == 0
+    Err(_) -> invariant_failed()
+
+fn odd?(_ value: Int)
+  forbids HeapAlloc
+
+  even?(value) == false
+
+## Signed remainders shrink in magnitude. Only the final divisor needs
+## an absolute value, so Int.min is valid throughout the loop.
+fn gcd(_ left: Int, _ right: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  mut a = left
+  mut b = right
+  loop
+    if b == 0
+      break try abs(a)
+    let remainder = match a % b
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+    a = b
+    b = remainder
+
+fn lcm(_ left: Int, _ right: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  if left == 0 or right == 0
+    0
+  else
+    # The positive divisor divides left exactly. Reduce before multiplying.
+    let divisor = try gcd(left, right)
+    let reduced = match left / divisor
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+    try abs(try (reduced * right))
+
 fn sum(_ items: Array[Int]) -> Int
   fails Overflow
   forbids HeapAlloc
