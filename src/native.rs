@@ -476,6 +476,18 @@ impl<'a> Body<'a> {
             Target::Host(Host::PrintFloat) => {
                 return format!("println!(\"{{}}\", numbers::float_text({args}))");
             }
+            Target::Host(Host::ReadLine) => {
+                let Ty::Value(Type::Outcome(outcome)) = ty else {
+                    unreachable!()
+                };
+                let Type::Choice(id) = self.module.outcomes[outcome].success else {
+                    unreachable!()
+                };
+                return format!(
+                    "read_line(&mut std::io::stdin().lock()).map(|line|{{let tag=i32::from(line.is_none()); R{id}(line.map(|s|Text::Owned(Rc::new(s))),tag)}}).map_err(|_|{}i32)",
+                    crate::records::INPUT_TAG
+                );
+            }
             Target::Host(Host::ReadStdin) => {
                 return format!(
                     "read_text(std::io::stdin().lock()).map(|s|Text::Owned(Rc::new(s))).ok_or({}i32)",

@@ -22,12 +22,19 @@ Pass host options before `--` and program arguments after it. Use `panda run . -
 | Call | Returns | Required effect | Host grant and failure |
 | --- | --- | --- | --- |
 | `do env.args()` | `Array[String]` | `Arguments` | Only forwarded arguments. Defaults to an empty array. |
+| `try do io.read_line()` | `Option[String]` | `Console` | One UTF-8 line from standard input. Fails with `InputError`. |
 | `try do env.value("REGION")` | `String` | `Environment` | `--allow-env REGION`. Missing, invalid or denied values fail with `env.EnvError`. |
 | `try do time.unix_millis()` | `Int` | `Clock` | `--allow-clock`. An unavailable or denied system clock fails with `time.ClockError`. |
 | `try do fs.size("orders.json")` | `Int` bytes | `FileSystem.Read` | `--allow-read orders.json` for that exact ordinary file. |
 | `try do fs.list("data")` | `Array[String]` | `FileSystem.Read` | `--allow-list data` for that exact directory. Returns direct child names in UTF-8 byte order. |
 
 Both metadata operations fail with `fs.FileError` when access is unavailable. Listing a directory grants no read access to its children. It accepts at most 65,535 names and 16 MiB of UTF-8 names. Supply a trusted directory. See [reading and creating files](programs.md#host-backed-standard-modules) for the separate operations and filesystem limits.
+
+## Line input
+
+Import `std.io`. Each `try do io.read_line()` returns `Some(line)` up to LF, CRLF or the end of input. The terminator is removed. A lone CR, embedded NUL and a byte order mark are data. An empty line returns `Some("")`. End of input returns `None`, including immediately after a final terminator. The program can process a complete line while its producer is still writing.
+
+The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UTF-8, an oversized line or a read error fails with `InputError`. The host consumes an invalid or oversized line through its terminator or EOF before reporting it. The next read starts at the next line. `do read_stdin()` shares this cursor and applies its 16 MiB limit to the remaining stream. A program can keep a returned string across either kind of read.
 
 ## Ordering and deduplication
 

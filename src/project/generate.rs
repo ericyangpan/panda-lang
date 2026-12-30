@@ -29,7 +29,7 @@ fn execute(path: &Path, script: &str, name: &str, data: &str) -> Result<String> 
     let generator = single_file(path, |_| Ok(script.to_owned()))?;
     let program = generator.check(true)?;
     let entry = program.require_entry().map_err(|e| generator.problem(e))?;
-    if program.hosts.contains(&Host::ReadStdin) {
+    if program.hosts.contains(&Host::ReadStdin) || program.hosts.contains(&Host::ReadLine) {
         return Err(Problem::input(path, "generator has no stdin"));
     }
     if program

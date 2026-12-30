@@ -1731,8 +1731,24 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else {
             None
         };
-        let collection_sig = match values.first().map(|v| v.ty) {
+        let intrinsic = match values.first().map(|v| v.ty) {
             Some(Value(ty)) => self.collection_method(ty, name)?,
+            None if key == "std.io.read_line" => {
+                let success =
+                    self.types
+                        .instantiate(crate::records::OPTION, vec![Text], name.span)?;
+                Some(Signature {
+                    target: Target::Host(Host::ReadLine),
+                    params: vec![],
+                    result: self.types.outcome(success, crate::records::INPUT_SET),
+                    success,
+                    failures: Some(crate::records::INPUT_SET),
+                    effects: effects::console(),
+                    span: None,
+                    labels: vec![],
+                    param_spans: vec![],
+                })
+            }
             _ => None,
         };
         let codec_sig = self.codec_method(receiver, name, &values)?;
@@ -1744,7 +1760,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else {
             codec_sig
                 .as_ref()
-                .or(collection_sig.as_ref())
+                .or(intrinsic.as_ref())
                 .or_else(|| self.signatures.get(&key))
         };
         let Some(sig) = sig else {
@@ -1771,9 +1787,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
         let mut generic = self.application(sig, type_args, site)?;
-        if collection_sig.is_some()
+        if intrinsic.is_some()
             && let Some(app) = &mut generic
-            && let Value(receiver) = values[0].ty
+            && let Some(Value(receiver)) = values.first().map(|v| v.ty)
         {
             if !type_args.is_empty() {
                 return Err(site.issue(

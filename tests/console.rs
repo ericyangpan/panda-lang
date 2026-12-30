@@ -192,6 +192,10 @@ fn bounded_input_accepts_exactly_the_limit() {
     let bytes = vec![b'x'; INPUT_LIMIT + 1];
     program.verify(&bytes[..INPUT_LIMIT], "1\n", None);
     program.verify(&bytes, "0\n", None);
+    let data = [bytes.as_slice(), b"untouched"].concat();
+    let mut remaining = data.as_slice();
+    execute_with_input(&compile(READ).unwrap(), &mut remaining, io::sink()).unwrap();
+    assert_eq!(remaining, b"untouched");
 }
 
 #[test]
@@ -1370,4 +1374,136 @@ fn main()
         .output()
         .unwrap();
     assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
+fn streaming_input_distinguishes_empty_invalid_and_final_lines() {
+    let source = r#"use std.io
+
+fn main()
+  uses Console
+
+  loop
+    match do io.read_line()
+      Ok(Some(line)) -> do print(line.bytes().length())
+      Ok(None) -> break
+      Err(_) -> do print(-1)
+  match do io.read_line()
+    Ok(None) -> do print(-2)
+    Ok(Some(_)) -> do print(-3)
+    Err(_) -> do print(-4)"#;
+    let program = Program::new(source);
+    program.verify(b"", "-2\n", None);
+    program.verify(b"\n\r\n\r\r\nx\r", "0\n0\n1\n2\n-2\n", None);
+    program.verify("小熊猫\n\0\n🐼".as_bytes(), "9\n1\n4\n-2\n", None);
+    program.verify(b"x\xff\nok\n\xe8", "-1\n2\n-1\n-2\n", None);
+    let mut data = vec![b'x'; 65535];
+    data.extend("🐼\r\n".as_bytes());
+    data.extend(std::iter::repeat_n(b'a', 65530));
+    data.extend(b"\r\nok\n");
+    program.verify(&data, "65539\n65530\n2\n-2\n", None);
+    data.clear();
+    data.resize(INPUT_LIMIT, b'a');
+    data.extend(b"\r\n");
+    data.extend(std::iter::repeat_n(b'b', INPUT_LIMIT + 65537));
+    data.extend(b"\ninvalid\xff\r\nok\n");
+    program.verify(&data, &format!("{INPUT_LIMIT}\n-1\n-1\n2\n-2\n"), None);
+}
+
+#[test]
+fn streaming_reads_share_a_cursor_and_preserve_previous_values() {
+    let source = r#"use std.io.read_line
+
+fn main()
+  fails InputError
+  uses Console
+
+  let first = try do read_line()
+  let rest = try do read_stdin()
+  match first
+    Some(line) -> do print(line)
+    None -> do print("EOF")
+  do print(rest)
+  match try do read_line()
+    Some(_) -> do print(-1)
+    None -> do print(0)"#;
+    let program = Program::new(source);
+    program.verify(b"", "EOF\n\n0\n", None);
+    program.verify(b"\n", "\n\n0\n", None);
+    program.verify("🐼\r\nnext\n\r".as_bytes(), "🐼\nnext\n\r\n0\n", None);
+    program.verify(b"kept\n\xff\n", "", Some("main failed: InputError"));
+    program.verify(b"bad\xff\nok\n", "", Some("main failed: InputError"));
+    let data = format!("first\n{}\r\nlast", "郡".repeat(27000));
+    program.verify(data.as_bytes(), &format!("{data}\n0\n"), None);
+    for optimized in [false, true] {
+        let report = trace(source, "input.pnd", optimized)
+            .unwrap()
+            .execute_with_input(data.as_bytes(), io::sink())
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        let site = report["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["operation"] == "std.io.read_line")
+            .unwrap();
+        assert_eq!(site["allocations"], 1);
+    }
+}
+
+#[test]
+fn streaming_input_is_lazy_checked_and_effectful() {
+    struct OneLine(bool);
+    impl Read for OneLine {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            self.0 = true;
+            buf[..4].copy_from_slice(b"one\n");
+            Ok(4)
+        }
+    }
+    let source = r#"use std.io
+
+fn main()
+  uses Console
+
+  match do io.read_line()
+    Ok(Some(line)) -> do print(line)
+    Ok(None) -> do print("EOF")
+    Err(_) -> do print("unavailable")"#;
+    let bytes = compile(source).unwrap();
+    for (denied, expected) in [(false, "one\n"), (true, "unavailable\n")] {
+        let mut output = vec![];
+        execute_with_input(&bytes, OneLine(denied), &mut output).unwrap();
+        assert_eq!(output, expected.as_bytes());
+    }
+    for (body, code) in [
+        ("fn f()\n  do io.read_line()", Code::EFFECT),
+        ("fn f()\n  uses Console\n  io.read_line()", Code::MARKER),
+        (
+            "fn f()\n  uses Console\n  do io.read_line()",
+            Code::UNHANDLED,
+        ),
+        (
+            "fn f()\n  uses Console\n  discard try do io.read_line()",
+            Code::PROPAGATION,
+        ),
+        (
+            "fn f()\n  fails InputError\n  uses Console\n  forbids HeapAlloc\n\n  discard try do io.read_line()",
+            Code::ALLOCATION,
+        ),
+        (
+            "fn f()\n  uses Console\n\n  do io.read_line(1)",
+            Code::ARITY,
+        ),
+    ] {
+        assert_eq!(
+            check(&format!("use std.io\n\n{body}")).unwrap_err().code,
+            code,
+            "{body}"
+        );
+    }
 }

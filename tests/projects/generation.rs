@@ -110,6 +110,10 @@ fn main()
             "no stdin",
         ),
         (
+            "use std.io\nfn main()\n  fails InputError\n  uses Console\n\n  discard try do io.read_line()",
+            "no stdin",
+        ),
+        (
             "use std.net\n\nfn main()\n  fails net.NetworkError\n  uses Network\n\n  discard try do net.request(\"test\")",
             "permits only",
         ),

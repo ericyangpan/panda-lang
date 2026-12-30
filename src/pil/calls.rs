@@ -85,7 +85,9 @@ impl Check<'_> {
             Target::Host(host) => {
                 use Host::*;
                 let effect = match host {
-                    PrintInt | PrintFloat | PrintText | PrintDecimal | ReadStdin => "Console",
+                    PrintInt | PrintFloat | PrintText | PrintDecimal | ReadStdin | ReadLine => {
+                        "Console"
+                    }
                     ReadFile => "FileSystem.Read",
                     CreateFile => "FileSystem.Write",
                     NetworkRequest => "Network",
@@ -103,6 +105,15 @@ impl Check<'_> {
                     PrintFloat => signature(args, &[Float]) && t == Value(Unit),
                     PrintText => signature(args, &[Text]) && t == Value(Unit),
                     PrintDecimal => signature(args, &[Decimal]) && t == Value(Unit),
+                    ReadLine => {
+                        let Value(Outcome(i)) = t else {
+                            return Ok(false);
+                        };
+                        let success = self.module.outcomes[i].success;
+                        args.is_empty()
+                            && self.option(Value(success)) == Some(Text)
+                            && self.numeric_result(t, success, &[crate::records::INPUT_TAG])
+                    }
                     ReadStdin => {
                         args.is_empty()
                             && self.numeric_result(t, Text, &[crate::records::INPUT_TAG])

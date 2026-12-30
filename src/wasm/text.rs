@@ -45,7 +45,16 @@ impl Body<'_> {
             | Host::DecimalToFloat => {
                 self.w.call(id);
             }
-            Host::ReadStdin => self.read_text(id, span, crate::records::INPUT_TAG, "read_stdin"),
+            Host::ReadStdin => {
+                self.read_text(id, span, crate::records::INPUT_TAG, "read_stdin", false)
+            }
+            Host::ReadLine => self.read_text(
+                id,
+                span,
+                crate::records::INPUT_TAG,
+                "std.io.read_line",
+                true,
+            ),
             Host::CreateFile => {
                 let view = self.temp(super::I64);
                 let path = self.temp(I32);
@@ -75,9 +84,15 @@ impl Body<'_> {
                 self.w.local_tee(text).i32_const(HEADER).i32_add();
                 self.w.local_get(text).i32_load(BYTES);
                 if host == Host::ReadFile {
-                    self.read_text(id, span, crate::records::FILE_TAG, "std.fs.read");
+                    self.read_text(id, span, crate::records::FILE_TAG, "std.fs.read", false);
                 } else {
-                    self.read_text(id, span, crate::records::NETWORK_TAG, "std.net.request");
+                    self.read_text(
+                        id,
+                        span,
+                        crate::records::NETWORK_TAG,
+                        "std.net.request",
+                        false,
+                    );
                 }
                 self.release_local(text);
             }
@@ -92,7 +107,14 @@ impl Body<'_> {
 
     // Query the byte count before allocating. The host retains the validated
     // bytes until the copy and cannot grow the module's heap itself.
-    fn read_text(&mut self, id: u32, span: crate::Span, tag: i32, operation: &'static str) {
+    fn read_text(
+        &mut self,
+        id: u32,
+        span: crate::Span,
+        tag: i32,
+        operation: &'static str,
+        optional: bool,
+    ) {
         let size = self.temp(I32);
         let handle = self.temp(I32);
         self.w
@@ -104,7 +126,19 @@ impl Body<'_> {
         // A negative status (read or encoding error) also exceeds the
         // unsigned cap. Clear the handle if its scratch register was reused.
         self.w.i32_const(0).local_set(handle);
-        self.w.i32_const(tag).local_set(self.status);
+        if optional {
+            // The line reader reserves -2 for normal end of input.
+            self.w
+                .i32_const(0)
+                .i32_const(tag)
+                .local_get(size)
+                .i32_const(-2)
+                .i32_eq()
+                .select();
+        } else {
+            self.w.i32_const(tag);
+        }
+        self.w.local_set(self.status);
         self.w.else_();
         self.w
             .local_get(size)
@@ -121,7 +155,11 @@ impl Body<'_> {
             .local_get(size)
             .call(id + 1);
         self.w.i32_const(0).local_set(self.status).end();
-        self.w.local_get(handle).local_get(self.status);
+        self.w.local_get(handle);
+        if optional {
+            self.w.local_get(size).i32_const(-2).i32_eq();
+        }
+        self.w.local_get(self.status);
     }
 }
 

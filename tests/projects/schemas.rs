@@ -550,6 +550,11 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     let result = json_output(&temp.0, &["capabilities", "std.fs.read", "--json"], 0);
     assert_eq!(result["symbols"][0]["uses"], json!(["FileSystem.Read"]));
     assert_eq!(result["symbols"][0]["fails"], json!(["std.fs.FileError"]));
+    let line =
+        &json_output(&temp.0, &["capabilities", "std.io.read_line", "--json"], 0)["symbols"][0];
+    assert_eq!(line["signature"], "read_line() -> Option[String]");
+    assert_eq!(line["uses"], json!(["Console"]));
+    assert_eq!(line["fails"], json!(["InputError"]));
     assert_eq!(
         json_output(&temp.0, &["capabilities", "std.f", "--json"], 0)["symbols"],
         json!([])

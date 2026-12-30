@@ -60,6 +60,10 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             ..
         } => Some("read_stdin"),
         Kind::Call {
+            target: Target::Host(Host::ReadLine),
+            ..
+        } => Some("std.io.read_line"),
+        Kind::Call {
             target: Target::Json(_),
             ..
         } => Some("JSON codec workspace"),

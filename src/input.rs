@@ -11,6 +11,31 @@ pub(crate) fn read_text(reader: impl std::io::Read) -> Option<String> {
     (text.len() <= INPUT_LIMIT).then_some(text)
 }
 
+/// Read at most one UTF-8 line. A final CR without LF is data. Consume an
+/// invalid or oversized record through LF so callers never see its suffix.
+pub(crate) fn read_line(reader: &mut impl std::io::BufRead) -> std::io::Result<Option<String>> {
+    use std::io::{self, BufRead, Read};
+    let mut bytes = Vec::new();
+    let mut limited = reader.by_ref().take(INPUT_LIMIT as u64 + 2);
+    if limited.read_until(b'\n', &mut bytes)? == 0 {
+        return Ok(None);
+    }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+    } else if bytes.len() > INPUT_LIMIT {
+        reader.skip_until(b'\n')?;
+    }
+    if bytes.len() > INPUT_LIMIT {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// Explicit, per-run authority. An embedding never inherits file or network
 /// access from the process environment or the presence of a Wasm import.
 #[derive(Default, Debug)]

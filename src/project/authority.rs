@@ -23,6 +23,7 @@ pub(super) fn external(host: Host) -> Option<(&'static str, &'static str)> {
         Host::ReadFile => Some(("std.fs.read", "FileSystem.Read")),
         Host::NetworkRequest => Some(("std.net.request", "Network")),
         Host::ReadStdin => Some(("read_stdin", "Console")),
+        Host::ReadLine => Some(("std.io.read_line", "Console")),
         Host::PrintInt | Host::PrintFloat | Host::PrintDecimal | Host::PrintText => {
             Some(("print", "Console"))
         }

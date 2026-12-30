@@ -728,7 +728,12 @@ fn storage_op(
         } => "possibleAllocation",
         K::Call {
             target:
-                Target::Host(ir::Host::ReadFile | ir::Host::ReadStdin | ir::Host::NetworkRequest),
+                Target::Host(
+                    ir::Host::ReadFile
+                    | ir::Host::ReadStdin
+                    | ir::Host::ReadLine
+                    | ir::Host::NetworkRequest,
+                ),
             ..
         } => "allocate",
         K::Call {

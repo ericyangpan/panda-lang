@@ -78,6 +78,10 @@ fn abi(host: Host) -> &'static [Import] {
             ("network_request", &[I32, I32], &[I32]),
             ("text_copy", &[I32, I32], &[]),
         ],
+        Host::ReadLine => &[
+            ("stdin_line_size", &[], &[I32]),
+            ("stdin_copy", &[I32, I32], &[]),
+        ],
         Host::ReadStdin => &[
             ("stdin_size", &[], &[I32]),
             ("stdin_copy", &[I32, I32], &[]),
@@ -226,7 +230,8 @@ fn module(
             | Host::ReadFile
             | Host::CreateFile
             | Host::NetworkRequest
-            | Host::ReadStdin => "panda",
+            | Host::ReadStdin
+            | Host::ReadLine => "panda",
         };
         for &(name, params, results) in abi(host) {
             let index = types.len();
@@ -247,6 +252,7 @@ fn module(
                 Host::Json
                     | Host::PrintText
                     | Host::ReadStdin
+                    | Host::ReadLine
                     | Host::ReadFile
                     | Host::CreateFile
                     | Host::NetworkRequest

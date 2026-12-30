@@ -14,9 +14,50 @@ import { standard } from "./standard.mjs";
 const inputLimit = 16 * 1024 * 1024;
 let pending;
 
-function readText(fd) {
-  const chunks = [];
+// Whole-stream and line reads share one cursor. Only a validated line
+// crosses into Wasm. Empty lines, EOF and malformed input stay distinct.
+let buffered = Buffer.alloc(0);
+
+function readLine() {
+  const parts = [];
   let length = 0;
+  let terminated = false;
+  for (;;) {
+    if (!buffered.length) {
+      const chunk = Buffer.allocUnsafe(65536);
+      let n;
+      try {
+        n = readSync(0, chunk, 0, chunk.length, null);
+      } catch (error) {
+        if (error.code === "EINTR") continue;
+        return null;
+      }
+      if (n === 0) {
+        if (!length) return undefined;
+        break;
+      }
+      buffered = chunk.subarray(0, n);
+    }
+    const end = buffered.indexOf(10);
+    const bytes = end < 0 ? buffered : buffered.subarray(0, end);
+    buffered = buffered.subarray(bytes.length + (end < 0 ? 0 : 1));
+    length += bytes.length;
+    // Drain oversized lines in bounded space.
+    if (length <= inputLimit + 1) parts.push(bytes);
+    if (end >= 0) {
+      terminated = true;
+      break;
+    }
+  }
+  if (length > inputLimit + 1) return null;
+  let line = parts.length === 1 ? parts[0] : Buffer.concat(parts, length);
+  if (terminated && line.at(-1) === 13) line = line.subarray(0, -1);
+  return line.length <= inputLimit && isUtf8(line) ? line : null;
+}
+
+function readText(fd, prefix = Buffer.alloc(0)) {
+  const chunks = [prefix];
+  let length = prefix.length;
   let chunk = Buffer.allocUnsafe(65536);
   let filled = 0;
   while (length <= inputLimit) {
@@ -173,7 +214,14 @@ const instance = await WebAssembly.instantiate(module, {
       process.stdout.write(decimalText(lo, hi) + "\n");
     },
     stdin_size() {
-      pending = readText(0);
+      const input = buffered;
+      buffered = Buffer.alloc(0);
+      pending = readText(0, input);
+      return pending?.length ?? -1;
+    },
+    stdin_line_size() {
+      pending = readLine();
+      if (pending === undefined) return -2;
       return pending?.length ?? -1;
     },
     stdin_copy: copy,

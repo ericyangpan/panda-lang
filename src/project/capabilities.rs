@@ -134,6 +134,15 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item("read_stdin", "function", "read_stdin() -> String")
         },
         Item {
+            uses: vec!["Console"],
+            fails: vec!["InputError"],
+            ..item(
+                "std.io.read_line",
+                "function",
+                "read_line() -> Option[String]",
+            )
+        },
+        Item {
             uses: vec!["FileSystem.Read"],
             fails: vec!["std.fs.FileError"],
             ..item("std.fs.read", "function", "read(_ path: String) -> String")

@@ -33,7 +33,7 @@ pub fn execute<W: Write>(bytes: &[u8], output: W) -> Result<(), Error> {
 }
 
 /// Run with a caller-supplied byte stream. The host reads lazily, only
-/// when the program invokes read_stdin.
+/// when the program invokes read_stdin or std.io.read_line.
 pub fn execute_with_input(bytes: &[u8], input: impl Read, output: impl Write) -> Result<(), Error> {
     execute_with_grants(bytes, input, output, Grants::default())
 }
@@ -140,7 +140,7 @@ fn memory<T>(caller: &Caller<'_, T>) -> Result<wasmi::Memory, Error> {
         .ok_or_else(|| Error::new("missing Panda memory"))
 }
 
-pub(crate) fn linker<R: Read, W: Write>(
+pub(crate) fn linker<R: io::BufRead, W: Write>(
     engine: &Engine,
     codec: json::Shared,
 ) -> Result<Linker<Option<Console<R, W>>>, Error> {
@@ -193,6 +193,26 @@ pub(crate) fn linker<R: Read, W: Write>(
                 .write_all(text)
                 .and_then(|()| output.write_all(b"\n"))
                 .map_err(|e| Error::new(format!("console output: {e}")))
+        },
+    )?;
+    linker.func_wrap(
+        "panda",
+        "stdin_line_size",
+        |mut caller: Caller<'_, Option<Console<R, W>>>| {
+            let state = console(caller.data_mut())?;
+            if state.generation.is_some() {
+                return Err(Error::new("generator has no stdin"));
+            }
+            state.pending = None;
+            Ok(match crate::input::read_line(&mut state.input) {
+                Ok(Some(line)) => {
+                    let size = line.len() as i32;
+                    state.pending = Some(line);
+                    size
+                }
+                Ok(None) => -2,
+                Err(_) => -1,
+            })
         },
     )?;
     linker.func_wrap(
@@ -299,6 +319,13 @@ fn run<R: Read, W: Write>(
     config.consume_fuel(bounded);
     let engine = Engine::new(&config);
     let module = Module::new(&engine, bytes)?;
+    // Keep the single-byte overflow probe exact for whole-stream readers.
+    // Only line-oriented modules need lookahead across successive calls.
+    let input = if module.imports().any(|i| i.name() == "stdin_line_size") {
+        io::BufReader::new(input)
+    } else {
+        io::BufReader::with_capacity(0, input)
+    };
     invoke(
         &engine,
         &module,
@@ -317,7 +344,7 @@ fn run<R: Read, W: Write>(
 
 // The compiled module can be shared. Every invocation owns a separate store,
 // resource budget, codec, pending input and standard-operation buffers.
-fn invoke<R: Read, W: Write>(
+fn invoke<R: io::BufRead, W: Write>(
     engine: &Engine,
     module: &Module,
     console: Console<R, W>,
