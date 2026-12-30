@@ -310,6 +310,7 @@ pub fn show(_ data: Counter)
 
   do print(data.label)
   do print(data.current())
+  do print(data.current() > 0)
 "#;
     fs::write(lib.join("src/counter.pnd"), source).unwrap();
     pack(&lib, "../pack");
@@ -335,7 +336,7 @@ fn main()
     panda(&app, &["pkg", "add", "counter", "--path", "../pack"], 0);
     assert_eq!(
         panda(&app, &["run", "--locked"], 0).stdout,
-        b"count\n10\n10\n"
+        b"count\n10\ntrue\n10\n"
     );
     let info = json_output(&app, &["inspect", "counter.show", "--json"], 0);
     assert_eq!(info["hostRequirements"]["effects"], json!(["Console"]));

@@ -190,7 +190,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         },
         Item {
             uses: vec!["Console"],
-            constraints: vec!["T is Int, Float, Decimal or String"],
+            constraints: vec!["T is Int, Float, Decimal, Bool or String"],
             ..item("print", "function", "print[T](_ value: T) -> Unit")
         },
         Item {

@@ -2,13 +2,7 @@ use super::{Program, check, trace};
 
 #[test]
 fn map_queries_preserve_absence_and_both_snapshot_directions() {
-    let source = r#"fn label(_ flag: Bool) -> String
-  if flag
-    "true"
-  else
-    "false"
-
-type Kind
+    let source = r#"type Kind
   Plain
   Special
 
@@ -32,14 +26,14 @@ fn main()
   uses Console
 
   mut flags = Map[String, Option[Int]]()
-  do print(label(has?(flags, "🐼")))
+  do print(has?(flags, "🐼"))
   do print(ids(flags).length())
   do print(rows(flags).length())
   flags.set!("🐼", None)
   flags.set!("", Some(12))
-  do print(label(has?(flags, "🐼")))
-  do print(label(has?(flags, "")))
-  do print(label(has?(flags, "missing")))
+  do print(has?(flags, "🐼"))
+  do print(has?(flags, ""))
+  do print(has?(flags, "missing"))
   let before = rows(flags)
   flags.set!("🐼", Some(4))
   match try before.first().require(Bounds)
@@ -53,10 +47,10 @@ fn main()
   mut values = rows(groups)
   try keys.set!(0, Plain)
   try values.set!(0, [9])
-  do print(label((try keys.get(0).require(Bounds)) == Plain))
+  do print((try keys.get(0).require(Bounds)) == Plain)
   do print(try (try values.get(0).require(Bounds)).first().require(Bounds))
-  do print(label(has?(groups, Special)))
-  do print(label((try groups.keys().first().require(Bounds)) == Special))
+  do print(has?(groups, Special))
+  do print((try groups.keys().first().require(Bounds)) == Special)
   do print(try (try groups.get(Special).require(Bounds)).first().require(Bounds))
   do print(try (try groups.values().last().require(Bounds)).first().require(Bounds))
 "#;
@@ -77,13 +71,7 @@ fn main()
 #[test]
 fn map_columns_stay_aligned_across_rehashes_and_replacement() {
     use std::fmt::Write;
-    let source = r#"fn label(_ flag: Bool) -> String
-  if flag
-    "true"
-  else
-    "false"
-
-fn main()
+    let source = r#"fn main()
   fails Bounds, Overflow
   uses Console
 
@@ -108,10 +96,10 @@ fn main()
   for key in table
     do print(try keys.get(position).require(Bounds))
     do print(try values.get(position).require(Bounds))
-    do print(label(table.contains?(key)))
+    do print(table.contains?(key))
     do print(try table.get(key).require(Bounds))
     try position += 1
-  do print(label(table.contains?(-256)))
+  do print(table.contains?(-256))
 "#;
     let mut expected = format!("{}\n{}\n5\n6\n", i64::MAX, i64::MIN);
     for (key, value) in [(i64::MAX, 7), (i64::MIN, 6)]
@@ -126,20 +114,14 @@ fn main()
 
 #[test]
 fn map_column_queries_retain_only_the_requested_column() {
-    let source = r#"fn label(_ flag: Bool) -> String
-  if flag
-    "true"
-  else
-    "false"
-
-fn main()
+    let source = r#"fn main()
   uses Console
 
   mut table = Map[Int, Int]()
   table.set!(4, 11)
   let keys = table.keys()
   let values = table.values()
-  do print(label(table.contains?(4)))
+  do print(table.contains?(4))
   do print(keys.length())
   do print(values.length())
   do print(table.length())

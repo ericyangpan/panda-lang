@@ -1511,6 +1511,41 @@ impl<'a, 'm> Checker<'a, 'm> {
         })
     }
 
+    fn print_argument(&mut self, source: &ast::Expr) -> Result<(Host, Expr)> {
+        let value = self.value(source)?;
+        let mut value = self.base_value(value);
+        let host = match value.ty {
+            Value(Int) => Host::PrintInt,
+            Value(Float) => Host::PrintFloat,
+            Value(Decimal) => Host::PrintDecimal,
+            Value(Text) => Host::PrintText,
+            Value(Bool) => {
+                // The condition evaluates the operand once. Both branches are static strings.
+                let span = value.span;
+                let literal = |s: &str| vec![Expr::new(span, Value(Text), Kind::Text(s.into()))];
+                value = Expr::new(
+                    span,
+                    Value(Text),
+                    Kind::If {
+                        condition: Box::new(value),
+                        then: literal("true"),
+                        otherwise: literal("false"),
+                    },
+                );
+                Host::PrintText
+            }
+            other => {
+                let expected = "Int, Float, Decimal, Bool or String";
+                let actual = self.types.describe(other);
+                return Err(source
+                    .span
+                    .issue(Code::TYPE, format!("expected {expected}, found {actual}"))
+                    .with(json!({"expected":expected,"actual":actual})));
+            }
+        };
+        Ok((host, value))
+    }
+
     fn call(&mut self, source: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
         let ast::Kind::Call {
             receiver,
@@ -1736,27 +1771,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             };
             self.argument_access(arg, access, i).map_err(parameter)?;
             if matches!(target, Target::Host(Host::PrintInt)) {
-                let value = self.value(&arg.value)?;
-                let value = self.base_value(value);
-                target = match value.ty {
-                    Value(Int) => Target::Host(Host::PrintInt),
-                    Value(Float) => Target::Host(Host::PrintFloat),
-                    Value(Decimal) => Target::Host(Host::PrintDecimal),
-                    Value(Text) => Target::Host(Host::PrintText),
-                    other => {
-                        let actual = self.types.describe(other);
-                        return Err(arg
-                            .value
-                            .span
-                            .issue(
-                                Code::TYPE,
-                                format!("expected Int, Float, Decimal or String, found {actual}"),
-                            )
-                            .with(
-                                json!({"expected":"Int, Float, Decimal or String","actual":actual}),
-                            ));
-                    }
-                };
+                let (host, value) = self.print_argument(&arg.value)?;
+                target = Target::Host(host);
                 values.push(value);
                 continue;
             }

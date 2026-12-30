@@ -175,8 +175,8 @@ fn names_and_types() {
             "unknown binding",
         ),
         (
-            "fn main()\n  uses Console\n\n  do print(false)",
-            "expected Int, Float, Decimal or String, found Bool",
+            "fn main()\n  uses Console\n\n  do print([false])",
+            "expected Int, Float, Decimal, Bool or String, found Array[Bool]",
         ),
         ("fn main()\n  while 1\n    ()", "expected Bool"),
         ("fn main()\n  if true\n    2", "requires else"),
@@ -567,7 +567,7 @@ fn read() -> Item
 
 #[test]
 fn caret_uses_terminal_width_while_columns_count_scalars() {
-    let source = "fn main()\n  uses Console\n\n  let 值 = 2\n  do print(值 < 3)";
+    let source = "fn main()\n  uses Console\n\n  let 值 = 2\n  do print(值 + 3)";
     let report = check(source).unwrap_err().render("input.pnd", source);
     assert!(report.contains("input.pnd:5:14:"));
     assert_eq!(report.lines().nth(2).unwrap().find('^'), Some(16));

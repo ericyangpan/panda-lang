@@ -301,10 +301,11 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
         d["related"][0]["location"]["startByte"],
         "fn main()\n  let ".len()
     );
-    fs::write(&file, "fn main()\n  uses Console\n\n  do print(false)").unwrap();
+    fs::write(&file, "fn main()\n  uses Console\n\n  do print([false])").unwrap();
     let d = &check(false)[0];
-    assert_eq!(d["expected"], "Int, Float, Decimal or String");
-    assert_eq!(d["actual"], "Bool");
+    assert_eq!(d["code"], "E0301");
+    assert_eq!(d["expected"], "Int, Float, Decimal, Bool or String");
+    assert_eq!(d["actual"], "Array[Bool]");
     fs::write(&file, b"12\xff").unwrap();
     assert_eq!(check(false)[0]["primary"]["startByte"], 2);
     fs::write(&file, "fn main()\n  uses Console\n\n  do print(7)").unwrap();

@@ -2294,3 +2294,113 @@ fn stable_sort_reuses_two_row_blocks_and_bypasses_merges_on_ordered_input() {
         }
     }
 }
+
+#[test]
+fn boolean_output_uses_static_text_on_all_hosts() {
+    let source = r#"alias Ready = Bool
+
+fn main()
+  uses Console
+
+  do print(true)
+  do print(false)
+  do print("Panda".contains?("and"))
+  do print("🐼".contains?("p"))
+  let ready: Ready = 1 < 4
+  do print(ready)
+  do print(false == ready)
+"#;
+    let expected = "true\nfalse\ntrue\nfalse\ntrue\nfalse\n";
+    let program = Program::new(source);
+    program.verify(b"", expected, None);
+    let bytes = fs::read(&program.wasm).unwrap();
+    let module = wasmi::Module::new(&wasmi::Engine::default(), &bytes[..]).unwrap();
+    let imports: Vec<_> = module.imports().map(|i| (i.module(), i.name())).collect();
+    assert_eq!(imports, [("panda", "print_text")]);
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "bool.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        for key in [
+            "allocations",
+            "poolHits",
+            "copiedBytes",
+            "heapBytes",
+            "liveBlocks",
+        ] {
+            assert_eq!(report["memory"][key], 0, "{key}");
+        }
+    }
+}
+
+#[test]
+fn boolean_output_evaluates_once_and_skips_failed_values_on_all_hosts() {
+    let source = r#"fn tick?(mut _ count: Int)
+  fails Overflow
+  uses Console
+
+  do print("tick")
+  try count += 1
+  count == 1
+
+fn main()
+  fails Overflow
+  uses Console
+
+  mut count = 0
+  do print(try do tick?(mut count))
+  do print(try do tick?(mut count))
+  do print(count)
+  count = Int.max
+  do print(try do tick?(mut count))
+"#;
+    Program::new(source).verify(
+        b"",
+        "tick\ntrue\ntick\nfalse\n2\ntick\n",
+        Some("main failed: Overflow"),
+    );
+}
+
+#[test]
+fn boolean_output_respects_print_contracts_and_nominal_types() {
+    use serde_json::json;
+    let catalog = panda_lang::project::capabilities(Some("print"));
+    let item = &catalog.json["symbols"][0];
+    assert_eq!(item["uses"], json!(["Console"]));
+    assert_eq!(item["fails"], json!([]));
+    assert_eq!(item["forbids"], json!([]));
+    assert_eq!(
+        item["constraints"],
+        json!(["T is Int, Float, Decimal, Bool or String"])
+    );
+    for (source, code) in [
+        ("fn main()\n  do print(true)", Code::EFFECT),
+        ("fn main()\n  uses Console\n  print(false)", Code::MARKER),
+        (
+            "fn main()\n  uses Console\n  forbids HeapAlloc\n  do print(true)",
+            Code::UNPROVEN,
+        ),
+        (
+            "fn main()\n  uses Console\n  forbids HeapAlloc\n  do print([true].length() > 0)",
+            Code::ALLOCATION,
+        ),
+        (
+            "fn main()\n  uses Console\n  do print([true].get(0))",
+            Code::TYPE,
+        ),
+        (
+            "type Flag = Int\nfn main()\n  uses Console\n  do print(Flag(1))",
+            Code::TYPE,
+        ),
+        (
+            "fn ready?()\n  fails Overflow\n  fail Overflow\nfn main()\n  uses Console\n  do print(ready?())",
+            Code::UNHANDLED,
+        ),
+    ] {
+        assert_eq!(check(source).unwrap_err().code, code, "{source}");
+    }
+    check("alias Count = Int[0..=10]\nfn main()\n  uses Console\n  let count: Count = 1\n  do print(count)").unwrap();
+}
