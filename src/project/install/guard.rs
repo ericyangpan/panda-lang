@@ -1,7 +1,7 @@
 //! Serialize the final check and installation by cooperating Panda processes.
-//! The OS releases the directory handle on exit. No lockfile needs cleanup.
+//! The operating system releases the guard on process exit.
+use same_file::Handle;
 use std::{
-    fs::File,
     io,
     path::Path,
     time::{Duration, Instant},
@@ -13,14 +13,21 @@ pub(super) enum Access {
     Write,
 }
 
-pub(super) fn acquire(parent: &Path, access: Access) -> io::Result<Option<File>> {
+#[derive(Debug)]
+pub(super) struct Lease {
+    pub directory: Handle,
+    #[cfg(windows)]
+    _marker: std::fs::File,
+}
+
+pub(super) fn acquire(parent: &Path, access: Access) -> io::Result<Option<Lease>> {
     wait_for(Duration::from_secs(2), || try_acquire(parent, access))
 }
 
 fn wait_for(
     timeout: Duration,
-    mut attempt: impl FnMut() -> io::Result<File>,
-) -> io::Result<Option<File>> {
+    mut attempt: impl FnMut() -> io::Result<Lease>,
+) -> io::Result<Option<Lease>> {
     let start = Instant::now();
     let mut delay = Duration::from_millis(1);
     loop {
@@ -41,11 +48,11 @@ fn wait_for(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
+pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<Lease> {
     use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
     use rustix::io::Errno;
 
-    let file = File::from(open(
+    let file = std::fs::File::from(open(
         parent,
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
@@ -55,7 +62,9 @@ pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
         Access::Write => FlockOperation::NonBlockingLockExclusive,
     };
     match flock(&file, operation) {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Lease {
+            directory: Handle::from_file(file)?,
+        }),
         // Some remote filesystems do not support exclusive locks on directories.
         Err(Errno::NOSYS | Errno::INVAL | Errno::BADF) => Err(io::ErrorKind::Unsupported.into()),
         Err(e) => Err(e.into()),
@@ -63,36 +72,74 @@ pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
+pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<Lease> {
+    let directory = Handle::from_path(parent)?;
+    let info = winapi_util::file::information(directory.as_file())?;
+    let path = std::env::temp_dir().join(format!(
+        "panda-dir-{:x}-{:x}.lock",
+        info.volume_serial_number(),
+        info.file_index(),
+    ));
+    let marker = open_marker(&path, access)?;
+    Ok(Lease {
+        directory,
+        _marker: marker,
+    })
+}
+
+// Denying write sharing on the directory itself can prevent the holder's
+// own rename. Coordinate by physical directory ID in the Windows temp area.
+// Only the creator requests deletion. Never truncate or remove an existing
+// path, even if it was placed there by an unrelated process.
+#[cfg(windows)]
+fn open_marker(path: &Path, access: Access) -> io::Result<std::fs::File> {
+    use std::{fs::File, os::windows::fs::OpenOptionsExt};
     use windows_sys::Win32::{
-        Foundation::ERROR_SHARING_VIOLATION,
+        Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION},
         Storage::FileSystem::{
-            FILE_ADD_FILE, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE,
-            FILE_SHARE_READ,
+            FILE_ATTRIBUTE_TEMPORARY, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
         },
     };
 
-    // Readers share read access with one another, but deny write access.
-    // A writer requests that access and also denies it to other writers.
-    File::options()
-        .access_mode(match access {
-            Access::Read => FILE_LIST_DIRECTORY,
-            Access::Write => FILE_ADD_FILE,
-        })
-        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
-        .open(parent)
-        .map_err(|e| match e.raw_os_error() {
-            Some(code) if code as u32 == ERROR_SHARING_VIOLATION => {
-                io::ErrorKind::WouldBlock.into()
-            }
-            _ => e,
-        })
+    let shared = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    let created = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(if access == Access::Read { shared } else { 0 })
+        .attributes(FILE_ATTRIBUTE_TEMPORARY)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path);
+    let opened = match created {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && access == Access::Read => {
+            // A writer denies this open. A departing reader can also remove
+            // the last handle between CREATE_NEW and OPEN_EXISTING.
+            File::options()
+                .read(true)
+                .share_mode(shared)
+                .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(path)
+                .map_err(|e| {
+                    if e.kind() == io::ErrorKind::NotFound {
+                        io::ErrorKind::WouldBlock.into()
+                    } else {
+                        e
+                    }
+                })
+        }
+        other => other,
+    };
+    opened.map_err(|e| match e.raw_os_error().map(|code| code as u32) {
+        // Windows may report ACCESS_DENIED while the last close is pending.
+        Some(ERROR_SHARING_VIOLATION | ERROR_ACCESS_DENIED) => io::ErrorKind::WouldBlock.into(),
+        _ if e.kind() == io::ErrorKind::AlreadyExists => io::ErrorKind::WouldBlock.into(),
+        _ => e,
+    })
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub(super) fn try_acquire(_: &Path, _: Access) -> io::Result<File> {
+pub(super) fn try_acquire(_: &Path, _: Access) -> io::Result<Lease> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
@@ -100,6 +147,54 @@ pub(super) fn try_acquire(_: &Path, _: Access) -> io::Result<File> {
 mod tests {
     use super::*;
     use Access::{Read, Write};
+
+    #[test]
+    fn a_writer_can_replace_its_own_output_while_excluding_peers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let stage = dir.join("stage");
+        std::fs::create_dir(&stage).unwrap();
+        let before = dir.join("existing");
+        let after = stage.join("next");
+        std::fs::write(&before, b"previous").unwrap();
+        std::fs::write(&after, b"current").unwrap();
+        let Some(held) = acquire(dir, Write).unwrap() else {
+            return;
+        };
+        std::fs::rename(&after, &before).unwrap();
+        assert_eq!(std::fs::read(&before).unwrap(), b"current");
+        assert_eq!(
+            try_acquire(dir, Read).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(held);
+        try_acquire(dir, Read).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn marker_cleanup_belongs_only_to_the_creator() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("marker");
+        let a = open_marker(&path, Read).unwrap();
+        let b = open_marker(&path, Read).unwrap();
+        drop(a);
+        assert_eq!(
+            open_marker(&path, Write).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(b);
+        assert!(!path.exists());
+        drop(open_marker(&path, Write).unwrap());
+        assert!(!path.exists());
+        std::fs::write(&path, b"unrelated").unwrap();
+        drop(open_marker(&path, Read).unwrap());
+        assert_eq!(
+            open_marker(&path, Write).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"unrelated");
+    }
 
     #[test]
     fn only_unsupported_locking_allows_an_unguarded_installation() {

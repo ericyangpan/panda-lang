@@ -218,7 +218,7 @@ pub(super) struct Guards(Rc<BTreeMap<PathBuf, DirectoryGuard>>);
 
 struct DirectoryGuard {
     access: guard::Access,
-    file: Option<Handle>,
+    lease: Option<guard::Lease>,
 }
 
 impl Guards {
@@ -245,10 +245,8 @@ impl Guards {
         timing::before_guards();
         let mut held = BTreeMap::new();
         for (path, access) in requests {
-            let file = guard::acquire(&path, access)
-                .and_then(|file| file.map(Handle::from_file).transpose())
-                .map_err(|e| Problem::input(&path, e))?;
-            held.insert(path, DirectoryGuard { access, file });
+            let lease = guard::acquire(&path, access).map_err(|e| Problem::input(&path, e))?;
+            held.insert(path, DirectoryGuard { access, lease });
         }
         Ok(Self(Rc::new(held)))
     }
@@ -296,7 +294,10 @@ impl Staging {
             .get(self.parent())
             .filter(|guard| {
                 guard.access == guard::Access::Write
-                    && guard.file.as_ref().is_none_or(|held| *held == self.parent)
+                    && guard
+                        .lease
+                        .as_ref()
+                        .is_none_or(|lease| lease.directory == self.parent)
             })
             .ok_or_else(|| Problem::input(self.parent(), "destination directory changed"))?;
         Ok(Guarded {
