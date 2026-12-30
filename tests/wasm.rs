@@ -268,11 +268,18 @@ fn host_text_rejects_invalid_lengths_before_copy() {
         ("text.upper_ascii", "\"é\"", 2),
         ("path.name", "\"é\"", 2),
         ("path.parent", "\"é\"", 2),
+        ("path.stem", "\"é\"", 2),
         ("path.extension", "\"é\"", 2),
+        ("path.with_extension", "\"é\", \"新\"", limit),
         ("text.from_int", "1", limit),
     ] {
         let (library, _) = name.split_once('.').unwrap();
-        let source = format!("use std.{library}\nfn main()\n  discard {name}({arg})");
+        let body = if name == "path.with_extension" {
+            format!("match {name}({arg})\n    Ok(_) -> ()\n    Err(_) -> ()")
+        } else {
+            format!("discard {name}({arg})")
+        };
+        let source = format!("use std.{library}\nfn main()\n  {body}");
         let module = Module::new(&engine, &compile(&source).unwrap()[..]).unwrap();
         let mut linker = Linker::<(i64, bool)>::new(&engine);
         linker

@@ -1,0 +1,35 @@
+use std.json
+use std.path
+use std.text
+
+type Request
+  pub init
+  pub value: String
+  pub extension: String
+
+extend type Request as json.Decodable
+  derive
+
+type Report
+  pub name: String
+  pub stem: String
+  pub extension: String
+  pub edited: Option[String]
+
+extend Report as json.Encodable
+  derive
+
+fn evaluate(_ request: Request) -> Report
+  let value = request.value
+  let edited: Option[String] = match path.with_extension(value, request.extension)
+    Ok(output) -> Some(output)
+    Err(_) -> None
+  Report(name: path.name(value), stem: path.stem(value), extension: path.extension(value), edited: edited)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))

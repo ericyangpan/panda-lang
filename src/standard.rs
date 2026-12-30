@@ -87,7 +87,9 @@ standard! {
     DecimalText => "std.text.from_decimal", [Decimal], Text, None, None;
     PathName => "std.path.name", [Text], Text, None, None;
     Parent => "std.path.parent", [Text], Text, None, None;
+    Stem => "std.path.stem", [Text], Text, None, None;
     Extension => "std.path.extension", [Text], Text, None, None;
+    WithExtension => "std.path.with_extension", [Text, Text], Text, Some(PATH_ERROR), None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
     HttpMethod => "std.http.method", [], Text, Some(HTTP_ERROR), Some("Http");
     HttpTarget => "std.http.target", [], Text, Some(HTTP_ERROR), Some("Http");
@@ -279,6 +281,33 @@ fn parse_utc(input: &str) -> Result<i64, i32> {
     Ok(days * MILLIS_PER_DAY + hour * 3_600_000 + minute * 60_000 + second * 1000 + millis)
 }
 
+fn split_extension(name: &str) -> (&str, &str) {
+    name.rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty() && name != "..")
+        .unwrap_or((name, ""))
+}
+
+fn with_extension(path: &str, extension: &str) -> Result<String, i32> {
+    // A trailing separator leaves no file name to edit.
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    if matches!(name, "" | "." | "..")
+        || path.contains('\0')
+        || extension.contains(['\0', '.', '/', '\\'])
+    {
+        return Err(PATH_ERROR);
+    }
+    let (stem, _) = split_extension(name);
+    if extension.is_empty() && matches!(stem, "." | "..") {
+        return Err(PATH_ERROR);
+    }
+    let base = &path[..path.len() - name.len() + stem.len()];
+    let dot = if extension.is_empty() { "" } else { "." };
+    if base.len() + dot.len() + extension.len() > INPUT_LIMIT {
+        return Err(PATH_ERROR);
+    }
+    Ok(format!("{base}{dot}{extension}"))
+}
+
 fn entries(grants: &Grants, path: &str) -> Option<Output> {
     if grants.allow_list.as_deref()? != path || !std::fs::symlink_metadata(path).ok()?.is_dir() {
         return None;
@@ -445,13 +474,9 @@ pub fn invoke(
             };
             text(parent.to_owned())
         }
-        Extension => text(
-            basename()
-                .rsplit_once('.')
-                .filter(|(head, _)| !head.is_empty())
-                .map_or("", |(_, ext)| ext)
-                .to_owned(),
-        ),
+        Stem => text(split_extension(basename()).0.to_owned()),
+        Extension => text(split_extension(basename()).1.to_owned()),
+        WithExtension => text(with_extension(x, y)?),
         PathJoin => {
             if x.contains('\0')
                 || y.contains('\0')

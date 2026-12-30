@@ -225,6 +225,43 @@ fn refuses_invalid_or_oversized_frames() {
 }
 
 #[test]
+fn path_hover_and_completion_expose_positional_parameters_and_failures() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("paths.pnd"));
+    let source = r#"use std.path
+fn main()
+  fails path.PathError
+
+  discard path.stem("file")
+  discard try path.with_extension("file", "txt")
+"#;
+    let column = "  discard path.".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 4, column + 1),
+        ask(2, "hover", &uri, 5, column + 5),
+        ask(3, "completion", &uri, 4, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let completions = result(&answers, 3).as_array().unwrap();
+    for (id, name, detail) in [
+        (1, "stem", "stem(_ arg1: String) -> String"),
+        (
+            2,
+            "with_extension",
+            "with_extension(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+        ),
+    ] {
+        assert_eq!(result(&answers, id)["contents"]["value"], detail);
+        let item = completions
+            .iter()
+            .find(|item| item["label"] == name)
+            .unwrap();
+        assert_eq!(item["detail"], detail);
+    }
+}
+
+#[test]
 fn math_calls_offer_their_checked_signatures() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("math.pnd"));

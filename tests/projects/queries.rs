@@ -40,6 +40,8 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     assert_eq!(result["symbol"]["name"], "example.trim");
     for name in [
         "std.math.min",
+        "std.path.stem",
+        "std.path.with_extension",
         "std.text.trim",
         "std.text.blank?",
         "Map.keys",

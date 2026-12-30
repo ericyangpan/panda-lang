@@ -14,6 +14,8 @@ mod collections_sdk;
 mod map_sdk;
 #[path = "console/math_sdk.rs"]
 mod math_sdk;
+#[path = "console/path_sdk.rs"]
+mod path_sdk;
 #[path = "console/text_sdk.rs"]
 mod text_sdk;
 #[path = "console/time_sdk.rs"]

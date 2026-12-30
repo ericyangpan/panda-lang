@@ -343,6 +343,44 @@ def text(seed, index):
     return wire(request, index % 2 == 0), wire(reply), len(forms) + len(reply) - 1
 
 
+PATH_EDGES = [
+    ("", "txt"), ("/\\", ""), ("a/.", "x"), ("..", ""), ("foo.txt/", "x"),
+    ("folder\\file\\", "old"), ("C:\\🐼//e\u0301.旧", "新"), ("/dir.name/file", ""),
+    (".env", "local"), (".env.local", ""), (".././a.tar.gz", "bz2"), ("dir/..name", "x"),
+    ("a..", ""), ("a.", "x"), ("...", ""), ("..foo", ""), ("...foo", ""),
+    ("d/..foo", ""), ("d\\...foo", ""), ("....", ""), ("a\0/b", "x"), ("a.b\0", ""),
+    ("a.txt", "\0"), ("file", ".txt"), ("file", "tar.gz"), ("a", "b/c"), ("a", "b\\c"),
+]
+
+
+def paths(seed, index):
+    rng = random.Random(f"paths/{seed}/{index}")
+    if index < len(PATH_EDGES):
+        value, extension = PATH_EDGES[index]
+    else:
+        parts = STRINGS + [".", "..", "...", ".env", ".env.local", "a.", "a..b", "file.tar.gz"]
+        value = "".join(rng.choice(parts) + rng.choice(["/", "\\", "/\\", "//"])
+                        for _ in range(rng.randrange(5))) + rng.choice(parts)
+        invalid = rng.choice(["a/b", "a\\b", ".x", "\0"])
+        extension = rng.choice(["", "txt", "🐼", rng.choice(parts), invalid])
+
+    # Split into components without interpreting drive prefixes or dot directories.
+    name = re.split(r"[/\\]", value.rstrip("/\\"))[-1]
+    fields = name.split(".")
+    suffix = fields.pop() if "." in name[1:] and name != ".." else ""
+    stem = ".".join(fields)
+    edited = None
+    if (name not in ("", ".", "..") and not value.endswith(("/", "\\")) and "\0" not in value
+            and not set(extension).intersection("\0./\\")):
+        new_name = stem + ("." + extension if extension else "")
+        candidate = value[:-len(name)] + new_name
+        if new_name not in (".", "..") and len(candidate.encode()) <= TEXT_LIMIT:
+            edited = candidate
+    request = dict(value=value, extension=extension)
+    reply = dict(name=name, stem=stem, extension=suffix, edited=edited)
+    return wire(request, index % 2 == 0), wire(reply), len(reply)
+
+
 def sets(seed, index):
     rng = random.Random(f"sets/{seed}/{index}")
     sizes = [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65]
@@ -469,7 +507,7 @@ def reorder(seed, index):
 
 
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
-            "mutations": mutations, "text": text, "sets": sets, "reorder": reorder}
+            "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

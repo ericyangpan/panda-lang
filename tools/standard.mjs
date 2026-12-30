@@ -71,6 +71,11 @@ function pathParts(path) {
   return [name.slice(cut + 1), path.slice(0, Math.max(cut, slash(path[0]) ? 1 : 0))];
 }
 
+function splitExtension(name) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && name !== ".." ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
+}
+
 function list(path, grants) {
   if (path !== grants.get("--allow-list")) return fail(file);
   let dir;
@@ -211,10 +216,17 @@ export function standard(text, memory, grants, args) {
     "std.text.from_decimal": (x,y,z,a,b) => decimalText(a,b),
     "std.path.name": x => pathParts(x)[0],
     "std.path.parent": x => pathParts(x)[1],
-    "std.path.extension": x => {
+    "std.path.stem": x => splitExtension(pathParts(x)[0])[0],
+    "std.path.extension": x => splitExtension(pathParts(x)[0])[1],
+    "std.path.with_extension": (x,y) => {
+      if (slash(x.at(-1)) || x.includes("\0") || /[\0.\/\\]/.test(y)) return fail(pathError);
       const name = pathParts(x)[0];
-      const i = name.lastIndexOf(".");
-      return i > 0 ? name.slice(i+1) : "";
+      if (!name || name === "." || name === "..") return fail(pathError);
+      const [stem] = splitExtension(name);
+      if (!y && (stem === "." || stem === "..")) return fail(pathError);
+      const base = x.slice(0, x.length - name.length + stem.length);
+      if (Buffer.byteLength(base) + (y ? 1 : 0) + Buffer.byteLength(y) > limit) return fail(pathError);
+      return y ? base + "." + y : base;
     },
     "std.path.join": (x,y) => {
       if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || (/^[\x00-\x7f]:/.test(y)) ||

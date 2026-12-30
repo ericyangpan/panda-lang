@@ -375,6 +375,7 @@ impl Body<'_> {
                 | Std::Upper
                 | Std::PathName
                 | Std::Parent
+                | Std::Stem
                 | Std::Extension
         )
         .then(|| self.temp(I32));

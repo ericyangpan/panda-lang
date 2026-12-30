@@ -166,6 +166,8 @@ The [collection edits test](../../benchmarks/fuzz/mutations.pnd) pairs map repla
 
 The [text test](../../benchmarks/fuzz/text.pnd) checks blank and ASCII predicates, trimming at either or both ends, ASCII case conversion, line splitting, prefix and suffix matches, ordering and repetition. It also counts, splits and replaces nonoverlapping literal matches. The Python model uses Unicode `White_Space` explicitly and measures the 16 MiB repetition limit in UTF-8 bytes. An empty pattern yields JSON `null` for `count`, `split` and `replace`. A negative count or oversized result yields `null` for `repeat`.
 
+The [path test](../../benchmarks/fuzz/paths.pnd) checks file names, stems, extensions and replacement paths against a lexical Python model. Inputs include mixed separators, dot files, combining marks and NUL. A rejected replacement yields JSON `null`.
+
 The [set operations test](../../benchmarks/fuzz/sets.pnd) checks first-occurrence order for union, intersection, difference and symmetric difference on string arrays. It compares `subset?` and `disjoint?` with Python set operations. Inputs include empty arrays, repeated and colliding keys, and composed and decomposed spellings of the same character. The program retains the original left array, replaces its first element when present and appends the right array. It checks both snapshots for the right array as a prefix and suffix and for the last index of a selected string. Python also checks the edited array's frequencies in insertion order.
 
 The [reordering test](../../benchmarks/fuzz/reorder.pnd) checks that invalid and same-position swaps neither detach nor write array storage. It pairs swaps and reversals with `get_or_insert!` and `merge!` on maps of optional arrays. Each step retains the array and the map’s ordered keys and values. A failed swap or cancellation rolls back both collections.
@@ -182,6 +184,7 @@ Each case runs in a native executable, the Node Wasm host and the embedded host 
 python3 tools/fuzz-programs.py --panda target/release/panda --program stdlib --seed 70439 --start 3 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program mutations --seed 70439 --start 0 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program text --seed 70439 --cases 1024
+python3 tools/fuzz-programs.py --panda target/release/panda --program paths --seed 70439 --cases 1024
 python3 tools/fuzz-programs.py --panda target/release/panda --program sets --seed 70439 --start 3 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program reorder --seed 70439 --start 3 --cases 1
 ```
