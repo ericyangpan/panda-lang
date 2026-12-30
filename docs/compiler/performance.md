@@ -72,9 +72,24 @@ Wasm uses the [collection codecs](../../sdk/std/json.pnd) and host operations. T
 
 The [worker regression test](../../tests/workers.rs) decodes and encodes 3,072 [orders](../../tests/fixtures/orders_json.pnd) with three line items per order in a single invocation. The test uses the standard 25 million fuel budget. Fuel consumption depends on the document shape and code executed. The 1 MiB message limit alone cannot predict whether a particular request will fit.
 
-### Typed records on macOS arm64
+### 0.18 typed JSON on macOS arm64
 
-The table gives median elapsed milliseconds per **process** on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 (`encoding/json`) and Node 24.22.3. Both Panda compilers report 0.17.0. The baseline is revision `157669f`. All runners use the same current workload. Each batch contains 8,192 records with `String`, `Int` and `Bool` fields. The ordered input is 435,788 bytes. The shuffled input is 411,217 bytes. The encoded array is 386,637 bytes before the final newline.
+The measurements below use the JSON command above with `--baseline` pointing to Panda 0.17.0 at `99f1606`. Panda 0.18.0 at `68bf905` and the baseline compiled the same workload. Each row reports median **milliseconds per process** across 17 launches after three warmups on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 and Node 24.22.3.
+
+| Work | 0.17 native | 0.18 native | Rust | Go | 0.18 Wasm on Node | 0.18 `panda run` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Startup | 2.66 | 2.69 | 2.72 | 2.97 | 26.33 | 7.28 |
+| Array round trip | 5.54 | 5.43 | 5.38 | 9.06 | 94.34 | 35.21 |
+| Grouped round trip | 9.86 | 6.90 | 6.65 | 10.13 | 104.45 | 52.51 |
+| Decode ten times | 9.80 | 9.71 | 10.55 | 35.22 | 357.56 | 163.17 |
+| Decode shuffled ten times | 11.95 | 12.04 | 11.93 | 36.85 | 352.27 | 165.46 |
+| Encode ten times | 5.80 | 5.73 | 6.04 | 8.50 | 202.90 | 112.89 |
+
+Every batch includes 8,192 records. The grouped case contains 2,048 Unicode keys and consumes 470,609 input bytes. It emits 433,742 bytes including the final newline. Its native median fell by 30%. The figures describe successful typed inputs and include launch costs. Small differences between languages are sensitive to scheduling and machine load.
+
+### 0.17 typed records on macOS arm64
+
+The table gives median elapsed milliseconds per **process** on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 (`encoding/json`) and Node 24.22.3. Both Panda compilers report 0.17.0. The baseline is revision `157669f`. All runners use the same 0.17 workload. Each batch contains 8,192 records with `String`, `Int` and `Bool` fields. The ordered input is 435,788 bytes. The shuffled input is 411,217 bytes. The encoded array is 386,637 bytes before the final newline.
 
 | Operation | Baseline native | Panda native | Rust | Go | Panda Wasm on Node | `panda run` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
