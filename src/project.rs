@@ -139,16 +139,12 @@ fn resolve_source_path(path: &Path) -> Result<PathBuf> {
         return Err(Problem::input(path, "expected a regular file"));
     }
     for file in [path, resolved.as_path()] {
-        if !file
+        let stem = file
             .file_stem()
             .and_then(|n| n.to_str())
-            .is_some_and(|stem| stem.is_ascii() && names::artifact_stem(stem))
-        {
-            return Err(Problem::input(
-                path,
-                "expected a portable ASCII source filename with a stem of at most 250 bytes distinct from .pnd sources, Panda.toml and Panda.lock",
-            ));
-        }
+            .filter(|stem| stem.is_ascii())
+            .ok_or_else(|| Problem::input(path, "expected a portable ASCII source filename"))?;
+        names::check_artifact_stem(path, stem, "source filename stem")?;
     }
     Ok(resolved)
 }

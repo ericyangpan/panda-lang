@@ -11,7 +11,7 @@ use super::{
     Problem, Project, Result, Source,
     files::{self, Batch, Change, Revision},
     install::{Snapshot, identity},
-    names::{self, artifact_stem, identifier},
+    names::{self, identifier},
 };
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
@@ -49,13 +49,7 @@ struct Application {
 }
 
 fn check_app_name(path: &Path, name: &str) -> Result<()> {
-    if !artifact_stem(name) {
-        return Err(Problem::input(
-            path,
-            "app.name must be a portable output name of at most 250 UTF-8 bytes, excluding .pnd sources, Panda.toml and Panda.lock",
-        ));
-    }
-    Ok(())
+    names::check_artifact_stem(path, name, "app.name")
 }
 
 #[derive(Deserialize, Debug, PartialEq, Eq)]

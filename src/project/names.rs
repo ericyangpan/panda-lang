@@ -120,9 +120,25 @@ pub(super) fn portable_filename(name: &str) -> bool {
         && !device_name(name)
 }
 
-pub(super) fn artifact_stem(name: &str) -> bool {
+fn portable_stem(name: &str) -> bool {
     // Leave room for the longest default suffix (.wasm) in a 255-byte component.
-    name.len() <= 250 && portable_filename(name) && reserved_output(Path::new(name)).is_none()
+    name.len() <= 250 && portable_filename(name)
+}
+
+pub(super) fn check_artifact_stem(path: &Path, name: &str, role: &str) -> Result<()> {
+    if let Some(input) = reserved_output(Path::new(name)) {
+        return Err(Problem::input(
+            path,
+            format!("{role} must be distinct from {input}"),
+        ));
+    }
+    if !portable_stem(name) {
+        return Err(Problem::input(
+            path,
+            format!("{role} must be a portable output name of at most 250 UTF-8 bytes"),
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn identifier(name: &str) -> bool {
@@ -132,7 +148,7 @@ pub(super) fn identifier(name: &str) -> bool {
             .next()
             .is_some_and(|c| c == b'_' || c.is_ascii_alphabetic())
         && bytes.all(|c| c == b'_' || c.is_ascii_alphanumeric())
-        && artifact_stem(name)
+        && portable_stem(name)
 }
 
 pub(super) fn initial_package(root: &Path, app: &str, requested: Option<&str>) -> Result<String> {

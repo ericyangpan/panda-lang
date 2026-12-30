@@ -416,17 +416,29 @@ fn reserved_and_invisible_output_names_are_rejected() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     for (name, protected) in [
+        ("panda.toml", "Panda.toml"),
+        ("PANDA.LOCK", "Panda.lock"),
         ("PANDA.PNDI", "Panda.pndi"),
         ("panda.pndo", "Panda.pndo"),
         ("data.PND", ".pnd sources"),
     ] {
+        let conflict = format!("distinct from {protected}");
+        let source = format!("{name}.pnd");
+        fs::write(
+            temp.0.join(&source),
+            "fn main()\n  uses Console\n\n  do print(1)\n",
+        )
+        .unwrap();
+        let error = panda(&temp.0, &["check", &source], 1);
+        assert!(String::from_utf8_lossy(&error.stderr).contains(&conflict));
+        let error = panda(&temp.0, &["init", name, "--name", "demo"], 1);
+        assert!(String::from_utf8_lossy(&error.stderr).contains(&conflict));
+        assert!(!temp.0.join(name).exists());
         for cmd in ["build", "doc"] {
+            let before = fs::read(app.join(name)).ok();
             let error = panda(&app, &[cmd, "-o", name], 1);
-            assert!(
-                String::from_utf8_lossy(&error.stderr)
-                    .contains(&format!("distinct from {protected}"))
-            );
-            assert!(!app.join(name).exists());
+            assert!(String::from_utf8_lossy(&error.stderr).contains(&conflict));
+            assert_eq!(fs::read(app.join(name)).ok(), before);
         }
     }
     for name in [
