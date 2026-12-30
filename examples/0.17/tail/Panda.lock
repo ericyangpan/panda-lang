@@ -1,0 +1,13 @@
+format = 1
+root = "tail"
+
+[[package]]
+name = "ring"
+version = "0.1.0"
+dependencies = []
+sha256 = "085da2bdb27c88ac3acf8083251d52a0e4506e848d4134640121114d8bb17719"
+
+[[package]]
+name = "tail"
+version = "0.1.0"
+dependencies = ["ring ^0.1"]

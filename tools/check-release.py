@@ -110,6 +110,17 @@ PROGRAMS = {
              grants=("--", "x", "--count", "--line-number")),
         Case("x\n", b"x\n\xff", "InputError", grants=("--", "x")),
     ],
+    "0.17/tail": [
+        Case(""),
+        Case("a\n\n", b"a\n\n"),
+        Case("猫\nlast\n", "a\r\nb\n猫\r\nlast".encode(), grants=("--", "2")),
+        Case("b\n", b"a\nb", grants=("--", "1")),
+        Case(failure="Bounds", grants=("--", "0")),
+        Case(failure="Bounds", grants=("--", "16777217")),
+        Case(failure="std.text.TextError", grants=("--", "NaN")),
+        Case(failure="tail.UsageError.TooManyArguments", grants=("--", "1", "2")),
+        Case(stdin=b"kept\n\xff", failure="InputError", grants=("--", "1")),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),
@@ -118,6 +129,7 @@ PROGRAMS = {
     ],
 }
 LIBRARIES = [("0.4", "calibration", "report"), ("0.6", "bank", "statement")]
+SOURCE_LIBRARIES = [("0.17", "ring", "tail")]
 NATIVE_ONLY = "0.9/compression"
 
 
@@ -254,13 +266,25 @@ def package(root, cli, version, producer, consumer):
     verify(app, cli)
 
 
+def source_package(root, cli, version, producer, consumer):
+    stage = root / "staging" / version
+    for name in (producer, consumer):
+        shutil.copytree(root / "examples" / version / name, stage / name)
+    target = root / "sources" / version / consumer
+    target.parent.mkdir(parents=True, exist_ok=True)
+    run(stage / consumer, cli, "pkg", "pack", "--source", "-o", target)
+    same(stage / consumer / "Panda.lock", target / "Panda.lock")
+    shutil.rmtree(stage)
+    verify(target, cli)
+
+
 def prepare(root, cli):
     root.mkdir()
     for path in ("examples", "sdk/zlib", "sdk/sqlite"):
         shutil.copytree(ROOT / path, root / path,
                         ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
     examples = root / "examples"
-    known = set(PROGRAMS) | {f"{version}/{name}" for version, name, _ in LIBRARIES}
+    known = set(PROGRAMS) | {f"{v}/{lib}" for v, lib, _ in LIBRARIES + SOURCE_LIBRARIES}
     known.add(NATIVE_ONLY)
     found = {p.parent.relative_to(examples).as_posix() for p in examples.rglob("Panda.toml")}
     scripts = {p.relative_to(examples).as_posix() for p in examples.glob("*/*.pnd")}
@@ -278,6 +302,8 @@ def prepare(root, cli):
     upgrade(root, cli)
     for args in LIBRARIES:
         package(root, cli, *args)
+    for args in SOURCE_LIBRARIES:
+        source_package(root, cli, *args)
     (root / "out").mkdir()
     return receipt
 
@@ -327,6 +353,8 @@ def check_release(root, cli, reference):
         for part in ("Panda.pndi", "Panda.pndo"):
             key = f"packages/{version}/{lib}/{part}"
             objects[key] = same(a / key, b / key)
+    for version, _, app in SOURCE_LIBRARIES:
+        programs[f"sources/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
     wasm = {}
     runs = 0
     for key, cases in programs.items():
@@ -340,6 +368,9 @@ def check_release(root, cli, reference):
                 if key == "examples/1.0/layout_scan":
                     check_layout(cwd, command, case)
                 runs += 1
+    for version, _, app in SOURCE_LIBRARIES:
+        require(wasm[f"sources/{version}/{app}"] == wasm[f"examples/{version}/{app}"],
+                f"relocated source for {app} differs from original")
     require(wasm["upgrade/report"] == wasm["examples/0.4/report"],
             "migrated application differs from clean source")
     return {"compiler": label, "compilerSha256": digest(cli),

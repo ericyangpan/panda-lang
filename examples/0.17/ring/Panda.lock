@@ -1,0 +1,7 @@
+format = 1
+root = "ring"
+
+[[package]]
+name = "ring"
+version = "0.1.0"
+dependencies = []

@@ -1,0 +1,27 @@
+use ring.Ring
+use std.env
+use std.io
+use std.text
+
+type UsageError
+  TooManyArguments
+
+fn main()
+  fails InputError, UsageError, text.TextError, Bounds, Overflow
+  uses Arguments, Console
+
+  let args = do env.args()
+  if args.length() > 1
+    fail TooManyArguments
+  let count = match args.first()
+    Some(value) -> try text.parse_int(value)
+    None -> 10
+  mut recent: Ring[String] = try Ring.create(capacity: count)
+  loop
+    match try do io.read_line()
+      None -> break
+      Some(line) -> discard try recent.push!(line)
+  mut index = 0
+  while index < recent.length()
+    do print(try recent.get(index).require(Bounds))
+    try index += 1

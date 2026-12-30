@@ -79,6 +79,20 @@ def counts(commands, data):
             "peakLiveBytes": memory["peakLiveBytes"], "poolHits": memory["poolHits"]}
 
 
+def tail_window(cli, data):
+    window = 128
+    command = [cli, "run", ROOT / "examples/0.17/tail", "--locked", "--profile", "memory",
+               "--", str(window)]
+    result = run(command, data, profile=True)
+    expected = b"".join(line.removesuffix(b"\r") + b"\n" for line in data.split(b"\n")[-window:])
+    check(result.stdout == expected, "ring did not preserve the latest lines")
+    memory = json.loads(result.stderr)["memory"]
+    check(memory["liveBlocks"] == 0 and memory["liveBytes"] == 0 and memory["copiedBytes"] == 0,
+          f"generic ring retained or copied storage: {memory}")
+    check(memory["inPlaceWrites"] == data.count(b"\n") + 1, "expected one in-place write per line")
+    return memory
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", required=True, type=Path)
@@ -105,7 +119,8 @@ def main():
         for key in ("heapBytes", "peakLiveBytes"):
             check(small[key] == large[key] < 1024 * 1024,
                   f"{key} grew with input volume: {small} vs {large}")
-        print(json.dumps({"hosts": list(commands), "single": small, "repeated": large}))
+        ring = tail_window(cli, block * 20 + tail)
+        print(json.dumps({"hosts": list(commands), "single": small, "repeated": large, "ring": ring}))
 
 
 if __name__ == "__main__":

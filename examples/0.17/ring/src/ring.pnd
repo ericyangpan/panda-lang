@@ -1,0 +1,89 @@
+## A fixed-size window of the most recent values in insertion order.
+pub type Ring[T]
+  capacity: Int
+  mut items: Array[T]
+  mut oldest: Int = 0
+
+extend type Ring[T]
+  ## Reserve space for at least one element.
+  pub fn create(capacity: Int) -> Self
+    fails Bounds
+
+    if capacity <= 0
+      fail Bounds
+    let items = try Array[T](capacity: capacity)
+    Ring(capacity: capacity, items: items)
+
+extend Ring[T]
+  ## The number of retained elements.
+  pub fn length() -> Int
+    forbids HeapAlloc
+
+    @items.length()
+
+  ## Append a value and return the displaced oldest entry, if any.
+  pub fn push!(_ value: T) -> Option[T]
+    fails Bounds, Overflow
+
+    if @items.length() < @capacity
+      @items.append!(value)
+      None
+    else
+      let next = try (@oldest + 1)
+      let removed = try @items.replace!(@oldest, value)
+      @oldest = if next == @capacity
+        0
+      else
+        next
+      Some(removed)
+
+  ## Index zero identifies the oldest retained element.
+  pub fn get(_ index: Int) -> Option[T]
+    forbids HeapAlloc
+
+    if index < 0 or index >= @items.length()
+      None
+    else
+      match @oldest + index
+        Ok(offset) ->
+          if offset < @capacity
+            @items.get(offset)
+          else
+            match offset - @capacity
+              Ok(wrapped) -> @items.get(wrapped)
+              Err(_) -> None
+        Err(_) -> None
+
+fn rejected[T](mut _ window: Ring[T], _ value: T)
+  fails Bounds, Overflow
+
+  discard try window.push!(value)
+  fail Bounds
+
+fn sample() -> Ring[Int]
+  fails Bounds, Overflow
+
+  mut ring: Ring[Int] = try Ring.create(capacity: 2)
+  discard try ring.push!(10)
+  discard try ring.push!(20)
+  let saved = ring
+  let old = try ring.push!(30)
+  assert(try old.require(Bounds) == 10)
+  assert(try saved.get(0).require(Bounds) == 10)
+  match rejected(mut ring, 40)
+    Ok(_) -> assert(false)
+    Err(problem) ->
+      match problem
+        Bounds -> assert(ring.length() == 2)
+        Overflow -> assert(false)
+  assert(try ring.get(0).require(Bounds) == 20)
+  assert(try ring.get(1).require(Bounds) == 30)
+  ring
+
+fn test_wraparound()
+  match sample()
+    Ok(ring) ->
+      match ring.get(2)
+        Some(_) -> assert(false)
+        None -> assert(ring.length() == 2)
+    Err(_) -> assert(false)

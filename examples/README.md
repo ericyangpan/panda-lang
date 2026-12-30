@@ -189,6 +189,19 @@ printf 'a\nb\nc\n' | panda run examples/0.17/find_lines --locked -- b --invert -
 
 The first command prints `2:ERROR 熊猫`. The second prints `2`. The [query](0.17/find_lines/src/query.pnd) folds only ASCII letters with `--ignore-case`. `--invert` selects nonmatching lines. Use either `--line-number` for one-based input positions or `--count` for a single total. Invalid options fail before input is read. [Input limits](../docs/language/standard-library.md#line-input) apply per line. A numbered line including the prefix must fit the 16 MiB text limit. Any lines printed before a failure remain visible.
 
+## 0.17 tail and the ring library
+
+The [tail application](0.17/tail/src/main.pnd) retains the most recent lines on standard input and prints them at EOF. Its optional argument is a positive limit. The default is ten. Input records can exceed the total size of memory retained by the window.
+
+```sh
+panda verify examples/0.17/ring
+panda verify examples/0.17/tail
+printf 'a\nb\n熊猫\n' | panda run examples/0.17/tail --locked -- 2
+panda inspect 'Ring.push!' --project examples/0.17/ring --json
+```
+
+The output is `b` followed by `熊猫`. The application imports a [generic record](0.17/ring/src/ring.pnd) from a separate package. `Ring.create` reserves its array once. `push!` returns the displaced value when the window is full. Lookup by age and insertion into a unique window take constant time for fixed-width elements. Holding an older snapshot can force a copy on the next write. Use [source packaging](../docs/compiler/projects.md#source-packages) to move both packages together.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
