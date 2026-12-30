@@ -69,8 +69,8 @@ impl Project {
             &files,
             Some(self.project_inputs()?),
             || plan.verify_current(),
-            || {
-                let copy = Self::resolve(destination, None)?;
+            |staged| {
+                let copy = Self::resolve(staged, None)?;
                 if copy.lock_text()? != lock {
                     return Err(Problem::input(
                         destination,

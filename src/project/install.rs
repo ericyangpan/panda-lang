@@ -308,6 +308,38 @@ impl Staging {
         self.path().parent().unwrap()
     }
 
+    /// Build a private package tree. Keep the root open but close each
+    /// intermediate directory as soon as the next handle has been acquired.
+    pub fn tree(&self, files: &BTreeMap<PathBuf, String>) -> Result<(PathBuf, Handle)> {
+        use std::io::Write;
+        let root = self.path().join("package");
+        let fail = |e| Problem::input(&root, e);
+        let entry = Entry::new(&self.original, &root).map_err(fail)?;
+        entry.create_dir().map_err(fail)?;
+        let directory = entry.directory().map_err(fail)?;
+        let mut created = std::collections::BTreeSet::new();
+        for (relative, text) in files {
+            let path = root.join(relative);
+            let fail = |e| Problem::input(&path, e);
+            let mut here = root.clone();
+            let mut parent = None;
+            for component in relative.parent().unwrap().components() {
+                here.push(component);
+                let entry =
+                    Entry::new(parent.as_ref().unwrap_or(&directory), &here).map_err(fail)?;
+                if created.insert(here.clone()) {
+                    entry.create_dir().map_err(fail)?;
+                }
+                parent = Some(entry.directory().map_err(fail)?);
+            }
+            let file = Entry::new(parent.as_ref().unwrap_or(&directory), &path).map_err(fail)?;
+            file.create_new()
+                .and_then(|mut output| output.write_all(text.as_bytes()))
+                .map_err(fail)?;
+        }
+        Ok((root, directory))
+    }
+
     pub fn create_file(&self, path: &Path) -> io::Result<fs::File> {
         Entry::new(&self.original, path)?.create_new()
     }
@@ -351,6 +383,23 @@ impl Guarded<'_> {
         installed.verify_entry(&entry).map_err(fail)?;
         self.check_parent(entry.path)?;
         entry.remove_file().map_err(fail)
+    }
+
+    // A directory move must never fall back to replacing an existing tree.
+    pub fn publish_tree(&self, source: &Path, directory: &Handle, dest: &Path) -> Result<()> {
+        let fail = |e| Problem::input(dest, e);
+        self.check_parent(dest)?;
+        if source.parent() != Some(self.staging.path())
+            || self.staging.original != identity(self.staging.path())?
+        {
+            return Err(Problem::input(dest, "staging directory changed"));
+        }
+        let from = Entry::new(&self.staging.original, source).map_err(fail)?;
+        let to = Entry::new(&self.staging.parent, dest).map_err(fail)?;
+        if from.directory().map_err(fail)? != *directory {
+            return Err(Problem::input(dest, "staged package changed"));
+        }
+        to.move_new(&from).map_err(fail)
     }
 
     // Return the actual published handle, including on exclusive-copy volumes.

@@ -216,8 +216,8 @@ impl Pin<'_> {
         let store = root.join(STORE);
         let destination = self.directory(root);
         let verify = || original.snapshot.verify(&manifest);
-        let check = || {
-            let project = Project::resolve_within(&destination, None, Some(&destination))?;
+        let check = |staged: &Path| {
+            let project = Project::resolve_within(staged, None, Some(staged))?;
             let found = &project.packages[&project.name].version;
             if project.name != name || !version.matches(found) {
                 return Err(Problem::input(
