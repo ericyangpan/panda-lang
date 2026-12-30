@@ -5,7 +5,7 @@ import { decimalText, floatText, pack } from "./decimal.mjs";
 const decode = 10, encode = 11;
 const limit = 16 * 1024 * 1024;
 const number = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
-const whitespace = /[ \n\r\t]*/y;
+const encoder = new TextEncoder();
 
 // Avoid materializing up to six output bytes per control character if
 // the encoded string cannot fit. Short strings need no preliminary scan.
@@ -48,12 +48,12 @@ function decodeString(token) {
 function scan(source) {
   if (Buffer.byteLength(source) > limit) throw new Invalid();
   let pos = 0, items = 0;
-  function match(re) {
-    re.lastIndex = pos;
-    const result = re.exec(source);
-    if (!result) throw new Invalid();
-    pos = re.lastIndex;
-    return result[0];
+  function space() {
+    for (;;) {
+      const c = source.charCodeAt(pos);
+      if (c !== 32 && c !== 10 && c !== 13 && c !== 9) return;
+      pos++;
+    }
   }
   function take(s) {
     if (!source.startsWith(s, pos)) return false;
@@ -63,10 +63,20 @@ function scan(source) {
   function string() {
     const start = pos;
     if (!take('"')) throw new Invalid();
+    let special = false;
     while (pos < source.length) {
-      const ch = source[pos++];
-      if (ch === '"') return decodeString(source.slice(start, pos));
-      if (ch === "\\") pos++;
+      const code = source.charCodeAt(pos++);
+      if (code === 34) {
+        return special ? decodeString(source.slice(start, pos)) : source.slice(start + 1, pos - 1);
+      }
+      if (code === 92) {
+        special = true;
+        pos++;
+      } else if (code < 32) {
+        throw new Invalid();
+      } else if (code >= 0xd800 && code <= 0xdfff) {
+        special = true;
+      }
     }
     throw new Invalid();
   }
@@ -81,45 +91,48 @@ function scan(source) {
     if (++items > 65536 || depth > 64) throw new Invalid();
     if (take("{")) {
       const members = new Map();
-      match(whitespace);
+      space();
       if (take("}")) return members;
       for (;;) {
         const key = string();
-        match(whitespace);
+        space();
         if (members.has(key) || !take(":")) throw new Invalid(keyPath(key));
-        match(whitespace);
+        space();
         const start = pos;
         nested(depth, key);
-        members.set(key, source.slice(start, pos));
-        match(whitespace);
+        // Nested objects only need the keys to detect duplicates.
+        members.set(key, depth === 0 ? source.slice(start, pos) : null);
+        space();
         if (take("}")) return members;
         if (!take(",")) throw new Invalid(keyPath(key));
-        match(whitespace);
+        space();
       }
     }
     if (take("[")) {
       const entries = [];
-      match(whitespace);
+      space();
       if (!take("]")) for (let i = 0; ; i++) {
         const start = pos;
         nested(depth, i);
         if (depth === 0) entries.push(source.slice(start, pos));
-        match(whitespace);
+        space();
         if (take("]")) break;
         if (!take(",")) throw new Invalid("[" + i + "]");
-        match(whitespace);
+        space();
       }
       return entries;
     } else if (source[pos] === '"') {
       string();
     } else if (!take("true") && !take("false") && !take("null")) {
-      match(number);
+      number.lastIndex = pos;
+      if (!number.test(source)) throw new Invalid();
+      pos = number.lastIndex;
     }
     return null;
   }
-  match(whitespace);
+  space();
   const members = value(0);
-  match(whitespace);
+  space();
   if (pos !== source.length) throw new Invalid();
   return members;
 }
@@ -152,7 +165,7 @@ export function errorClass(tag) {
 }
 
 export function codec(text, memory) {
-  let cached, fields, pending, shape, allowed;
+  let cached, fields, pending, pendingBytes, shape, allowed;
   let decoded = [], encoded = [], size = 2;
   const paths = [], ids = new Map();
   const bits = new DataView(new ArrayBuffer(8));
@@ -171,9 +184,10 @@ export function codec(text, memory) {
   };
   const scalar = n => [BigInt(n), 0n, 0];
   function string(value) {
-    if (Buffer.byteLength(value) > limit) throw new Invalid();
-    pending = Buffer.from(value);
-    return scalar(pending.length);
+    pendingBytes = Buffer.byteLength(value);
+    if (pendingBytes > limit) throw new Invalid();
+    pending = value;
+    return scalar(pendingBytes);
   }
   function object(input) {
     if (input !== cached) {
@@ -301,8 +315,11 @@ export function codec(text, memory) {
       if (size <= limit) encoded.push(token);
     },
     copy(offset, length) {
-      if (pending?.length !== length) throw new Error("No matching JSON output");
-      new Uint8Array(memory(), offset >>> 0, length).set(pending);
+      if (pending == null || pendingBytes !== length) throw new Error("No matching JSON output");
+      // Acquire the current buffer after the guest has allocated the result.
+      // Encoding directly into it avoids a temporary Buffer per fragment.
+      const dest = new Uint8Array(memory(), offset >>> 0, length);
+      if (encoder.encodeInto(pending, dest).written !== length) throw new Error("Invalid JSON output length");
       pending = null;
     },
     describe(status, name) {
