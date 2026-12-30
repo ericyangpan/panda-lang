@@ -8,7 +8,7 @@ use crate::project::{
     names::{self, initial_package},
     paths,
 };
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 use toml_edit::value;
 
 const MATH: &str = "pub fn square(_ n: Int) -> Int
@@ -41,6 +41,25 @@ fn directory_name(dir: &Path) -> Result<&str> {
     dir.file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| Problem::input(dir, "expected a UTF-8 directory name"))
+}
+
+// Preserve a verified, explicitly supplied spelling. With '.' or '..' the
+// host may only expose NFD, so use NFC if it round-trips to this exact entry.
+fn existing_name<'a>(root: &'a Path, dir: &'a Path) -> Result<Cow<'a, str>> {
+    let stored = directory_name(dir)?;
+    if paths::decomposes(dir) {
+        if let Some(input) = root.file_name().and_then(|name| name.to_str())
+            && !root.is_symlink()
+            && names::decomposed_spelling(input, stored)
+        {
+            return Ok(Cow::Borrowed(input));
+        }
+        let composed = crate::nfc(stored);
+        if names::decomposed_spelling(&composed, stored) {
+            return Ok(composed);
+        }
+    }
+    Ok(Cow::Borrowed(stored))
 }
 
 pub fn create(root: &Path, library: bool) -> Result<()> {
@@ -78,9 +97,9 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     if !dir.is_dir() {
         return Err(Problem::input(root, "expected an existing directory"));
     }
-    let app = directory_name(&dir)?;
-    let package = initial_package(root, app, name)?;
-    scaffold(root, &package, app, library)
+    let app = existing_name(root, &dir)?;
+    let package = initial_package(root, &app, name)?;
+    scaffold(root, &package, &app, library)
 }
 
 // Initialization has no manifest to resolve yet. Bind the template choice

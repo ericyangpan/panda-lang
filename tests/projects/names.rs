@@ -512,3 +512,69 @@ fn marks_on_separators_require_an_explicit_name() {
         );
     }
 }
+
+#[test]
+fn adopting_a_directory_preserves_the_supplied_unicode_app_name() {
+    for name in ["Café".to_owned(), "Cafe\u{301}".to_owned(), "é".repeat(100)] {
+        for existing in [false, true] {
+            let temp = Temp::new();
+            let root = temp.0.join(&name);
+            if existing {
+                fs::create_dir(&root).unwrap();
+            }
+            panda(&temp.0, &["init", &name, "--name", "station"], 0);
+            assert_eq!(Project::open(&root, Lock::Locked).unwrap().app_name(), name);
+            let artifact = root.join("target/wasm").join(format!("{name}.wasm"));
+            for _ in 0..2 {
+                panda(&root, &["build", "--locked"], 0);
+                assert!(fs::read(&artifact).unwrap().starts_with(b"\0asm"));
+            }
+            // macOS exFAT can list a decomposed spelling that unlink rejects.
+            // Clean up by the original names and check both deletions.
+            fs::remove_file(artifact).unwrap();
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
+    for arg in [".", ".."] {
+        let temp = Temp::new();
+        let root = temp.0.join("Café");
+        let child = root.join("child");
+        fs::create_dir_all(&child).unwrap();
+        let cwd = if arg == "." { &root } else { &child };
+        panda(cwd, &["init", arg, "--name", "cafe"], 0);
+        assert_eq!(
+            Project::open(&root, Lock::Locked).unwrap().app_name(),
+            "Café"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn unstable_singletons_are_rejected_before_creating_files() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let manifest = app.join("Panda.toml");
+    let original = fs::read_to_string(&manifest).unwrap();
+    for (name, stored) in [
+        ("report\u{0387}v1", "report·v1"),
+        ("tag\u{037e}1", "tag;1"),
+        ("a\u{0340}", "a\u{0300}"),
+        ("dataK", "dataK"),
+    ] {
+        panda(&temp.0, &["init", name, "--name", "test_app"], 1);
+        for cmd in ["build", "doc"] {
+            panda(&app, &[cmd, "-o", name], 1);
+        }
+        for path in [name, stored] {
+            assert!(!temp.0.join(path).exists());
+            assert!(!app.join(path).exists());
+        }
+        let mut doc = original.parse::<toml_edit::DocumentMut>().unwrap();
+        doc["app"]["name"] = toml_edit::value(name);
+        fs::write(&manifest, doc.to_string()).unwrap();
+        panda(&app, &["build"], 1);
+        assert!(!app.join("target").exists());
+        fs::write(&manifest, &original).unwrap();
+    }
+}

@@ -23,15 +23,9 @@ fn key(name: &OsStr) -> OsString {
 
 // Some macOS drivers return decomposed names even when the caller created a
 // composed spelling. APFS preserves spelling, so it must keep the exact check.
-fn spelling_matches(parent: &Path, requested: &OsStr, actual: &OsStr) -> bool {
-    if requested == actual {
-        return true;
-    }
+pub(super) fn decomposes(dir: &Path) -> bool {
     #[cfg(target_os = "macos")]
-    if let (Some(name), Some(stored)) = (requested.to_str(), actual.to_str())
-        && names::decomposed_spelling(name, stored)
-        && let Ok(info) = rustix::fs::statfs(parent)
-    {
+    if let Ok(info) = rustix::fs::statfs(dir) {
         let bytes = info.f_fstypename.map(|c| c as u8);
         return matches!(
             bytes.split(|&c| c == 0).next(),
@@ -39,8 +33,17 @@ fn spelling_matches(parent: &Path, requested: &OsStr, actual: &OsStr) -> bool {
         );
     }
     #[cfg(not(target_os = "macos"))]
-    let _ = parent;
+    let _ = dir;
     false
+}
+
+fn spelling_matches(parent: &Path, requested: &OsStr, actual: &OsStr) -> bool {
+    requested == actual
+        || (decomposes(parent)
+            && requested
+                .to_str()
+                .zip(actual.to_str())
+                .is_some_and(|(name, stored)| names::decomposed_spelling(name, stored)))
 }
 
 #[cfg(test)]

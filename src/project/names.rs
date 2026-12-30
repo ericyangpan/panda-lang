@@ -52,24 +52,25 @@ pub(super) fn collision_key(name: &str) -> String {
     crate::nfc(&folded).into_owned()
 }
 
+// A singleton maps one scalar to another (for instance U+0387 to U+00B7).
+// Decomposing filesystems may lose the original spelling on the first write.
+fn has_singleton(name: &str) -> bool {
+    use icu_normalizer::properties::{CanonicalDecompositionBorrowed, Decomposed};
+    let raw = CanonicalDecompositionBorrowed::new();
+    !name.is_ascii()
+        && name
+            .chars()
+            .any(|c| matches!(raw.decompose(c), Decomposed::Singleton(_)))
+}
+
 // Admit only decompositions of the requested graphemes. Canonical singleton
 // aliases such as the Kelvin sign are distinct spellings, even inside a word.
-#[cfg(any(target_os = "macos", test))]
 pub(super) fn decomposed_spelling(requested: &str, actual: &str) -> bool {
-    use icu_normalizer::{
-        DecomposingNormalizer,
-        properties::{CanonicalDecompositionBorrowed, Decomposed},
-    };
-    let nfd = DecomposingNormalizer::new_nfd();
-    let raw = CanonicalDecompositionBorrowed::new();
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
     let mut stored = actual.graphemes(true);
     requested.graphemes(true).all(|part| {
         stored.next().is_some_and(|entry| {
-            part == entry
-                || (nfd.normalize(part) == entry
-                    && !part
-                        .chars()
-                        .any(|c| matches!(raw.decompose(c), Decomposed::Singleton(_))))
+            part == entry || (nfd.normalize(part) == entry && !has_singleton(part))
         })
     }) && stored.next().is_none()
 }
@@ -111,6 +112,7 @@ pub(super) fn portable_filename(name: &str) -> bool {
         && name.chars().any(|c| {
             !c.is_whitespace() && !ignored.contains(c) && c.width().unwrap_or_default() > 0
         })
+        && !has_singleton(name)
         && !name.chars().any(|c| bidi.contains(c))
         && !name.ends_with([' ', '.'])
         && !name.contains(['/', '\\', ':', '<', '>', '"', '|', '?', '*'])

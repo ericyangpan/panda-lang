@@ -121,6 +121,8 @@ fn nonportable_dependency_components_fail_in_cli_and_authored_manifests() {
         "x ",
         "\u{200d}",
         "x\u{202e}y",
+        "tag\u{037e}1",
+        "a\u{0340}",
         &"气".repeat(86),
     ] {
         let relative = format!("../{name}/sensors");
