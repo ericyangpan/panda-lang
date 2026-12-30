@@ -17,6 +17,15 @@ function float(n) {
   return bits.getFloat64(0);
 }
 
+// Use Unicode White_Space consistently, including U+0085 and excluding U+FEFF.
+const whitespace = /\p{White_Space}/u;
+function trim(x, start, end) {
+  let a = 0, b = x.length;
+  if (start) while (a < b && whitespace.test(x[a])) a++;
+  if (end) while (b > a && whitespace.test(x[b - 1])) b--;
+  return x.slice(a, b);
+}
+
 function split(input, separator, lines) {
   if (!separator) return fail(textError);
   const parts = [];
@@ -151,13 +160,11 @@ export function standard(text, memory, grants, args) {
       }
     },
     "std.fs.list": x => list(x, grants),
-    "std.text.trim": x => {
-      let a = 0, b = x.length;
-      const ws = /\p{White_Space}/u;
-      while (a < b && ws.test(x[a])) a++;
-      while (b > a && ws.test(x[b - 1])) b--;
-      return x.slice(a, b);
-    },
+    "std.text.trim": x => trim(x, true, true),
+    "std.text.trim_start": x => trim(x, true, false),
+    "std.text.trim_end": x => trim(x, false, true),
+    "std.text.blank?": x => number(!/\P{White_Space}/u.test(x)),
+    "std.text.ascii?": x => number(!/[^\x00-\x7F]/.test(x)),
     "std.text.lines": x => split(x, "\n", true),
     "std.text.split": (x,y) => split(x,y,false),
     "std.text.join": x => {

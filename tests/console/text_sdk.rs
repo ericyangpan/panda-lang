@@ -1,5 +1,70 @@
 use super::Program;
-use panda_lang::INPUT_LIMIT;
+use panda_lang::{Code, INPUT_LIMIT, check, project::capabilities};
+use serde_json::json;
+
+#[test]
+fn text_classification_and_one_sided_trim_use_unicode_whitespace_on_every_host() {
+    let program = Program::new(
+        r#"use std.text
+
+fn main()
+  fails InputError
+  uses Console
+
+  let value = try do read_stdin()
+  do print(text.ascii?(value))
+  do print(text.blank?(value))
+  do print(text.trim_start(value))
+  do print(text.trim_end(value))
+  do print(text.trim(value))
+"#,
+    );
+    // All White_Space scalars, plus negative controls for JS trim and ASCII tests.
+    let spaces = "\t\n\u{b}\u{c}\r \u{85}\u{a0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}";
+    let mixed = format!("{spaces}🐼\0e\u{301} {spaces}");
+    for input in [
+        "", " \r\n\t", "\0\u{7f}", spaces, "\u{feff}", "\u{200b}", &mixed,
+    ] {
+        let expected = format!(
+            "{}\n{}\n{}\n{}\n{}\n",
+            input.is_ascii(),
+            input.trim().is_empty(),
+            input.trim_start(),
+            input.trim_end(),
+            input.trim()
+        );
+        program.verify(input.as_bytes(), &expected, None);
+    }
+}
+
+#[test]
+fn text_predicates_and_trim_publish_the_checked_allocation_costs() {
+    for (name, result) in [
+        ("ascii?", "Bool"),
+        ("blank?", "Bool"),
+        ("trim_start", "String"),
+        ("trim_end", "String"),
+    ] {
+        let id = format!("std.text.{name}");
+        let answer = capabilities(Some(&id));
+        let single = &answer.json["symbols"][0];
+        assert_eq!(single["name"], id);
+        assert_eq!(
+            single["signature"],
+            format!("{name}(_ arg1: String) -> {result}")
+        );
+        assert_eq!(single["fails"], json!([]));
+        assert_eq!(single["uses"], json!([]));
+        let code = format!("use {id}\nfn main()\n  forbids HeapAlloc\n\n  discard {name}(\"a\")");
+        if result == "Bool" {
+            assert_eq!(single["forbids"], json!(["HeapAlloc"]));
+            check(&code).unwrap();
+        } else {
+            assert_eq!(single["forbids"], json!([]));
+            assert_eq!(check(&code).unwrap_err().code, Code::ALLOCATION);
+        }
+    }
+}
 
 #[test]
 fn text_transfer_limits_count_pieces_and_utf8_bytes_on_all_hosts() {

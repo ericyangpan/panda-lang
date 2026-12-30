@@ -308,6 +308,11 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         out.push(Item {
             uses: c.effect.into_iter().collect(),
             fails: fails.into_iter().collect(),
+            forbids: if c.effect.is_none() && !op.allocates() {
+                vec!["HeapAlloc"]
+            } else {
+                vec![]
+            },
             ..item(
                 c.name,
                 "function",

@@ -63,6 +63,10 @@ standard! {
     FileSize => "std.fs.size", [Text], Int, Some(FILE_ERROR), Some("FileSystem.Read");
     List => "std.fs.list", [Text], Strings, Some(FILE_ERROR), Some("FileSystem.Read");
     Trim => "std.text.trim", [Text], Text, None, None;
+    TrimStart => "std.text.trim_start", [Text], Text, None, None;
+    TrimEnd => "std.text.trim_end", [Text], Text, None, None;
+    Blank => "std.text.blank?", [Text], Bool, None, None;
+    Ascii => "std.text.ascii?", [Text], Bool, None, None;
     Lines => "std.text.lines", [Text], Strings, Some(TEXT_ERROR), None;
     Split => "std.text.split", [Text, Text => "by"], Strings, Some(TEXT_ERROR), None;
     Join => "std.text.join", [Strings, Text => "with"], Text, Some(TEXT_ERROR), None;
@@ -322,6 +326,10 @@ pub fn invoke(
         }
         List => entries(grants, x).ok_or(FILE_ERROR)?,
         Trim => text(x.trim().to_owned()),
+        TrimStart => text(x.trim_start().to_owned()),
+        TrimEnd => text(x.trim_end().to_owned()),
+        Blank => number(i64::from(x.chars().all(char::is_whitespace))),
+        Ascii => number(i64::from(x.is_ascii())),
         Lines => pieces(x.lines())?,
         Split => {
             if y.is_empty() {

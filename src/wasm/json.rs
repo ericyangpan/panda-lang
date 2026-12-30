@@ -368,7 +368,14 @@ impl Body<'_> {
         // Save its byte count before the host call and the handle release.
         let input_bytes = matches!(
             op,
-            Std::Trim | Std::Lower | Std::Upper | Std::PathName | Std::Parent | Std::Extension
+            Std::Trim
+                | Std::TrimStart
+                | Std::TrimEnd
+                | Std::Lower
+                | Std::Upper
+                | Std::PathName
+                | Std::Parent
+                | Std::Extension
         )
         .then(|| self.temp(I32));
         let (lo, hi, status) = (self.temp(I64), self.temp(I64), self.temp(I32));
