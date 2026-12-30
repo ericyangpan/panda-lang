@@ -67,6 +67,7 @@ pub(super) fn unit(
         module.access.insert(at.start, Visibility::Public);
         module.functions.push(ast::Function {
             binding: Some(binding),
+            owner_parameters: 0,
             generics: vec![],
             bounds: Default::default(),
             owner: None,

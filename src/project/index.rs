@@ -80,6 +80,11 @@ pub(super) enum Contract {
         value: String,
     },
     Function {
+        #[serde(
+            skip_serializing_if = "Vec::is_empty",
+            rename = "receiverTypeParameters"
+        )]
+        receiver_generics: Vec<String>,
         #[serde(skip_serializing_if = "Vec::is_empty", rename = "typeParameters")]
         generics: Vec<String>,
         #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -477,11 +482,18 @@ fn contracts(
         for n in &f.effects {
             reference(refs, &id, n, "effect");
         }
+        let implicit = if f.type_method() {
+            0
+        } else {
+            f.owner_parameters
+        };
+        let (receiver, explicit) = f.generics.split_at(implicit);
         add(
             id,
             f.name.span,
             Contract::Function {
-                generics: f.generics.iter().map(|p| p.text.clone()).collect(),
+                receiver_generics: receiver.iter().map(|p| p.text.clone()).collect(),
+                generics: explicit.iter().map(|p| p.text.clone()).collect(),
                 bounds: f
                     .bounds
                     .iter()

@@ -185,7 +185,7 @@ impl Checker<'_, '_> {
         };
         let key = format!("$std.json.{}_{kind}", name.text);
         let mut app = self
-            .application(&self.signatures[&key], &[], name.span)?
+            .application(&self.signatures[&key], None, &[], name.span)?
             .unwrap();
         app.bind_item(item);
         Ok(Some(app.finish(self, None, name.span)?))

@@ -1,0 +1,70 @@
+type Stack[T]
+  mut items: Array[T]
+
+alias Words = Stack[String]
+
+extend type Stack[T]
+  fn empty() -> Self
+    Stack(items: [])
+
+  fn single(_ item: T) -> Self
+    Stack(items: [item])
+
+  fn maybe() -> Option[Self]
+    None
+
+  fn sized(capacity: Int) -> Self
+    fails Bounds
+
+    Stack(items: try Array[T](capacity: capacity))
+
+extend Stack[T]
+  fn push!(_ value: T)
+    @items.append!(value)
+
+  fn merge!(_ other: Self)
+    @items.append_all!(other.items)
+
+  fn last() -> Option[T]
+    @items.last()
+
+  fn copied() -> Self
+    Stack(items: @items)
+
+  fn with[U](_ value: U) -> Stack[U]
+    Stack.single(value)
+
+fn echo[T](_ value: T) -> T
+  fails Bounds
+
+  mut stack: Stack[T] = try Stack.sized(capacity: 4)
+  stack.push!(value)
+  try stack.last().require(Bounds)
+
+fn reject(mut _ stack: Words)
+  fails Bounds
+
+  stack.push!("rejected")
+  fail Bounds
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut stack = Words.empty()
+  stack.push!("first")
+  let frozen = stack.copied()
+  stack.push!("next")
+  stack.merge!(frozen)
+  match reject(mut stack)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(stack.items.length())
+  do print(try stack.last().require(Bounds))
+  do print(frozen.items.length())
+  do print(try echo(49.99d))
+  let prices = stack.with[Decimal](5d)
+  do print(try prices.last().require(Bounds))
+  let x: Option[Words] = Stack.maybe()
+  match x
+    None -> do print(0)
+    Some(value) -> do print(value.items.length())

@@ -531,7 +531,25 @@ fn lower_inner(
                 associated::opaque(&mut types, receiver, owner)?;
                 sub = associated::members(&types, receiver, &owner.text);
             } else if !f.requirement() {
-                let receiver = types.named(&owner.text).unwrap();
+                let expected = types
+                    .record_template(&owner.text)
+                    .map_or(0, |id| module.records[id].generics.len());
+                if expected != f.owner_parameters {
+                    return Err(owner.span.issue(
+                        Code::ARITY,
+                        format!(
+                            "extend '{}' requires {expected} type parameter(s)",
+                            owner.text
+                        ),
+                    ));
+                }
+                if expected > 0 {
+                    generics::bind_owner(&mut types, f, &mut sub, owner.span)?;
+                }
+                let receiver = sub
+                    .get("Self")
+                    .copied()
+                    .unwrap_or_else(|| types.named(&owner.text).unwrap());
                 if let Some(view) = &f.implementation {
                     sub.extend(associated::members(&types, receiver, &view.text));
                 }
@@ -1185,26 +1203,6 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(expr)
     }
 
-    fn fallible(
-        &mut self,
-        source: &ast::Expr,
-        span: Span,
-        keyword: &str,
-    ) -> Result<(Expr, Type, usize)> {
-        let expr = self.expr(source)?;
-        let Value(Outcome(id)) = expr.ty else {
-            return Err(span.issue(
-                Code::PROPAGATION,
-                format!(
-                    "{keyword} requires a fallible expression, found {}",
-                    self.types.describe(expr.ty)
-                ),
-            ));
-        };
-        let outcome = &self.types.outcomes[id];
-        Ok((expr, outcome.success, outcome.errors))
-    }
-
     fn propagate(&self, span: Span, errors: &[usize]) -> Result<()> {
         let missing = errors
             .iter()
@@ -1511,6 +1509,17 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
+    fn static_owner(&self, source: &ast::Expr) -> Option<Type> {
+        match &source.kind {
+            ast::Kind::Name(n) if self.scopes.lookup(n).is_none() => self
+                .substitutions
+                .get(&n.text)
+                .copied()
+                .or_else(|| self.types.named(&n.text)),
+            _ => None,
+        }
+    }
+
     fn call_key(
         &mut self,
         receiver: Option<&ast::Expr>,
@@ -1520,14 +1529,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         values: &mut Vec<Expr>,
     ) -> Result<String> {
         Ok(if let Some(source) = receiver {
-            let static_owner = match &source.kind {
-                ast::Kind::Name(n) if self.scopes.lookup(n).is_none() => self
-                    .substitutions
-                    .get(&n.text)
-                    .copied()
-                    .or_else(|| self.types.named(&n.text)),
-                _ => None,
-            };
+            let static_owner = self.static_owner(source);
             let mut receiver = if static_owner.is_none() {
                 Some(self.value(source)?)
             } else {
@@ -1795,12 +1797,11 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.call_effects(sig, &key, name, site, marker, chain_end)?;
             return self.construct(id, sig, source, hint);
         }
-        let mut generic = self.application(sig, type_args, site)?;
-        if intrinsic.is_some()
-            && let Some(app) = &mut generic
+        let mut generic = self.application(sig, receiver, type_args, site)?;
+        if let Some(app) = &mut generic
             && let Some(Value(receiver)) = values.first().map(|v| v.ty)
         {
-            if !type_args.is_empty() {
+            if intrinsic.is_some() && !type_args.is_empty() {
                 return Err(site.issue(
                     Code::ARITY,
                     "collection methods infer their types from the receiver",
@@ -2246,10 +2247,27 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(Expr::new(span, expr.ty, Kind::Move(place)))
     }
 
-    fn try_expr(&mut self, span: Span, inner: &ast::Expr) -> Result<Expr> {
-        let (expr, ty, set) = self.fallible(inner, span, "try")?;
-        self.propagate(span, &self.types.error_sets[set])?;
-        Ok(Expr::new(span, Value(ty), Kind::Try(Box::new(expr))))
+    fn try_expr(&mut self, span: Span, inner: &ast::Expr, hint: Option<Type>) -> Result<Expr> {
+        // A call's result hint constrains only its successful payload. Do
+        // not coerce the entire fallible expression to that payload type.
+        let success = hint.filter(|_| matches!(inner.kind, ast::Kind::Call { .. }));
+        let expr = self.expression(inner, success)?;
+        let Value(Outcome(id)) = expr.ty else {
+            return Err(span.issue(
+                Code::PROPAGATION,
+                format!(
+                    "try requires a fallible expression, found {}",
+                    self.types.describe(expr.ty)
+                ),
+            ));
+        };
+        let outcome = &self.types.outcomes[id];
+        self.propagate(span, &self.types.error_sets[outcome.errors])?;
+        Ok(Expr::new(
+            span,
+            Value(outcome.success),
+            Kind::Try(Box::new(expr)),
+        ))
     }
 
     fn fail(&mut self, span: Span, error: &ast::Expr) -> Result<Expr> {
@@ -2433,7 +2451,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             A::Discard(inner) => return self.discard(span, inner),
             A::Take(inner) => return self.take(span, inner),
-            A::Try(inner) => return self.try_expr(span, inner),
+            A::Try(inner) => return self.try_expr(span, inner, hint),
             A::Fail(error) => return self.fail(span, error),
             A::Loop {
                 control,

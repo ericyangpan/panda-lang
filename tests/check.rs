@@ -1645,3 +1645,63 @@ fn generic_records_check_unused_fields_inference_and_storage() {
         rejected(source, reason);
     }
 }
+
+#[test]
+fn generic_extensions_bind_self_and_do_not_rebind_receiver_parameters() {
+    let decl = r#"type Box[T]
+  mut value: T
+
+alias Label = Box[String]
+
+extend type Box[T]
+  fn make(_ value: T) -> Self
+    Box(value: value)
+
+extend Box[T]
+  fn set!(_ value: T)
+    @value = value
+
+  fn append!(_ other: Self)
+    @value = other.value
+
+"#;
+    for (call, reason) in [
+        ("discard Label.make(3)", "expected String, found Int"),
+        ("discard Label.make[Int](3)", "expected 0 type argument"),
+        ("item.set![Int](4)", "expected 0 type argument"),
+        ("item.set!(4)", "expected String, found Int"),
+        (
+            "item.append!(Box.make(4))",
+            "expected Box[String], found Box[Int]",
+        ),
+    ] {
+        rejected(
+            &format!("{decl}fn main()\n  mut item = Label.make(\"label\")\n  {call}"),
+            reason,
+        );
+    }
+    for (block, reason) in [
+        (
+            "extend Box\n  fn read() -> Int => 1",
+            "requires 1 type parameter",
+        ),
+        (
+            "extend type Box[T, U]\n  fn create() -> Int => 1",
+            "requires 1 type parameter",
+        ),
+        (
+            "extend Box[T]\n  fn read[T]() -> Int => 1",
+            "duplicate type parameter",
+        ),
+        (
+            "extend Box[T]\n  fn invalid() -> T => 4",
+            "must return T, found Int",
+        ),
+        (
+            "extend Box[T]\n  fn invalid!(_ value: T)\n    @value = value\n    fail Bounds",
+            "requires 'fails Bounds'",
+        ),
+    ] {
+        rejected(&format!("{decl}{block}"), reason);
+    }
+}

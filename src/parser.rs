@@ -319,6 +319,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         } else if parser.eat(Word("extend")).is_some() {
             let type_level = parser.eat(Word("type")).is_some();
             let owner = parser.name()?;
+            let owner_params = parser.generics(None)?;
             let implementation = if parser.eat(Word("as")).is_some() {
                 let interface = parser.type_name()?;
                 Some(interface)
@@ -328,6 +329,12 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             parser.expect(Newline)?;
             parser.expect(Indent)?;
             if let Some(interface) = &implementation {
+                if !owner_params.is_empty() {
+                    return Err(owner.span.issue(
+                        crate::Code::TYPE,
+                        "generic interface implementations are unsupported",
+                    ));
+                }
                 let associated = parser.associated(true)?;
                 let derive = parser.eat(Word("derive"));
                 if let Some(at) = derive {
@@ -356,6 +363,24 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                     access.insert(parser.current().span.start, visibility);
                 }
                 let mut function = parser.function(Some(owner.clone()), type_level, false)?;
+                if !owner_params.is_empty() {
+                    for var in &function.generics {
+                        if let Some(previous) = owner_params.iter().find(|p| p.text == var.text) {
+                            return Err(var
+                                .span
+                                .issue(crate::Code::DUPLICATE, "duplicate type parameter")
+                                .note(previous.span, "first declared here"));
+                        }
+                    }
+                    function.owner_parameters = owner_params.len();
+                    function.generics.splice(..0, owner_params.iter().cloned());
+                    if !type_level {
+                        function.params[0].ty = Type::Applied(
+                            owner.clone(),
+                            owner_params.iter().cloned().map(Type::Named).collect(),
+                        );
+                    }
+                }
                 function.implementation = implementation.clone();
                 functions.push(function);
             }
@@ -926,6 +951,7 @@ impl<'s> Parser<'s> {
         };
         let mut function = Function {
             binding: None,
+            owner_parameters: 0,
             generics,
             bounds,
             owner,

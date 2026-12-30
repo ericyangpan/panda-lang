@@ -52,6 +52,12 @@ The checker verifies every declaration with distinct opaque parameters, then com
 
 The [composition fixture](../../tests/fixtures/generic_records.pnd) combines generic functions, a transparent alias, optional fields, arrays and maps. Use [source packages](../compiler/projects.md#source-packages) to distribute generic declarations. The portable object format supports concrete layouts only. Automatic JSON derivation requires a concrete record declaration.
 
+### Extending a generic record
+
+An `extend Entry[K, V]` block binds the parameters of `Entry`. `Self` denotes the whole specialized type. For an instance method, the receiver fixes `K` and `V`. Callers can supply only the method's own extra type arguments. A type-level method declared in `extend type Entry[K, V]` can infer its parameters from arguments or the expected result, including the success type of a `try` call. Supply explicit type arguments on the method when necessary. A transparent alias such as `alias Order = Entry[String, Int]` fixes both parameters even for factory calls.
+
+See the [method fixture](../../tests/fixtures/generic_methods.pnd) for receiver mutation, a factory, an additional method parameter, snapshots and rollback. A generic extension must bind exactly the declared number of record parameters. Generic implementations of interfaces are outside this profile.
+
 ## Collections and text
 
 Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. See [collection ownership](../compiler/ownership.md#choose-a-storage-contract) for the distinction between shared arrays, exclusive buffers and borrowed views.

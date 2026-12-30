@@ -294,6 +294,7 @@ impl Bundle {
             module.access.insert(at.start, f.visibility);
             module.functions.push(a::Function {
                 binding: None,
+                owner_parameters: 0,
                 generics: vec![],
                 bounds: BTreeMap::new(),
                 owner: owner.map(|s| name(s, at)),

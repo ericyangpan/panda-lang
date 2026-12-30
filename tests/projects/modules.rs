@@ -883,3 +883,49 @@ fn generic_records_preserve_declaration_visibility_and_parameter_identity() {
     .unwrap();
     check_error(&root, "E0203");
 }
+
+#[test]
+fn generic_extensions_have_distinct_receiver_and_method_arguments() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let data = module_path(&root, "data");
+    let main = root.join("src/main.pnd");
+    fs::write(
+        &data,
+        r#"pkg type Item[T]
+  value: T
+
+extend type Item[T]
+  pkg fn make(_ value: T) -> Self
+    Item(value: value)
+
+extend Item[T]
+  pkg fn get() -> T
+    @value
+
+  pkg fn with[U](_ value: U) -> Item[U]
+    Item(value: value)
+
+  fn hidden() -> Int => 0
+"#,
+    )
+    .unwrap();
+    fs::write(&main, "use data.Item\n\nfn main()\n  uses Console\n\n  let n = Item.make(5)\n  do print(n.with(\"ok\").get())\n").unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"ok\n");
+    panda(&root, &["verify"], 0);
+    let response = json_output(&root, &["inspect", "Item.with", "--json"], 0);
+    let contract = &response["symbol"]["contract"];
+    assert_eq!(contract["typeParameters"], json!(["U"]));
+    assert_eq!(contract["receiverTypeParameters"], json!(["T"]));
+    assert_eq!(contract["parameters"][0]["type"], "demo.data.Item[T]");
+    let signature = panda(&root, &["inspect", "Item.with"], 0);
+    assert!(String::from_utf8_lossy(&signature.stdout).contains("Item[T].with[U]"));
+    for expr in ["n.value", "n.hidden()", "Item(value: 5)"] {
+        fs::write(
+            &main,
+            format!("use data.Item\nfn main()\n  let n = Item.make(5)\n  discard {expr}\n"),
+        )
+        .unwrap();
+        check_error(&root, "E0203");
+    }
+}

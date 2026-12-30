@@ -240,6 +240,7 @@ impl Plan {
             module.functions.push(a::Function {
                 name: name(&op.name),
                 binding: None,
+                owner_parameters: 0,
                 owner: None,
                 implementation: None,
                 generics: vec![],

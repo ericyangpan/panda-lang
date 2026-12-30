@@ -30,6 +30,11 @@ impl Checker<'_, '_> {
         {
             return resolved_key(ty, self.types, view, &name.text);
         }
+        if let Record(id) = ty
+            && self.types.record_args.contains_key(&id)
+        {
+            return format!("{}.{}", self.types.record_decl(id).name.text, name.text);
+        }
         format!("{}.{}", self.types.label(ty), name.text)
     }
 }

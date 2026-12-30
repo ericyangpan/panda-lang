@@ -155,6 +155,8 @@ pub struct Field {
 #[derive(Debug, Clone)]
 pub struct Function {
     pub(crate) binding: Option<crate::ir::Binding>,
+    /// Leading parameters bound by the enclosing extend block.
+    pub owner_parameters: usize,
     pub generics: Vec<Name>,
     pub bounds: BTreeMap<String, Name>,
     pub owner: Option<Name>,

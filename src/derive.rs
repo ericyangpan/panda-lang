@@ -56,6 +56,7 @@ fn method(at: Span, encode: bool, owner: Name, implementation: Option<Name>) -> 
     };
     Function {
         binding: None,
+        owner_parameters: 0,
         name: name(at, if encode { "encode" } else { "decode" }),
         generics: vec![],
         bounds: Default::default(),

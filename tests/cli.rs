@@ -1417,6 +1417,14 @@ fn main()
 }
 
 #[test]
+fn generic_record_methods_bind_self_and_preserve_rollback() {
+    all_targets(
+        include_str!("fixtures/generic_methods.pnd"),
+        "3\nfirst\n1\n49.99\n5\n0\n",
+    );
+}
+
+#[test]
 fn generic_record_layouts_compose_with_arrays_aliases_and_maps() {
     all_targets(
         include_str!("fixtures/generic_records.pnd"),

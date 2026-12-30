@@ -66,6 +66,30 @@ pub(super) fn signature(
     Ok(signature)
 }
 
+/// Resolve Self as soon as the extension's type parameters are known.
+/// The declaration uses opaque values and calls supply concrete values.
+pub(super) fn bind_owner(
+    types: &mut Types,
+    f: &ast::Function,
+    sub: &mut Substitution,
+    at: Span,
+) -> Result<()> {
+    if f.owner_parameters == 0 || sub.contains_key("Self") {
+        return Ok(());
+    }
+    let Some(args) = f.generics[..f.owner_parameters]
+        .iter()
+        .map(|p| sub.get(&p.text).copied())
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(());
+    };
+    let owner = f.owner.as_ref().unwrap();
+    let id = types.record_template(&owner.text).unwrap();
+    sub.insert("Self".into(), Record(types.apply_record(id, args, at)?));
+    Ok(())
+}
+
 pub(super) struct Application<'m> {
     index: usize,
     decl: &'m ast::Function,
@@ -86,11 +110,47 @@ impl Application<'_> {
         needs_inference(ty, &self.decl.generics, &self.sub)
     }
 
+    // For inference a factory's Self carries all owner parameters, even
+    // when nested in a collection or an optional result.
+    fn pattern<'a>(&self, ty: &'a ast::Type) -> std::borrow::Cow<'a, ast::Type> {
+        fn expand(ty: &mut ast::Type, f: &ast::Function) {
+            match ty {
+                ast::Type::Named(n) if n.text == "Self" => {
+                    *ty = ast::Type::Applied(
+                        f.owner.clone().unwrap(),
+                        f.generics[..f.owner_parameters]
+                            .iter()
+                            .cloned()
+                            .map(ast::Type::Named)
+                            .collect(),
+                    );
+                }
+                ast::Type::Applied(_, args) => {
+                    for t in args {
+                        expand(t, f);
+                    }
+                }
+                ast::Type::Result(_, ok, _) => expand(ok, f),
+                _ => {}
+            }
+        }
+        if self.decl.owner_parameters == 0 || self.sub.contains_key("Self") {
+            std::borrow::Cow::Borrowed(ty)
+        } else {
+            let mut result = ty.clone();
+            expand(&mut result, self.decl);
+            std::borrow::Cow::Owned(result)
+        }
+    }
+
     pub(super) fn bind_item(&mut self, item: Type) {
         self.sub.insert(self.decl.generics[0].text.clone(), item);
     }
 
     pub(super) fn receiver(&mut self, checker: &Checker<'_, '_>, ty: Type, at: Span) -> Result<()> {
+        if self.decl.owner.is_some() {
+            self.sub.insert("Self".into(), ty);
+        }
         checker.infer_arguments(
             &self.decl.generics,
             &self.decl.params[0].ty,
@@ -106,13 +166,15 @@ impl Application<'_> {
         index: usize,
         arg: &ast::Expr,
     ) -> Result<Expr> {
-        let ty = &self.decl.params[index].ty;
+        let pattern = self.pattern(&self.decl.params[index].ty);
+        let ty = pattern.as_ref();
         if self.needs_inference(ty) {
             let actual = checker.expr(arg)?;
             let Value(t) = actual.ty else {
                 return Err(arg.span.issue(Code::TYPE, "argument requires a value"));
             };
             checker.infer_arguments(&self.decl.generics, ty, t, &mut self.sub, arg.span)?;
+            bind_owner(checker.types, self.decl, &mut self.sub, arg.span)?;
             associated::project(checker.types, self.decl, &mut self.sub, arg.span)?;
             let expected = checker.types.signature_type(ty, &self.sub)?;
             if t != expected {
@@ -131,16 +193,11 @@ impl Application<'_> {
         hint: Option<Type>,
         site: Span,
     ) -> Result<Signature> {
+        let result = self.pattern(&self.decl.result);
         if let Some(t) = hint
-            && self.needs_inference(&self.decl.result)
+            && self.needs_inference(&result)
         {
-            checker.infer_arguments(
-                &self.decl.generics,
-                &self.decl.result,
-                t,
-                &mut self.sub,
-                site,
-            )?;
+            checker.infer_arguments(&self.decl.generics, &result, t, &mut self.sub, site)?;
         }
         let args = self
             .decl
@@ -158,6 +215,7 @@ impl Application<'_> {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        bind_owner(checker.types, self.decl, &mut self.sub, site)?;
         associated::project(checker.types, self.decl, &mut self.sub, site)?;
         if self.decl.name.text == "std.collections.unique" && !args[0].map_key() {
             let item = checker.types.label(args[0]);
@@ -193,6 +251,7 @@ impl<'m> Checker<'_, 'm> {
     pub(super) fn application(
         &mut self,
         sig: &Signature,
+        receiver: Option<&ast::Expr>,
         arguments: &[ast::Type],
         site: Span,
     ) -> Result<Option<Application<'m>>> {
@@ -211,23 +270,45 @@ impl<'m> Checker<'_, 'm> {
             }
             return Ok(None);
         };
-        if !arguments.is_empty() && arguments.len() != decl.generics.len() {
+        let mut sub = HashMap::new();
+        // A transparent alias of a closed record fixes its type arguments.
+        // A call through the open name may supply or infer those arguments.
+        if decl.type_method()
+            && let Some(owner) = receiver.and_then(|s| self.static_owner(s))
+            && (decl.owner_parameters == 0
+                || matches!(owner, Record(id) if self.types.record_args.contains_key(&id)))
+        {
+            sub.insert("Self".into(), owner);
+            if let Record(id) = owner
+                && let Some((_, args)) = self.types.record_args.get(&id)
+            {
+                for (p, arg) in decl.generics.iter().take(decl.owner_parameters).zip(args) {
+                    sub.insert(p.text.clone(), *arg);
+                }
+            }
+        }
+        let explicit = if decl.type_method() && !sub.contains_key("Self") {
+            &decl.generics[..]
+        } else {
+            &decl.generics[decl.owner_parameters..]
+        };
+        if !arguments.is_empty() && arguments.len() != explicit.len() {
             return Err(site.issue(
                 Code::ARITY,
                 format!(
                     "expected {} type argument(s), found {}",
-                    decl.generics.len(),
+                    explicit.len(),
                     arguments.len()
                 ),
             ));
         }
-        let mut sub = HashMap::new();
-        for (p, arg) in decl.generics.iter().zip(arguments) {
+        for (p, arg) in explicit.iter().zip(arguments) {
             sub.insert(
                 p.text.clone(),
                 self.types.signature_type(arg, &self.substitutions)?,
             );
         }
+        bind_owner(self.types, decl, &mut sub, site)?;
         associated::project(self.types, decl, &mut sub, site)?;
         Ok(Some(Application { index, decl, sub }))
     }

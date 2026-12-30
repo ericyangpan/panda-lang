@@ -26,6 +26,8 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 
 The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. The capabilities catalog omits `diagnostics`. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
 
+In `inspect` and API contracts a generic record lists its declaration parameters under `typeParameters`. On an instance method, `receiverTypeParameters` identifies the parameters already fixed by the receiver. Only `typeParameters` can be supplied at the call. For `Item[T].with[U]`, a caller can write `item.with[String](value)`. A type-level factory on the open name accepts owner parameters first. Empty parameter lists are omitted.
+
 The command determines which diagnostics can appear together.
 
 - `check`, partial symbol queries and the check stage of `verify` report up to 32 distinct compiler diagnostics. Independent syntax errors are collected across files. A body can resume at its next top-level statement after a failed expression. Statements using a failed declaration are skipped. An invalid declaration, import or specialization can block further checking. Ownership diagnostics require fully typed bodies. Failed analysis cannot be executed or used as a successful build.

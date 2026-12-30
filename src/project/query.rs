@@ -175,6 +175,7 @@ impl Contract {
                 s
             }
             Self::Function {
+                receiver_generics,
                 generics,
                 bounds,
                 requirement: _,
@@ -192,7 +193,13 @@ impl Contract {
                             .map_or_else(|| n.clone(), |v| format!("{n}: {v}"))
                     })
                     .collect();
-                let mut s = format!("fn {}({}) -> {returns}", name(&vars), parameters(params));
+                let mut signature = name(&vars);
+                if !receiver_generics.is_empty()
+                    && let Some(point) = id.rfind('.')
+                {
+                    signature.insert_str(point, &format!("[{}]", receiver_generics.join(", ")));
+                }
+                let mut s = format!("fn {signature}({}) -> {returns}", parameters(params));
                 if !fails.is_empty() {
                     write!(s, " fails {}", list(fails)).unwrap();
                 }
