@@ -278,6 +278,22 @@ fn a_failing_path_does_not_constrain_the_success_type() {
 }
 
 #[test]
+fn loop_hints_keep_exit_types_and_error_handling_local() {
+    check("fn find(_ ready: Bool) -> Option[Int]\n  loop\n    if ready\n      break None\n    break Some(2)").unwrap();
+    check("fn lookup(_ ready: Bool)\n  let answer = while ready\n    break Some(1)\n  else\n    None\n  discard answer").unwrap();
+    check("fn integers() -> Array[Int]\n  for n in [1]\n    break []\n  else\n    []").unwrap();
+    rejected("fn bad() -> Int\n  loop\n    break 1 + 1", "unhandled");
+    rejected(
+        "fn bad() -> Option[Int]\n  loop\n    if true\n      break None\n    break false",
+        "incompatible break",
+    );
+    rejected(
+        "fn bad()\n  let missing = loop\n    break None\n  discard missing",
+        "cannot infer",
+    );
+}
+
+#[test]
 fn loop_exits_are_typed_and_scoped() {
     for (source, reason) in [
         ("fn main()\n  break", "outside a loop"),

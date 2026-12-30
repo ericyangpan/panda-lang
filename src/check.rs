@@ -721,6 +721,20 @@ struct Local {
     mutable: bool,
 }
 
+struct LoopResult {
+    expected: Option<Type>,
+    first: Option<(Ty, Span)>,
+}
+
+impl LoopResult {
+    fn hint(&self) -> Option<Type> {
+        self.expected.or(match self.first {
+            Some((Value(ty), _)) => Some(ty),
+            _ => None,
+        })
+    }
+}
+
 struct Checker<'a, 'm> {
     substitutions: generics::Substitution,
     specializing: bool,
@@ -738,7 +752,7 @@ struct Checker<'a, 'm> {
     scalar_slots: usize,
     scopes: Scopes<Local>,
     constants: BTreeMap<usize, crate::constant::Constant>,
-    loops: Vec<Option<(Ty, Span)>>,
+    loops: Vec<LoopResult>,
     active_writes: Vec<(Place, Span)>,
     active_reads: Vec<(Place, Span)>,
     pending: BTreeMap<usize, Span>,
@@ -1137,24 +1151,29 @@ impl<'a, 'm> Checker<'a, 'm> {
         control: &ast::Loop,
         body: &ast::Block,
         otherwise: &ast::Block,
+        hint: Option<Type>,
     ) -> Result<Expr> {
         self.scopes.enter();
         let reads = self.active_reads.len();
         let control = self.loop_control(span, control)?;
-        self.loops.push(None);
+        self.loops.push(LoopResult {
+            expected: hint,
+            first: None,
+        });
         let last = body.last().unwrap().span;
         let body = self.block(body)?;
         self.require_consumed(tail(&body), last)?;
         let exit = self.loops.pop().unwrap();
         self.active_reads.truncate(reads);
         self.scopes.leave();
-        let fallback = self.block(otherwise)?;
+        // A break in the natural exit belongs to the enclosing loop.
+        let fallback = self.block_hint(otherwise, exit.hint())?;
         let natural = if matches!(control, ir::Loop::Forever) {
             Never
         } else {
             tail(&fallback)
         };
-        let ty = if let Some((ty, at)) = exit {
+        let ty = if let Some((ty, at)) = exit.first {
             if ty != natural && natural != Never {
                 if otherwise.is_empty() {
                     return Err(at
@@ -2161,12 +2180,22 @@ impl<'a, 'm> Checker<'a, 'm> {
     }
 
     fn break_expr(&mut self, span: Span, value: Option<&ast::Expr>) -> Result<Expr> {
-        let value = value.map(|v| self.value(v).map(Box::new)).transpose()?;
-        let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
-        let Some(exit) = self.loops.last_mut() else {
+        let Some(exit) = self.loops.last() else {
             return Err(span.issue(Code::CONTROL, "break outside a loop"));
         };
-        if let Some((previous, at)) = *exit {
+        let hint = exit.hint();
+        let value = if let Some(source) = value {
+            let result = self.expr_hint(source, hint)?;
+            if !matches!(hint, Some(Outcome(_))) {
+                self.require_handled(result.ty, source.span)?;
+            }
+            Some(Box::new(result))
+        } else {
+            None
+        };
+        let ty = value.as_ref().map_or(Value(Unit), |v| v.ty);
+        let exit = self.loops.last_mut().unwrap();
+        if let Some((previous, at)) = exit.first {
             if ty != previous {
                 return Err(span
                     .issue(
@@ -2180,7 +2209,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     .note(at, "first break here"));
             }
         } else {
-            *exit = Some((ty, span));
+            exit.first = Some((ty, span));
         }
         Ok(Expr::new(span, Never, Kind::Break(value)))
     }
@@ -2334,7 +2363,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 body,
                 otherwise,
             } => {
-                return self.loop_expr(span, control, body, otherwise);
+                return self.loop_expr(span, control, body, otherwise, hint);
             }
             A::Break(value) => return self.break_expr(span, value.as_deref()),
             A::Continue => {

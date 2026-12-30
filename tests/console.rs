@@ -1437,6 +1437,37 @@ fn main()
 }
 
 #[test]
+fn loop_exit_hints_cover_nested_and_natural_exits_across_hosts() {
+    let source = r#"fn select(_ ready: Bool) -> Option[Int]
+  loop
+    let inner: Option[String] = while ready
+      break None
+    else
+      break None
+    match inner
+      Some(_) -> break None
+      None -> break Some(42)
+
+fn sum(_ value: Int) -> Result[Int, Overflow]
+  loop
+    break value + 1
+
+fn main()
+  uses Console
+
+  for flag in [true, false]
+    match select(flag)
+      Some(n) -> do print(n)
+      None -> do print(0)
+  for number in [10, Int.max]
+    match sum(number)
+      Ok(answer) -> do print(answer)
+      Err(_) -> do print("overflow")
+"#;
+    Program::new(source).verify(b"", "42\n0\n11\noverflow\n", None);
+}
+
+#[test]
 fn utf8_from_a_byte_view_is_checked_and_owns_its_text() {
     let source = r#"use std.text
 

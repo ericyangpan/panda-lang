@@ -52,6 +52,8 @@ For `Result[Option[User], DatabaseError]`, omitting the second arm leaves `Ok(No
 
 Ordinary `for` and `while` produce `Unit`. To produce a value through `break` they also need `else` to cover natural completion. `break` skips `else`. `continue` starts the next iteration. An escaping failure exits the function. A normal result comes from the final expression.
 
+An expected loop result type applies to each `break` value and the final expression of `else`. For example, `break None` can use the enclosing function's `Option[Int]` return type when the loop supplies the return value. With no expected type, the first typed exit guides later exits. An untyped first `None` still needs context. A `break` inside `else` targets the surrounding loop.
+
 ```panda
 fn first_positive(values: Array[Int], fallback: Int) -> Int
   for value in values
