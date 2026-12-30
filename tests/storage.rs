@@ -877,6 +877,72 @@ fn text_handles_stay_live_across_array_detach_and_failing_writes() {
 }
 
 #[test]
+fn map_remove_detaches_only_shared_columns_once_and_never_on_a_miss() {
+    // Three initialized rows per column and sixteen slots, each an Int.
+    for (snapshot, read, copies, bytes) in [
+        ("table.length()", "snapshot", 0, 0),
+        ("table.keys()", "snapshot.length()", 1, 3 * 8),
+        ("table.values()", "snapshot.length()", 1, 3 * 8),
+        ("table", "snapshot.length()", 3, (3 + 3 + 16) * 8),
+    ] {
+        let source = format!(
+            r#"fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut table = Map[Int, Int]()
+  table.set!(49, 1)
+  table.set!(0, 2)
+  table.set!(61, 3)
+  let snapshot = {snapshot}
+  discard table.remove!(66)
+  do print(try table.remove!(49).require(Bounds))
+  mut count = 0
+  while count < 64
+    let old = try table.remove!(0).require(Bounds)
+    table.set!(0, old)
+    try count += 1
+  do print({read})
+  do print(table.length())
+  do print(try table.get(0).require(Bounds))
+"#
+        );
+        for last_use in [false, true] {
+            let mut output = vec![];
+            let report = panda_lang::trace(&source, "memory.pnd", last_use)
+                .unwrap()
+                .execute(&mut output)
+                .unwrap();
+            assert_eq!(output, b"1\n3\n2\n2\n");
+            check_sites(&source, &report);
+            let memory = &report["memory"];
+            assert_eq!(memory["liveBlocks"], 0);
+            assert_eq!(memory["liveBytes"], 0);
+            assert_eq!(memory["allocations"], 3 + copies);
+            assert_eq!(memory["copiedBytes"], bytes);
+            assert_eq!(memory["poolHits"], 0);
+            let removals = report["sites"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["operation"] == "remove!")
+                .collect::<Vec<_>>();
+            let [miss, first, repeated] = removals.as_slice() else {
+                panic!("{report}");
+            };
+            assert_eq!(miss["executions"], 1);
+            assert_eq!(miss["inPlaceWrites"], 0);
+            assert_eq!(miss["allocations"], 0);
+            assert_eq!(first["allocations"], copies);
+            assert_eq!(first["copiedBytes"], bytes);
+            assert_eq!(repeated["executions"], 64);
+            assert_eq!(repeated["allocations"], 0);
+            assert_eq!(repeated["copiedBytes"], 0);
+        }
+    }
+}
+
+#[test]
 fn nested_maps_keep_old_children_alive_during_rehash_and_rollback() {
     for last_use in [false, true] {
         measure_with(

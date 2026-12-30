@@ -280,7 +280,14 @@ impl Checker<'_, '_> {
             if !self.library
                 && !matches!(
                     name.text.as_str(),
-                    "length" | "get" | "contains?" | "keys" | "values" | "set!" | "replace!"
+                    "length"
+                        | "get"
+                        | "contains?"
+                        | "keys"
+                        | "values"
+                        | "set!"
+                        | "replace!"
+                        | "remove!"
                 )
             {
                 return Ok(None);

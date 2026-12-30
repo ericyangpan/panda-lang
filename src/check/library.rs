@@ -16,6 +16,7 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "unique" => Some("unique"),
         "frequencies" | "increment!" => Some("frequencies"),
         "set!" | "reindex!" | "insert_at!" | "insert_or_find!" => Some("set!"),
+        "close_gap!" | "shift_indices!" => Some("remove!"),
         _ => None,
     }
 }
@@ -114,7 +115,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     if let Some(at) = maps {
-        for name in ["append!", "replace!"] {
+        for name in ["append!", "replace!", "remove!"] {
             arrays.entry(name.into()).or_insert(at);
         }
         let sdk =

@@ -92,6 +92,12 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Map.replace!",
         ),
         (
+            "discard data.remove!(1)",
+            "data.remove!",
+            "array copy-on-write",
+            "Map.remove!",
+        ),
+        (
             "discard collections.sorted(items)",
             "collections.sorted",
             "collection construction",

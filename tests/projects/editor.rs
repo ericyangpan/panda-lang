@@ -379,6 +379,47 @@ fn main()
 }
 
 #[test]
+fn map_removal_has_its_own_contract_and_references() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("remove.pnd"));
+    let source = r#"fn main()
+  fails Bounds
+
+  mut items = [0]
+  mut table = Map[String, Int]()
+  discard try items.remove!(0)
+  discard table.remove!("a")
+  discard table.remove!("b")
+"#;
+    let column = "  discard table.rem".len();
+    let read_only = file_uri(&temp.0.join("immutable.pnd"));
+    let partial = "fn main()\n  let table = Map[String, Int]()\n  discard table.rem";
+    let messages = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 6, column),
+        ask(2, "references", &uri, 6, column),
+        ask(3, "completion", &uri, 6, column),
+        open(&read_only, partial),
+        ask(4, "completion", &read_only, 2, column),
+    ]);
+    assert_eq!(messages[1]["params"]["diagnostics"], json!([]));
+    let signature = "Map[K, V].remove!(_ key: K) -> Option[V]";
+    assert_eq!(result(&messages, 1)["contents"]["value"], signature);
+    let lines = result(&messages, 2)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["range"]["start"]["line"].as_u64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(lines, [6, 7]);
+    let completions = result(&messages, 3).as_array().unwrap();
+    assert_eq!(completions.len(), 1);
+    assert_eq!(completions[0]["label"], "remove!");
+    assert_eq!(completions[0]["detail"], signature);
+    assert!(result(&messages, 4).as_array().unwrap().is_empty());
+}
+
+#[test]
 fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer() {
     let temp = Temp::new();
     let path = temp.0.join("scratch.pnd");

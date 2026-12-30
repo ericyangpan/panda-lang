@@ -100,6 +100,81 @@ fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
     table.insert_at!(slot, take key, take value)
     None
 
+## Keep each occupied slot reachable from its home without crossing a vacancy.
+fn close_gap[K, V](mut _ table: Map[K, V], _ slot: Int)
+  let limit = table.slots.length()
+  mut gap = slot
+  mut cursor = slot
+  loop
+    match cursor + 1
+      Ok(next) ->
+        if next == limit
+          cursor = 0
+        else
+          cursor = next
+      Err(_) -> invariant_failed()
+    let index = match table.slots.get(cursor)
+      Some(current) -> current
+      None -> invariant_failed()
+    if index < 0
+      break
+    let home = match table.keys.get(index)
+      Some(key) ->
+        match key.key_hash() % limit
+          Ok(start) -> start
+          Err(_) -> invariant_failed()
+      None -> invariant_failed()
+    # Move only when the circular probe path from home to cursor crosses gap.
+    let crosses = if gap < cursor
+      home <= gap or home > cursor
+    else
+      home <= gap and home > cursor
+    if crosses
+      match table.slots.set!(gap, index)
+        Ok(_) -> gap = cursor
+        Err(_) -> invariant_failed()
+  match table.slots.set!(gap, -1)
+    Ok(_) -> ()
+    Err(_) -> invariant_failed()
+
+## Adjust the indices of shifted entries without hashing the keys again.
+fn shift_indices[K, V](mut _ table: Map[K, V], _ removed: Int)
+  let limit = table.slots.length()
+  mut slot = 0
+  while slot < limit
+    let index = match table.slots.get(slot)
+      Some(current) -> current
+      None -> invariant_failed()
+    if index > removed
+      let previous = match index - 1
+        Ok(value) -> value
+        Err(_) -> invariant_failed()
+      match table.slots.set!(slot, previous)
+        Ok(_) -> ()
+        Err(_) -> invariant_failed()
+    match slot + 1
+      Ok(next) -> slot = next
+      Err(_) -> invariant_failed()
+
+## A miss leaves every column untouched. Reinsertion appends a new entry.
+fn remove[K, V](mut _ table: Map[K, V], _ key: K) -> Option[V]
+  let slot = table.probe(key)
+  let index = match table.slots.get(slot)
+    Some(current) -> current
+    None -> invariant_failed()
+  if index < 0
+    None
+  else
+    table.close_gap!(slot)
+    match table.keys.remove!(index)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+    if index < table.keys.length()
+      table.shift_indices!(index)
+    match table.values.remove!(index)
+      Ok(value) -> Some(value)
+      Err(_) -> invariant_failed()
+
 ## Return an existing dense index or insert a new entry and return None.
 fn insert_or_find[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[Int]
   let slot = table.probe(key)

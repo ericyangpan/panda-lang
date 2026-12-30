@@ -667,13 +667,15 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 46);
+    assert_eq!(count, 47);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
         "Array.write_next!",
         "Array.trim_last!",
         "Map.reindex!",
+        "Map.close_gap!",
+        "Map.shift_indices!",
         "View.set!",
         "String.length",
         "Storage",
@@ -685,6 +687,41 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
     let get = &query["symbols"][0];
     assert_eq!(get["receiver"], "Array[T]");
     assert_eq!(get["signature"], "get(_ index: Int) -> Option[T]");
+}
+
+#[test]
+fn map_remove_reports_one_possible_copy_and_charges_only_its_public_call() {
+    let temp = Temp::new();
+    let app = temp.package("deletion", false);
+    let source = r#"fn drop_key(mut _ table: Map[String, Int])
+  discard table.remove!("x")
+
+fn main()
+  mut table = Map[String, Int]()
+  table.set!("x", 1)
+  drop_key(mut table)
+"#;
+    fs::write(app.join("src/main.pnd"), source).unwrap();
+    let report = json_output(&app, &["inspect", "drop_key", "--memory", "--json"], 0);
+    assert_eq!(report["memory"]["counts"]["possibleCopy"], 1);
+    assert_eq!(report["builtinCalls"][0]["name"], "Map.remove!");
+    assert_eq!(report["builtinCalls"][0]["receiver"], "Map[String, Int]");
+    let run = panda(&app, &["run", "--profile", "memory"], 0);
+    let profile = serde_json::from_slice(&run.stderr).unwrap();
+    validate("memory-profile", &profile);
+    let site = profile["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|site| site["operation"] == "remove!")
+        .unwrap();
+    assert_eq!(
+        site["location"]["startByte"],
+        source.find("table.remove!").unwrap()
+    );
+    assert_eq!(site["allocations"], 0);
+    assert_eq!(site["copiedBytes"], 0);
+    assert_eq!(site["inPlaceWrites"], 3);
 }
 
 #[test]

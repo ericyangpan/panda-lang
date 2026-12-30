@@ -70,6 +70,14 @@ For a [`Map[K, V]`](../../sdk/std/map.pnd), `keys()` returns an `Array[K]` and `
 
 All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) time and shares the selected array. A subsequent write to the table or to a snapshot can detach the modified array. Iterating `for key in table` visits the same keys without creating a separate snapshot.
 
+## Removing map entries
+
+On a mutable `Map[K, V]`, `table.remove!(key)` returns the previous value as `Option[V]`. A missing key returns `None` without writing to the table. Removing a key whose stored value is `None` returns `Some(None)`. The call takes one positional key and has no declared failure.
+
+Removal preserves the order of the remaining entries. If the keys are `["b", "a", "c"]`, removing `"a"` and inserting it again gives `["b", "c", "a"]`. Existing snapshots keep their original keys and values.
+
+The [map library](../../sdk/std/map.pnd) repairs the affected chain of hash slots and keeps the current capacity. Removing an entry before the last one also shifts later rows left and scans the slots once to adjust row indices. Unique storage is updated in place. A write can detach shared storage, so `remove!` cannot be used under `forbids HeapAlloc`.
+
 ## Ordering and deduplication
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.

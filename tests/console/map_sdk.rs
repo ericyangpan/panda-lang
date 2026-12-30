@@ -142,6 +142,144 @@ fn map_column_queries_retain_only_the_requested_column() {
 }
 
 #[test]
+fn map_remove_matches_an_ordered_list_across_collisions_growth_and_reinsertion() {
+    use std::fmt::Write;
+    let program = Program::new(
+        r#"use std.json
+
+fn main()
+  fails InputError, json.DecodeError, Bounds
+  uses Console
+
+  let edits = try json.decode[Array[Array[Int]]](try do read_stdin())
+  mut table = Map[Int, Int]()
+  for edit in edits
+    let key = try edit.first().require(Bounds)
+    let old = match edit.get(1)
+      Some(value) -> table.replace!(key, value)
+      None -> table.remove!(key)
+    match old
+      Some(value) -> do print(value)
+      None -> do print("missing")
+    do print(table.contains?(key))
+    do print(table.length())
+    for current in table
+      do print(current)
+      do print(try table.get(current).require(Bounds))
+  for key in table
+    do print(try table.remove!(key).require(Bounds))
+  do print(table.length())
+"#,
+    );
+    // With 16 slots, keys 49, 61 and 66 hash to slot 15. Key 0 hashes to slot 0.
+    // Removing 49 must skip 0 in its home slot and move 61 across the wraparound.
+    let cluster = [49, 0, 17, 61, 3, 35, 66, 13];
+    let mut edits = vec![vec![49]];
+    for key in cluster {
+        edits.push(vec![key, key + 1]);
+    }
+    for key in [49, 61, 13, 3, 0, 66, 35, 17].into_iter().cycle().take(24) {
+        edits.extend([vec![key], vec![key], vec![key, -key]]);
+    }
+    for key in (-20..20).chain([i64::MIN, i64::MAX]) {
+        edits.push(vec![key, key]);
+    }
+    for key in [i64::MAX, 0, -19, 18, i64::MIN, 49] {
+        edits.extend([vec![key], vec![key, 42]]);
+    }
+
+    let mut expected = String::new();
+    let mut rows: Vec<(i64, i64)> = vec![];
+    for edit in &edits {
+        let key = edit[0];
+        let value = edit.get(1);
+        if let Some(pos) = rows.iter().position(|row| row.0 == key) {
+            writeln!(expected, "{}", rows[pos].1).unwrap();
+            if let Some(&value) = value {
+                rows[pos].1 = value;
+            } else {
+                rows.remove(pos);
+            }
+        } else {
+            expected.push_str("missing\n");
+            if let Some(&value) = value {
+                rows.push((key, value));
+            }
+        }
+        writeln!(expected, "{}\n{}", value.is_some(), rows.len()).unwrap();
+        for (k, v) in &rows {
+            writeln!(expected, "{k}\n{v}").unwrap();
+        }
+    }
+    for (_, value) in rows {
+        writeln!(expected, "{value}").unwrap();
+    }
+    expected.push_str("0\n");
+    program.verify(&serde_json::to_vec(&edits).unwrap(), &expected, None);
+}
+
+#[test]
+fn map_remove_preserves_optional_payloads_snapshots_and_rollback() {
+    let source = r#"use std.json
+
+fn rollback[K, V](mut _ table: Map[K, V], _ key: K)
+  fails Bounds
+
+  discard try table.remove!(key).require(Bounds)
+  discard try table.remove!(key).require(Bounds)
+
+fn main()
+  fails InputError, Bounds, json.EncodeError
+  uses Console
+
+  let key = try do read_stdin()
+  mut table = Map[String, Option[Array[String]]]()
+  table.set!("empty", None)
+  table.set!(key, Some([key, "β"]))
+  table.set!("z", Some(["tail"]))
+  let original = table
+  let names = table.keys()
+  let rows = table.values()
+  match rollback(mut table, key)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> do print(try json.encode(table))
+  match try table.remove!("empty").require(Bounds)
+    None -> do print("stored none")
+    Some(_) -> fail Bounds
+  match table.remove!("empty")
+    None -> do print("missing")
+    Some(_) -> fail Bounds
+  mut removed = try (try table.remove!(key).require(Bounds)).require(Bounds)
+  try removed.set!(0, "edited")
+  table.set!(key, Some(removed))
+  do print(try json.encode(original))
+  do print(try json.encode(names))
+  do print(try json.encode(rows))
+  do print(try json.encode(table))
+"#;
+    let expected = r#"{"empty":null,"🍐":["🍐","β"],"z":["tail"]}
+stored none
+missing
+{"empty":null,"🍐":["🍐","β"],"z":["tail"]}
+["empty","🍐","z"]
+[null,["🍐","β"],["tail"]]
+{"z":["tail"],"🍐":["edited","β"]}
+"#;
+    let input = "🍐".as_bytes();
+    Program::new(source).verify(input, expected, None);
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "remove.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
 fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
     for (expr, reason) in [
         ("table.contains?(1)", "expected String"),
@@ -155,9 +293,20 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.insert_at!(0, \"a\", 1)", "unknown method"),
         ("table.insert_or_find!(\"a\", 1)", "unknown method"),
         ("table.increment!(\"a\")", "unknown method"),
+        ("table.close_gap!(1)", "unknown method"),
+        ("table.shift_indices!(1)", "unknown method"),
+        ("table.remove!(1)", "expected String"),
+        ("table.remove!(key: \"a\")", "positional"),
+        ("table.remove!()", "expects 1 argument"),
+        ("table.remove!(\"a\", \"b\")", "expects 1 argument"),
+        ("try table.remove!(\"a\")", "requires a fallible expression"),
+        ("do table.remove!(\"a\")", "pure call"),
     ] {
         let source = format!("fn main()\n  mut table = Map[String, Int]()\n  discard {expr}\n");
         let issue = check(&source).unwrap_err();
         assert!(issue.message.contains(reason), "{expr}: {issue:?}");
     }
+    let error = check("fn main()\n  let table = Map[Int, Int]()\n  discard table.remove!(1)\n")
+        .unwrap_err();
+    assert!(error.message.contains("immutable"), "{error:?}");
 }
