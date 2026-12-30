@@ -136,9 +136,12 @@ fn hash_text(key: &str) -> i64 {
     i64::from(key.bytes().fold(0x811c9dc5u32, |hash, b| (hash ^ u32::from(b)).wrapping_mul(16_777_619)))
 }
 
-fn hash_int(n:i64) -> i64 {
-    let bits = n as u64;
-    i64::from(((bits ^ (bits >> 32)) as u32).wrapping_mul(0x9e3779b1))
+fn hash_int(n: i64) -> i64 {
+    let mut bits = n as u64;
+    for &(shift, multiplier) in KEY_STAGES {
+        bits = (bits ^ (bits >> shift)).wrapping_mul(multiplier);
+    }
+    i64::from(bits as u32)
 }
 
 #[derive(Clone)]

@@ -332,20 +332,22 @@ impl Body<'_> {
                 } else if text {
                     self.heap(HeapOp::HashText);
                 } else {
-                    if wide {
-                        let value = self.temp(super::I64);
-                        self.w
-                            .local_tee(value)
-                            .local_get(value)
-                            .i64_const(32)
-                            .i64_shr_u()
-                            .i64_xor()
-                            .i32_wrap_i64();
+                    if !wide {
+                        self.w.i64_extend_i32_s();
                     }
-                    self.w
-                        .i32_const(0x9e3779b1u32 as i32)
-                        .i32_mul()
-                        .i64_extend_i32_u();
+                    let bits = self.temp(super::I64);
+                    for (shift, multiplier) in crate::ir::KEY_STAGES {
+                        self.w
+                            .local_tee(bits)
+                            .local_get(bits)
+                            .i64_const(i64::from(shift))
+                            .i64_shr_u()
+                            .i64_xor();
+                        if multiplier != 1 {
+                            self.w.i64_const(multiplier as i64).i64_mul();
+                        }
+                    }
+                    self.w.i32_wrap_i64().i64_extend_i32_u();
                 }
             }
             Collection::Words => self.storage_call(span, "words", HeapOp::Words),

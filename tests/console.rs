@@ -79,6 +79,17 @@ impl Program {
 }
 
 #[test]
+fn sparse_map_keys_keep_insertion_order_on_all_hosts() {
+    let program = Program::new(include_str!("fixtures/key_spacing.pnd"));
+    let expected: i64 = (0..4096).map(|i| i * (4096 - i)).sum();
+    for step in [4096i64, (1 << 32) + 1, -(1 << 51)] {
+        program.verify(step.to_string().as_bytes(), &format!("{expected}\n"), None);
+    }
+    // Replacing a single key 4,095 times retains its original iteration position.
+    program.verify(b"0", &format!("{}\n", 4095 * 4096), None);
+}
+
+#[test]
 fn word_loops_hold_their_input_and_keep_captured_words_on_every_exit() {
     let source = include_str!("fixtures/word_cursor.pnd");
     let program = Program::new(source);

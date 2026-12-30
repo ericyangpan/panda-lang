@@ -10,6 +10,12 @@ The same test feeds the long stream through [tail](../../examples/README.md#017-
 
 The Wasm [literal search](../../src/wasm/search.rs) compares short patterns directly and uses two-way matching for longer patterns. Its worst-case time is linear in the combined byte length. It requires constant auxiliary space. [Reference cases](../../tests/console.rs) include all pairs over a two-symbol Unicode alphabet up to seven characters and repeated prefixes. A [worker test](../../tests/workers.rs) searches 128 KiB of repeated text for a 1 KiB pattern within the normal fuel limit.
 
+## Integer map keys
+
+The [map library](../../sdk/std/map.pnd) probes a power-of-two index and stores entries in insertion order. Both backends mix the complete integer before choosing a slot, so a shared alignment such as a 4 KiB page boundary does not force every key to start probing at the same position. Collisions still require key comparisons.
+
+The [offset workload](../../tests/fixtures/key_spacing.pnd) inserts 4,096 entries and reads them back in iteration order. The [worker check](../../tests/workers.rs) uses eight spacings, including consecutive integers, page offsets, high bits and negative values. The required weighted sum is 11,453,245,440 in each case under the ordinary per-worker budget. The [three-host check](../../tests/console.rs) also covers 4,096 writes to a single key.
+
 ## Cross-language measurements
 
 [`tools/benchmark.py`](../../tools/benchmark.py) compares one workload implemented in [Panda](../../benchmarks/runtime/workload.pnd), [Rust](../../benchmarks/runtime/rust/src/main.rs), [Go](../../benchmarks/runtime/workload.go) and [TypeScript](../../benchmarks/runtime/workload.mts). It needs Python 3.9+, a release compiler, Rust and Cargo, Go and Node with `--experimental-strip-types`. Use `--panda-only` to omit the three reference programs. The Rust reference uses its own lockfile. The Go build uses the standard library with module downloads disabled.

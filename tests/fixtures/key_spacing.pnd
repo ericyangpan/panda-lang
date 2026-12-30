@@ -1,0 +1,18 @@
+use std.text
+
+fn main()
+  fails Bounds, Overflow, InputError, text.TextError
+  uses Console
+
+  let step = try text.parse_int(try do read_stdin())
+  mut offsets = Map[Int, Int]()
+  mut index = 0
+  while index < 4096
+    offsets.set!(try (index * step), index)
+    try index += 1
+  mut total = 0
+  for key in offsets
+    let saved = try offsets.get(key).require(Bounds)
+    try total += try (saved * index)
+    try index -= 1
+  do print(total)

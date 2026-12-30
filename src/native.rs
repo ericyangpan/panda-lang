@@ -32,6 +32,12 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
         ));
     }
     let mut out = include_str!("native/runtime.rs").to_owned();
+    writeln!(
+        out,
+        "const KEY_STAGES: &[(u32, u64)] = &{:?};",
+        ir::KEY_STAGES
+    )
+    .unwrap();
     out.push_str(include_str!("input.rs"));
     writeln!(
         out,

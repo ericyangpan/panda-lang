@@ -418,6 +418,14 @@ pub struct Outcome {
 
 pub(crate) const MAX_LENGTH: i64 = 16_777_216;
 
+/// SplitMix64 finalizer for the low bits used by the map's power-of-two
+/// index. Both emitters apply the same xor-shifts and wrapping products.
+pub(crate) const KEY_STAGES: [(u32, u64); 3] = [
+    (30, 0xbf58_476d_1ce4_e5b9),
+    (27, 0x94d0_49bb_1331_11eb),
+    (31, 1),
+];
+
 impl Type {
     pub fn array_element(self, elements: &[Type]) -> Option<Type> {
         match self {

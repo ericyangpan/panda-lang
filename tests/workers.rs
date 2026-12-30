@@ -91,6 +91,33 @@ fn main()
 }
 
 #[test]
+fn aligned_integer_keys_stay_within_a_worker_budget() {
+    let jobs = batch(include_str!("fixtures/key_spacing.pnd"));
+    let mut input = String::new();
+    // File offsets, time intervals, negative keys and IDs varying in both
+    // halves of the integer should all have comparable probe costs.
+    for step in [
+        1i64,
+        256,
+        4096,
+        1_000_000,
+        1 << 32,
+        (1 << 32) + 1,
+        1 << 45,
+        -(1 << 51),
+    ] {
+        input.push_str(&format!("{step}\n"));
+    }
+    let expected: i64 = (0..4096).map(|i| i * (4096 - i)).sum();
+    assert_eq!(
+        jobs.execute(input.as_bytes(), 4).unwrap(),
+        format!("{expected}\n")
+            .repeat(input.lines().count())
+            .as_bytes()
+    );
+}
+
+#[test]
 fn changing_temporary_sizes_reuse_storage_within_one_worker_budget() {
     let jobs = batch(include_str!("fixtures/variable_capacity.pnd"));
     assert_eq!(
