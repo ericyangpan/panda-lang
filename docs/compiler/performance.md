@@ -6,6 +6,8 @@
 
 The profiled Wasm run must finish with no live blocks. Repetition of that same distribution of line sizes must leave `heapBytes` and `peakLiveBytes` unchanged. These figures count guest storage as defined by the [memory report](memory-report.md). They exclude host memory, code and static data. Different line sizes or retaining previous lines can require more storage.
 
+The Wasm [literal search](../../src/wasm/search.rs) compares short patterns directly and uses two-way matching for longer patterns. Its worst-case time is linear in the combined byte length. It requires constant auxiliary space. [Reference cases](../../tests/console.rs) include all pairs over a two-symbol Unicode alphabet up to seven characters and repeated prefixes. A [worker test](../../tests/workers.rs) searches 128 KiB of repeated text for a 1 KiB pattern within the normal fuel limit.
+
 ## Cross-language measurements
 
 [`tools/benchmark.py`](../../tools/benchmark.py) compares one workload implemented in [Panda](../../benchmarks/runtime/workload.pnd), [Rust](../../benchmarks/runtime/rust/src/main.rs), [Go](../../benchmarks/runtime/workload.go) and [TypeScript](../../benchmarks/runtime/workload.mts). It needs Python 3.9+, a release compiler, Rust and Cargo, Go and Node with `--experimental-strip-types`. Use `--panda-only` to omit the three reference programs. The Rust reference uses its own lockfile. The Go build uses the standard library with module downloads disabled.

@@ -2,7 +2,7 @@
 //! for free-list reuse. The last header word counts actual UTF-8 bytes.
 //! Strings are immutable, never NUL-terminated, and never normalized.
 use super::{Body, HEADER, HeapOp, Host, I32, storage};
-use wasm_encoder::{BlockType::Empty, Function, MemArg};
+use wasm_encoder::{BlockType::Empty, MemArg};
 
 pub(super) const BYTES: MemArg = storage::field(12);
 
@@ -25,6 +25,7 @@ impl Body<'_> {
             .local_tee(left)
             .local_get(right)
             .i32_const(i32::from(exact));
+        *self.search |= !exact;
         self.heap(HeapOp::CompareText);
         self.release_local(left);
         self.release_local(right);
@@ -161,70 +162,4 @@ impl Body<'_> {
         }
         self.w.local_get(self.status);
     }
-}
-
-/// Parameters are haystack, needle, and whether lengths must match.
-/// Both operands are validated UTF-8, so a complete byte match cannot
-/// start or end in the middle of a scalar. Empty needles always match.
-pub(super) fn compare() -> Function {
-    let mut f = Function::new([(4, I32)]);
-    let mut w = f.instructions();
-    let (length, size, offset, cursor) = (3, 4, 5, 6);
-    w.local_get(0).i32_load(BYTES).local_set(length);
-    w.local_get(1).i32_load(BYTES).local_set(size);
-    w.local_get(length).local_get(size).i32_lt_u();
-    w.local_get(2)
-        .local_get(length)
-        .local_get(size)
-        .i32_ne()
-        .i32_and();
-    w.i32_or().if_(Empty).i32_const(0).return_().end();
-    let byte = MemArg {
-        align: 0,
-        ..storage::field(HEADER as u64)
-    };
-    w.block(Empty).loop_(Empty);
-    w.local_get(offset)
-        .local_get(length)
-        .local_get(size)
-        .i32_sub()
-        .i32_gt_u()
-        .br_if(1);
-    w.i32_const(0).local_set(cursor);
-    w.block(Empty).loop_(Empty);
-    w.local_get(cursor)
-        .local_get(size)
-        .i32_eq()
-        .if_(Empty)
-        .i32_const(1)
-        .return_()
-        .end();
-    w.local_get(0)
-        .local_get(offset)
-        .i32_add()
-        .local_get(cursor)
-        .i32_add()
-        .i32_load8_u(byte);
-    w.local_get(1)
-        .local_get(cursor)
-        .i32_add()
-        .i32_load8_u(byte)
-        .i32_ne()
-        .br_if(1);
-    w.local_get(cursor)
-        .i32_const(1)
-        .i32_add()
-        .local_set(cursor)
-        .br(0)
-        .end()
-        .end();
-    w.local_get(offset)
-        .i32_const(1)
-        .i32_add()
-        .local_set(offset)
-        .br(0)
-        .end()
-        .end();
-    w.i32_const(0).end();
-    f
 }

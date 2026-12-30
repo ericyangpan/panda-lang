@@ -175,6 +175,7 @@ impl Storage {
         funcs: &mut FunctionSection,
         code: &mut CodeSection,
         pool: usize,
+        search: bool,
     ) {
         let mut add = |op, params: &[ValType], results: &[ValType], body: Function| {
             debug_assert_eq!(funcs.len() + self.imports, self.id(op));
@@ -197,7 +198,7 @@ impl Storage {
             Op::CompareText,
             &[I32, I32, I32],
             &[I32],
-            super::text::compare(),
+            super::search::compare(search),
         );
         add(Op::Children, &[I32, I32], &[], self.children());
         add(Op::HashText, &[I32], &[I64], self.hash_text());

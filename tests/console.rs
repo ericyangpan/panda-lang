@@ -1507,3 +1507,66 @@ fn main()
         );
     }
 }
+
+#[test]
+fn literal_search_matches_utf8_reference_for_short_and_periodic_inputs() {
+    let mut input = String::new();
+    let mut expected = String::new();
+    let mut case = |text: &str, needle: &str| {
+        input.push_str(text);
+        input.push('\n');
+        input.push_str(needle);
+        input.push('\n');
+        expected.push_str(if text == needle {
+            "2\n"
+        } else if text.contains(needle) {
+            "1\n"
+        } else {
+            "0\n"
+        });
+    };
+    // All strings of up to seven scalars over a two-symbol alphabet,
+    // including many ways the two halves can overlap at a byte boundary.
+    let words: Vec<String> = (1..256u32)
+        .map(|bits| {
+            (0..bits.ilog2())
+                .map(|i| if bits & (1 << i) == 0 { '猫' } else { '🐼' })
+                .collect()
+        })
+        .collect();
+    for text in &words {
+        for needle in &words {
+            case(text, needle);
+        }
+    }
+    // Repeated prefixes daisy-chain both successful and failed matches.
+    // Generate independent deterministic cases with arbitrary NUL bytes.
+    let mut seed = 2026u32;
+    let mut word = |n| {
+        (0..n)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                ['a', 'b', 'a', '\0', 'e', '\u{301}', '🙂', 'ß'][(seed >> 29) as usize]
+            })
+            .collect::<String>()
+    };
+    for n in 0..2048 {
+        let prefix = word(1 + n % 27).repeat(1 + n % 6);
+        let needle = format!("{prefix}{}", word(n % 11));
+        let before = word(n % 8);
+        let after = word(n % 16);
+        case(&format!("{before}{prefix}{prefix}{after}"), &needle);
+        case(&format!("{before}{prefix}{needle}{after}"), &needle);
+    }
+    for (text, needle) in [("a", "aa"), ("ab", "ba"), ("ba", "ab"), ("caa", "aba")] {
+        let run = text.repeat(32768);
+        let pattern = format!("{}b", needle.repeat(1024));
+        case(&run, &pattern);
+        case(&format!("{run}{pattern}"), &pattern);
+    }
+    Program::new(include_str!("fixtures/literal_search.pnd")).verify(
+        input.as_bytes(),
+        &expected,
+        None,
+    );
+}

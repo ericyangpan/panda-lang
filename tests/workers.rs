@@ -188,3 +188,23 @@ fn main()
         assert_eq!(result.status.code(), Some(2), "{args:?} {result:?}");
     }
 }
+
+#[test]
+fn overlapping_text_search_stays_inside_the_worker_fuel_budget() {
+    let pattern = format!("{}b", "a".repeat(1023));
+    let program = batch(&format!(
+        r#"fn main()
+  fails InputError
+  uses Console
+
+  let line = try do read_stdin()
+  if line.contains?("{pattern}")
+    do print(1)
+  else
+    do print(0)
+"#
+    ));
+    let run = "a".repeat(131072);
+    let lines = format!("{run}\n{run}b\n");
+    assert_eq!(program.execute(lines.as_bytes(), 2).unwrap(), b"0\n1\n");
+}

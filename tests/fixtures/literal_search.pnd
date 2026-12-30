@@ -1,0 +1,23 @@
+use std.io
+
+fn found?(_ line: String, _ needle: String)
+  forbids HeapAlloc
+
+  line.contains?(needle)
+
+fn main()
+  fails InputError
+  uses Console
+
+  loop
+    match try do io.read_line()
+      None -> break
+      Some(line) ->
+        let needle = try (try do io.read_line()).require(InputError)
+        if found?(line, needle)
+          if line == needle
+            do print(2)
+          else
+            do print(1)
+        else
+          do print(0)

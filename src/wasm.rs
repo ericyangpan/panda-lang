@@ -4,6 +4,7 @@
 mod arrays;
 mod json;
 mod numeric;
+mod search;
 mod storage;
 mod text;
 mod values;
@@ -286,6 +287,7 @@ fn module(
     for &(index, name) in tests {
         exports.export(name, ExportKind::Func, first_user + index as u32);
     }
+    let mut search = false;
     for (index, f) in program.functions.iter().enumerate() {
         let params: Vec<_> = f.locals[..f.params.len()]
             .iter()
@@ -308,6 +310,7 @@ fn module(
             program,
             &mut data,
             storage,
+            &mut search,
             sites
                 .as_deref_mut()
                 .filter(|_| !program.library.contains_key(&index)),
@@ -317,7 +320,7 @@ fn module(
         data.extend(storage::static_header(0));
     }
     if !data.is_empty() {
-        storage.functions(&mut types, &mut funcs, &mut code, data.len());
+        storage.functions(&mut types, &mut funcs, &mut code, data.len(), search);
     }
     let mut module = Module::new();
     module.section(&types).section(&imports).section(&funcs);
@@ -454,6 +457,7 @@ fn function(
     program: &ir::Module,
     data: &mut Vec<u8>,
     storage: Storage,
+    search: &mut bool,
     sites: Option<&mut Sites>,
 ) -> Function {
     let mut next = 0;
@@ -478,6 +482,7 @@ fn function(
         drops: &f.drops,
         pending: vec![],
         storage,
+        search,
         sites,
         data,
         temps: vec![I32],
@@ -512,6 +517,7 @@ struct Body<'a> {
     drops: &'a [Place],
     pending: Vec<u32>,
     storage: Storage,
+    search: &'a mut bool,
     sites: Option<&'a mut Sites>,
     data: &'a mut Vec<u8>,
     temps: Vec<ValType>,

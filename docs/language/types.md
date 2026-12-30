@@ -61,6 +61,8 @@ The [Panda map library](../../sdk/std/map.pnd) maintains insertion order separat
 
 `String` has no `length()`. Select a unit explicitly for counting and iteration. The UTF-8 byte view exposes `text.bytes().length()`. Count Unicode scalars with `text.scalars().count()` and extended grapheme clusters with `text.graphemes().count()`. Each scanned view borrows the string. Counting scans the bytes without allocating element strings. Iteration yields an owned `String` for each scalar or cluster. Grapheme boundaries use the Unicode 18 default extended grapheme rules. Identifier normalization in the [style guide](style.md) does not decide string equality.
 
+`text.contains?(pattern)` searches for an exact sequence of UTF-8 bytes without case folding or Unicode normalization. The empty pattern matches every string. Like string equality, the operation permits `forbids HeapAlloc`. See the [streaming filter](../../examples/README.md#017-line-filter).
+
 `text.words()` produces an `Array[String]` of maximal nonempty runs separated by the Unicode `White_Space` property. It preserves punctuation, case and the original scalar sequence. Each word occupies a separate string. See the [word counter](../../examples/README.md#07-programs).
 
 | Text | UTF-8 bytes | Unicode scalar values | Extended grapheme clusters |
