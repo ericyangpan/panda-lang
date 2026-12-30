@@ -142,6 +142,42 @@ fn difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
           Some(_) -> ()
       take result
 
+## Only rows below the original left key count can become shared.
+fn symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  if left.length() == 0
+    unique(right)
+  else
+    if right.length() == 0
+      unique(left)
+    else
+      mut exclusive = key_set(left.view())
+      let boundary = exclusive.length()
+      mut shared = 0
+      for item in right.view()
+        match exclusive.insert_or_find!(item, true)
+          None -> ()
+          Some(index) ->
+            if index < boundary and at(exclusive.values.view(), index)
+              match exclusive.values.set!(index, false)
+                Ok(_) -> shared = advance(shared, 1, boundary)
+                Err(_) -> invariant_failed()
+      if shared == 0
+        exclusive.keys()
+      else
+        let size = exclusive.length()
+        let capacity = match size - shared
+          Ok(count) -> count
+          Err(_) -> invariant_failed()
+        mut result = match Array[T](capacity: capacity)
+          Ok(items) -> take items
+          Err(_) -> Array[T](capacity: 4)
+        mut index = 0
+        for keep in exclusive.values.view()
+          if keep
+            result.append!(at(exclusive.keys.view(), index))
+          index = advance(index, 1, size)
+        take result
+
 ## Equal sets qualify. Repeated keys on the left need only one match.
 fn subset?[T](_ left: Array[T], _ right: Array[T])
   if left.length() == 0 or right.length() == 0

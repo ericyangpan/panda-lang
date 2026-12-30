@@ -146,6 +146,12 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "std.collections.difference",
         ),
         (
+            "discard collections.symmetric_difference(items, items)",
+            "collections.symmetric_difference",
+            "array copy-on-write",
+            "std.collections.symmetric_difference",
+        ),
+        (
             "discard collections.subset?(items, items)",
             "collections.subset?",
             "collection construction",

@@ -19,6 +19,7 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "union" => Some("union"),
         "intersection" => Some("intersection"),
         "difference" => Some("difference"),
+        "symmetric_difference" => Some("symmetric_difference"),
         "subset?" => Some("subset?"),
         "disjoint?" | "disjoint_keys?" => Some("disjoint?"),
         "frequencies" | "increment!" => Some("frequencies"),

@@ -157,6 +157,7 @@ fn unsupported_map_keys_report_the_public_call_after_specialization() {
             "union",
             "intersection",
             "difference",
+            "symmetric_difference",
             "subset?",
             "disjoint?",
         ] {
@@ -221,6 +222,21 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             "left",
         ),
         ("collections.intersection([1])", Code::ARITY, "intersection"),
+        (
+            "collections.symmetric_difference([1], [true])",
+            Code::TYPE,
+            "true",
+        ),
+        (
+            "collections.symmetric_difference([1])",
+            Code::ARITY,
+            "symmetric_difference",
+        ),
+        (
+            "collections.symmetric_difference([1], right: [2])",
+            Code::LABEL,
+            "right",
+        ),
         ("collections.subset?([1], [true])", Code::TYPE, "true"),
         ("collections.disjoint?([1])", Code::ARITY, "disjoint?"),
         ("collections.subset?(left: [1], [2])", Code::LABEL, "left"),
@@ -330,6 +346,10 @@ fn dependency_generics_resolve_the_callers_ordering_and_key_type_on_all_hosts() 
   frequencies
   sorted?
   difference
+  symmetric_difference
+
+pub fn unmatched[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  symmetric_difference(left, right)
 
 pub fn excluded[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
   difference(left, right)
@@ -364,6 +384,8 @@ fn main()
   do print(try counts.get(Id(5)).require(Bounds))
   let ids = reports.excluded([Id(5), Id(1), Id(1)], [Id(5)])
   do print((try ids.first().require(Bounds)) == Id(1))
+  let other = reports.unmatched([Id(1), Id(1)], [Id(3), Id(1)])
+  do print((try other.first().require(Bounds)) == Id(3))
   let rows = [Rank(number: 9), Rank(number: 3), Rank(number: 3)]
   if reports.ordered?(rows) and reports.ordered?(rows.reversed()) == false
     do print("descending")
@@ -371,7 +393,7 @@ fn main()
     )
     .unwrap();
     edit_dependency(&app, "reports", Some(("../reports", "*"))).unwrap();
-    Program::build(work, app).verify(b"", "2\ntrue\ndescending\n", None);
+    Program::build(work, app).verify(b"", "2\ntrue\ntrue\ndescending\n", None);
 }
 
 #[test]
@@ -435,6 +457,7 @@ fn set_operations_match_first_occurrence_order_on_all_hosts() {
   union
   intersection
   difference
+  symmetric_difference
   subset?
   disjoint?
 use std.json
@@ -448,7 +471,7 @@ type State
 fn disjoint_keys?(_ n: Int) => n == 0
 
 fn compare[T](_ left: Array[T], _ right: Array[T]) -> Array[Array[T]]
-  [union(left, right), intersection(left, right), difference(left, right)]
+  [union(left, right), intersection(left, right), difference(left, right), symmetric_difference(left, right)]
 
 fn predicates[T](_ left: Array[T], _ right: Array[T]) -> Array[Bool]
   [subset?(left, right), disjoint?(left, right)]
@@ -466,6 +489,11 @@ fn main()
   do print(try json.encode(compare(["🐼", "", "a\0", "é", "🐼"], ["é", "🐼", "é", "🐼"])))
   do print(try json.encode(compare([true, false, true], [false, false])))
   do print(try json.encode(union[String]([], ["a", "a"])))
+  do print(try json.encode(symmetric_difference[Int]([], [])))
+  let states = symmetric_difference([On, On], [On, Off, Off])
+  do print((try states.first().require(Bounds)) == Off)
+  let codes = symmetric_difference([key_set(3), key_set(1)], [key_set(3), key_set(2)])
+  do print((try codes.last().require(Bounds)) == key_set(2))
   do print(try json.encode(predicates(["🐼", "", "a\0", "🐼"], ["a\0", "", "🐼"])))
   do print(try json.encode(predicates(["é", "a\0"], ["é", "a"])))
   do print(try json.encode(predicates([true, false], [false])))
@@ -510,16 +538,25 @@ fn main()
             let (common, rest): (Vec<_>, Vec<_>) = distinct(left.clone())
                 .into_iter()
                 .partition(|item| right.contains(item));
-            writeln!(expected, "{}", serde_json::json!([all, common, rest])).unwrap();
+            let exclusive: Vec<_> = all.iter().filter(|key| !common.contains(key)).collect();
+            writeln!(
+                expected,
+                "{}",
+                serde_json::json!([all, common, rest, exclusive])
+            )
+            .unwrap();
             let subset = left.iter().all(|item| right.contains(item));
             let disjoint = !left.iter().any(|item| right.contains(item));
             writeln!(expected, "[{subset},{disjoint}]").unwrap();
         }
     }
     expected.push_str(
-        r#"[["🐼","","a\u0000","é","é"],["🐼","é"],["","a\u0000"]]
-[[true,false],[false],[true]]
+        r#"[["🐼","","a\u0000","é","é"],["🐼","é"],["","a\u0000"],["","a\u0000","é"]]
+[[true,false],[false],[true],[true]]
 ["a"]
+[]
+true
+true
 [true,false]
 [false,true]
 [false,false]
@@ -548,14 +585,17 @@ fn main()
   mut both = collections.union(left, right)
   let common = collections.intersection(left, right)
   let rest = collections.difference(left, right)
+  let exclusive = collections.symmetric_difference(left, right)
   try both.set!(0, "changed")
   do print(try left.first().require(Bounds))
   try left.set!(0, "left")
   do print(try common.first().require(Bounds))
   do print(try rest.first().require(Bounds))
+  do print(try exclusive.first().require(Bounds))
   do print(both.length())
   do print(common.length())
   do print(rest.length())
+  do print(exclusive.length())
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
@@ -563,7 +603,7 @@ fn main()
             .unwrap()
             .execute_with_input("🐼".as_bytes(), &mut output)
             .unwrap();
-        assert_eq!(output, "🐼\n🐼\nother\n2\n1\n1\n".as_bytes());
+        assert_eq!(output, "🐼\n🐼\nother\nother\n2\n1\n1\n1\n".as_bytes());
         assert_eq!(report["memory"]["liveBlocks"], 0);
         assert_eq!(report["memory"]["liveBytes"], 0);
         let sites = report["sites"].as_array().unwrap();
@@ -571,6 +611,7 @@ fn main()
             ("union", 3, 6),
             ("intersection", 4, 5),
             ("difference", 4, 7),
+            ("symmetric_difference", 4, 8),
         ] {
             let site = sites.iter().find(|site| site["operation"] == name).unwrap();
             assert_eq!(
@@ -587,6 +628,60 @@ fn main()
         }
         for site in sites.iter().filter(|site| site["operation"] == "set!") {
             assert_eq!(site["copiedBytes"], 0);
+        }
+    }
+}
+
+#[test]
+fn symmetric_difference_reuses_disjoint_keys_and_allocates_one_filtered_array() {
+    let source = r#"use std.collections
+use std.json
+
+fn main()
+  fails Bounds, json.EncodeError
+  uses Console
+
+  let left = ["z", "b", "a", "a"]
+  mut right = ["e", "g", "d", "c", "e"]
+  let separate = collections.symmetric_difference(left, right)
+  right.append!("b")
+  let overlap = collections.symmetric_difference(left, right)
+  mut one = ["solo"]
+  let single = collections.symmetric_difference[String]([], one)
+  try one.set!(0, "changed")
+  do print(try json.encode(separate))
+  do print(try json.encode(overlap))
+  do print(try json.encode(single))
+"#;
+    let expected = r#"["z","b","a","e","g","d","c"]
+["z","a","e","g","d","c"]
+["solo"]
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "sets.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        let calls = source.match_indices("collections.symmetric_difference");
+        // Seven map rows. The overlap marks one row and emits six keys.
+        for ((offset, _), (blocks, writes)) in calls.zip([(3, 21), (4, 28), (0, 0)]) {
+            let site = sites
+                .iter()
+                .find(|s| s["location"]["startByte"] == offset)
+                .unwrap();
+            assert_eq!(site["operation"], "symmetric_difference");
+            assert_eq!(site["executions"], 1);
+            assert_eq!(site["copiedBytes"], 0);
+            assert_eq!(
+                site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap(),
+                blocks
+            );
+            assert_eq!(site["inPlaceWrites"], writes);
         }
     }
 }

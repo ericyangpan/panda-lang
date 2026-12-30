@@ -816,6 +816,7 @@ fn main()
   discard collections.union(rows, rows)
   discard collections.intersection(rows, rows)
   discard collections.difference(rows, rows)
+  discard collections.symmetric_difference(rows, rows)
   discard collections.subset?(rows, rows)
   discard collections.disjoint?(rows, rows)
 "#;
@@ -835,6 +836,11 @@ fn main()
         ),
         (
             "std.collections.intersection",
+            "Array[T]",
+            json!(["T is a Map key"]),
+        ),
+        (
+            "std.collections.symmetric_difference",
             "Array[T]",
             json!(["T is a Map key"]),
         ),
@@ -887,6 +893,7 @@ fn main()
         "union",
         "intersection",
         "difference",
+        "symmetric_difference",
         "subset?",
         "disjoint?",
     ] {

@@ -38,7 +38,7 @@
         "type": "object",
         "required": ["operation", "location", "executions", "allocations", "poolHits", "copiedBytes", "inPlaceWrites"],
         "properties": {
-          "operation": {"anyOf": [{"pattern": "^std[.][a-z_]+[.][a-z_]+[?]?$"}, {"enum": ["new", "words", "segment", "Map", "array", "read_stdin", "std.fs.read", "std.net.request", "json", "thaw", "set!", "fill!", "append!", "append_all!", "pop!", "insert!", "remove!", "get_or_insert!", "merge!", "replace!", "swap!", "reverse!", "reversed", "sorted", "unique", "frequencies", "union", "intersection", "difference", "subset?", "disjoint?"]}]},
+          "operation": {"anyOf": [{"pattern": "^std[.][a-z_]+[.][a-z_]+[?]?$"}, {"enum": ["new", "words", "segment", "Map", "array", "read_stdin", "std.fs.read", "std.net.request", "json", "thaw", "set!", "fill!", "append!", "append_all!", "pop!", "insert!", "remove!", "get_or_insert!", "merge!", "replace!", "swap!", "reverse!", "reversed", "sorted", "unique", "frequencies", "union", "intersection", "difference", "symmetric_difference", "subset?", "disjoint?"]}]},
           "location": {"$ref": "common.schema.json#/$defs/location"},
           "executions": {"type": "integer", "minimum": 0},
           "allocations": {"type": "integer", "minimum": 0},

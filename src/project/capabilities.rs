@@ -184,6 +184,14 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         Item {
             constraints: vec!["T is a Map key"],
             ..item(
+                "std.collections.symmetric_difference",
+                "function",
+                "symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+            )
+        },
+        Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
                 "std.collections.subset?",
                 "function",
                 "subset?[T](_ left: Array[T], _ right: Array[T]) -> Bool",

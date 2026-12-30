@@ -382,8 +382,11 @@ def sets(seed, index):
         # A normalizing comparison would report both a prefix and a suffix.
         left, right = ["é"], ["e\u0301"]
     elif category == 13:
-        # Union and difference may share the original singleton's storage.
+        # A singleton result can share the original array's storage.
         left, right = [rng.choice(pool)], []
+    elif category == 14:
+        keys = rng.sample(CLUSTER, len(CLUSTER))
+        left, right = keys[::2] * 2, keys[1::2] * 3
 
     joined = left + right
     needle = rng.choice(joined) if joined and rng.randrange(2) else rng.choice(STRINGS)
@@ -393,16 +396,20 @@ def sets(seed, index):
         return dict(items=items, starts=items[:len(right)] == right,
                     ends=not right or items[-len(right):] == right, last=last)
 
-    distinct = dict.fromkeys(left)
+    distinct = dict.fromkeys(left).keys()
     other = set(right)
+    union = list(dict.fromkeys(joined))
+    exclusive = distinct ^ other
     edited = left.copy()
     if edited:
         edited[0] = needle
     edited.extend(right)
     request = dict(left=left, right=right, needle=needle)
-    reply = dict(before=snapshot(left), union=list(dict.fromkeys(joined)),
+    reply = dict(before=snapshot(left), union=union,
                  intersection=[key for key in distinct if key in other],
                  difference=[key for key in distinct if key not in other],
+                 symmetric_difference=[key for key in union if key in exclusive],
+                 subset=distinct <= other, disjoint=distinct.isdisjoint(other),
                  after=snapshot(edited), counts=Counter(edited))
     return wire(request, index % 2 == 0), wire(reply), len(joined)
 

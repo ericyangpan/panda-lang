@@ -119,7 +119,7 @@ All four operations leave the input array unchanged and have no declared effects
 
 ## Set operations
 
-The [set functions](../../sdk/std/collections.pnd) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results follow the first occurrence in the left array. Union appends new keys in their first occurrence order on the right.
+The [set functions](../../sdk/std/collections.pnd) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.
 
 For `left = [3, 3, 2, 1]` and `right = [1, 3, 4, 1]` the results are as follows.
 
@@ -128,13 +128,14 @@ For `left = [3, 3, 2, 1]` and `right = [1, 3, 4, 1]` the results are as follows.
 | `collections.union(left, right)` | Either input | `[3, 2, 1, 4]` |
 | `collections.intersection(left, right)` | Both inputs | `[3, 1]` |
 | `collections.difference(left, right)` | Left input only | `[2]` |
+| `collections.symmetric_difference(left, right)` | Exactly one input | `[2, 4]` |
 
 Two predicates return `Bool` without building a result array. Both skip allocation when either input is empty.
 
 * `collections.subset?(left, right)` checks whether every left key occurs on the right. An empty left input always qualifies, as do equal sets. It indexes the right keys and stops at the first missing left key. For example, `collections.subset?([3, 3], [3])` returns `true`.
 * `collections.disjoint?(left, right)` returns `true` when the arrays have no key in common, including when either input is empty. It indexes the shorter array and stops at the first match. For example, `collections.disjoint?([3, 2], [1, 3])` returns `false`.
 
-Each operation reads each input at most once and leaves both unchanged. Union and difference track distinct keys from both arrays. Intersection tracks keys from the right array and marks each match when emitted. These operations can allocate and have no declared effects or failures.
+Each operation reads each input at most once and leaves both unchanged. Union and difference track distinct keys from both arrays. Intersection tracks keys from the right array and marks each match when emitted. Symmetric difference stores one entry per distinct key in insertion order and marks each shared key once. When the inputs are disjoint, it can return the map's key array directly. These operations can allocate and have no declared effects or failures.
 
 ## Pure operations
 

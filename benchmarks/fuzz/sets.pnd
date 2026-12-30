@@ -25,6 +25,9 @@ type Report
   pub union: Array[String]
   pub intersection: Array[String]
   pub difference: Array[String]
+  pub symmetric_difference: Array[String]
+  pub subset: Bool
+  pub disjoint: Bool
   pub after: Snapshot
   pub counts: Map[String, Int]
 
@@ -45,11 +48,14 @@ fn evaluate(_ request: Request) -> Report
   let union = collections.union(left, right)
   let intersection = collections.intersection(left, right)
   let difference = collections.difference(left, right)
+  let exclusive = collections.symmetric_difference(left, right)
+  let subset = collections.subset?(left, right)
+  let disjoint = collections.disjoint?(left, right)
   if left.length() > 0
     try left.set!(0, request.needle)
   left.append_all!(right)
   let after = snapshot(left, right, request.needle)
-  Report(before: before, union: union, intersection: intersection, difference: difference, after: after, counts: collections.frequencies(left))
+  Report(before: before, union: union, intersection: intersection, difference: difference, symmetric_difference: exclusive, subset: subset, disjoint: disjoint, after: after, counts: collections.frequencies(left))
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds
