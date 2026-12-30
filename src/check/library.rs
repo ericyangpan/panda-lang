@@ -128,23 +128,13 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     let mut result = Cow::Borrowed(module);
-    if let Some(&at) = math.get("odd?") {
-        math.entry("even?".into()).or_insert(at);
-    }
-    if let Some(&at) = math.get("lcm") {
-        math.entry("gcd".into()).or_insert(at);
-    }
-    if let Some(&at) = math.get("gcd") {
-        math.entry("abs".into()).or_insert(at);
-    }
     if let Some(&at) = math.values().next() {
-        let sdk =
-            crate::parser::parse_mapped(include_str!("../../sdk/std/math.pnd"), false, |_| at)?;
-        for mut f in sdk.module.functions {
-            if math.contains_key(&f.name.text) {
-                f.name.text = format!("std.math.{}", f.name.text);
-                result.to_mut().functions.push(f);
-            }
+        let source = include_str!("../../sdk/std/math.pnd");
+        let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
+        select(&mut sdk.functions, &math, false);
+        for mut f in sdk.functions {
+            f.name.text = format!("std.math.{}", f.name.text);
+            result.to_mut().functions.push(f);
         }
     }
     if let Some(at) = maps {
@@ -158,27 +148,52 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             result.to_mut().functions.push(f);
         }
     }
-    if let Some(&at) = arrays.get("reverse!") {
-        arrays.entry("swap!".into()).or_insert(at);
-    }
-    if let Some(&at) = arrays.get("pop!") {
-        arrays.entry("last".into()).or_insert(at);
-    }
-    if let Some(&at) = arrays.get("append_all!").or_else(|| arrays.get("insert!")) {
-        arrays.entry("append!".into()).or_insert(at);
-    }
     if let Some(&at) = arrays.values().next() {
         let source = include_str!("../../sdk/std/array.pnd");
-        let sdk = crate::parser::parse_mapped(source, false, |_| at)?;
-        for mut f in sdk.module.functions {
-            let name = method(&f);
-            if arrays.contains_key(&name) {
-                f.name.text = format!("$std.array.{name}");
-                result.to_mut().functions.push(f);
-            }
+        let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
+        for f in &mut sdk.functions {
+            f.name.text = method(f);
+        }
+        select(&mut sdk.functions, &arrays, true);
+        for mut f in sdk.functions {
+            f.name.text = format!("$std.array.{}", f.name.text);
+            result.to_mut().functions.push(f);
         }
     }
     Ok(result)
+}
+
+// Follow calls in the SDK bodies themselves, keeping source order for stable
+// function IDs. Only names defined by this bundle can introduce dependencies.
+fn select(functions: &mut Vec<ast::Function>, roots: &BTreeMap<String, Span>, methods: bool) {
+    let indices: HashMap<_, _> = functions
+        .iter()
+        .enumerate()
+        .map(|(id, f)| (f.name.text.as_str(), id))
+        .collect();
+    let mut pending: Vec<_> = roots
+        .keys()
+        .filter_map(|k| indices.get(k.as_str()).copied())
+        .collect();
+    let mut keep = vec![false; functions.len()];
+    while let Some(id) = pending.pop() {
+        if keep[id] {
+            continue;
+        }
+        keep[id] = true;
+        for line in &functions[id].body {
+            line.visit(&mut |expr| {
+                if let ast::Kind::Call { receiver, name, .. } = &expr.kind
+                    && receiver.is_some() == methods
+                    && let Some(&dependency) = indices.get(name.text.as_str())
+                {
+                    pending.push(dependency);
+                }
+            });
+        }
+    }
+    let mut selected = keep.into_iter();
+    functions.retain(|_| selected.next().unwrap());
 }
 
 fn method(f: &ast::Function) -> String {
@@ -275,4 +290,28 @@ pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Res
     module.implementations.extend(sdk.implementations);
     module.functions.extend(sdk.functions);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sdk_selection_follows_cycles_once_in_source_order_and_respects_receivers() {
+        let source = "fn leaf(_ x: Int) -> Int => entry(x)
+fn external(_ x: Int) -> Int => x
+fn middle(_ x: Int) -> Int => leaf(x)
+fn entry(_ x: Int) -> Int => middle(x.external())";
+        let module = crate::parser::parse_at(source, 0, false).unwrap().module;
+        let roots = BTreeMap::from([("entry".to_owned(), module.functions[3].name.span)]);
+        for (methods, expected) in [
+            (false, vec!["leaf", "middle", "entry"]),
+            (true, vec!["external", "entry"]),
+        ] {
+            let mut functions = module.functions.clone();
+            select(&mut functions, &roots, methods);
+            let names: Vec<_> = functions.iter().map(|f| f.name.text.as_str()).collect();
+            assert_eq!(names, expected);
+        }
+    }
 }
