@@ -130,7 +130,7 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |
 | `E0601`, `E0602` | Failure types, whether propagation is covered, missing failure declarations and review options |
 | `E0801` through `E0805` | [Ownership diagnostics](../compiler/ownership.md#acceptance) with previous moves, view uses or possible writes |
-| `E0806` and `E0807` | Possible allocation or missing guarantee, with `restriction`, `operation` and `callPath` |
+| `E0806` and `E0807` | Possible allocation or missing guarantee, with `restriction`, `operation` and `callPath`. For allocations inside the bundled library, the primary location identifies the public call, such as `items.append!`. A callback that allocates in user code retains its own source location. |
 | `E1001` · `invalid_test_signature` | A root test declaration violates the [test entry requirements](../compiler/projects.md#tests-and-documentation). The primary range selects an incompatible result type, parameter or declaration name. |
 | `E1002` · `test_setup_error` | The runner could not prepare the Wasm module, instance, test export or requested replay. The primary location is the project root at byte zero. |
 | `E1003` · `invalid_documentation_example` | An [executable example](testing.md#executable-examples) failed to compile. `causeCode` and `causeKind` preserve the underlying error. |

@@ -1,5 +1,8 @@
 use panda_lang::{check, ir::Ty, ir::Type};
 
+#[path = "check/costs.rs"]
+mod costs;
+
 fn rejected(source: &str, reason: &str) {
     let e = check(source).unwrap_err();
     assert!(

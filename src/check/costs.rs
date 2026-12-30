@@ -91,6 +91,21 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
     }
 }
 
+fn call_name(f: &ast::Function) -> String {
+    let name = &f.name.text;
+    if let Some(method) = name.strip_prefix("$std.array.") {
+        format!("Array.{method}")
+    } else if let Some(method) = name.strip_prefix("$std.map.") {
+        format!("Map.{method}")
+    } else if name.starts_with("$std.json.encode_") {
+        format!("{}.encode", crate::derive::ENCODABLE)
+    } else if name.starts_with("$std.json.decode_") {
+        format!("{}.decode", crate::derive::DECODABLE)
+    } else {
+        key(f)
+    }
+}
+
 pub(super) fn check(
     module: &ast::Module,
     functions: &mut [ir::Function],
@@ -120,8 +135,17 @@ pub(super) fn check(
         }
         verify(members)?;
     }
-    let decl = |i: usize| module.functions.get(*specializations.get(&i).unwrap_or(&i));
-    let name = |i| decl(i).map(key).unwrap_or_else(|| "<closure>".into());
+    let original = |i: usize| specializations.get(&i).copied().unwrap_or(i);
+    let decl = |i| module.functions.get(original(i));
+    let name = |i| decl(i).map(call_name).unwrap_or_else(|| "<closure>".into());
+    let generated = |i| {
+        decl(i).is_some_and(|f| {
+            library::bundled(f)
+                || module
+                    .generated_from
+                    .is_some_and(|start| original(i) >= start)
+        })
+    };
     for f in &module.functions {
         verify(&f.forbids)?;
     }
@@ -181,6 +205,10 @@ pub(super) fn check(
         let mut path = vec![name(root)];
         let mut calls = vec![];
         let mut current = root;
+        // Linked SDK bodies share synthetic source anchors. Keep the first
+        // application call across consecutive generated frames. A callback
+        // into user code restores ordinary attribution at its own sites.
+        let mut sdk_call = None;
         let (at, op) = loop {
             match facts[current].unwrap() {
                 Fact::Site(at, op) => break (at, op),
@@ -194,15 +222,29 @@ pub(super) fn check(
                 }
                 Fact::Via(at, callee) => {
                     current = callee;
+                    if generated(current) {
+                        if sdk_call.is_none() {
+                            let label = name(current);
+                            path.push(label.clone());
+                            sdk_call = Some((at, label));
+                        }
+                        continue;
+                    }
                     let label = name(current);
-                    calls.push((at, format!("call to {label}")));
+                    let (site, via) = sdk_call.take().unwrap_or_else(|| (at, label.clone()));
+                    calls.push((site, format!("call to {via}")));
                     path.push(label);
                 }
             }
         };
         let source = decl(root).unwrap();
+        let at = sdk_call.as_ref().map_or(at, |(site, _)| *site);
         let reason = if code == Code::ALLOCATION {
-            format!("forbids HeapAlloc but {op} may allocate")
+            if let Some((_, label)) = sdk_call {
+                format!("forbids HeapAlloc but {label} may allocate ({op})")
+            } else {
+                format!("forbids HeapAlloc but {op} may allocate")
+            }
         } else {
             format!("cannot prove 'forbids HeapAlloc' for {op}")
         };
