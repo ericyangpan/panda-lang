@@ -680,3 +680,63 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
     assert_eq!(get["receiver"], "Array[T]");
     assert_eq!(get["signature"], "get(_ index: Int) -> Option[T]");
 }
+
+#[test]
+fn contract_clause_diagnostics_distinguish_order_duplicates_and_body_positions() {
+    let temp = Temp::new();
+    let path = temp.0.join("contracts.pnd");
+    for (body, name, reason, message) in [
+        (
+            "uses Console\n  fails Bounds",
+            "fails",
+            "order",
+            "must precede 'uses'",
+        ),
+        (
+            "forbids HeapAlloc\n  uses Console",
+            "uses",
+            "order",
+            "must precede 'forbids'",
+        ),
+        (
+            "fails Bounds\n  uses Console\n  fails Overflow",
+            "fails",
+            "duplicate",
+            "with commas",
+        ),
+        (
+            "uses Console\n  uses Clock",
+            "uses",
+            "duplicate",
+            "with commas",
+        ),
+        (
+            "forbids HeapAlloc\n  forbids HeapAlloc",
+            "forbids",
+            "duplicate",
+            "with commas",
+        ),
+        (
+            "discard 1\n  fails Bounds",
+            "fails",
+            "position",
+            "before the body",
+        ),
+    ] {
+        let program = format!("fn main()\n  {body}\n  ()\n");
+        fs::write(&path, &program).unwrap();
+        let issue =
+            &json_output(&temp.0, &["check", "contracts.pnd", "--json"], 1)["diagnostics"][0];
+        assert_eq!(issue["code"], "E0100", "{issue}");
+        assert_eq!(issue["contractClause"], name);
+        assert_eq!(issue["contractViolation"], reason);
+        assert_eq!(issue["contractOrder"], json!(["fails", "uses", "forbids"]));
+        assert!(
+            issue["message"].as_str().unwrap().contains(message),
+            "{issue}"
+        );
+        if reason != "position" {
+            assert_eq!(issue["related"].as_array().unwrap().len(), 1);
+        }
+    }
+}

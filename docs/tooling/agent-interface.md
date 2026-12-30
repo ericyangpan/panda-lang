@@ -50,6 +50,8 @@ For instance methods the optional `receiver` gives the receiver type. Query `Arr
 
 `additionalForms` lists receiver specializations and alternative argument forms with their own `signature`, `fails` and `constraints`. They share the entry's `uses` and `forbids`. For example `view()` is infallible and `view(start..end)` can fail with `Bounds`. On `Buffer[Byte]` and `View[Byte]`, `get` returns `Option[Int]`. In `Option.require`, `E` denotes the error type supplied by the caller. See the [collection contracts](../language/types.md#collections-and-text).
 
+`E0100` (`syntax_error`) for a misplaced [contract clause](../language/contracts.md) includes `contractClause`, `contractViolation` and `contractOrder`. The violation is `order`, `duplicate` or `position`. The first two identify the conflicting clause in `related`. Each clause can appear once between the signature and the first statement. Combine entries with commas.
+
 `E0704` (`unsupported_feature`) reports a compiler profile restriction with a `feature` query key, the `requested` element and `supported` choices. For example `Buffer[View[Int]]` identifies `Buffer` with the requested element `View[Int]`. Buffers accept ordinary storable values and the packed unit `Byte`. Preserve the application's data model when deciding whether to change representation.
 
 `E0703` (`invalid_pil`) identifies an internal compiler defect. The `pass` field identifies the failing [PIL boundary](../compiler/pil.md#verification). Retain the minimal input, compiler version and diagnostic together. Source edits, expanded grants and retrying with a different target cannot establish the validity of a failed transformation.

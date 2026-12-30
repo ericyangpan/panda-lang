@@ -5,6 +5,16 @@ use crate::{
     lexer::{Kind as TokenKind, Kind::*, Token, lex},
 };
 
+const CONTRACT_ORDER: [&str; 3] = ["fails", "uses", "forbids"];
+
+fn clause_error(span: Span, clause: &str, reason: &str, message: String) -> crate::Diagnostic {
+    span.error(message).with(serde_json::json!({
+        "contractClause": clause,
+        "contractViolation": reason,
+        "contractOrder": CONTRACT_ORDER,
+    }))
+}
+
 pub(crate) fn reserved(word: &str) -> bool {
     matches!(
         word,
@@ -957,14 +967,42 @@ impl<'s> Parser<'s> {
             return Ok(function);
         }
         self.expect(Indent)?;
-        if self.eat(Word("fails")).is_some() {
-            function.fails = self.error_list()?;
-        }
-        if self.eat(Word("uses")).is_some() {
-            function.effects = self.effect_list()?;
-        }
-        if self.eat(Word("forbids")).is_some() {
-            function.forbids = self.effect_list()?;
+        let mut clauses = [None; CONTRACT_ORDER.len()];
+        while let Word(name) = self.peek()
+            && let Some(index) = CONTRACT_ORDER.iter().position(|&n| n == name)
+        {
+            let at = self.current().span;
+            if let Some(previous) = clauses[index] {
+                return Err(clause_error(
+                    at,
+                    name,
+                    "duplicate",
+                    format!("duplicate '{name}' clause, combine its entries with commas"),
+                )
+                .note(previous, format!("first '{name}' clause")));
+            }
+            if let Some((later, previous)) = clauses
+                .iter()
+                .enumerate()
+                .skip(index + 1)
+                .find_map(|(i, span)| span.map(|s| (CONTRACT_ORDER[i], s)))
+            {
+                return Err(clause_error(
+                    at,
+                    name,
+                    "order",
+                    format!("'{name}' must precede '{later}' in the function contract"),
+                )
+                .note(previous, format!("'{later}' clause starts here")));
+            }
+            self.pos += 1;
+            clauses[index] = Some(at);
+            match name {
+                "fails" => function.fails = self.error_list()?,
+                "uses" => function.effects = self.effect_list()?,
+                "forbids" => function.forbids = self.effect_list()?,
+                _ => unreachable!(),
+            }
         }
         if requirement {
             self.expect(Dedent)?;
@@ -993,6 +1031,18 @@ impl<'s> Parser<'s> {
     }
 
     fn line(&mut self) -> Result<Expr> {
+        if let Word(name) = self.peek()
+            && CONTRACT_ORDER.contains(&name)
+        {
+            return Err(clause_error(
+                self.current().span,
+                name,
+                "position",
+                format!(
+                    "'{name}' belongs immediately below the function signature, before the body"
+                ),
+            ));
+        }
         if matches!(self.peek(), Word("break" | "continue" | "fail")) {
             return self.exit_line();
         }

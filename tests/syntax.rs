@@ -76,7 +76,10 @@ fn signed_literal_limits() {
 fn invalid_programs_have_positions_and_a_reason() {
     for (source, message) in [
         ("fn f(x)\n  x", "expected ':'"),
-        ("fn f()\n  uses Console\n  fails Overflow\n  1", "reserved"),
+        (
+            "fn f()\n  uses Console\n  fails Overflow\n  1",
+            "'fails' must precede 'uses'",
+        ),
         ("fn f()\n  uses Console", "block body"),
         ("if true\n1", "indented block"),
         ("a = b = 1", "end of line"),
