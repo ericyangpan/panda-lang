@@ -67,6 +67,91 @@ fn text_predicates_and_trim_publish_the_checked_allocation_costs() {
 }
 
 #[test]
+fn text_removes_one_exact_prefix_or_suffix_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.text
+
+fn show(_ value: String, _ pattern: String)
+  uses Console
+
+  do print(text.remove_prefix(value, pattern))
+  do print(text.remove_suffix(value, pattern))
+
+fn main()
+  fails InputError
+  uses Console
+
+  let sample = try do read_stdin()
+  do show(sample, "🐼\0")
+  do show(sample, "")
+  do show(sample, sample)
+  do show("", "x")
+  do show("x", "xx")
+  do show("AbAb", "ab")
+  do show("aXb", "X")
+  do show("é", "é")
+  do show("é", "́")
+  do show("aaaaa", "aa")
+  do print(text.remove_suffix(text.remove_prefix(sample, "🐼\0"), "🐼\0"))
+  do print(sample)
+"#,
+    );
+    let sample = "🐼\0🐼\0e\u{301}🐼\0";
+    let mut expected = [
+        ["🐼\0e\u{301}🐼\0", "🐼\0🐼\0e\u{301}"],
+        [sample, sample],
+        ["", ""],
+        ["", ""],
+        ["x", "x"],
+        ["AbAb", "AbAb"],
+        ["aXb", "aXb"],
+        ["e\u{301}", "e\u{301}"],
+        ["e\u{301}", "e"],
+        ["aaa", "aaa"],
+        ["🐼\0e\u{301}", sample],
+    ]
+    .concat()
+    .join("\n");
+    expected.push('\n');
+    program.verify(sample.as_bytes(), &expected, None);
+}
+
+#[test]
+fn text_removal_takes_two_positional_strings_and_can_allocate() {
+    for (name, label) in [("remove_prefix", "prefix"), ("remove_suffix", "suffix")] {
+        let id = format!("std.text.{name}");
+        let answer = capabilities(Some(&id));
+        let item = &answer.json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(
+            item["signature"],
+            format!("{name}(_ arg1: String, _ arg2: String) -> String")
+        );
+        for field in ["fails", "uses", "forbids"] {
+            assert_eq!(item[field], json!([]));
+        }
+        let source =
+            format!("use {id}\nfn main()\n  let s = \"a\"\n  let result: String = {name}(s, s)\n");
+        check(&source).unwrap();
+        let blocked = source.replace("fn main()", "fn main()\n  forbids HeapAlloc\n");
+        assert_eq!(check(&blocked).unwrap_err().code, Code::ALLOCATION);
+        for (args, code) in [
+            ("s", Code::ARITY),
+            ("s, s, s", Code::ARITY),
+            ("1, s", Code::TYPE),
+            ("s, 1", Code::TYPE),
+            ("s: s, s", Code::LABEL),
+            (&format!("s, {label}: s"), Code::LABEL),
+        ] {
+            let invalid = source.replace("(s, s)", &format!("({args})"));
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
+        }
+        let propagated = source.replace(&format!("= {name}("), &format!("= try {name}("));
+        assert_eq!(check(&propagated).unwrap_err().code, Code::PROPAGATION);
+    }
+}
+
+#[test]
 fn text_transfer_limits_count_pieces_and_utf8_bytes_on_all_hosts() {
     let program = Program::new(
         r#"use std.text
@@ -205,6 +290,8 @@ assert.deepEqual(invoke("split", lines, "\n"), error);
 assert.deepEqual(invoke("replace", lines, "\r\n", "\n"), error);
 assert.deepEqual(invoke("replace", half + "X" + half + "X", "X", ""), [BigInt(limit), 0]);
 const large = half + half + "X";
+assert.deepEqual(invoke("remove_prefix", "X" + large, "X"), [BigInt(limit + 1), 0]);
+assert.deepEqual(invoke("remove_suffix", "X" + large, "X"), [BigInt(limit + 1), 0]);
 assert.deepEqual(invoke("replace", large, "q", ""), error);
 assert.deepEqual(invoke("replace", large, "X", "Y"), error);
 assert.deepEqual(invoke("replace", large, "q", "qq"), error);

@@ -201,6 +201,8 @@ export function standard(text, memory, grants, args) {
     },
     "std.text.starts_with?": (x,y) => number(x.startsWith(y)),
     "std.text.ends_with?": (x,y) => number(x.endsWith(y)),
+    "std.text.remove_prefix": (x,y) => x.startsWith(y) ? x.slice(y.length) : x,
+    "std.text.remove_suffix": (x,y) => x.endsWith(y) ? x.slice(0, x.length - y.length) : x,
     "std.text.lower_ascii": x => x.replace(/[A-Z]/g, c => c.toLowerCase()),
     "std.text.upper_ascii": x => x.replace(/[a-z]/g, c => c.toUpperCase()),
     "std.text.compare": (x,y) => number(order(x,y)),

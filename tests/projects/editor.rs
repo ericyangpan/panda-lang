@@ -211,6 +211,33 @@ fn standalone_and_standard_names_work_during_edits() {
 }
 
 #[test]
+fn text_removal_hover_and_completion_share_positional_signatures() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("text.pnd"));
+    let source = r#"use std.text
+fn main()
+  discard text.remove_prefix("🐼a", "🐼")
+  discard text.remove_suffix("a🐼", "🐼")
+"#;
+    let column = "  discard text.remove_".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 2, column),
+        ask(2, "hover", &uri, 3, column),
+        ask(3, "completion", &uri, 2, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let offered = result(&answers, 3).as_array().unwrap();
+    for (id, name) in [(1, "remove_prefix"), (2, "remove_suffix")] {
+        let signature = format!("{name}(_ arg1: String, _ arg2: String) -> String");
+        assert_eq!(result(&answers, id)["contents"]["value"], signature);
+        let mut matches = offered.iter().filter(|item| item["label"] == name);
+        assert_eq!(matches.next().unwrap()["detail"], signature);
+        assert!(matches.next().is_none());
+    }
+}
+
+#[test]
 fn refuses_invalid_or_oversized_frames() {
     for input in [
         "Content-Length: 330000000\r\n\r\n",

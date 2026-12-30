@@ -364,13 +364,15 @@ impl Body<'_> {
             self.ensure_memory();
         }
         let c = op.contract();
-        // These infallible operations cannot grow their single string input.
+        // These infallible operations cannot grow their first string input.
         // Save its byte count before the host call and the handle release.
         let input_bytes = matches!(
             op,
             Std::Trim
                 | Std::TrimStart
                 | Std::TrimEnd
+                | Std::RemovePrefix
+                | Std::RemoveSuffix
                 | Std::Lower
                 | Std::Upper
                 | Std::PathName
@@ -400,7 +402,7 @@ impl Body<'_> {
             }
         }
         self.w.local_get(lo).local_get(hi);
-        for &(s, lane) in strings.iter().rev() {
+        for (i, &(s, lane)) in strings.iter().rev().enumerate() {
             if lane == Field::Bytes {
                 self.byte_window(s);
                 continue;
@@ -411,7 +413,9 @@ impl Body<'_> {
                 .i32_add()
                 .local_get(s)
                 .i32_load(BYTES);
-            if let Some(bytes) = input_bytes {
+            if i == 0
+                && let Some(bytes) = input_bytes
+            {
                 self.w.local_tee(bytes);
             }
         }

@@ -264,6 +264,8 @@ fn host_text_rejects_invalid_lengths_before_copy() {
     let limit = panda_lang::INPUT_LIMIT as i64;
     for (name, arg, bound) in [
         ("text.trim", "\"é\"", 2),
+        ("text.remove_prefix", r#""é", "🐼""#, 2),
+        ("text.remove_suffix", r#""é", """#, 2),
         ("text.lower_ascii", "\"é\"", 2),
         ("text.upper_ascii", "\"é\"", 2),
         ("path.name", "\"é\"", 2),

@@ -165,6 +165,7 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `text.ascii?(s)` | True for empty strings and strings containing only U+0000 through U+007F. |
 | `text.lower_ascii(s)`, `text.upper_ascii(s)` | Transform ASCII letters and preserve every other code point. |
 | `text.starts_with?(s, prefix)`, `text.ends_with?(s, suffix)` | Match the exact sequence. |
+| `text.remove_prefix(s, prefix)`, `text.remove_suffix(s, suffix)` | Remove one exact match at the indicated end. An empty or unmatched pattern leaves `s` unchanged. |
 | `text.compare(a, b)` | Return −1, 0 or 1 in UTF-8 byte order. |
 | `try text.lines(s)` | Split LF and CRLF lines. A terminal line ending adds no extra empty line. |
 | `try text.split(s, by: ",")` | Split on a nonempty literal and keep empty pieces. |
@@ -189,7 +190,9 @@ Fallible text operations report `text.TextError` for a bad argument, an integer 
 
 `text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. Both `text.blank?` and `text.ascii?` can be called under `forbids HeapAlloc`.
 
-`text.trim`, `text.trim_start`, `text.trim_end`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent`, `path.stem` and `path.extension` return at most as many UTF-8 bytes as their input, even for string literals larger than 16 MiB.
+`text.remove_prefix` and `text.remove_suffix` take two positional `String` arguments. Both are infallible and can allocate their `String` result. They compare exact UTF-8 bytes, including NUL, without normalizing Unicode. For example, `text.remove_prefix("ababcd", "ab")` returns `"abcd"` and `text.remove_suffix("tea.tar.tar", ".tar")` returns `"tea.tar"`.
+
+`text.trim`, `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent`, `path.stem` and `path.extension` return at most as many UTF-8 bytes as their first argument, even for string literals larger than 16 MiB.
 
 Both UTC conversions use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
 

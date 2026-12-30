@@ -77,6 +77,8 @@ standard! {
     Repeat => "std.text.repeat", [Text, Int => "times"], Text, Some(TEXT_ERROR), None;
     Starts => "std.text.starts_with?", [Text, Text], Bool, None, None;
     Ends => "std.text.ends_with?", [Text, Text], Bool, None, None;
+    RemovePrefix => "std.text.remove_prefix", [Text, Text], Text, None, None;
+    RemoveSuffix => "std.text.remove_suffix", [Text, Text], Text, None, None;
     Lower => "std.text.lower_ascii", [Text], Text, None, None;
     Upper => "std.text.upper_ascii", [Text], Text, None, None;
     Compare => "std.text.compare", [Text, Text], Int, None, None;
@@ -442,6 +444,8 @@ pub fn invoke(
         }
         Starts => number(i64::from(x.starts_with(y))),
         Ends => number(i64::from(x.ends_with(y))),
+        RemovePrefix => text(x.strip_prefix(y).unwrap_or(x).to_owned()),
+        RemoveSuffix => text(x.strip_suffix(y).unwrap_or(x).to_owned()),
         Lower => text(x.to_ascii_lowercase()),
         Upper => text(x.to_ascii_uppercase()),
         Compare => number(x.cmp(y) as i64),
@@ -502,6 +506,23 @@ pub fn invoke(
             number(n.to_bits() as i64)
         }
     })
+}
+
+#[test]
+fn text_removal_can_keep_more_than_the_input_limit() {
+    let large = format!("x{}x", "é".repeat(INPUT_LIMIT / 2));
+    for op in [Op::RemovePrefix, Op::RemoveSuffix] {
+        let result = invoke(
+            op,
+            &Grants::default(),
+            [0, 0],
+            [&large, "x", ""],
+            &Parts::default(),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(result.number, INPUT_LIMIT as i64 + 1);
+    }
 }
 
 #[test]

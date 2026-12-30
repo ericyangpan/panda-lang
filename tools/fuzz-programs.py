@@ -299,6 +299,9 @@ TEXT_EDGES = [
     ("\u0085\ufeff\u200b\u3000", "\ufeff", 3), ("🐼", "\ufeff", TEXT_LIMIT // 4 + 1),
     ("aaaaa", "aa", HIGH), ("🐼🐼🐼", "🐼🐼", 2), ("ée\u0301é", "é", 2),
     ("\n\r\nA\r\r\nB\rC\n\n", "\r\n", 1),
+    ("🐼\0🐼\0end", "🐼\0", 1), ("start\0é\0é", "\0é", 2),
+    ("e\u0301", "é", 3), ("e\u0301", "\u0301", 0), ("🐼\0", "🐼\0", 1),
+    ("a\0b", "", 2), ("🐼", "🐼🐼", 1),
 ]
 
 
@@ -335,6 +338,7 @@ def text(seed, index):
                  upper=raw.upper().decode(), lines=lines)
     repeated = value * times if times >= 0 and len(raw) * times <= TEXT_LIMIT else None
     reply = dict(forms=forms, starts=value.startswith(pattern), ends=value.endswith(pattern),
+                 without_prefix=value.removeprefix(pattern), without_suffix=value.removesuffix(pattern),
                  order=(value > pattern) - (value < pattern),
                  count=value.count(pattern) if pattern else None,
                  pieces=value.split(pattern) if pattern else None,
