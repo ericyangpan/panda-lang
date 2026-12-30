@@ -10,8 +10,12 @@ The [storage tests](../../tests/storage.rs) measure these instrumented Wasm oper
 | The same writes with a saved copy | 131,072 bytes |
 | Two shared arrays reserved for 16,384 elements with one initialized pair and one initialized integer | 24 bytes |
 | Insert 128 integer pairs, then replace one value while a snapshot remains live | 2,944 bytes |
+| Append 4,096 two-handle records, take a snapshot, append the array to itself and reverse the result | 65,536 bytes |
+| Append 512 integers to two observed integers with room for 32 | 16 bytes |
 
 The map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
+
+In the [batch example](../../tests/fixtures/bulk_arrays.pnd), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.pnd) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
 
 ## Array snapshots
 

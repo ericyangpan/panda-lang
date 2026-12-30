@@ -98,7 +98,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             result.to_mut().functions.push(f);
         }
     }
-    if let Some(&at) = arrays.get("append_all!").or_else(|| arrays.get("reversed")) {
+    if let Some(&at) = arrays.get("append_all!") {
         arrays.entry("append!".into()).or_insert(at);
     }
     if let Some(&at) = arrays.values().next() {

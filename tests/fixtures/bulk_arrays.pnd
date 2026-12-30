@@ -1,0 +1,30 @@
+type Batch
+  name: String
+  row: Array[Int]
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let seed = Array(4096, Batch(name: "🛶", row: [1, 2, 3]))
+  mut rows: Array[Batch] = []
+  rows.append_all!(seed)
+  let original = rows
+  rows.append_all!(rows)
+  let reversed = rows.reversed()
+  do print((try reversed.first().require(Bounds)).name)
+  do print((try original.last().require(Bounds)).row.length())
+  do print(original.length())
+  do print(reversed.length())
+
+  mut partial = Array[Int](capacity: 32)
+  partial.append_all!([4, 7])
+  let previous = partial
+  partial.append_all!(Array(512, 11))
+  do print(previous.length())
+  do print(try previous.last().require(Bounds))
+  do print(try partial.last().require(Bounds))
+  do print(partial.length())
+  let empty: Array[Int] = []
+  partial.append_all!(empty)
+  do print(empty.reversed().length())

@@ -629,6 +629,48 @@ fn growth_moves_initialized_rows_and_detaches_snapshots_in_one_pass() {
 }
 
 #[test]
+fn bulk_append_and_reversal_copy_only_observed_prefixes() {
+    for enabled in [true, false] {
+        let m = measure_with(
+            include_str!("fixtures/bulk_arrays.pnd"),
+            "🛶\n3\n4096\n8192\n2\n7\n11\n514\n0\n",
+            enabled,
+        );
+        // A live snapshot of 4096 two-word rows and one of two integers.
+        assert_eq!(m["copiedBytes"], (4096 * 2 + 2) * 8);
+    }
+}
+
+#[test]
+fn compact_detach_preserves_the_logical_length_on_fill_set_and_thaw() {
+    for enabled in [true, false] {
+        for action in [
+            "rows.fill!(7)",
+            "try rows.set!(0, 7)",
+            "mut buffer = Buffer(rows)\n  buffer.fill!(7)\n  rows = Array(take buffer)",
+        ] {
+            let source = format!(
+                "fn main()
+  fails Bounds
+  uses Console
+
+  mut rows = Array[Int](capacity: 16384)
+  rows.append!(1)
+  let before = rows
+  {action}
+  rows.append!(9)
+  do print(try before.first().require(Bounds))
+  do print(try rows.first().require(Bounds))
+  do print(try rows.last().require(Bounds))
+  do print(rows.length())"
+            );
+            let m = measure_with(&source, "1\n7\n9\n2\n", enabled);
+            assert!(m["peakLiveBytes"] <= (16384 + 1 + 4) * 8, "{m:?}");
+        }
+    }
+}
+
+#[test]
 fn compound_array_rows_own_exactly_their_initialized_fields() {
     for enabled in [true, false] {
         let m = measure_with(

@@ -11,8 +11,17 @@ fn append[T](mut _ items: Array[T], _ value: T)
 
 ## Iterate the original value even when both arguments name the same array.
 fn append_all[T](mut _ items: Array[T], _ values: Array[T])
-  for value in values
-    items.append!(value)
+  let used = items.length()
+  let count = values.length()
+  if count > used and count >= 4
+    let room = match used + count
+      Ok(total) -> total
+      Err(_) -> invariant_failed()
+    for value in values
+      items.write_next!(value, room)
+  else
+    for value in values
+      items.append!(value)
 
 fn first[T](_ items: Array[T]) -> Option[T]
   items.get(0)
@@ -32,13 +41,14 @@ fn last[T](_ items: Array[T]) -> Option[T]
 
 fn reversed[T](_ items: Array[T]) -> Array[T]
   mut result: Array[T] = []
-  mut cursor = items.length()
+  let size = items.length()
+  mut cursor = size
   while cursor > 0
     match cursor - 1
       Ok(index) ->
         cursor = index
         match items.get(index)
-          Some(value) -> result.append!(value)
-          None -> break
-      Err(_) -> break
+          Some(value) -> result.write_next!(value, size)
+          None -> invariant_failed()
+      Err(_) -> invariant_failed()
   result
