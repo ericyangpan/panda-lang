@@ -8,8 +8,8 @@ pub const ENCODE: i32 = 11;
 // Validate and CheckEncoding preserve the exact input bytes. New emitters
 // keep that input live across the check. Older guests request a copy (0).
 pub const KEEP_INPUT: i64 = 1;
-const LIMIT: usize = 16 * 1024 * 1024;
-const MAX_ITEMS: usize = 65_536;
+pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_ITEMS: usize = 65_536;
 const DEPTH: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

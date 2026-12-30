@@ -13,15 +13,36 @@ fn decode_array[T: Decodable](_ input: String) -> Array[T]
       Err(problem) -> fail decode_index(problem, result.length())
   result
 
+fn wire_spend(_ remaining: Int, _ bytes: Int) -> Int
+  fails EncodeError
+
+  if bytes > remaining
+    fail EncodeError
+  match remaining - bytes
+    Ok(rest) -> rest
+    Err(_) -> fail EncodeError
+
+## A nonempty container needs two delimiters and count - 1 commas.
+## The root itself is one of the document's values.
+fn wire_budget(_ count: Int) -> Int
+  fails EncodeError
+
+  if count >= wire_max_values
+    fail EncodeError
+  try wire_spend(try wire_spend(wire_max_bytes, 1), count)
+
 fn encode_array[T: Encodable](_ items: Array[T]) -> String
   fails EncodeError
 
+  mut remaining = try wire_budget(items.length())
   mut parts: Array[String] = match Array[String](capacity: items.length())
     Ok(buffer) -> take buffer
     Err(_) -> []
   for item in items
     match encode_value(item)
-      Ok(part) -> parts.append!(part)
+      Ok(part) ->
+        remaining = try wire_spend(remaining, part.bytes().length())
+        parts.append!(part)
       Err(problem) -> fail encode_index(problem, parts.length())
   try encode_items(parts)
 
@@ -43,6 +64,7 @@ fn decode_map[T: Decodable](_ input: String) -> Map[String, T]
 fn encode_map[T: Encodable](_ entries: Map[String, T]) -> String
   fails EncodeError
 
+  mut remaining = try wire_budget(entries.length())
   mut parts: Array[String] = match Array[String](capacity: entries.length())
     Ok(buffer) -> take buffer
     Err(_) -> []
@@ -53,7 +75,9 @@ fn encode_map[T: Encodable](_ entries: Map[String, T]) -> String
     match encode_value(item)
       Ok(part) ->
         let prefix = try wire_concat(try wire_string(key), ":")
-        parts.append!(try wire_concat(prefix, part))
+        let entry = try wire_concat(prefix, part)
+        remaining = try wire_spend(remaining, entry.bytes().length())
+        parts.append!(entry)
       Err(problem) -> fail encode_prefix(problem, key)
   try encode_entries(parts)
 

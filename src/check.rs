@@ -1793,6 +1793,11 @@ impl<'a, 'm> Checker<'a, 'm> {
 
     fn binding(&mut self, name: &Name) -> Result<Expr> {
         let span = name.span;
+        if self.library
+            && let Some(value) = codec::constant(name)
+        {
+            return Ok(value);
+        }
         if !self.library
             && let Some((_, value)) = self.types.constants.get(&name.text)
         {

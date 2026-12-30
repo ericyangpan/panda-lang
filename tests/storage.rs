@@ -541,7 +541,10 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         let text = &source[location["startByte"].as_u64().unwrap() as usize
             ..location["endByte"].as_u64().unwrap() as usize];
         match site["operation"].as_str().unwrap() {
-            "json" => assert!(matches!(text, "json" | "derive"), "{text}"),
+            "json" => assert!(
+                matches!(text, "json" | "derive") || text.ends_with(".path"),
+                "{text}"
+            ),
             "new" | "array" | "append!" | "set!" | "replace!" if text == "json" => (), // generated collection codec
             "new" => assert!(matches!(text, "Array" | "Buffer" | "Map")),
             "thaw" => assert_eq!(text, "Buffer"),
@@ -1014,6 +1017,49 @@ fn rehash_rebuilds_slots_and_updating_a_shared_key_only_copies_values() {
         let growth = 2 * (8 + 16 + 32 + 64) * 8;
         assert_eq!(m["copiedBytes"], growth + 128 * 8);
     }
+}
+
+#[test]
+fn oversized_generic_json_reserves_no_fragment_storage() {
+    let source = r#"use std.json
+
+fn main()
+  uses Console
+
+  let values = Array(65536, true)
+  match json.encode(values)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(1)"#;
+    for last_use in [false, true] {
+        let m = measure_with(source, "1\n", last_use);
+        assert_eq!(m["allocations"], 1);
+        assert_eq!(m["inPlaceWrites"], 0);
+    }
+}
+
+#[test]
+fn generic_json_stops_appending_when_fragments_exhaust_the_wire_limit() {
+    let source = r#"use std.json
+
+type Chunk
+  pub text: String
+
+extend Chunk as json.Encodable
+  derive
+
+fn main()
+  uses Console
+
+  let chunks = Array(256, Chunk(text: "PAYLOAD"))
+  match json.encode(chunks)
+    Ok(_) -> do print(-1)
+    Err(problem) -> do print(problem.path())"#
+        .replace("PAYLOAD", &"x".repeat(128 * 1024));
+    let m = measured(&source, "$\n");
+    // The 128th fragment already exceeds 16 MiB with field names and
+    // punctuation. No later chunk needs to be encoded or retained.
+    assert_eq!(m["inPlaceWrites"], 127);
+    assert!(m["peakLiveBytes"] < 19 * 1024 * 1024);
 }
 
 #[test]

@@ -345,12 +345,12 @@ impl Builder<'_, '_> {
             )));
         }
         let mut args = vec![];
-        let mut pieces = vec![text(at, "{")];
+        let mut pieces = vec![];
         for (i, field) in record.fields.iter().enumerate() {
             let ty = self.types.records[id].fields[i].ty;
             let key = &field.name;
             if self.encode {
-                let prefix = if i == 0 { "" } else { "," };
+                let prefix = if i == 0 { "{" } else { "," };
                 pieces.push(text(at, format!("{prefix}\"{}\":", key.text)));
                 let value = expr(
                     at,
@@ -375,7 +375,7 @@ impl Builder<'_, '_> {
             }
         }
         if self.encode {
-            pieces.push(text(at, "}"));
+            pieces.push(text(at, if pieces.is_empty() { "{}" } else { "}" }));
             body.push(join(at, pieces));
         } else {
             body.push(call(at, record.name.text.clone(), args, false));

@@ -3,6 +3,18 @@
 use super::*;
 use crate::json::{self, Lane};
 
+// Expose the host's document limits to the bundled Panda codec. These
+// bindings never enter a user's prelude or require additional host calls.
+pub(super) fn constant(name: &Name) -> Option<Expr> {
+    let (ty, kind) = match name.text.as_str() {
+        "wire_max_bytes" => (Int, Kind::Int(json::LIMIT as i64)),
+        "wire_max_values" => (Int, Kind::Int(json::MAX_ITEMS as i64)),
+        "EncodeError" => (lane(Lane::EncodeError), Kind::Tag(json::ENCODE)),
+        _ => return None,
+    };
+    Some(Expr::new(name.span, Value(ty), kind))
+}
+
 pub(crate) fn lane(v: Lane) -> Type {
     match v {
         Lane::Text => Text,
@@ -106,6 +118,8 @@ pub(super) fn intrinsic(name: &str) -> Option<&'static str> {
         "wire_string" => "$json.EncodeString",
         "wire_concat" => "$json.Concat",
         "wire_null?" => "$json.IsNull",
+        "wire_budget" => "$std.json.wire_budget",
+        "wire_spend" => "$std.json.wire_spend",
         _ => return None,
     })
 }
