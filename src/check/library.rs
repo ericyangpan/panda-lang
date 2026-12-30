@@ -11,8 +11,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
         "unique" => Some("unique"),
-        "frequencies" => Some("frequencies"),
-        "set!" | "reindex!" => Some("set!"),
+        "frequencies" | "increment!" => Some("frequencies"),
+        "set!" | "reindex!" | "insert_at!" | "insert_or_find!" => Some("set!"),
         _ => None,
     }
 }

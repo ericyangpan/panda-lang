@@ -338,3 +338,57 @@ fn main()
     edit_dependency(&app, "reports", Some(("../reports", "*"))).unwrap();
     Program::build(work, app).verify(b"", "2\ndescending\n", None);
 }
+
+#[test]
+fn deduplication_reuses_the_key_column_and_skips_writes_to_known_keys() {
+    let source = r#"use std.collections
+
+fn main()
+  fails InputError, Bounds
+  uses Console
+
+  let input = try do read_stdin()
+  mut words = input.words()
+  let distinct = collections.unique(words)
+  let counts = collections.frequencies(words)
+  if words.length() > 0
+    try words.set!(0, "changed")
+  for name in distinct
+    do print(name)
+    do print(try counts.get(name).require(Bounds))
+"#;
+    let program = Program::new(source);
+    program.verify(b"", "", None);
+    program.verify(b"solo", "solo\n1\n", None);
+    let keys: Vec<_> = (0..33)
+        .map(|i| format!("{}{}", "熊猫".repeat(32), i * 19 % 33))
+        .collect();
+    let input = vec![keys.join(" "); 7].join(" ");
+    let expected: String = keys.iter().map(|key| format!("{key}\n7\n")).collect();
+    program.verify(input.as_bytes(), &expected, None);
+    for last_use in [true, false] {
+        let mut output = Vec::new();
+        let report = trace(source, "collections.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input.as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        let stats = |name: &str| {
+            let site = sites.iter().find(|site| site["operation"] == name).unwrap();
+            let get = |key: &str| site[key].as_u64().unwrap();
+            (
+                get("allocations") + get("poolHits"),
+                get("copiedBytes"),
+                get("inPlaceWrites"),
+            )
+        };
+        let (blocks, copied, writes) = stats("unique");
+        let (count_blocks, count_copied, count_writes) = stats("frequencies");
+        assert_eq!((blocks, copied), (count_blocks, count_copied));
+        assert!(copied > 0);
+        // Both maps grow alike. Only counting writes once per duplicate.
+        assert_eq!(count_writes, writes + 6 * keys.len() as u64);
+    }
+}

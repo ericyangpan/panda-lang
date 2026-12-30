@@ -83,24 +83,17 @@ fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
 
 ## Keep the first occurrence of each key in input order.
 fn unique[T](_ items: Array[T]) -> Array[T]
-  mut seen = Map[T, Bool]()
-  mut result: Array[T] = []
-  for item in items
-    match seen.replace!(item, true)
-      Some(_) -> ()
-      None -> result.append!(item)
-  take result
+  if items.length() < 2
+    items
+  else
+    mut seen = Map[T, Bool]()
+    for item in items.view()
+      discard seen.insert_or_find!(item, true)
+    seen.keys()
 
 ## Count keys in first occurrence order.
 fn frequencies[T](_ items: Array[T]) -> Map[T, Int]
   mut counts = Map[T, Int]()
   for item in items.view()
-    let count = match counts.get(item)
-      None -> 1
-      Some(previous) ->
-        # A count cannot exceed the input length, which fits in Int.
-        match previous + 1
-          Ok(next) -> next
-          Err(_) -> invariant_failed()
-    counts.set!(item, count)
+    counts.increment!(item)
   take counts

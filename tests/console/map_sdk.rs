@@ -152,8 +152,11 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.values", "map storage is private"),
         ("table.slots", "map storage is private"),
         ("table.probe(\"a\")", "unknown method"),
+        ("table.insert_at!(0, \"a\", 1)", "unknown method"),
+        ("table.insert_or_find!(\"a\", 1)", "unknown method"),
+        ("table.increment!(\"a\")", "unknown method"),
     ] {
-        let source = format!("fn main()\n  let table = Map[String, Int]()\n  discard {expr}\n");
+        let source = format!("fn main()\n  mut table = Map[String, Int]()\n  discard {expr}\n");
         let issue = check(&source).unwrap_err();
         assert!(issue.message.contains(reason), "{expr}: {issue:?}");
     }

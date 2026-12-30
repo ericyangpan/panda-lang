@@ -70,9 +70,25 @@ fn reindex[K, V](mut _ table: Map[K, V])
       Ok(next) -> index = next
       Err(_) -> invariant_failed()
 
+## Insert at the vacant slot returned by probe. Growth invalidates the slot.
+fn insert_at[K, V](mut _ table: Map[K, V], _ vacant: Int, take _ key: K, take _ value: V)
+  mut slot = vacant
+  let count = table.keys.length()
+  match count * 2
+    Ok(load) ->
+      if load >= table.slots.length()
+        table.reindex!()
+        slot = table.probe(key)
+    Err(_) -> invariant_failed()
+  match table.slots.set!(slot, count)
+    Ok(_) -> ()
+    Err(_) -> invariant_failed()
+  table.keys.append!(key)
+  table.values.append!(value)
+
 ## Return the previous value. A new key has no previous value.
 fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
-  mut slot = table.probe(key)
+  let slot = table.probe(key)
   let index = match table.slots.get(slot)
     Some(current) -> current
     None -> invariant_failed()
@@ -81,19 +97,35 @@ fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
       Ok(previous) -> Some(previous)
       Err(_) -> invariant_failed()
   else
-    let count = table.keys.length()
-    match count * 2
-      Ok(load) ->
-        if load >= table.slots.length()
-          table.reindex!()
-          slot = table.probe(key)
-      Err(_) -> invariant_failed()
-    match table.slots.set!(slot, count)
-      Ok(_) -> ()
-      Err(_) -> invariant_failed()
-    table.keys.append!(key)
-    table.values.append!(value)
+    table.insert_at!(slot, take key, take value)
     None
+
+## Return an existing dense index or insert a new entry and return None.
+fn insert_or_find[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[Int]
+  let slot = table.probe(key)
+  let index = match table.slots.get(slot)
+    Some(current) -> current
+    None -> invariant_failed()
+  if index >= 0
+    Some(index)
+  else
+    table.insert_at!(slot, take key, take value)
+    None
+
+fn increment[K](mut _ table: Map[K, Int], _ key: K)
+  match table.insert_or_find!(key, 1)
+    None -> ()
+    Some(index) ->
+      let previous = match table.values.get(index)
+        Some(value) -> value
+        None -> invariant_failed()
+      # A frequency cannot exceed the input length, which fits in Int.
+      let next = match previous + 1
+        Ok(value) -> value
+        Err(_) -> invariant_failed()
+      match table.values.set!(index, next)
+        Ok(_) -> ()
+        Err(_) -> invariant_failed()
 
 fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
   discard table.replace!(key, value)
