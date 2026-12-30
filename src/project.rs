@@ -5,6 +5,8 @@ pub use capabilities::capabilities;
 mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};
+mod editor;
+pub use editor::language_server;
 mod files;
 mod generate;
 pub use generate::generate;
@@ -189,7 +191,11 @@ fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> R
 
 fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> Result<Project> {
     resolve_source_path(path)?;
-    Ok(Project {
+    Ok(script_snapshot(path, read_file(path)?))
+}
+
+fn script_snapshot(path: &Path, text: String) -> Project {
+    Project {
         root: path.to_owned(),
         inputs: None,
         locked: None,
@@ -198,12 +204,12 @@ fn single_file(path: &Path, read_file: impl FnOnce(&Path) -> Result<String>) -> 
         sources: vec![Source {
             bundle: None,
             path: path.to_owned(),
-            text: read_file(path)?,
+            text,
             package: String::new(),
             module: String::new(),
             base: 0,
         }],
-    })
+    }
 }
 
 impl Project {

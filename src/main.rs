@@ -228,6 +228,10 @@ fn perform(request: Request) -> Result<bool> {
             project::edit_dependency(Path::new("."), package()?, Some((&path, &version)))?
         }
         Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
+        Action::Lsp => {
+            return project::language_server(io::stdin().lock(), io::stdout().lock())
+                .map_err(|e| Problem::input(Path::new("stdio"), e));
+        }
         Action::Capabilities(query) => {
             let answer = project::capabilities(query.as_deref());
             if json {

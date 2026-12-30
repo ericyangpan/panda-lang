@@ -91,7 +91,7 @@ impl Contract {
         )
     }
 
-    fn signature(&self, id: &str) -> String {
+    pub(super) fn signature(&self, id: &str) -> String {
         let name = |vars: &Vec<String>| {
             if vars.is_empty() {
                 id.to_string()

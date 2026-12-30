@@ -19,6 +19,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | Quality | `verify` | Run the locked project checks and tests together. |
 | Project | `pkg` | Manage dependencies, the lockfile, precompiled libraries and generated source. |
 | Project | `doc` | Generate public API documentation for a package. |
+| Analysis | `lsp` | Serve diagnostics and code navigation over standard input and output. |
 | Analysis | `capabilities` | Query compiler limits and supported contracts without opening a project. |
 | Analysis | `inspect` | Examine one symbol in a project. |
 | Analysis | `diff` | Compare public contracts across two versions of a project. |

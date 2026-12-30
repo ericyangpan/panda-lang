@@ -28,6 +28,7 @@ Project
   doc        Generate public API documentation
 
 Analysis
+  lsp        Serve editor requests over standard input and output
   capabilities  List compiler and standard library contracts
   inspect    Inspect a symbol, its uses or its storage operations
   diff       Compare public contracts with a baseline
@@ -76,6 +77,9 @@ fn help(command: &str) -> Result<(), String> {
             "pkg generate [<directory>] --input <filename> [--json]\nRun generate.pnd against one project-root file and check src/generated.pnd. Requires an exact Panda.lock."
         }
         "doc" => "doc [<directory>] [-o <output>] [--locked] [--json]",
+        "lsp" => {
+            "lsp [--stdio]\nStart the Panda language server using Language Server Protocol framing."
+        }
         "capabilities" => {
             "capabilities [<name>] [--json]\nList prelude capabilities and standard modules, filtered by exact name or namespace."
         }
@@ -103,6 +107,7 @@ pub enum Action {
     Pack {
         output: PathBuf,
     },
+    Lsp,
     Capabilities(Option<String>),
     Check,
     Generate {
@@ -265,6 +270,13 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 )?,
             }
         }
+        "lsp" => {
+            if input.is_some() {
+                return Err("lsp accepts no path".into());
+            }
+            flags.remove("--stdio");
+            Action::Lsp
+        }
         "capabilities" => {
             json = flags.remove("--json");
             Action::Capabilities(input.take().map(|p| text(p.into_os_string())).transpose()?)
@@ -397,7 +409,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         return Err(format!("unknown option '{option}' for {command}"));
     }
     let input = match action {
-        Action::Capabilities(_) | Action::Init { .. } | Action::Verify => {
+        Action::Lsp | Action::Capabilities(_) | Action::Init { .. } | Action::Verify => {
             input.unwrap_or_else(|| PathBuf::from("."))
         }
         Action::Add { .. } | Action::Remove => input.ok_or("missing package name")?,

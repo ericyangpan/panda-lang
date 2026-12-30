@@ -1296,3 +1296,6 @@ mod ffi;
 
 #[path = "projects/generation.rs"]
 mod generation;
+
+#[path = "projects/editor.rs"]
+mod editor;

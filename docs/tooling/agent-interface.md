@@ -24,7 +24,7 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 | `pkg generate --json` | [generation](../../schemas/v1/generate.schema.json) | Script, input and output paths and digests, plus write status |
 | `run --profile memory` | [memory profile](../../schemas/v1/memory-profile.schema.json) | Runtime counters on standard error |
 
-The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
+The `--json` commands write one object to standard output. A successful `doc --json -o <file>` writes it to the specified file. Read `ok` for the command outcome (exit 0 or 1) and `diagnostics` for reported errors. The capabilities catalog omits `diagnostics`. A failed test or blocked lint run can have an empty diagnostics array. For `inspect` and `diff`, `ok: true` with `checked: false` means the query returned a partial result. Usage errors exit with code 2 and print text to standard error. The memory profile has its own structure and appears only on a successful run.
 
 The command determines which diagnostics can appear together.
 
@@ -243,4 +243,4 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 The [report sample](../../examples/0.4/report/src/batch/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
-Package publishing, a language server, interactive evaluation, symbol moves, general renaming and test coverage are outside the current command set.
+Package publishing, interactive evaluation, symbol moves, general renaming and test coverage are outside the current command set.

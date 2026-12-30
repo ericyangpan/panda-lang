@@ -29,6 +29,7 @@ Build with stable Rust and Cargo (Rust 1.88 or newer). Run the following command
 ```sh
 cargo build --locked --release
 export PATH="$PWD/target/release:$PATH"
+panda capabilities std.text.split --json
 panda check examples/0.1/square.pnd
 panda lint examples/0.1/square.pnd
 panda check --json examples/design/transfer.pnd
@@ -40,6 +41,10 @@ panda run --profile memory examples/0.3/exclusive.pnd
 ```
 
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing `Int`, `Float`, `Decimal` and `String` values and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
+
+## Editor support
+
+Configure an [LSP client](docs/tooling/editor.md) to run `panda lsp` for `.pnd` files. It checks unsaved documents, reports independent errors, shows resolved signatures and API comments, locates declarations and references, suggests names and formats a document on request.
 
 ## Processing JSON
 

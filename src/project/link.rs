@@ -890,7 +890,7 @@ impl<'a> Scope<'a> {
                 } else {
                     self.qualify(name);
                     if let Some(refs) = &mut self.refs
-                        && name.text.contains('.')
+                        && (name.text.contains('.') || self.symbols.contains_key(&name.text))
                     {
                         refs.push(Reference {
                             from: self.caller.clone(),
