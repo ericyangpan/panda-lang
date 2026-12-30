@@ -71,7 +71,7 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
     let deep = (1..=65)
         .map(|n| format!("{}a\n", " ".repeat(n)))
         .collect::<String>();
-    let limit = "a\n".repeat(4095);
+    let long_input = "a\n".repeat(8192);
     for text in [
         "",
         "    # empty\r\n \n",
@@ -85,7 +85,7 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
         LINES,
         ENTRY,
         &deep,
-        &limit,
+        &long_input,
     ] {
         run(text.as_bytes()).unwrap();
         let actual = fs::read(&output).unwrap();
@@ -118,12 +118,10 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
         assert_eq!(actual, &format!("layout_scan.layout.LayoutError.{failure}"));
         assert!(!output.exists());
     }
-    for (data, failure) in [
-        ([0xff].as_slice(), "std.fs.FileError"),
-        ("a\n".repeat(4096).as_bytes(), "Bounds"),
-    ] {
-        let err = run(data).unwrap_err();
-        assert_eq!(err.downcast_ref::<EntryFailure>().unwrap().0, failure);
-        assert!(!output.exists());
-    }
+    let err = run(&[0xff]).unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<EntryFailure>().unwrap().0,
+        "std.fs.FileError"
+    );
+    assert!(!output.exists());
 }

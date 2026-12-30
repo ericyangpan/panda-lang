@@ -8,10 +8,17 @@ fn main()
   let source = try do fs.read("input.pnd")
   let bytes = source.bytes()
   mut scanner = layout.Scanner.begin()
-  mut data = Buffer[Byte](36864, 0)
-  mut cursor = 0
+  mut tokens: Array[layout.Token] = []
   loop
     let token = try scanner.next!(bytes)
+    tokens.append!(token)
+    if token.code() == 0
+      break
+
+  let size = try (tokens.length() * 9)
+  mut data = try Buffer[Byte](size, 0)
+  mut cursor = 0
+  for token in tokens
     try data.set!(cursor, token.code())
     try cursor += 1
     mut value = token.start
@@ -25,6 +32,4 @@ fn main()
         try lane += 1
       value = token.end
       try field += 1
-    if token.code() == 0
-      break
-  try do fs.create("layout.bin", data: try data.view(0..cursor))
+  try do fs.create("layout.bin", data: data.view())

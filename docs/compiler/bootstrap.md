@@ -25,14 +25,14 @@ The [Panda component](../../examples/README.md#10-layout-scanner) splits one UTF
 
 Run `cargo test --locked --lib panda_layout_scanner`. The [comparison](../../src/lexer/layout_tests.rs) compiles the component, feeds it its own source and other fixtures, and compares the binary records with the [Rust lexer](../../src/lexer.rs). It covers CRLF, final lines without terminators, composed and decomposed Unicode spellings, comments inside strings, nested dedents, mismatched margins, invalid UTF-8 and limits. The [release corpus](../../tools/check-release.py) checks the same sample bytes and denied access on all three runners.
 
-Only layout is recognized. The scanner assumes valid token spellings, leaves identifiers untouched and carries no symbol table. It accepts 65 nested indentation levels. Its fixed output buffer holds 4,096 records including EOF. A deeper block fails with `TooDeep`, inconsistent indentation with `BadIndent` and excess output with `Bounds`. Each failure leaves the output absent.
+Only layout is recognized. The scanner assumes valid token spellings, leaves identifiers untouched and carries no symbol table. It accepts 65 nested indentation levels. It collects tokens in `Array[layout.Token]`, then allocates a byte buffer of exactly nine bytes per token including EOF. The comparison includes 8,192 input lines. A deeper block fails with `TooDeep`, inconsistent indentation with `BadIndent` and an out-of-range output size with `Bounds`. Each failure leaves the output absent.
 
 ### Requirements for a full compiler port
 
 | Compiler work | Available to the component | Remaining needs |
 | --- | --- | --- |
 | Source and diagnostics | Strings, byte views, checked offsets, integer arrays, records, enums, `fails` and explicit errors | Raw binary input for malformed source diagnostics, Unicode identifier classification and normalization |
-| Parser and checker | Methods across files, package access, generic data and pattern matching | Growable typed storage for tokens, syntax trees, symbol tables and the compiler's dependency graph |
+| Parser and checker | Methods across files, package access, generic data, pattern matching, growable token arrays and ordered maps | Full token classification, a parser and type checking written in Panda |
 | Project driver | Exact read and create grants for one file each, bounded generators, locked dependencies | Arguments, multiple declared inputs, directory enumeration, relocatable paths, atomic updates and diagnostic output streams |
 | Wasm writer | Checked byte buffers, views and exclusive binary creation | Growable binary sinks, complete encoding and validation, and deterministic linking of the seed's own modules |
 
