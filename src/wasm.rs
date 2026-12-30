@@ -950,6 +950,7 @@ impl Body<'_> {
                     self.discard(ty);
                 }
             }
+            Kind::Try(_) if self.json_join(e) => {}
             Kind::Try(value) => {
                 self.expr(value);
                 // The if consumes the tag, leaving the success value on the stack.

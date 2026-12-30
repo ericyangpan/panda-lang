@@ -1,0 +1,35 @@
+use std.json
+
+type Line
+  pub init
+  pub sku: String
+  pub quantity: Int
+  pub cents: Int
+
+extend Line as json.Encodable
+  derive
+
+extend type Line as json.Decodable
+  derive
+
+type Order
+  pub init
+  pub order_id: Int
+  pub city: String
+  pub note: Option[String]
+  pub paid: Bool
+  pub lines: Array[Line]
+
+extend Order as json.Encodable
+  derive
+
+extend type Order as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  let rows = try json.decode[Array[Order]](input)
+  do print(try json.encode(rows))

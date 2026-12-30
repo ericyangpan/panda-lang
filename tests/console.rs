@@ -1158,6 +1158,114 @@ fn derived_decode_uses_folded_defaults_and_checks_inline_domains() {
 }
 
 #[test]
+fn json_wide_records_keep_nested_join_groups_live() {
+    let mut fields = String::new();
+    let mut pairs = Vec::new();
+    for i in 0..24 {
+        let (ty, wire) = match i % 4 {
+            0 => ("Bool", "false"),
+            1 => ("String", r#""🌍\n\"""#),
+            2 => ("Bool", "true"),
+            _ => ("Int", "-9007199254740993"),
+        };
+        fields.push_str(&format!("  pub v{i}: {ty}\n"));
+        pairs.push(format!(r#""v{i}":{wire}"#));
+    }
+    let source = format!(
+        r#"use std.json
+
+type Row
+  pub init
+{fields}
+extend Row as json.Encodable
+  derive
+
+extend type Row as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let row = try json.decode[Row](try do read_stdin())
+  do print(try json.encode([row, row]))
+"#
+    );
+    let wire = format!("{{{}}}", pairs.join(","));
+    let expected = format!("[{wire},{wire}]\n");
+    Program::new(&source).verify(wire.as_bytes(), &expected, None);
+    for last_use in [true, false] {
+        let mut output = Vec::new();
+        let report = trace(&source, "wide.pnd", last_use)
+            .unwrap()
+            .execute_with_input(wire.as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(output, expected.as_bytes());
+    }
+}
+
+#[test]
+fn json_record_joins_keep_byte_limits_failure_order_and_cleanup() {
+    let source = r#"use std.json
+
+type Message
+  pub payload: String
+
+extend Message as json.Encodable
+  derive
+
+type Rejected
+  code: Int
+
+extend Rejected as json.Encodable
+  fn encode() -> String
+    fails json.EncodeError
+
+    fail json.EncodeError
+
+type Pair
+  pub payload: String
+  pub rejected: Rejected
+
+extend Pair as json.Encodable
+  derive
+
+fn main()
+  fails InputError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  match json.encode(Message(payload: input))
+    Ok(wire) -> do print(wire.bytes().length())
+    Err(problem) -> do print(problem.path())
+  match json.encode(Pair(payload: input, rejected: Rejected(code: 1)))
+    Ok(_) -> do print("unexpected")
+    Err(problem) -> do print(problem.path())
+  do print(try json.encode(Message(payload: "ok")))
+"#;
+    let program = Program::new(source);
+    let budget = INPUT_LIMIT - r#"{"payload":""}"#.len();
+    let mut input = vec![0; budget / 6];
+    input.extend(vec![b'x'; budget % 6]);
+    let last = "{\"payload\":\"ok\"}\n";
+    program.verify(&input, &format!("{INPUT_LIMIT}\n$.rejected\n{last}"), None);
+    input.push(b'x');
+    program.verify(&input, &format!("$\n$.rejected\n{last}"), None);
+    // Now even the first key and value exceed the wire limit. This
+    // subtree must fail before the second field's custom codec runs.
+    input.push(b'x');
+    program.verify(&input, &format!("$\n$\n{last}"), None);
+    for last_use in [true, false] {
+        let report = trace(source, "joins.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input.as_slice(), io::sink())
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+    }
+}
+
+#[test]
 fn json_escape_expansion_checks_the_final_array_delimiters_on_all_hosts() {
     let p = Program::new(
         r#"use std.json

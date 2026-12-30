@@ -118,6 +118,22 @@ fn aligned_integer_keys_stay_within_a_worker_budget() {
 }
 
 #[test]
+fn nested_json_round_trips_within_one_worker_budget() {
+    let jobs = batch(include_str!("fixtures/orders_json.pnd"));
+    let lines = [r#"{"sku":"P-🐼","quantity":2,"cents":350}"#; 3].join(",");
+    let input =
+        format!(r#"{{"paid":true,"lines":[{lines}],"city":"東京","order_id":9007199254740993}}"#);
+    let output = format!(
+        r#"{{"order_id":9007199254740993,"city":"東京","note":null,"paid":true,"lines":[{lines}]}}"#
+    );
+    let document = |row: &str| format!("[{}]\n", vec![row; 3072].join(","));
+    assert_eq!(
+        jobs.execute(document(&input).as_bytes(), 1).unwrap(),
+        document(&output).as_bytes()
+    );
+}
+
+#[test]
 fn changing_temporary_sizes_reuse_storage_within_one_worker_budget() {
     let jobs = batch(include_str!("fixtures/variable_capacity.pnd"));
     assert_eq!(

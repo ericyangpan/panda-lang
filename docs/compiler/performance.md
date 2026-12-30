@@ -64,9 +64,15 @@ The entire reachable type graph must qualify in the requested direction. Eligibl
 
 For `Map[String, V]` the reader inserts one typed key and value at a time using the specialized [Panda setter](../../sdk/std/map.pnd). A repeated key leaves the key count unchanged and triggers normal diagnostic handling. The writer reads both dense columns in insertion order. A member name consumes no JSON value or nesting step. [PIL checks](../../src/pil.rs) verify the columns, setter signature and library identity before native lowering.
 
-On a failed direct operation the checked implementation runs on the original input. This preserves whole-document validation, error precedence and paths. Invalid inputs can take longer because the direct attempt has already inspected part of the document. The Wasm targets retain the [collection codecs](../../sdk/std/json.pnd) and host operations. The [Node adapter](../../tools/json.mjs) writes UTF-8 text into the allocated guest destination.
+On a failed direct operation the checked implementation runs on the original input. This preserves whole-document validation, error precedence and paths. Invalid inputs can take longer because the direct attempt has already inspected part of the document.
 
-#### Typed records on macOS arm64
+### Wasm JSON
+
+Wasm uses the [collection codecs](../../sdk/std/json.pnd) and host operations. The [Node adapter](../../tools/json.mjs) writes UTF-8 text into the allocated guest destination. [Wasm lowering](../../src/wasm/json.rs) combines up to 16 wire fragments per allocation, checking each original byte limit in evaluation order. A failed field releases pending fragments. Boolean tokens use static storage. Read-only host operations can borrow unchanged strings for the duration of a synchronous call.
+
+The [worker regression test](../../tests/workers.rs) decodes and encodes 3,072 [orders](../../tests/fixtures/orders_json.pnd) with three line items per order in a single invocation. The test uses the standard 25 million fuel budget. Fuel consumption depends on the document shape and code executed. The 1 MiB message limit alone cannot predict whether a particular request will fit.
+
+### Typed records on macOS arm64
 
 The table gives median elapsed milliseconds per **process** on an Apple M4 Max with macOS 27.2.1, rustc 1.100.1, `serde_json` 1.0.157, Go 1.26.1 (`encoding/json`) and Node 24.22.3. Both Panda compilers report 0.17.0. The baseline is revision `157669f`. All runners use the same current workload. Each batch contains 8,192 records with `String`, `Int` and `Bool` fields. The ordered input is 435,788 bytes. The shuffled input is 411,217 bytes. The encoded array is 386,637 bytes before the final newline.
 

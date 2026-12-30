@@ -127,6 +127,24 @@ impl Body<'_> {
             self.collection(span, op, args, writes);
             return;
         }
+        if let Target::Json(op) = target
+            && !op.preserves_input()
+            && args.iter().all(|arg| {
+                arg.ty == Ty::Value(Type::Text) && matches!(arg.kind, Kind::Get(_) | Kind::Text(_))
+            })
+        {
+            // A host read is synchronous. Plain loads and literals cannot
+            // fail, mutate, or move an earlier operand before that read.
+            for arg in args {
+                if let Kind::Get(place) = arg.kind {
+                    self.load(place, &Kind::Borrow(place));
+                } else {
+                    self.expr(arg);
+                }
+            }
+            self.json(op, span, true);
+            return;
+        }
         match target {
             Target::Variant { layout, start, .. } => {
                 for field in &self.program.records[layout].fields[..start] {
@@ -220,7 +238,7 @@ impl Body<'_> {
                 return;
             }
             Target::Json(op) => {
-                self.json(op, span);
+                self.json(op, span, false);
                 return;
             }
             Target::Host(host) => {

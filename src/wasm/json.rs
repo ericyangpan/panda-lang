@@ -1,11 +1,115 @@
 //! JSON ABI. Copy returned text into Panda-owned storage before
 //! another call can replace the host's pending text.
 use super::{Body, HEADER, HeapOp, Host, I32, I64, storage, text::BYTES};
+use crate::ir::{Expr, Kind, Target};
 use crate::json::{Lane, Op};
 use wasm_encoder::BlockType::Empty;
 
+fn joined(e: &Expr) -> Option<&[Expr]> {
+    let Kind::Try(call) = &e.kind else {
+        return None;
+    };
+    match &call.kind {
+        Kind::Call {
+            target: Target::Json(Op::Concat),
+            args,
+            ..
+        } => Some(args),
+        _ => None,
+    }
+}
+
 impl Body<'_> {
-    pub(super) fn json(&mut self, op: Op, span: crate::Span) {
+    /// A derived record is a balanced tree of fallible fragment joins.
+    /// Preserve each size check and its position relative to other failures,
+    /// but allocate and copy only once for a group of up to 16 fragments.
+    pub(super) fn json_join(&mut self, e: &Expr) -> bool {
+        if joined(e).is_none() {
+            return false;
+        }
+        let saved = self.pending.len();
+        let mut parts = Vec::new();
+        let size = self.join_size(e, 4, &mut parts);
+        let (out, dest) = (self.temp(I32), self.temp(I32));
+        self.w
+            .local_get(size)
+            .i32_const(7)
+            .i32_add()
+            .i32_const(3)
+            .i32_shr_u();
+        self.storage_call(e.span, "json", HeapOp::Alloc);
+        self.w
+            .local_tee(out)
+            .local_get(size)
+            .i32_store(BYTES)
+            .local_get(out)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_set(dest);
+        for (handle, len) in parts {
+            self.w
+                .local_get(dest)
+                .local_get(handle)
+                .i32_const(HEADER)
+                .i32_add()
+                .local_get(len)
+                .memory_copy(0, 0)
+                .local_get(dest)
+                .local_get(len)
+                .i32_add()
+                .local_set(dest);
+        }
+        while self.pending.len() > saved {
+            let handle = self.pending.pop().unwrap();
+            self.release_local(handle);
+        }
+        self.w.local_get(out);
+        true
+    }
+
+    fn join_size(&mut self, e: &Expr, depth: u8, parts: &mut Vec<(u32, u32)>) -> u32 {
+        let size = self.temp(I32);
+        if depth > 0
+            && let Some(args) = joined(e)
+        {
+            let left = self.join_size(&args[0], depth - 1, parts);
+            let right = self.join_size(&args[1], depth - 1, parts);
+            // Both children are bounded by the 16 MiB wire limit.
+            self.w
+                .local_get(left)
+                .local_get(right)
+                .i32_add()
+                .local_tee(size)
+                .i32_const(crate::json::LIMIT as i32)
+                .i32_gt_u()
+                .if_(Empty)
+                .i32_const(crate::json::ENCODE)
+                .local_set(self.status);
+            self.fail();
+            self.w.end();
+        } else {
+            self.expr(e);
+            let handle = self.temp(I32);
+            self.w.local_tee(handle).i32_load(BYTES).local_set(size);
+            // A later field can fail. Ordinary operand cleanup owns all
+            // pending dynamic strings until the copy is complete.
+            if !matches!(e.kind, Kind::Text(_) | Kind::Borrow(_)) {
+                self.pending.push(handle);
+            }
+            parts.push((handle, size));
+        }
+        size
+    }
+
+    pub(super) fn json(&mut self, op: Op, span: crate::Span, borrowed_text: bool) {
+        if op == Op::EncodeBool {
+            self.w.if_(wasm_encoder::BlockType::Result(I32));
+            self.text_literal("true");
+            self.w.else_();
+            self.text_literal("false");
+            self.w.end().i32_const(0);
+            return;
+        }
         let id = self.host_index(Host::Json);
         let (lo, hi, status) = (self.temp(I64), self.temp(I64), self.temp(I32));
         let mut text = vec![];
@@ -79,8 +183,10 @@ impl Body<'_> {
             self.w.i32_const(0).end().local_get(status);
             return;
         }
-        for s in text {
-            self.release_local(s);
+        if !borrowed_text {
+            for s in text {
+                self.release_local(s);
+            }
         }
         match op.output() {
             Lane::Unit => {}
