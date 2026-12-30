@@ -17,6 +17,8 @@ The map copies 1,920 bytes to grow the two dense arrays. The shared update copie
 
 In the [batch example](../../tests/fixtures/bulk_arrays.pnd), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.pnd) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
 
+The [nested comparator test](../../tests/storage.rs) checks source attribution. `collections.sorted` and `collections.unique` charge their internal storage work to the public call. If a comparator allocates or calls another library function, each of its operations keeps its own location. Summing those locations counts every event once, including calls inside another sort.
+
 ## Heap footprint and reuse
 
 `heapBytes` counts the dynamic heap reserved since entry, including 16-byte headers and the rounded capacity of all active and free blocks. It never decreases during an invocation. A pool hit adds zero. The per-site values show which operations extended the heap. `peakLiveBytes` counts the largest simultaneous live capacity, excluding headers. Neither measure includes Wasm page slack, static data, the 1 KiB free-list index, the compiler or host allocations.

@@ -1156,3 +1156,54 @@ fn main()
         assert_eq!(m["inPlaceWrites"], 2);
     }
 }
+
+#[test]
+fn library_sites_exclude_nested_user_comparator_allocations() {
+    let source = r#"use std.collections
+
+type Box
+  rank: Int
+
+extend type Box as collections.Ordered
+  fn before?(_ left: Box, _ right: Box)
+    let inner = collections.sorted([left.rank, right.rank])
+    let digits = Array(1, inner)
+    digits.length() > 0 and left.rank < right.rank
+
+fn main()
+  uses Console
+
+  let rows = [Box(rank: 3), Box(rank: 1), Box(rank: 2)]
+  let result = collections.sorted(rows)
+  for item in result
+    do print(item.rank)
+  for value in collections.unique([3, 3, 7])
+    do print(value)
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let trace = panda_lang::trace(source, "memory.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"1\n2\n3\n3\n7\n");
+        check_sites(source, &trace);
+        let sites = trace["sites"].as_array().unwrap();
+        let calls = |name: &str| {
+            sites
+                .iter()
+                .filter(|s| s["operation"] == name)
+                .map(|s| s["executions"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(calls("sorted"), [4, 1]);
+        assert_eq!(calls("new"), [4]);
+        assert_eq!(calls("unique"), [1]);
+        let site = sites
+            .iter()
+            .find(|s| s["operation"] == "sorted" && s["executions"] == 1)
+            .unwrap();
+        // Only the workspace and a possible input detachment belong here.
+        assert!(site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap() <= 2);
+    }
+}

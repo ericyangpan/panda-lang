@@ -9,6 +9,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "append_all!" => Some("append_all!"),
         "replace!" => Some("replace!"),
         "reversed" => Some("reversed"),
+        "sorted" | "merge" => Some("sorted"),
+        "unique" => Some("unique"),
         "set!" | "reindex!" => Some("set!"),
         _ => None,
     }

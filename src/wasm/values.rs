@@ -107,11 +107,18 @@ impl Body<'_> {
     }
 
     pub(super) fn storage_call(&mut self, span: Span, operation: &'static str, helper: HeapOp) {
+        self.ensure_memory();
+        self.measure_call(span, operation, self.storage.id(helper));
+    }
+
+    fn measure_call(&mut self, span: Span, operation: &'static str, id: u32) {
         if let Some(sites) = &mut self.sites {
-            storage::measured_call(&mut self.w, sites.len(), self.storage.id(helper));
+            let index = sites.len();
             sites.push((span, operation));
+            let entry = std::array::from_fn(|_| self.temp(super::I64));
+            storage::measured_call(&mut self.w, index, id, entry);
         } else {
-            self.heap(helper);
+            self.w.call(id);
         }
     }
 
@@ -213,11 +220,8 @@ impl Body<'_> {
             }
             Target::Function(i) => {
                 let id = self.storage.imports + ARITHMETIC.len() as u32 + i as u32;
-                if let Some(sites) = &mut self.sites
-                    && let Some(&op) = self.program.library.get(&i)
-                {
-                    storage::measured_call(&mut self.w, sites.len(), id);
-                    sites.push((span, op));
+                if let Some(&op) = self.program.library.get(&i) {
+                    self.measure_call(span, op, id);
                 } else {
                     self.w.call(id);
                 }

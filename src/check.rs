@@ -561,7 +561,7 @@ fn lower_inner(
     for (i, body) in functions.iter_mut().enumerate() {
         let decl = specializations.get(&i).copied().unwrap_or(i);
         if let Some(f) = module.functions.get(decl) {
-            if f.name.text.starts_with("$std.")
+            if library::bundled(f)
                 && let Some(op) = library::operation(&f.name.text)
             {
                 library.insert(i, op);

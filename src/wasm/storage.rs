@@ -93,25 +93,39 @@ pub(crate) fn site_counters() -> impl Iterator<Item = &'static str> {
     std::iter::once("executions").chain(TRACED.map(|c| COUNTERS[c as usize - 1]))
 }
 
-// Measure only the storage helper itself, after all arguments have been
-// evaluated. This keeps nested operations and early exits out of the delta.
-pub(super) fn measured_call(w: &mut InstructionSink, index: usize, helper: u32) {
-    let base = (1 + COUNTERS.len() + index * (TRACED.len() + 1)) as u32;
+// The entry value is the work still unassigned to a source site. A
+// callback (for example Ordered.before?) may charge its own allocations
+// during a library call. Its charges must stay out of the caller's delta.
+// Each invocation keeps its entry values in its own Wasm stack frame.
+pub(super) fn measured_call(
+    w: &mut InstructionSink,
+    index: usize,
+    helper: u32,
+    entry: [u32; TRACED.len()],
+) {
+    let charged = (1 + COUNTERS.len()) as u32;
+    let base = charged + (TRACED.len() + index * (TRACED.len() + 1)) as u32;
     w.global_get(base).i64_const(1).i64_add().global_set(base);
     for (i, counter) in TRACED.into_iter().enumerate() {
-        let slot = base + 1 + i as u32;
-        w.global_get(slot)
-            .global_get(counter as u32)
+        w.global_get(counter as u32)
+            .global_get(charged + i as u32)
             .i64_sub()
-            .global_set(slot);
+            .local_set(entry[i]);
     }
     w.call(helper);
     for (i, counter) in TRACED.into_iter().enumerate() {
         let slot = base + 1 + i as u32;
+        let total = charged + i as u32;
         w.global_get(slot)
             .global_get(counter as u32)
+            .local_get(entry[i])
+            .i64_sub()
+            .local_tee(entry[i])
+            .global_get(total)
+            .i64_sub()
             .i64_add()
             .global_set(slot);
+        w.local_get(entry[i]).global_set(total);
     }
 }
 
@@ -154,6 +168,11 @@ impl Storage {
             for &name in COUNTERS {
                 exports.export(name, ExportKind::Global, section.len());
                 section.global(mutable(I64), &ConstExpr::i64_const(0));
+            }
+            if sites > 0 {
+                for _ in TRACED {
+                    section.global(mutable(I64), &ConstExpr::i64_const(0));
+                }
             }
             for index in 0..sites {
                 for name in site_counters() {
