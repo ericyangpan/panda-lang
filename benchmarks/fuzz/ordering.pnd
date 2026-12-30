@@ -1,0 +1,69 @@
+use std.collections
+use std.json
+use std.text
+
+type Row
+  pub init
+  pub rank: Int
+  pub name: String
+  pub marks: Array[Int]
+
+extend type Row as json.Decodable
+  derive
+
+extend Row as json.Encodable
+  derive
+
+extend type Row as collections.Ordered
+  fn before?(_ left: Row, _ right: Row)
+    left.rank < right.rank
+
+type Request
+  pub init
+  pub rows: Array[Row]
+  pub low: Int
+  pub high: Int
+  pub index: Int
+  pub value: Row
+  pub fill: Bool
+
+extend type Request as json.Decodable
+  derive
+
+type Reply
+  pub selected: Option[Row]
+  pub changed: Bool
+  pub sorted: Array[Row]
+  pub original: Array[Row]
+
+extend Reply as json.Encodable
+  derive
+
+fn sample[T](_ values: View[T], _ low: Int, _ high: Int, _ index: Int) -> Option[T]
+  forbids HeapAlloc
+
+  match values.view(low..high)
+    Err(_) -> None
+    Ok(part) -> part.get(index)
+
+fn evaluate(_ request: Request) -> Reply
+  mut data = Buffer(request.rows)
+  let selected = sample(data.view(), request.low, request.high, request.index)
+  let changed = if request.fill
+    data.fill!(request.value)
+    true
+  else
+    match data.set!(request.index, request.value)
+      Ok(_) -> true
+      Err(_) -> false
+  let rows = Array(take data)
+  let sorted = collections.sorted(rows)
+  Reply(selected: selected, changed: changed, sorted: sorted, original: request.rows)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))

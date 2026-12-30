@@ -18,6 +18,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../../benchmarks/agent/reference/ranks.pnd"),
     include_str!("../../benchmarks/agent/reference/unique_lines.pnd"),
     include_str!("../../benchmarks/runtime/workload.pnd"),
+    include_str!("../../benchmarks/fuzz/ordering.pnd"),
     include_str!("../fixtures/literal_search.pnd"),
     include_str!("../fixtures/typed_storage.pnd"),
     include_str!("../fixtures/typed_bounds.pnd"),

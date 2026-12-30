@@ -48,7 +48,7 @@ The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs mu
 
 ## Differential execution
 
-[Generated inputs](../../tools/fuzz-programs.py) run through two fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. A separate Python model computes the expected complete output, including the path of each decoding error.
+[Generated inputs](../../tools/fuzz-programs.py) run through three fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.pnd) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot. A separate Python model computes the expected complete output, including the path of each decoding error.
 
 ```sh
 python3 tools/fuzz-programs.py --panda target/release/panda --seed 70439 --cases 8192

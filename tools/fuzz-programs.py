@@ -1,4 +1,4 @@
-"""Differentially test typed JSON and value rollback on bounded random inputs."""
+"""Check typed JSON, value rollback, slices and stable sorting against Python."""
 import argparse
 from hashlib import sha256
 import json
@@ -113,6 +113,38 @@ def codec(seed, index):
     return wire(data, index % 2 == 0), expected, 1
 
 
+def ordering(seed, index):
+    rng = random.Random(f"ordering/{seed}/{index}")
+    size = rng.choice([0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65])
+    def row(i):
+        return dict(rank=rng.choice([0, 1, -1, number(rng)]), name=rng.choice(STRINGS),
+                    marks=[i, number(rng)])
+    rows = [row(i) for i in range(size)]
+    if index % 4 in (0, 1):
+        rows.sort(key=lambda x: x["rank"], reverse=index % 4 == 1)
+    elif index % 4 == 2:
+        for item in rows:
+            item["rank"] = 0
+    low = rng.randrange(size + 1)
+    high = rng.randrange(low, size + 1)
+    pos = rng.choice([0, size - 1, 1, high - low, high - low - 1, number(rng)])
+    if index % 3 == 0:
+        low, high = rng.choice([(-1, size), (0, HIGH), (size, 0), (LOW, 0)])
+    fill = rng.randrange(8) == 0
+    value = row(size)
+    request = dict(rows=rows, low=low, high=high, index=pos, value=value, fill=fill)
+    selected = rows[low + pos] if 0 <= low <= high <= size and 0 <= pos < high - low else None
+    updated = rows.copy()
+    changed = fill or 0 <= pos < size
+    if fill:
+        updated = [value] * size
+    elif changed:
+        updated[pos] = value
+    reply = dict(selected=selected, changed=changed,
+                 sorted=sorted(updated, key=lambda x: x["rank"]), original=rows)
+    return wire(request, index % 2 == 0), wire(reply), size
+
+
 def execute(cmd, data=b"", profile=False):
     out = subprocess.run(cmd, input=data, capture_output=True, timeout=120)
     if out.returncode or (out.stderr and not profile):
@@ -185,7 +217,7 @@ def main():
         parser.error("start must be non-negative and cases must be positive")
     with tempfile.TemporaryDirectory() as tmp:
         results = {name: test(args, Path(tmp), name, gen)
-                   for name, gen in [("ledger", ledger), ("wire", codec)]}
+                   for name, gen in [("ledger", ledger), ("wire", codec), ("ordering", ordering)]}
     print(json.dumps({"seed": args.seed, "start": args.start, "results": results}, indent=2))
 
 
