@@ -1,4 +1,5 @@
 use std.collections
+use std.env
 use std.json
 use std.text
 
@@ -73,17 +74,41 @@ fn scan(_ source: String) -> Int
     try index += 1
   result
 
-fn main()
-  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds, DivisionByZero, Overflow
+fn checksum(_ events: Array[Event]) -> Int
+  fails Overflow
+
+  mut sum = 0
+  for event in events
+    let size = event.city.bytes().length()
+    try sum += try (size + event.count)
+    if event.live
+      try sum += 1
+  sum
+
+fn make_events(_ size: Int) -> Array[Event]
+  fails Bounds, DivisionByZero, Overflow
+
+  let cities = ["Zürich", "北京", "A \"quoted\" city", "São Paulo", "Bogotá", "Lima\nNorte"]
+  mut rows = try Array[Event](capacity: size)
+  mut index = 0
+  while index < size
+    let city = try cities.get(try (index % cities.length())).require(Bounds)
+    let count = try (index - 1)
+    let live = try (index % 3)
+    rows.append!(Event(city: city, count: count, live: live == 0))
+    try index += 1
+  rows
+
+fn workload(_ input: String)
+  fails text.TextError, json.DecodeError, json.EncodeError, Bounds, DivisionByZero, Overflow
   uses Console
 
-  let input = try do read_stdin()
   if input == ""
     do print(0)
   else
     if text.starts_with?(input, "[{")
-      let events = try json.decode[Array[Event]](input)
-      do print(try json.encode(events))
+      let rows = try json.decode[Array[Event]](input)
+      do print(try json.encode(rows))
     else
       if text.starts_with?(input, "[")
         let numbers = try json.decode[Array[Int]](input)
@@ -97,3 +122,32 @@ fn main()
             do print(try advance(try (0 - size)))
           else
             do print(try summarize(size))
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds, DivisionByZero, Overflow
+  uses Arguments, Console
+
+  let args = do env.args()
+  let input = try do read_stdin()
+  match args.first()
+    None -> try do workload(input)
+    Some(mode) ->
+      let iterations = try text.parse_int(try args.get(1).require(Bounds))
+      mut remaining = iterations
+      mut total = 0
+      if mode == "decode"
+        while remaining > 0
+          let decoded = try json.decode[Array[Event]](input)
+          try total += try checksum(decoded)
+          try remaining -= 1
+        do print(total)
+      else
+        let count = try text.parse_int(input)
+        let rows = try make_events(count)
+        while remaining > 1
+          let encoded = try json.encode(rows)
+          try total += encoded.bytes().length()
+          try remaining -= 1
+        if iterations > 1
+          do print(total)
+        do print(try json.encode(rows))

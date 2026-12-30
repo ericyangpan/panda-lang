@@ -16,9 +16,10 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "benchmarks/runtime"
 EXE = ".exe" if os.name == "nt" else ""
+JSON_MODES = {"jsonDecode": "decode", "jsonEncode": "encode"}
 
 
-def cases(scale):
+def cases(scale, iterations):
     # Integer products fit exactly even in a JavaScript Number. The reference
     # uses Python integers and derives the map checksum without building a map.
     yield "startup", 1, b"", b"0\n"
@@ -39,7 +40,13 @@ def cases(scale):
     items = [{"city": cities[i % len(cities)], "count": i - 1, "live": i % 3 == 0}
              for i in range(scale * 512)]
     expected = json.dumps(items, ensure_ascii=False, separators=(",", ":")) + "\n"
-    yield "json", len(items), json.dumps(items, ensure_ascii=False).encode(), expected.encode()
+    wire = json.dumps(items, ensure_ascii=False).encode()
+    yield "json", len(items), wire, expected.encode()
+    checksum = sum(len(x["city"].encode()) + x["count"] + int(x["live"]) for x in items)
+    yield "jsonDecode", len(items), wire, f"{checksum * iterations}\n".encode()
+    encoded = expected.encode()
+    prefix = f"{(len(encoded) - 1) * (iterations - 1)}\n".encode() if iterations > 1 else b""
+    yield "jsonEncode", len(items), str(len(items)).encode(), prefix + encoded
 
 
 def invoke(args, data=b"", expected=b"", *, profile=False, env=None):
@@ -115,20 +122,36 @@ def measure(args, scratch):
     builds = {"nativeSha256": sha256(native.read_bytes()).hexdigest(),
               "wasmSha256": sha256(wasm.read_bytes()).hexdigest(),
               "compilerSha256": sha256(compiler.read_bytes()).hexdigest()}
+    if args.baseline:
+        baseline = args.baseline.resolve()
+        before = scratch / ("baseline" + EXE)
+        invoke([baseline, "build", source, "--target", "native", "-o", before])
+        runners["pandaBaseline"] = [before]
+        tools["pandaBaseline"] = check_version([baseline, "--version"])
+        builds["baselineCompilerSha256"] = sha256(baseline.read_bytes()).hexdigest()
+        sizes["pandaBaseline"] = before.stat().st_size
     scenarios = {}
     order = random.Random(899)
-    for name, units, data, expected in cases(args.scale):
-        metrics = invoke([compiler, "run", "--profile", "memory", source], data, expected, profile=True)
+    for name, units, data, expected in cases(args.scale, args.json_iterations):
+        mode = JSON_MODES.get(name)
+        if args.json_only and not mode and name not in ("json", "startup"):
+            continue
+        program_args = ["--", mode, str(args.json_iterations)] if mode else []
+        commands = {key: [*cmd, *(program_args if key.startswith("panda") else program_args[1:])]
+                    for key, cmd in runners.items()}
+        metrics = invoke([compiler, "run", "--profile", "memory", source, *program_args],
+                         data, expected, profile=True)
         timings = {key: [] for key in runners}
         names = list(runners)
         for i in range(-args.warmups, args.samples):
             order.shuffle(names)
             for runner in names:
-                elapsed = invoke(runners[runner], data, expected)
+                elapsed = invoke(commands[runner], data, expected)
                 if i >= 0:
                     timings[runner].append(elapsed)
         results = {key: summary(values) for key, values in timings.items()}
         scenarios[name] = {
+            "iterations": args.json_iterations if mode else 1,
             "units": units, "inputBytes": len(data), "outputBytes": len(expected),
             "stdoutSha256": sha256(expected).hexdigest(), "timing": results,
             "pandaWasmStorage": metrics,
@@ -151,10 +174,14 @@ def main():
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--build-samples", type=int, default=3)
     parser.add_argument("--panda-only", action="store_true")
+    parser.add_argument("--json-only", action="store_true", help="run startup and the JSON scenarios")
+    parser.add_argument("--json-iterations", type=int, default=1,
+                        help="repeat decoding or encoding within a process in the two split workloads")
+    parser.add_argument("--baseline", type=Path, help="also compile the native workload with this Panda")
     parser.add_argument("--cache", type=Path, default=ROOT / "target/performance-cache")
     args = parser.parse_args()
-    if args.samples < 1 or args.build_samples < 1 or args.warmups < 0:
-        parser.error("expected positive sample counts and non-negative warmups")
+    if args.samples < 1 or args.build_samples < 1 or args.warmups < 0 or args.json_iterations < 1:
+        parser.error("expected positive sample and iteration counts and non-negative warmups")
     with tempfile.TemporaryDirectory() as tmp:
         print(json.dumps(measure(args, Path(tmp)), indent=2))
 

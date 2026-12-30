@@ -54,7 +54,47 @@ func summarize(size int64) int64 {
 func main() {
 	s, err := io.ReadAll(os.Stdin)
 	checked(err)
+	var mode string
+	iterations := 1
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+		iterations, err = strconv.Atoi(os.Args[2])
+		checked(err)
+	}
 	switch {
+	case mode == "decode":
+		var sum int64
+		for i := 0; i < iterations; i++ {
+			var events []event
+			checked(json.Unmarshal(s, &events))
+			for _, item := range events {
+				sum += int64(len(item.City)) + item.Count
+				if item.Live {
+					sum++
+				}
+			}
+		}
+		fmt.Println(sum)
+	case mode == "encode":
+		cities := [...]string{"Zürich", "北京", "A \"quoted\" city", "São Paulo", "Bogotá", "Lima\nNorte"}
+		n, e := strconv.Atoi(string(s))
+		checked(e)
+		events := make([]event, n)
+		for i := range events {
+			events[i] = event{cities[i%len(cities)], int64(i) - 1, i%3 == 0}
+		}
+		total := 0
+		for i := 1; i < iterations; i++ {
+			data, err := json.Marshal(events)
+			checked(err)
+			total += len(data)
+		}
+		if iterations > 1 {
+			fmt.Println(total)
+		}
+		out, e := json.Marshal(events)
+		checked(e)
+		fmt.Println(string(out))
 	case len(s) == 0:
 		fmt.Println(0)
 	case bytes.HasPrefix(s, []byte("[{")):

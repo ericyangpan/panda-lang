@@ -37,6 +37,16 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 | `sort` | 2,048 integers | Decode JSON, perform a stable sort and compute a position-weighted checksum |
 | `text` | 1,024 lines | Split mixed-script words and weight their UTF-8 byte lengths by position |
 | `json` | 512 records | Decode and encode a typed array with Unicode, escapes, signed counts and Boolean fields |
+| `jsonDecode` | 512 records | Decode the same array and sum each UTF-8 city length, signed count and Boolean flag |
+| `jsonEncode` | 512 records | Construct the typed records from a row count and encode them to the same compact JSON |
+
+`--json-only` selects startup, round-trip and both split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. For example, to amortize process startup over ten codec operations per sample, run the following command.
+
+```sh
+python3 tools/benchmark.py --panda target/release/panda --json-only --scale 16 --json-iterations 10
+```
+
+Only the split cases repeat. Decoding reads stdin once, materializes fresh records on every iteration and checksums all their fields. Encoding constructs one array, sums the byte lengths of the first N − 1 encodings and prints the entire final encoding. The Python oracle checks the sum and the exact bytes. Timings cover the whole process including I/O, checksums and setup. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch. The combined `json` scenario always performs one round trip.
 
 Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector for the snapshot. TypeScript slices its array and replaces a whole element. Panda uses value semantics. The programs have equivalent results on the corpus and different validation and allocation strategies. The TypeScript and Go decoders do not implement Panda's full error contract. Process timings include runtime initialization and cannot establish a universal language speed ratio.
 

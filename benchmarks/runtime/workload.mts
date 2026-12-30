@@ -23,7 +23,27 @@ function summarize(size: number): number {
 }
 
 const s = readFileSync(0, "utf8");
-if (s === "") {
+const iterations = Number(process.argv[3] ?? "1");
+if (process.argv[2] === "decode") {
+  let sum = 0;
+  for (let i = 0; i < iterations; ++i) {
+    const events: Event[] = JSON.parse(s);
+    for (const item of events) {
+      sum += Buffer.byteLength(item.city) + item.count;
+      if (item.live) sum++;
+    }
+  }
+  console.log(sum);
+} else if (process.argv[2] === "encode") {
+  const cities = ["Zürich", "北京", 'A "quoted" city', "São Paulo", "Bogotá", "Lima\nNorte"];
+  const events = new Array<Event>(Number(s));
+  for (let i = 0; i < events.length; ++i)
+    events[i] = { city: cities[i % cities.length], count: i - 1, live: i % 3 === 0 };
+  let total = 0;
+  for (let i = 1; i < iterations; ++i) total += Buffer.byteLength(JSON.stringify(events));
+  if (iterations > 1) console.log(total);
+  console.log(JSON.stringify(events));
+} else if (s === "") {
   console.log(0);
 } else if (s.startsWith("[{")) {
   const events: Event[] = JSON.parse(s);

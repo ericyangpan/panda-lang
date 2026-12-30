@@ -58,7 +58,48 @@ fn weighted(values: impl Iterator<Item = i64>) -> i64 {
 fn main() {
     let mut s = String::new();
     io::stdin().read_to_string(&mut s).unwrap();
-    if s.is_empty() {
+    let mut args = std::env::args().skip(1);
+    let mode = args.next();
+    let iterations = args.next().map_or(1, |s| s.parse::<usize>().unwrap());
+    if mode.as_deref() == Some("decode") {
+        let mut sum = 0i64;
+        for _ in 0..iterations {
+            let events: Vec<Event> = serde_json::from_str(&s).unwrap();
+            for event in &events {
+                sum += event.city.len() as i64 + event.count;
+                if event.live {
+                    sum += 1;
+                }
+            }
+        }
+        println!("{sum}");
+    } else if mode.as_deref() == Some("encode") {
+        let cities = [
+            "Zürich",
+            "北京",
+            "A \"quoted\" city",
+            "São Paulo",
+            "Bogotá",
+            "Lima\nNorte",
+        ];
+        let n = s.parse::<usize>().unwrap();
+        let mut events = Vec::with_capacity(n);
+        for i in 0..n {
+            events.push(Event {
+                city: cities[i % cities.len()].to_owned(),
+                count: i as i64 - 1,
+                live: i % 3 == 0,
+            });
+        }
+        let mut total = 0usize;
+        for _ in 1..iterations {
+            total += serde_json::to_string(&events).unwrap().len();
+        }
+        if iterations > 1 {
+            println!("{total}");
+        }
+        println!("{}", serde_json::to_string(&events).unwrap());
+    } else if s.is_empty() {
         println!("0");
     } else if s.starts_with("[{") {
         let events: Vec<Event> = serde_json::from_str(&s).unwrap();
