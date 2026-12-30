@@ -36,6 +36,7 @@ jobs:
       - run: rustup default stable
       - run: cargo fmt --check
       - run: rustfmt --edition 2024 --check sdk/bridge/zlib.rs
+      - run: rustfmt --edition 2021 --check src/native/json_decode.rs src/native/json_encode.rs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --no-fail-fast
       - run: cargo test --locked --release --no-fail-fast
@@ -98,7 +99,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cargo fmt --manifest-path benchmarks/runtime/rust/Cargo.toml --check
-          python tools/benchmark.py --panda target/release/panda --scale 1 --samples 2 --build-samples 1
+          python tools/benchmark.py --panda target/release/panda --scale 1 --samples 2 --build-samples 1 --json-iterations 3
       - name: Check storage costs
         run: node tools/memory-workloads.mjs target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} 16384
 

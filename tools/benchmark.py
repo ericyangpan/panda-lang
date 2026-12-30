@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "benchmarks/runtime"
 EXE = ".exe" if os.name == "nt" else ""
-JSON_MODES = {"jsonDecode": "decode", "jsonEncode": "encode"}
+JSON_MODES = {"jsonDecode": "decode", "jsonDecodeShuffled": "decode", "jsonEncode": "encode"}
 
 
 def cases(scale, iterations):
@@ -43,7 +43,14 @@ def cases(scale, iterations):
     wire = json.dumps(items, ensure_ascii=False).encode()
     yield "json", len(items), wire, expected.encode()
     checksum = sum(len(x["city"].encode()) + x["count"] + int(x["live"]) for x in items)
-    yield "jsonDecode", len(items), wire, f"{checksum * iterations}\n".encode()
+    score = f"{checksum * iterations}\n".encode()
+    yield "jsonDecode", len(items), wire, score
+    # Applications receive other producers' field orders and escaping choices.
+    # Keep the logical records and checksum identical in this second input.
+    order = random.Random(1031)
+    shuffled = [dict(order.sample(list(row.items()), len(row))) for row in items]
+    mixed = json.dumps(shuffled, ensure_ascii=True, separators=(",", ":")).encode()
+    yield "jsonDecodeShuffled", len(items), mixed, score
     encoded = expected.encode()
     prefix = f"{(len(encoded) - 1) * (iterations - 1)}\n".encode() if iterations > 1 else b""
     yield "jsonEncode", len(items), str(len(items)).encode(), prefix + encoded
@@ -153,7 +160,8 @@ def measure(args, scratch):
         scenarios[name] = {
             "iterations": args.json_iterations if mode else 1,
             "units": units, "inputBytes": len(data), "outputBytes": len(expected),
-            "stdoutSha256": sha256(expected).hexdigest(), "timing": results,
+            "stdinSha256": sha256(data).hexdigest(), "stdoutSha256": sha256(expected).hexdigest(),
+            "timing": results,
             "pandaWasmStorage": metrics,
         }
         print(name, " ".join(f"{runner}={result['medianMs']}ms" for runner, result in results.items()),
@@ -176,7 +184,7 @@ def main():
     parser.add_argument("--panda-only", action="store_true")
     parser.add_argument("--json-only", action="store_true", help="run startup and the JSON scenarios")
     parser.add_argument("--json-iterations", type=int, default=1,
-                        help="repeat decoding or encoding within a process in the two split workloads")
+                        help="repeat decoding or encoding within a process in the split workloads")
     parser.add_argument("--baseline", type=Path, help="also compile the native workload with this Panda")
     parser.add_argument("--cache", type=Path, default=ROOT / "target/performance-cache")
     args = parser.parse_args()
