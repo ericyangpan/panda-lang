@@ -69,6 +69,48 @@ fn main()
 }
 
 #[test]
+fn map_replacement_returns_the_previous_option_and_transfers_unique_storage() {
+    let source = r#"fn put[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
+  table.replace!(key, value)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut table = Map[String, Option[Array[Int]]]()
+  match put(mut table, "a", None)
+    None -> do print("missing")
+    Some(_) -> fail Bounds
+  match try put(mut table, "a", Some(Array(3, 7))).require(Bounds)
+    None -> do print("stored none")
+    Some(_) -> fail Bounds
+  mut old = try (try put(mut table, "a", None).require(Bounds)).require(Bounds)
+  try old.set!(0, 8)
+  do print(try old.first().require(Bounds))
+  do print(table.contains?("a"))
+  match try table.get("a").require(Bounds)
+    None -> do print("none")
+    Some(_) -> fail Bounds
+"#;
+    let expected = "missing\nstored none\n8\ntrue\nnone\n";
+    Program::new(source).verify(b"", expected, None);
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "replace.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        let memory = &report["memory"];
+        assert_eq!(memory["allocations"], 4);
+        assert_eq!(memory["poolHits"], 0);
+        assert_eq!(memory["copiedBytes"], 0);
+        assert_eq!(memory["liveBlocks"], 0);
+        assert_eq!(memory["liveBytes"], 0);
+    }
+}
+
+#[test]
 fn map_columns_stay_aligned_across_rehashes_and_replacement() {
     use std::fmt::Write;
     let source = r#"fn main()

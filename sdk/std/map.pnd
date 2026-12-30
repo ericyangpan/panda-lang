@@ -93,8 +93,10 @@ fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
     Some(current) -> current
     None -> invariant_failed()
   if index >= 0
-    match table.values.replace!(index, value)
-      Ok(previous) -> Some(previous)
+    # A successful write guarantees a previous value, including a stored None.
+    let previous = table.values.get(index)
+    match table.values.set!(index, value)
+      Ok(_) -> previous
       Err(_) -> invariant_failed()
   else
     table.insert_at!(slot, take key, take value)
