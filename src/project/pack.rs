@@ -198,7 +198,7 @@ impl Project {
             },
         ];
         plan.publish(
-            destination,
+            Some(destination),
             || Ok(()),
             |guards| {
                 Batch {

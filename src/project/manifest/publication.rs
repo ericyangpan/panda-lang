@@ -77,12 +77,7 @@ impl Project {
 
     /// Refresh the lock only if this resolution still describes the project.
     pub fn update_lock(&self) -> Result<()> {
-        let publication = self.publication(Lock::Update)?;
-        if publication.changes() {
-            publication.refresh()
-        } else {
-            publication.verify_current()
-        }
+        self.publication(Lock::Update)?.refresh()
     }
 }
 
@@ -102,50 +97,64 @@ impl Publication {
         matches!(self.lock, LockPlan::Refresh(_))
     }
 
-    // Coordinate even a current lock with pending refreshes. A visible
-    // refresh can still be rolled back until its artifact has been installed.
-    fn guards(&self, output: Option<&Path>) -> Result<Guards> {
-        let root = self.inputs.root.as_path();
-        let writes = output.into_iter().chain(self.changes().then_some(root));
-        Guards::acquire(writes, self.inputs.directories())
-    }
-
     fn refresh(&self) -> Result<()> {
-        self.apply_then(&self.guards(None)?, || Ok(()))
+        self.publish(None, || Ok(()), |_| Ok(()))
     }
 
-    // Validate the resolved graph and its lock together just before publication.
     pub(in crate::project) fn verify_current(&self) -> Result<()> {
         self.inputs.verify(None)?;
         match &self.lock {
             LockPlan::Ignore => Ok(()),
             LockPlan::Current(snapshot) => snapshot.verify(&self.inputs.root.join(names::LOCKFILE)),
-            LockPlan::Refresh(refresh) => refresh.verify_current(&self.inputs),
+            LockPlan::Refresh(refresh) if refresh.matches()? => Ok(()),
+            LockPlan::Refresh(refresh) => Err(Problem::input(
+                &refresh.path,
+                "lockfile changed during publication",
+            )),
         }
     }
 
+    // One guard set covers input validation, an optional lock refresh, and
+    // the last write. Dropping an unaccepted refresh rolls it back first.
     pub fn publish(
         &self,
-        output: &Path,
+        output: Option<&Path>,
         check_output: impl FnOnce() -> Result<()>,
         install: impl FnOnce(&Guards) -> Result<()>,
     ) -> Result<()> {
-        let guards = self.guards(Some(output))?;
-        if self.changes() {
-            // Known conflicts must preserve even the original lock identity.
+        let writes = output
+            .into_iter()
+            .chain(self.changes().then_some(self.inputs.root.as_path()));
+        let guards = Guards::acquire(writes, self.inputs.directories())?;
+        let change;
+        let pending = if let LockPlan::Refresh(refresh) = &self.lock {
             check_output()?;
+            self.inputs.check_directory()?;
+            // A cooperating build may already have completed this exact refresh.
+            // A failed installation can never be reinterpreted as success.
+            if refresh.matches()? {
+                None
+            } else {
+                change = [Change {
+                    path: &refresh.path,
+                    original: refresh.original.as_ref().map(Revision::original),
+                    text: &refresh.text,
+                }];
+                let batch = Batch {
+                    changes: &change,
+                    inputs: Some(&self.inputs),
+                };
+                Some(batch.install_under(&guards, || self.inputs.verify(None))?)
+            }
+        } else {
+            None
+        };
+        self.verify_current()?;
+        install(&guards)?;
+        if let Some(installed) = pending {
+            installed.keep();
         }
-        self.apply_then(&guards, || {
-            self.verify_current()?;
-            install(&guards)
-        })
-    }
-
-    fn apply_then(&self, guards: &Guards, finish: impl FnOnce() -> Result<()>) -> Result<()> {
-        match &self.lock {
-            LockPlan::Refresh(refresh) => refresh.apply_then(&self.inputs, guards, finish),
-            LockPlan::Ignore | LockPlan::Current(_) => finish(),
-        }
+        Ok(())
     }
 }
 
@@ -156,53 +165,11 @@ struct Refresh {
 }
 
 impl Refresh {
-    fn verify_current(&self, inputs: &Inputs) -> Result<()> {
-        if !self.already_resolved(inputs)? {
-            return Err(Problem::input(
-                &self.path,
-                "lockfile changed during publication",
-            ));
-        }
-        Ok(())
-    }
-
-    fn already_resolved(&self, inputs: &Inputs) -> Result<bool> {
-        inputs.check_directory()?;
+    fn matches(&self) -> Result<bool> {
         if !paths::entry(&self.path)?.is_some_and(|kind| kind.is_file()) {
             return Ok(false);
         }
         Ok(files::read(&self.path)?.as_deref() == Some(&self.text))
-    }
-
-    fn apply_then(
-        &self,
-        inputs: &Inputs,
-        guards: &Guards,
-        finish: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        inputs.check_directory()?;
-        let changes = [Change {
-            path: &self.path,
-            original: self.original.as_ref().map(Revision::original),
-            text: &self.text,
-        }];
-        let batch = Batch {
-            changes: &changes,
-            inputs: Some(inputs),
-        };
-        let installed = match batch.install_under(guards, || inputs.verify(None)) {
-            Ok(installed) => installed,
-            // Another target may have completed this exact refresh. Never
-            // adopt a replacement for an already-current or locked revision.
-            Err(_) if self.already_resolved(inputs)? => {
-                inputs.verify(None)?;
-                return finish();
-            }
-            Err(error) => return Err(error),
-        };
-        finish()?;
-        installed.keep();
-        Ok(())
     }
 }
 
@@ -234,28 +201,31 @@ mod tests {
                 let project = Project::open(&root, Lock::Read).unwrap();
                 let plan = project.publication(policy).unwrap();
                 let mut observed = None;
-                let guards = plan.guards(Some(temp.path())).unwrap();
-                let result = plan.apply_then(&guards, || {
-                    assert_eq!(fs::read(&lock).unwrap(), current);
-                    match action {
-                        "replace" => {
-                            let other = root.join("other");
-                            // Even the same contents cannot replace an initially current lock.
-                            let bytes = if state == "current" {
-                                current.as_slice()
-                            } else {
-                                b"other"
-                            };
-                            fs::write(&other, bytes).unwrap();
-                            fs::rename(other, &lock).unwrap();
+                let result = plan.publish(
+                    Some(temp.path()),
+                    || Ok(()),
+                    |_| {
+                        assert_eq!(fs::read(&lock).unwrap(), current);
+                        match action {
+                            "replace" => {
+                                let other = root.join("other");
+                                // Even the same contents cannot replace an initially current lock.
+                                let bytes = if state == "current" {
+                                    current.as_slice()
+                                } else {
+                                    b"other"
+                                };
+                                fs::write(&other, bytes).unwrap();
+                                fs::rename(other, &lock).unwrap();
+                            }
+                            "remove" => fs::remove_file(&lock).unwrap(),
+                            "edit" => fs::write(&lock, "edited").unwrap(),
+                            _ => unreachable!(),
                         }
-                        "remove" => fs::remove_file(&lock).unwrap(),
-                        "edit" => fs::write(&lock, "edited").unwrap(),
-                        _ => unreachable!(),
-                    }
-                    observed = Some(Revision::read(&lock).unwrap());
-                    plan.verify_current()
-                });
+                        observed = Some(Revision::read(&lock).unwrap());
+                        plan.verify_current()
+                    },
+                );
                 assert!(result.is_err(), "{policy:?}, {state}, {action}");
                 if let Some(other) = observed.unwrap() {
                     other.snapshot.verify(&lock).unwrap();

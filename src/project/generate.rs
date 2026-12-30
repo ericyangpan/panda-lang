@@ -143,7 +143,7 @@ fn generate_with(root: &Path, name: &str, before_install: impl FnOnce()) -> Resu
     };
     before_install();
     publication.publish(
-        destination.parent().unwrap(),
+        Some(destination.parent().unwrap()),
         || Ok(()),
         |guards| {
             batch

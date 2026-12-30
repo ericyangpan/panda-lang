@@ -307,3 +307,25 @@ fn graph_inputs_stay_guarded_through_the_last_write() {
         }
     }
 }
+
+#[test]
+fn a_failed_refresh_is_not_retried_as_a_matching_peer_refresh() {
+    use crate::project::Artifact;
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("demo");
+    let dest = tmp.path().join("artifact");
+    create(&app, false).unwrap();
+    let lock = app.join("Panda.lock");
+    let expected = fs::read(&lock).unwrap();
+    fs::write(&lock, "stale").unwrap();
+    let project = Project::open(&app, Lock::Read).unwrap();
+    let plan = Artifact::Package(&project)
+        .plan(Some(dest.clone()), false, Lock::Update)
+        .unwrap();
+    during_hash(
+        move || fs::write(lock, expected).unwrap(),
+        || plan.write(b"new"),
+    );
+    assert!(!dest.exists());
+    Project::open(&app, Lock::Locked).unwrap();
+}

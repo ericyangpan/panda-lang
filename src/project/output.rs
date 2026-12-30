@@ -204,7 +204,7 @@ impl Output {
         };
         match &self.origin {
             Origin::Package(plan) => plan.publish(
-                staging.parent(),
+                Some(staging.parent()),
                 || {
                     check()?;
                     if let Some(original) = &self.original.file {

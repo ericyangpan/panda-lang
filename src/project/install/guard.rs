@@ -178,7 +178,7 @@ mod tests {
                 let plan = project.publication(Lock::Update).unwrap();
                 let refresh = initial.as_ref() != Some(&expected);
                 let result = plan.publish(
-                    output,
+                    Some(output),
                     || {
                         assert!(refresh);
                         assert_eq!(fs::read(&lock).ok(), initial);
