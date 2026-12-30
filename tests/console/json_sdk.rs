@@ -1,0 +1,131 @@
+use super::{Program, trace};
+
+#[test]
+fn empty_json_records_reject_empty_member_names_but_maps_preserve_them() {
+    let source = r#"use std.json
+use std.text
+
+type Empty
+  pub init
+
+extend type Empty as json.Decodable
+  derive
+
+extend Empty as json.Encodable
+  derive
+
+fn main()
+  fails InputError, text.TextError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    match json.decode[Map[String, Empty]](line)
+      Ok(value) -> do print(try json.encode(value))
+      Err(problem) -> do print(problem.path())
+"#;
+    let input = br#"{"":{}}
+{"":{"":42}}
+{"first":{},"next":{"":null}}
+{"":{}}"#;
+    let expected = r#"{"":{}}
+$[""][""]
+$.next[""]
+{"":{}}
+"#;
+    Program::new(source).verify(input, expected, None);
+}
+
+#[test]
+fn nested_json_edits_keep_snapshots_and_recover_after_partial_failures() {
+    let source = r#"use std.json
+use std.text
+
+type Row
+  pub init
+  pub mut tags: Array[String]
+  pub mut score: Float = 1.0
+  pub note: Option[String]
+
+extend type Row as json.Decodable
+  derive
+
+extend Row as json.Encodable
+  derive
+
+alias Groups = Map[String, Array[Option[Row]]]
+
+fn edit(_ original: Groups)
+  fails Bounds, json.EncodeError, json.DecodeError
+  uses Console
+
+  mut groups = original
+  let key = "a.\0🐼"
+  mut rows = try groups.get(key).require(Bounds)
+  mut row = try (try rows.get(1).require(Bounds)).require(Bounds)
+  try row.tags.set!(0, "new")
+  row.score = 1.0 / 0.0
+  try rows.set!(1, Some(row))
+  groups.set!(key, rows)
+  let rejected = json.encode(groups)
+
+  row.score = 0.25
+  try rows.set!(1, Some(row))
+  rows.append!(None)
+  groups.set!(key, rows)
+  let wire = try json.encode(groups)
+  do print(try json.encode(original))
+  let restored = try json.decode[Groups](wire)
+  if wire == (try json.encode(restored))
+    do print(wire)
+  else
+    fail Bounds
+  match rejected
+    Ok(_) -> fail Bounds
+    Err(problem) -> do print(problem.path())
+
+fn main()
+  fails InputError, text.TextError, Bounds, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    match json.decode[Groups](line)
+      Ok(groups) -> try do edit(groups)
+      Err(problem) -> do print(problem.path())
+"#;
+    let valid = r#"{"first":[{"tags":[]}],"a.\u0000\ud83d\udc3c":[null,{"note":"x","tags":["old"]}],"last":[]}"#;
+    let edited = r#"{"first":[{"tags":[],"score":1,"note":null}],"a.\u0000🐼":[null,{"tags":["old"],"score":1,"note":"x"}],"last":[]}
+{"first":[{"tags":[],"score":1,"note":null}],"a.\u0000🐼":[null,{"tags":["new"],"score":0.25,"note":"x"},null],"last":[]}
+$["a.\u0000🐼"][1].score
+"#;
+    // The 128-byte key limit applies to decoded UTF-8, not the escaped token.
+    let escaped = r"\ud83d\udc3c".repeat(32);
+    let key = "🐼".repeat(32);
+    let input = [
+        valid.to_owned(),
+        valid.replace(r#""old""#, r#""old",42"#),
+        // Validation finds the broken escape before decoding the earlier wrong type.
+        valid.replace(r#""old""#, r#""old",42,"\ud800""#),
+        format!(r#"{{"{escaped}":[null,{{"tags":["old",false]}}]}}"#),
+        format!(r#"{{"{escaped}x":[null,{{"tags":["old",false]}}]}}"#),
+        valid.to_owned(),
+    ]
+    .join("\n");
+    let expected = format!(
+        r#"{edited}$["a.\u0000🐼"][1].tags[1]
+$["a.\u0000🐼"][1].tags[2]
+$["{key}"][1].tags[1]
+$[…][1].tags[1]
+{edited}"#
+    );
+    Program::new(source).verify(input.as_bytes(), &expected, None);
+    for last_use in [false, true] {
+        let mut output = Vec::new();
+        let report = trace(source, "groups.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input.as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}

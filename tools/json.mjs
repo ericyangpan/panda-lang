@@ -211,7 +211,7 @@ export function codec(text, memory) {
         return lo === 1n ? scalar(0) : string(x);
       case 3: {
         if (y !== shape) {
-          allowed = new Set(y.split("|"));
+          allowed = new Set(y === "" ? [] : y.split("|"));
           shape = y;
         }
         for (const key of object(x).keys()) if (!allowed.has(key)) throw new Invalid(keyPath(key));

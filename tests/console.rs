@@ -10,6 +10,8 @@ use std::{
 mod array_sdk;
 #[path = "console/collections_sdk.rs"]
 mod collections_sdk;
+#[path = "console/json_sdk.rs"]
+mod json_sdk;
 #[path = "console/map_sdk.rs"]
 mod map_sdk;
 #[path = "console/math_sdk.rs"]

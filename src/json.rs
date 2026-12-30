@@ -864,7 +864,7 @@ impl State {
                     let field = key.text(x);
                     let allowed = match &index {
                         Some(names) => names.contains(field),
-                        None => y.split('|').any(|name| name == field),
+                        None => !y.is_empty() && y.split('|').any(|name| name == field),
                     };
                     if !allowed {
                         return Err(key_path(field));
