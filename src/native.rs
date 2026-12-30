@@ -143,7 +143,6 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Unit => "()".into(),
         Type::ArrayText => "Rc<Vec<Text>>".into(),
         Type::Array(id) => format!("Rc<Vec<{}>>", rust_type(module, module.elements[id])),
-        Type::Map { .. } => "Rc<Table>".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::ViewByte => "ByteWindow".into(),
@@ -521,9 +520,6 @@ impl<'a> Body<'a> {
 
     fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
-        if op == Collection::MapNew {
-            return "Rc::new(Table::default())".into();
-        }
         if let Collection::Elements(element) = op {
             if element == Type::Int {
                 return format!("Data::from(vec![{}])", values.join(","));
@@ -537,36 +533,23 @@ impl<'a> Body<'a> {
         let data = &values[0];
         let vector = matches!(args[0].ty, Ty::Value(Type::ArrayText | Type::Array(_)));
         match op {
-            Collection::Elements(_) | Collection::MapNew => unreachable!(),
-            Collection::Length if matches!(args[0].ty, Ty::Value(Type::Map { .. })) => {
-                format!("(({data}).keys.len() as i64)")
-            }
-            Collection::Insert => {
-                let input = if args[2].ty == Ty::Value(Type::Int) {
-                    format!("Some({})", values[2])
-                } else {
-                    format!("({}).0", values[2])
-                };
-                let place = self.place(writes[0]);
-                format!(
-                    "{{let key={};let input={input};Table::set(&mut {place},key,input)}}",
-                    values[1]
-                )
-            }
-            Collection::Lookup => {
-                let Ty::Value(Type::Choice(id)) = ty else {
-                    unreachable!()
-                };
-                let item = match self.module.records[id].fields[0].ty {
-                    Type::Choice(inner) => {
-                        format!("item.map(|v|R{inner}(v,i32::from(v.is_none())))")
+            Collection::Elements(_) => unreachable!(),
+            Collection::KeyHash | Collection::KeyEqual => {
+                let text = matches!(
+                    args[0].ty,
+                    Ty::Value(Type::Text | Type::Domain { text: true, .. })
+                );
+                if op == Collection::KeyEqual {
+                    if text {
+                        format!("(({data}).as_str()==({}).as_str())", values[1])
+                    } else {
+                        format!("(({data})==({}))", values[1])
                     }
-                    _ => "item.flatten()".into(),
-                };
-                format!(
-                    "{{let item=({data}).get({});R{id}({item},i32::from(item.is_none()))}}",
-                    values[1]
-                )
+                } else if text {
+                    format!("hash_text(({data}).as_str())")
+                } else {
+                    format!("hash_int(({data}) as i64)")
+                }
             }
             Collection::Append => {
                 let place = self.place(writes[0]);
@@ -662,19 +645,11 @@ impl<'a> Body<'a> {
                         "{{let text={source};let mut cursor=segments(text.as_str(),{groups});'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
                     );
                 }
-                let strings = matches!(
-                    values.ty,
-                    Ty::Value(Type::ArrayText | Type::Array(_) | Type::Map { .. })
-                );
-                let keys = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
-                    ".keys"
-                } else {
-                    ""
-                };
+                let strings = matches!(values.ty, Ty::Value(Type::ArrayText | Type::Array(_)));
                 let values = self.expr(values);
                 if strings {
                     return format!(
-                        "{{let sequence={values};let mut cursor=sequence{keys}.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
+                        "{{let sequence={values};let mut cursor=sequence.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
                     );
                 }
                 format!(

@@ -143,6 +143,13 @@ impl Checker<'_, '_> {
                     && let Some(element) = actual.array_element(&self.types.elements)
                 {
                     self.infer_arguments(vars, param, element, sub, at)?;
+                } else if n.text == "Map"
+                    && let [key, value] = args.as_slice()
+                    && let Record(id) = actual
+                    && let Some(&(k, v, _)) = self.types.maps.get(&id)
+                {
+                    self.infer_arguments(vars, key, k, sub, at)?;
+                    self.infer_arguments(vars, value, v, sub, at)?;
                 } else if let Choice(id) = actual {
                     let c = &self.types.choices[&id];
                     if self.types.templates[c.template].name.text == n.text {

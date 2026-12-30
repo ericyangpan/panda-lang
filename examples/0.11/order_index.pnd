@@ -1,0 +1,38 @@
+type Order
+  id: Int
+  customer: String
+  amount: Decimal
+
+fn upsert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+  table.set!(key, value)
+
+fn main()
+  fails Bounds, Overflow, PrecisionLoss
+  uses Console
+
+  let a = Order(id: 101, customer: "Erica", amount: 49.99d)
+  let b = Order(id: 102, customer: "Mary", amount: 550d)
+  let c = Order(id: 103, customer: "Erica", amount: 50.01d)
+  mut by_id = Map[Int, Order]()
+  mut by_customer = Map[String, Array[Order]]()
+  mut totals = Map[String, Decimal]()
+  for order in [a, b, c]
+    upsert(mut by_id, order.id, order)
+    let total = match totals.get(order.customer)
+      Some(amount) -> amount
+      None -> 0d
+    totals.set!(order.customer, try (total + order.amount))
+    mut orders: Array[Order] = match by_customer.replace!(order.customer, [])
+      Some(old) -> old
+      None -> []
+    orders.append!(order)
+    by_customer.set!(order.customer, orders)
+  let saved = by_customer
+  by_customer.set!("Mary", [])
+  for key in by_customer
+    do print(key)
+    do print(try totals.get(key).require(Bounds))
+    do print((try by_customer.get(key).require(Bounds)).length())
+    do print((try saved.get(key).require(Bounds)).length())
+  for id in by_id
+    do print((try by_id.get(id).require(Bounds)).amount)

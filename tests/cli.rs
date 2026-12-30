@@ -1417,6 +1417,18 @@ fn main()
 }
 
 #[test]
+fn ordered_maps_index_compound_values_and_preserve_colliding_keys() {
+    all_targets(
+        include_str!("../examples/0.11/order_index.pnd"),
+        "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
+    );
+    all_targets(
+        include_str!("fixtures/map_values.pnd"),
+        "first\nsecond\n2\n2.5\nmin\nmin\nchanged\ncollision\nmax\nmax\n102\n",
+    );
+}
+
+#[test]
 fn growing_arrays_keep_their_initialized_range_on_every_host() {
     all_targets(
         include_str!("fixtures/array_growth.pnd"),

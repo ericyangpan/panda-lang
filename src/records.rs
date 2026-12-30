@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 mod choices;
 mod domains;
+mod maps;
 pub(crate) use choices::Choice;
 pub(crate) use domains::Domain;
 
@@ -51,6 +52,8 @@ pub(crate) struct Types<'a> {
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
     pub elements: Vec<Type>,
+    pub maps: HashMap<usize, (Type, Type, Span)>,
+    map_ids: HashMap<(Type, Type), usize>,
     array_names: Vec<String>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
@@ -170,6 +173,8 @@ impl<'a> Types<'a> {
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
             elements: vec![],
+            maps: HashMap::new(),
+            map_ids: HashMap::new(),
             array_names: vec![],
             bounds: Default::default(),
             associated: Default::default(),
@@ -339,10 +344,15 @@ impl<'a> Types<'a> {
         }
         let mut states = vec![State::Pending; types.records.len()];
         for i in 0..types.records.len() {
-            let at = module.records.get(i).map_or_else(
-                || types.templates[types.choices[&i].template].name.span,
-                |r| r.name.span,
-            );
+            let at =
+                module.records.get(i).map_or_else(
+                    || {
+                        types.maps.get(&i).map(|m| m.2).unwrap_or_else(|| {
+                            types.templates[types.choices[&i].template].name.span
+                        })
+                    },
+                    |r| r.name.span,
+                );
             types.layout(&mut states, i, 0, at)?;
         }
         types.ready = true;
@@ -410,21 +420,7 @@ impl<'a> Types<'a> {
                 };
                 let key = self.substitute(key, substitutions)?;
                 let value = self.substitute(value, substitutions)?;
-                match (key, value) {
-                    (Type::Text, Type::Int) => Type::Map { optional: false },
-                    (Type::Text, Type::Choice(id))
-                        if self.choices[&id].template == OPTION
-                            && self.choices[&id].args == [Type::Int] =>
-                    {
-                        Type::Map { optional: true }
-                    }
-                    _ => {
-                        return Err(name.span.issue(
-                            Code::TYPE,
-                            "supported maps use String keys and Int or Option[Int] values",
-                        ));
-                    }
-                }
+                self.map(key, value, name.span)?
             }
             ast::Type::Applied(name, params) => {
                 let Some(&i) = self.generic_ids.get(&name.text) else {
@@ -558,8 +554,6 @@ impl<'a> Types<'a> {
             Type::ArrayInt => "Array[Int]",
             Type::Array(i) => &self.array_names[i],
             Type::ArrayText => "Array[String]",
-            Type::Map { optional: false } => "Map[String, Int]",
-            Type::Map { optional: true } => "Map[String, Option[Int]]",
             Type::BufferInt => "Buffer[Int]",
             Type::ViewInt => "View[Int]",
             Type::BufferByte => "Buffer[Byte]",

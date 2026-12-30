@@ -1,0 +1,75 @@
+## Keys and values stay in insertion order. Slots contain dense indices
+## and use -1 for an empty position. At least half the slots remain empty.
+fn length[K, V](_ table: Map[K, V]) -> Int
+  table.keys.length()
+
+fn probe[K, V](_ table: Map[K, V], _ key: K) -> Int
+  let limit = table.slots.length()
+  mut slot = match key.key_hash() % limit
+    Ok(index) -> index
+    Err(_) -> invariant_failed()
+  loop
+    let index = match table.slots.get(slot)
+      Some(current) -> current
+      None -> invariant_failed()
+    if index < 0
+      break slot
+    match table.keys.get(index)
+      Some(existing) ->
+        if existing.same_key?(key)
+          break slot
+      None -> invariant_failed()
+    match slot + 1
+      Ok(next) ->
+        if next == limit
+          slot = 0
+        else
+          slot = next
+      Err(_) -> invariant_failed()
+
+fn get[K, V](_ table: Map[K, V], _ key: K) -> Option[V]
+  let slot = table.probe(key)
+  match table.slots.get(slot)
+    Some(index) -> table.values.get(index)
+    None -> invariant_failed()
+
+fn reindex[K, V](mut _ table: Map[K, V])
+  table.slots.fill!(-1)
+  table.slots.append_all!(table.slots)
+  mut index = 0
+  for key in table.keys
+    let slot = table.probe(key)
+    match table.slots.set!(slot, index)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+    match index + 1
+      Ok(next) -> index = next
+      Err(_) -> invariant_failed()
+
+## Return the previous value. A new key has no previous value.
+fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
+  mut slot = table.probe(key)
+  let index = match table.slots.get(slot)
+    Some(current) -> current
+    None -> invariant_failed()
+  if index >= 0
+    match table.values.replace!(index, value)
+      Ok(previous) -> Some(previous)
+      Err(_) -> invariant_failed()
+  else
+    let count = table.keys.length()
+    match count * 2
+      Ok(load) ->
+        if load >= table.slots.length()
+          table.reindex!()
+          slot = table.probe(key)
+      Err(_) -> invariant_failed()
+    match table.slots.set!(slot, count)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+    table.keys.append!(key)
+    table.values.append!(value)
+    None
+
+fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+  discard table.replace!(key, value)

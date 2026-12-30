@@ -142,22 +142,13 @@ fn set_item<T: Clone>(data: &mut Rc<Vec<T>>, index: i64, value: T) -> Result<(),
     Ok(())
 }
 
-#[derive(Clone, Default)]
-struct Table {
-    keys: Vec<Text>,
-    slots: std::collections::HashMap<String, Option<i64>>,
+fn hash_text(key: &str) -> i64 {
+    i64::from(key.bytes().fold(0x811c9dc5u32, |hash, b| (hash ^ u32::from(b)).wrapping_mul(16_777_619)))
 }
-impl Table {
-    fn set(table: &mut Rc<Table>, key: Text, value: Option<i64>) {
-        let data = Rc::make_mut(table);
-        if data.slots.insert(key.as_str().to_owned(), value).is_none() {
-            data.keys.push(key);
-        }
-    }
 
-    fn get(&self, key: Text) -> Option<Option<i64>> {
-        self.slots.get(key.as_str()).copied()
-    }
+fn hash_int(n:i64) -> i64 {
+    let bits = n as u64;
+    i64::from(((bits ^ (bits >> 32)) as u32).wrapping_mul(0x9e3779b1))
 }
 
 #[derive(Clone)]

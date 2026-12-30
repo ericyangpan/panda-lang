@@ -10,6 +10,33 @@ fn rejected(source: &str, reason: &str) {
 }
 
 #[test]
+fn map_storage_is_private_and_key_constraints_survive_specialization() {
+    rejected(
+        "fn main()\n  let t = Map[Int, Bool]()\n  discard t.keys",
+        "map storage is private",
+    );
+    rejected(
+        "fn main()\n  let t = Map[Int, Bool]()\n  discard t.probe(1)",
+        "unknown method",
+    );
+    rejected("fn main()\n  let t = Map[Array[Int], String]()", "map key");
+    rejected(
+        "fn main()\n  let t = Map[String, View[Int]]()",
+        "cannot own a view",
+    );
+    rejected(
+        "fn build[K](_ key: K) -> Map[K, Int] => Map[K, Int]()\nfn main()\n  discard build(2.5)",
+        "map key",
+    );
+    rejected(
+        "fn store(mut _ m: Map[String, Decimal])\n  forbids HeapAlloc\n  m.set!(\"x\", 1d)",
+        "HeapAlloc",
+    );
+    check("fn get[K,V](_ m: Map[K,V], _ k: K) -> Option[V]\n  forbids HeapAlloc\n  m.get(k)")
+        .unwrap();
+}
+
+#[test]
 fn library_growth_is_checked_before_storage_optimizations() {
     rejected(
         "fn update(mut _ items: Array[Int])\n  forbids HeapAlloc\n  items.append!(4)",
@@ -843,7 +870,7 @@ fn map_updates_respect_type_and_mutation_contracts() {
         "fn f()\n  let entries = Map[String, Int]()\n  entries.set!(\"a\", 1)",
         "immutable",
     );
-    rejected("fn f()\n  let entries = Map[Int, Int]()", "String keys");
+    rejected("fn f()\n  let entries = Map[Float, Int]()", "map key");
     rejected(
         "fn f()\n  mut entries = Map[String, Int]()\n  entries.set!(\"a\", true)",
         "expected Int",

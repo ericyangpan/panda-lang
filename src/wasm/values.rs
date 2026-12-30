@@ -262,11 +262,6 @@ impl Body<'_> {
 
     fn collection(&mut self, span: Span, op: Collection, args: &[Expr], writes: &[Place]) {
         self.ensure_memory();
-        if op == Collection::MapNew {
-            self.w.i32_const(8);
-            self.storage_call(span, "Map", HeapOp::MapNew);
-            return;
-        }
         if let Collection::Elements(item) = op {
             self.elements(span, item, args);
             return;
@@ -292,31 +287,43 @@ impl Body<'_> {
         };
         self.expr(&args[0]);
         match op {
-            Collection::Append | Collection::Elements(_) | Collection::MapNew => unreachable!(),
-            Collection::Insert => {
-                self.expr(&args[1]);
-                let key = self.temp(I32);
-                self.w.local_tee(key);
-                self.pending.push(key);
-                self.expr(&args[2]);
-                if args[2].ty == Ty::Value(Type::Int) {
-                    self.w.i32_const(0);
+            Collection::Append | Collection::Elements(_) => unreachable!(),
+            Collection::KeyEqual | Collection::KeyHash => {
+                let text = matches!(
+                    args[0].ty,
+                    Ty::Value(Type::Text | Type::Domain { text: true, .. })
+                );
+                let wide = matches!(
+                    args[0].ty,
+                    Ty::Value(Type::Int | Type::Domain { text: false, .. })
+                );
+                if op == Collection::KeyEqual {
+                    self.expr(&args[1]);
+                    if text {
+                        self.compare_text(true);
+                    } else if wide {
+                        self.w.i64_eq();
+                    } else {
+                        self.w.i32_eq();
+                    }
+                } else if text {
+                    self.heap(HeapOp::HashText);
+                } else {
+                    if wide {
+                        let value = self.temp(super::I64);
+                        self.w
+                            .local_tee(value)
+                            .local_get(value)
+                            .i64_const(32)
+                            .i64_shr_u()
+                            .i64_xor()
+                            .i32_wrap_i64();
+                    }
+                    self.w
+                        .i32_const(0x9e3779b1u32 as i32)
+                        .i32_mul()
+                        .i64_extend_i32_u();
                 }
-                self.pending.pop();
-                self.storage_call(span, "set!", HeapOp::MapInsert);
-                self.w.local_set(self.range(writes[0]).start);
-            }
-            Collection::Lookup => {
-                let root = self.temp(I32);
-                self.w.local_tee(root);
-                self.pending.push(root);
-                self.expr(&args[1]);
-                self.pending.pop();
-                self.heap(HeapOp::MapLookup);
-                if args[0].ty == Ty::Value(Type::Map { optional: false }) {
-                    self.w.local_set(self.status).drop().local_get(self.status);
-                }
-                self.release_local(root);
             }
             Collection::Words => self.storage_call(span, "words", HeapOp::Words),
             Collection::Count => {

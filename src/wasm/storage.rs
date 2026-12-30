@@ -2,7 +2,6 @@
 //! by packed i64 values. Freed blocks form an exact-size free list. The
 //! reserved header at address zero is its sentinel and the null handle.
 
-mod maps;
 pub(super) mod segments;
 use wasm_encoder::{
     BlockType::Empty,
@@ -53,11 +52,7 @@ pub(super) enum Op {
     Slice,
     CompareText,
     Children,
-    MapNew,
-    MapFind,
-    MapGrow,
-    MapInsert,
-    MapLookup,
+    HashText,
     NewBytes,
     ReadByte,
     WriteByte,
@@ -199,21 +194,7 @@ impl Storage {
             super::text::compare(),
         );
         add(Op::Children, &[I32, I32], &[], self.children());
-        add(Op::MapNew, &[I32], &[I32], self.map_new());
-        add(Op::MapFind, &[I32, I32], &[I32, I32], self.map_find());
-        add(Op::MapGrow, &[I32], &[I32], self.map_grow());
-        add(
-            Op::MapInsert,
-            &[I32, I32, I64, I32],
-            &[I32],
-            self.map_insert(),
-        );
-        add(
-            Op::MapLookup,
-            &[I32, I32],
-            &[I64, I32, I32],
-            self.map_lookup(),
-        );
+        add(Op::HashText, &[I32], &[I64], self.hash_text());
         add(Op::NewBytes, &[I64, I64], &[I32], self.new_bytes());
         add(
             Op::ReadByte,
@@ -620,6 +601,44 @@ impl Storage {
         w.local_get(0)
             .call(self.id(Op::Release))
             .local_get(new)
+            .end();
+        f
+    }
+
+    fn hash_text(self) -> Function {
+        let mut f = Function::new([(2, I32)]);
+        let mut w = f.instructions();
+        let (cursor, hash) = (1, 2);
+        w.i32_const(0x811c9dc5u32 as i32).local_set(hash);
+        w.block(Empty).loop_(Empty);
+        w.local_get(cursor)
+            .local_get(0)
+            .i32_load(COUNT)
+            .i32_ge_u()
+            .br_if(1);
+        w.local_get(0)
+            .local_get(cursor)
+            .i32_add()
+            .i32_load8_u(MemArg {
+                align: 0,
+                ..field(HEADER as u64)
+            });
+        w.local_get(hash)
+            .i32_xor()
+            .i32_const(16_777_619)
+            .i32_mul()
+            .local_set(hash);
+        w.local_get(cursor)
+            .i32_const(1)
+            .i32_add()
+            .local_set(cursor)
+            .br(0)
+            .end()
+            .end();
+        w.local_get(0)
+            .call(self.id(Op::Release))
+            .local_get(hash)
+            .i64_extend_i32_u()
             .end();
         f
     }

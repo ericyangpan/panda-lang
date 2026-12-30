@@ -172,7 +172,7 @@ impl Check<'_> {
                         Loop::For(i, source) => {
                             nested(source);
                             let item = match source.ty {
-                                Value(ArrayText | Map { .. } | Scalars | Graphemes) => Text,
+                                Value(ArrayText | Scalars | Graphemes) => Text,
                                 Value(Array(id)) if id < m.elements.len() => m.elements[id],
                                 Value(ArrayInt | BufferByte | BufferInt | ViewByte | ViewInt) => {
                                     Int

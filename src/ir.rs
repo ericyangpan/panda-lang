@@ -216,9 +216,8 @@ pub enum Collection {
     NewBytes,
     Count,
     Words,
-    MapNew,
-    Lookup,
-    Insert,
+    KeyHash,
+    KeyEqual,
     New,
     Freeze,
     Thaw,
@@ -305,9 +304,6 @@ pub enum Type {
     ArrayInt,
     ArrayText,
     Array(usize),
-    Map {
-        optional: bool,
-    },
     BufferInt,
     ViewInt,
     BufferByte,
@@ -386,6 +382,18 @@ impl Type {
         }
     }
 
+    pub(crate) fn map_key(self) -> bool {
+        matches!(
+            self,
+            Type::Int
+                | Type::Bool
+                | Type::Text
+                | Type::Enum(_)
+                | Type::Domain { .. }
+                | Type::Parameter(_)
+        )
+    }
+
     pub fn exclusive(self) -> bool {
         matches!(self, Type::BufferInt | Type::BufferByte)
     }
@@ -404,7 +412,6 @@ impl Type {
             Type::ArrayInt
                 | Type::Array(_)
                 | Type::ArrayText
-                | Type::Map { .. }
                 | Type::BufferInt
                 | Type::BufferByte
                 | Type::Text

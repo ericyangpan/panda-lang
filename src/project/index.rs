@@ -716,14 +716,14 @@ fn storage_op(
             args,
             ..
         } => match op {
-            C::New | C::Words | C::NewBytes | C::MapNew | C::Elements(_) => "allocate",
+            C::New | C::Words | C::NewBytes | C::Elements(_) => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
             C::Thaw => "possibleCopy",
             C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
                 "exclusiveWrite"
             }
-            C::Append | C::Write | C::Insert => "possibleCopy",
+            C::Append | C::Write => "possibleCopy",
             C::Fill => "possibleAllocation",
             _ => return None,
         },

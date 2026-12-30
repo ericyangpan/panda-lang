@@ -59,9 +59,7 @@ impl Check<'_> {
         }
         let mutates = matches!(
             target,
-            Target::Collection(
-                Collection::Append | Collection::Insert | Collection::Fill | Collection::Write
-            )
+            Target::Collection(Collection::Append | Collection::Fill | Collection::Write)
         );
         if mutates {
             if writes.len() != 1 || args.first().is_none_or(|a| !matches_write(a, writes[0])) {
@@ -306,10 +304,7 @@ impl Check<'_> {
                 && args.iter().all(|a| a.ty == Value(element));
         }
         let Some((first, rest)) = args.split_first() else {
-            return match op {
-                MapNew => matches!(t, Value(Map { .. })),
-                _ => false,
-            };
+            return false;
         };
         let Value(src) = first.ty else { return false };
         let int_storage = matches!(src, ArrayInt | ViewInt | BufferInt);
@@ -348,9 +343,7 @@ impl Check<'_> {
             }
             Length => {
                 rest.is_empty()
-                    && (int_storage
-                        || byte_storage
-                        || matches!(src, Map { .. } | ArrayText | Array(_)))
+                    && (int_storage || byte_storage || matches!(src, ArrayText | Array(_)))
                     && t == Value(Int)
             }
             Read => {
@@ -370,25 +363,8 @@ impl Check<'_> {
             }
             Words => src == Text && rest.is_empty() && t == Value(ArrayText),
             Count => matches!(src, Scalars | Graphemes) && rest.is_empty() && t == Value(Int),
-            MapNew => false,
-            Lookup | Insert => {
-                let Map { optional } = src else { return false };
-                let item = |v: Ty| {
-                    if optional {
-                        self.option(v) == Some(Int)
-                    } else {
-                        v == Value(Int)
-                    }
-                };
-                if op == Lookup {
-                    signature(rest, &[Text]) && self.option(t).is_some_and(|ty| item(Value(ty)))
-                } else {
-                    rest.len() == 2
-                        && rest[0].ty == Value(Text)
-                        && item(rest[1].ty)
-                        && t == Value(Unit)
-                }
-            }
+            KeyHash => src.map_key() && rest.is_empty() && t == Value(Int),
+            KeyEqual => src.map_key() && signature(rest, &[src]) && t == Value(Bool),
         }
     }
 }

@@ -117,16 +117,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         types.instantiate(crate::records::OPTION, vec![Int], Span { start: 0, end: 0 })?;
     use Access::{Mut, Value as Input};
     use Collection::*;
-    let optional_value = types.instantiate(
-        crate::records::OPTION,
-        vec![optional],
-        Span { start: 0, end: 0 },
-    )?;
-    let map_types = [
-        (Map { optional: false }, Int, optional),
-        (Map { optional: true }, optional, optional_value),
-    ]
-    .map(|(ty, t, read)| (types.label(ty).to_owned(), ty, t, read));
     let int = (Int, Input);
     let mut builtin = |name: &str, operation, params, success, checked| {
         let failures = if checked {
@@ -150,29 +140,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
             },
         );
     };
-    for (name, map, item, read) in map_types {
-        builtin(
-            &format!("{name}.length"),
-            Length,
-            vec![(map, Input)],
-            Int,
-            false,
-        );
-        builtin(
-            &format!("{name}.get"),
-            Lookup,
-            vec![(map, Input), (Text, Input)],
-            read,
-            false,
-        );
-        builtin(
-            &format!("{name}.set!"),
-            Insert,
-            vec![(map, Mut), (Text, Input), (item, Input)],
-            Unit,
-            false,
-        );
-    }
     builtin("String.bytes", View, vec![(Text, Input)], ViewByte, false);
     builtin("String.words", Words, vec![(Text, Input)], ArrayText, false);
     builtin("String.scalars", View, vec![(Text, Input)], Scalars, false);
@@ -1145,8 +1112,14 @@ impl<'a, 'm> Checker<'a, 'm> {
             ast::Loop::While(test) => ir::Loop::While(Box::new(self.expect(test, Bool)?)),
             ast::Loop::For(name, source) => {
                 let mut array = self.value(source)?;
+                if let Value(Record(id)) = array.ty
+                    && self.types.maps.contains_key(&id)
+                {
+                    let column = self.types.records[id].fields[0].ty;
+                    array = self.project(array, source.span, column, 0, None)?;
+                }
                 match array.ty {
-                    Value(ArrayInt | ArrayText | Array(_) | Map { .. }) => {}
+                    Value(ArrayInt | ArrayText | Array(_)) => {}
                     Value(ViewInt | ViewByte | Scalars | Graphemes) => {
                         self.lock_view(&array, source.span)?
                     }
@@ -1165,7 +1138,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 self.reserve_slots(2, span)?; // Iteration cursor and end
                 let item = match array.ty {
                     Value(Array(i)) => self.types.elements[i],
-                    Value(ArrayText | Map { .. } | Scalars | Graphemes) => Text,
+                    Value(ArrayText | Scalars | Graphemes) => Text,
                     _ => Int,
                 };
                 let slot = self.declare(name, item, false)?;
@@ -1560,7 +1533,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 return Err(site.issue(Code::ARITY, "Map construction takes no arguments"));
             }
             let ty = if type_args.is_empty() {
-                let Some(t @ Map { .. }) = hint else {
+                let Some(t) =
+                    hint.filter(|ty| matches!(ty, Record(id) if self.types.maps.contains_key(id)))
+                else {
                     return Err(
                         site.issue(Code::TYPE, "Map requires type arguments or a typed context")
                     );
@@ -1572,15 +1547,11 @@ impl<'a, 'm> Checker<'a, 'm> {
                     &self.substitutions,
                 )?
             };
-            return Ok(Expr::new(
-                site,
-                Value(ty),
-                Kind::Call {
-                    target: Target::Collection(Collection::MapNew),
-                    args: vec![],
-                    writes: vec![],
-                },
-            ));
+            return self.empty_map(site, ty);
+        }
+        if self.library && receiver.is_none() && name.text == "invariant_failed" && args.is_empty()
+        {
+            return Ok(Expr::new(site, Never, Kind::Unreachable));
         }
         let bytes = receiver.is_none()
             && name.text == "Buffer"
@@ -1634,8 +1605,8 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else {
             None
         };
-        let array_sig = match values.first().map(|v| v.ty) {
-            Some(Value(ty)) => self.array_method(ty, name)?,
+        let collection_sig = match values.first().map(|v| v.ty) {
+            Some(Value(ty)) => self.collection_method(ty, name)?,
             _ => None,
         };
         let sig = if let Some(c) = &closure {
@@ -1644,7 +1615,9 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             Some(c.signature.as_ref())
         } else {
-            array_sig.as_ref().or_else(|| self.signatures.get(&key))
+            collection_sig
+                .as_ref()
+                .or_else(|| self.signatures.get(&key))
         };
         let Some(sig) = sig else {
             if let Some(Expr { ty: Value(ty), .. }) = values.first() {
@@ -1670,14 +1643,14 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
         let mut generic = self.application(sig, type_args, site)?;
-        if array_sig.is_some()
+        if collection_sig.is_some()
             && let Some(app) = &mut generic
             && let Value(receiver) = values[0].ty
         {
             if !type_args.is_empty() {
                 return Err(site.issue(
                     Code::ARITY,
-                    "array methods infer their types from the receiver",
+                    "collection methods infer their types from the receiver",
                 ));
             }
             app.receiver(self, receiver, site)?;
@@ -1795,7 +1768,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     };
                     values[0].kind = Kind::Borrow(p);
                 }
-                Collection::Write | Collection::Fill | Collection::Insert | Collection::Append => {
+                Collection::Write | Collection::Fill | Collection::Append => {
                     // These helpers replace the caller's handle directly.
                     let (place, _) = self.active_writes[before];
                     values[0].kind = Kind::Borrow(place);
@@ -1879,30 +1852,51 @@ impl<'a, 'm> Checker<'a, 'm> {
                 format!("unknown field '{}.{}'", record.name, name.text),
             ));
         };
+        let (offset, ty) = (field.offset, field.ty);
+        if self.types.maps.contains_key(&id) {
+            if !self.library {
+                return Err(name.span.issue(Code::PRIVATE, "map storage is private"));
+            }
+            return self.project(receiver, name.span, ty, offset, None);
+        }
         let module = self.types.source;
         let decl = &module.records[id].fields[index];
-        let (offset, ty) = (field.offset, field.ty);
         if decl.visibility < module.boundary(name.span, decl.name.span) {
             return Err(name
                 .span
                 .issue(Code::PRIVATE, format!("field '{}' is private", name.text))
                 .note(decl.name.span, "field declared here"));
         }
+        self.project(
+            receiver,
+            name.span,
+            ty,
+            offset,
+            (!decl.mutable).then_some(decl.name.span),
+        )
+    }
+
+    fn project(
+        &mut self,
+        receiver: Expr,
+        span: Span,
+        ty: Type,
+        offset: usize,
+        immutable: Option<Span>,
+    ) -> Result<Expr> {
         let kind = match receiver.kind {
             Kind::Get(base) => Kind::Get(Place {
                 slot: base.slot,
                 offset: base.offset + offset,
-                immutable: base
-                    .immutable
-                    .or_else(|| (!decl.mutable).then_some(decl.name.span)),
+                immutable: base.immutable.or(immutable),
                 ty,
             }),
             _ => {
-                self.reserve_slots(self.types.width(ty), name.span)?;
+                self.reserve_slots(self.types.width(ty), span)?;
                 Kind::Field(Box::new(receiver), offset)
             }
         };
-        Ok(Expr::new(name.span, Value(ty), kind))
+        Ok(Expr::new(span, Value(ty), kind))
     }
 
     fn assign(

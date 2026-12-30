@@ -508,7 +508,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         match site["operation"].as_str().unwrap() {
             "new" => assert!(matches!(text, "Array" | "Buffer")),
             "thaw" => assert_eq!(text, "Buffer"),
-            "array" => assert!(matches!(text, "[" | "Array")),
+            "array" => assert!(matches!(text, "[" | "Array" | "Map")),
             "segment" => assert!(matches!(text, "text.scalars" | "text.graphemes"), "{text}"),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
@@ -698,6 +698,22 @@ fn text_handles_stay_live_across_array_detach_and_failing_writes() {
         check_sites(source, &report);
         assert_eq!(report["memory"]["liveBlocks"], 0, "{report}");
         assert_eq!(report["memory"]["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
+fn nested_maps_keep_old_children_alive_during_rehash_and_rollback() {
+    for last_use in [false, true] {
+        measure_with(
+            include_str!("fixtures/map_values.pnd"),
+            "first\nsecond\n2\n2.5\nmin\nmin\nchanged\ncollision\nmax\nmax\n102\n",
+            last_use,
+        );
+        measure_with(
+            include_str!("../examples/0.11/order_index.pnd"),
+            "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
+            last_use,
+        );
     }
 }
 

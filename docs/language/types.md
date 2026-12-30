@@ -41,7 +41,7 @@ Use methods for collection and text access. Reject subscript reads, assignments 
 | Value | Iteration | Access |
 | --- | --- | --- |
 | `Array[T]` | Elements in order | `get(i)`, `first()`, `last()`, checked `set!(i, value)` and `replace!(i, value)`, `append!(value)`, `append_all!(items)`, `reversed()` |
-| `Map[String, Int]`, `Map[String, Option[Int]]` | Keys in first insertion order | `get(key)`, `set!(key, value)`. Replacing a value keeps the original position. |
+| `Map[K, V]` | Keys in first insertion order | `get(key)`, `set!(key, value)`, `replace!(key, value)`. Replacing a value keeps the original position. |
 | `Buffer[Int]`, `Buffer[Byte]` | Elements in order | `get(i)`, checked `set!(i, value)`, `view()` |
 | `View[Int]`, `View[Byte]` | Elements in order | `get(i)` and checked `view(start..end)` |
 
@@ -52,6 +52,8 @@ An array can hold ordinary values including records, enums, optional values and 
 The [Panda array library](../../sdk/std/array.pnd) chooses a geometric growth target. A single append to unique storage takes amortized O(1) time for fixed-width elements. An append that also detaches a snapshot copies the initialized rows once. Appending an array to itself traverses the original elements. `first()` and `last()` return `Option[T]`. `reversed()` returns an independent array in reverse order.
 
 [`replace!`](../../examples/0.11/exchange.pnd) returns the old element and writes a replacement in one checked operation. A failed index check leaves the element and the array unchanged. Exchanging a nested collection with an empty one can make the old storage unique. The replacement is observable until the next write. A later failure caught in the same function does not undo an earlier successful exchange.
+
+The [Panda map library](../../sdk/std/map.pnd) maintains insertion order separately from its hash index. Keys can be `String`, `Int`, `Bool`, scalar domains or payload-free enums. A generic function using `Map[K, V]` must specialize to an eligible `K`. Values have the same storage restrictions as array elements. `replace!` inserts or replaces a value and returns the previous one as `Option[V]`. See the [order index](../../examples/0.11/order_index.pnd) for a map of arrays, a map of records and decimal totals.
 
 **The view defines the unit. Length means the number of elements you iterate.** The collection contract for `length() -> Int` guarantees O(1) time, including the first call. Its result equals the number of steps in a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero. A view requiring a scan exposes `count()`, which may take linear time. A lazy cache with a linear first call cannot satisfy the length guarantee.
 

@@ -3,7 +3,56 @@
 use super::*;
 
 impl Checker<'_, '_> {
-    pub(super) fn array_method(&mut self, ty: Type, name: &Name) -> Result<Option<Signature>> {
+    pub(super) fn empty_map(&mut self, site: Span, ty: Type) -> Result<Expr> {
+        let Record(id) = ty else { unreachable!() };
+        let key = self.types.records[id].fields[0].ty;
+        let value = self.types.records[id].fields[1].ty;
+        let keys = self.array_elements(site, &[], Some(key))?;
+        let values = self.array_elements(site, &[], Some(value))?;
+        let slots = Expr::new(site, Value(ArrayInt), Kind::Array(vec![-1; 8]));
+        Ok(Expr::new(
+            site,
+            Value(ty),
+            Kind::Call {
+                target: Target::Constructor,
+                args: vec![keys, values, slots],
+                writes: vec![],
+            },
+        ))
+    }
+
+    pub(super) fn collection_method(&mut self, ty: Type, name: &Name) -> Result<Option<Signature>> {
+        if let Record(id) = ty
+            && self.types.maps.contains_key(&id)
+        {
+            if !self.library
+                && !matches!(name.text.as_str(), "length" | "get" | "set!" | "replace!")
+            {
+                return Ok(None);
+            }
+            return Ok(self
+                .signatures
+                .get(&format!("$std.map.{}", name.text))
+                .cloned());
+        }
+        if self.library && ty.map_key() && matches!(name.text.as_str(), "key_hash" | "same_key?") {
+            let (op, n, success) = if name.text == "key_hash" {
+                (Collection::KeyHash, 1, Int)
+            } else {
+                (Collection::KeyEqual, 2, Bool)
+            };
+            return Ok(Some(Signature {
+                target: Target::Collection(op),
+                params: vec![(ty, Access::Value); n],
+                result: success,
+                success,
+                failures: None,
+                effects: Effects::new(),
+                span: None,
+                labels: vec![],
+                param_spans: vec![],
+            }));
+        }
         use Access::{Mut, Value as Input};
         let Some(element) = ty.array_element(&self.types.elements) else {
             return Ok(None);

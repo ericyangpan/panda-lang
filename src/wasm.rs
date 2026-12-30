@@ -87,7 +87,6 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             Type::Bool
             | Type::Text
             | Type::Domain { text: true, .. }
-            | Type::Map { .. }
             | Type::ArrayText
             | Type::Array(_)
             | Type::ArrayInt
@@ -106,7 +105,6 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
 
 fn iteration_stride(ty: Ty, program: &ir::Module) -> i32 {
     match ty {
-        Ty::Value(Type::Map { .. }) => 16,
         Ty::Value(Type::Array(id)) => {
             (program.scalars(&program.elements[id]).len().max(1) * 8) as i32
         }
@@ -137,7 +135,6 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             Type::Bool
             | Type::Text
             | Type::Domain { text: true, .. }
-            | Type::Map { .. }
             | Type::ArrayText
             | Type::Array(_)
             | Type::ArrayInt
@@ -665,7 +662,7 @@ impl Body<'_> {
                 self.w.local_set(dest);
             } else if let Ty::Value(Type::Array(id)) = values.ty {
                 self.bind_item(*slot, self.program.elements[id], ptr);
-            } else if matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. })) {
+            } else if matches!(values.ty, Ty::Value(Type::ArrayText)) {
                 self.release_local(dest);
                 self.w.local_get(ptr).i32_load(LOAD);
                 self.heap(HeapOp::Retain);

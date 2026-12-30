@@ -1,0 +1,52 @@
+type Level
+  Low
+  High
+
+type Id = Int
+
+fn broken(mut _ index: Map[Int, Map[Level, String]])
+  fails Bounds
+
+  mut row = Map[Level, String]()
+  row.set!(High, "discarded")
+  index.set!(1, row)
+  fail Bounds
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut inner = Map[Level, String]()
+  inner.set!(High, "first")
+  inner.set!(Low, "second")
+  mut outer = Map[Int, Map[Level, String]]()
+  outer.set!(1, inner)
+  match broken(mut outer)
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  let row = try outer.get(1).require(Bounds)
+  for level in row
+    do print(try row.get(level).require(Bounds))
+  mut flags = Map[Bool, Option[String]]()
+  flags.set!(false, None)
+  flags.set!(true, Some("ok"))
+  let present = try flags.get(false).require(Bounds)
+  match present
+    Some(_) -> do print(-1)
+    None -> do print(flags.length())
+  mut ids = Map[Id, Float]()
+  ids.set!(Id(4), 2.5)
+  do print(try ids.get(Id(4)).require(Bounds))
+  mut table = Map[Int, String]()
+  table.set!(Int.min, "min")
+  table.set!(Int.max, "max")
+  mut i = 0
+  while i < 100
+    table.set!(try (i * 256), "collision")
+    try i += 1
+  let before = table
+  table.set!(256, "changed")
+  for k in [Int.min, 256, Int.max]
+    do print(try table.get(k).require(Bounds))
+    do print(try before.get(k).require(Bounds))
+  do print(table.length())
