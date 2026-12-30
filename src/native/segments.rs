@@ -8,8 +8,8 @@ fn copy_text(s: &str) -> Text {
     Text::Owned(Rc::new(s.to_owned()))
 }
 
-fn words(s: &str) -> Rc<Vec<Text>> {
-    Rc::new(
+fn words(s: &str) -> Data<Text> {
+    Data::from(
         s.split(|c: char| category(c) & 128 != 0)
             .filter(|w| !w.is_empty())
             .map(copy_text)

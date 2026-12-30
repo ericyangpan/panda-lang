@@ -155,8 +155,8 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         }
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
-        Type::ArrayText => "Rc<Vec<Text>>".into(),
-        Type::Array(id) => format!("Rc<Vec<{}>>", rust_type(module, module.elements[id])),
+        Type::ArrayText => "Data<Text>".into(),
+        Type::Array(id) => format!("Data<{}>", rust_type(module, module.elements[id])),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
         Type::ViewByte => "ByteWindow".into(),
@@ -296,12 +296,12 @@ impl<'a> Body<'a> {
                     write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for &n in j{i}.0.borrow().iter(){{s.push_element(n,None);}}}});").unwrap();
                 }
                 TextArray => {
-                    lo = format!("j{i}.len() as i64");
+                    lo = format!("j{i}.0.borrow().len() as i64");
                     let raw = i64::from(matches!(
                         op,
                         crate::json::Op::EncodeItems | crate::json::Op::EncodeEntries
                     ));
-                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for text in j{i}.iter(){{s.push_element({raw},Some(text.as_str()));}}}});").unwrap();
+                    write!(code, "CODEC.with(|s|{{let mut s=s.borrow_mut(); for text in j{i}.0.borrow().iter(){{s.push_element({raw},Some(text.as_str()));}}}});").unwrap();
                 }
                 Int => lo = format!("j{i}"),
                 Index => hi = format!("j{i}"),
@@ -327,7 +327,7 @@ impl<'a> Body<'a> {
                 "CODEC.with(|s|{let mut s=s.borrow_mut();Data::from((0..reply.lo).map(|_|s.next_element().unwrap().lo).collect())})"
             }
             TextArray => {
-                "CODEC.with(|s|{let mut s=s.borrow_mut();Rc::new((0..reply.lo).map(|_|Text::Owned(Rc::new(s.next_element().unwrap().text.unwrap()))).collect::<Vec<_>>())})"
+                "CODEC.with(|s|{let mut s=s.borrow_mut();Data::from((0..reply.lo).map(|_|Text::Owned(Rc::new(s.next_element().unwrap().text.unwrap()))).collect::<Vec<_>>())})"
             }
             Int | Index => "reply.lo",
             Float => "f64::from_bits(reply.lo as u64)",
@@ -555,17 +555,13 @@ impl<'a> Body<'a> {
     fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
         if let Collection::Elements(element) = op {
-            if element == Type::Int {
-                return format!("Data::from(vec![{}])", values.join(","));
-            }
             return format!(
-                "Rc::<Vec<{}>>::new(vec![{}])",
+                "Data::<{}>::from(vec![{}])",
                 rust_type(self.module, element),
                 values.join(",")
             );
         }
         let data = &values[0];
-        let vector = matches!(args[0].ty, Ty::Value(Type::ArrayText | Type::Array(_)));
         match op {
             Collection::Elements(_) => unreachable!(),
             Collection::KeyHash | Collection::KeyEqual => {
@@ -587,30 +583,8 @@ impl<'a> Body<'a> {
             }
             Collection::Append => {
                 let place = self.place(writes[0]);
-                let append = if vector {
-                    format!("append_row(&mut {place},value,reserve)")
-                } else {
-                    format!("{place}.append(value,reserve)")
-                };
                 format!(
-                    "{{let value={};let reserve={};{append}}}",
-                    values[1], values[2]
-                )
-            }
-            Collection::Length if vector => format!("(({data}).len() as i64)"),
-            Collection::Read if vector => {
-                let Ty::Value(Type::Choice(id)) = ty else {
-                    unreachable!()
-                };
-                format!(
-                    "{{let data={data};let item=usize::try_from({}).ok().and_then(|i|data.get(i)).cloned();let tag=i32::from(item.is_none());R{id}(item,tag)}}",
-                    values[1]
-                )
-            }
-            Collection::Write if vector => {
-                let place = self.place(writes[0]);
-                format!(
-                    "{{let index={};let value={};set_item(&mut {place},index,value)}}",
+                    "{{let value={};let reserve={};{place}.append(value,reserve)}}",
                     values[1], values[2]
                 )
             }
@@ -621,19 +595,14 @@ impl<'a> Body<'a> {
                 let init = values.get(1).map(String::as_str).unwrap_or("()");
                 let operation = match storage {
                     Type::BufferByte => "Bytes::new(count,init)".into(),
-                    Type::BufferInt => "Data::new(count,init)".into(),
-                    Type::ArrayInt if values.len() == 1 => {
-                        "Data::from(Vec::with_capacity(count as usize))".into()
-                    }
-                    Type::ArrayInt => "Data::new(count,init)".into(),
                     t if values.len() == 1 => {
                         let item = t.array_element(&self.module.elements).unwrap();
                         format!(
-                            "Rc::new(Vec::<{}>::with_capacity(count as usize))",
+                            "Data::from(Vec::<{}>::with_capacity(count as usize))",
                             rust_type(self.module, item)
                         )
                     }
-                    _ => "Rc::new(vec![init;count as usize])".into(),
+                    _ => "Data::new(count,init)".into(),
                 };
                 let result = if checked {
                     let byte = if storage == Type::BufferByte {
@@ -658,7 +627,7 @@ impl<'a> Body<'a> {
                     unreachable!()
                 };
                 format!(
-                    "{{let item=({data}).view().read({});R{id}(item,i32::from(item.is_none()))}}",
+                    "{{let item=({data}).view().read({});let tag=i32::from(item.is_none());R{id}(item,tag)}}",
                     values[1]
                 )
             }
@@ -713,13 +682,7 @@ impl<'a> Body<'a> {
                         "{{let text={source};let mut cursor=segments(text.as_str(),{groups});'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
                     );
                 }
-                let strings = matches!(values.ty, Ty::Value(Type::ArrayText | Type::Array(_)));
                 let values = self.expr(values);
-                if strings {
-                    return format!(
-                        "{{let sequence={values};let mut cursor=sequence.iter();'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=next.clone();{body};}}}}"
-                    );
-                }
                 format!(
                     "{{let seq=({values}).view(); let mut cursor=0usize;
 'l{id}: loop {{
@@ -872,7 +835,7 @@ impl Body<'_> {
             match lane {
                 Text => strings.push(format!("s{i}.as_str()")),
                 Strings => {
-                    write!(code,"let mut list=standard::Parts::default();for s in s{i}.iter(){{list.push(s.as_str());}}").unwrap();
+                    write!(code,"let mut list=standard::Parts::default();for s in s{i}.0.borrow().iter(){{list.push(s.as_str());}}").unwrap();
                     items = "&list".to_owned();
                 }
                 Int => nums[i] = format!("s{i}"),
@@ -895,7 +858,7 @@ impl Body<'_> {
         let value = match c.output {
             Text => "Text::Owned(Rc::new(r.text.unwrap()))",
             Strings => {
-                "Rc::new(r.items.into_iter().map(|s|Text::Owned(Rc::new(s))).collect::<Vec<_>>())"
+                "Data::from(r.items.into_iter().map(|s|Text::Owned(Rc::new(s))).collect::<Vec<_>>())"
             }
             Bool => "r.number!=0",
             Unit => "()",

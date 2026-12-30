@@ -23,11 +23,11 @@ impl Text {
 }
 
 #[derive(Clone)]
-struct Data(Rc<RefCell<Vec<i64>>>);
+struct Data<T = i64>(Rc<RefCell<Vec<T>>>);
 
 #[derive(Clone)]
-struct Window {
-    source: Data,
+struct Window<T = i64> {
+    source: Data<T>,
     offset: usize,
     count: usize,
 }
@@ -36,12 +36,12 @@ fn print(value: i64) {
     println!("{value}");
 }
 
-impl Data {
-    fn from(values: Vec<i64>) -> Self {
+impl<T: Clone> Data<T> {
+    fn from(values: Vec<T>) -> Self {
         Self(Rc::new(RefCell::new(values)))
     }
 
-    fn new(length: i64, initial: i64) -> Self {
+    fn new(length: i64, initial: T) -> Self {
         Self::from(vec![initial; length as usize])
     }
 
@@ -50,7 +50,7 @@ impl Data {
         self
     }
 
-    fn view(&self) -> Window {
+    fn view(&self) -> Window<T> {
         Window {
             source: self.clone(),
             offset: 0,
@@ -58,7 +58,7 @@ impl Data {
         }
     }
 
-    fn append(&mut self, value: i64, reserve: i64) {
+    fn append(&mut self, value: T, reserve: i64) {
         if let Some(vec) = Rc::get_mut(&mut self.0) {
             push_row(vec.get_mut(), value, reserve);
         } else {
@@ -69,7 +69,7 @@ impl Data {
         }
     }
 
-    fn fill(&mut self, value: i64, exclusive: bool) {
+    fn fill(&mut self, value: T, exclusive: bool) {
         if exclusive || Rc::strong_count(&self.0) == 1 {
             self.0.borrow_mut().fill(value);
         } else {
@@ -78,7 +78,7 @@ impl Data {
         }
     }
 
-    fn write(&mut self, index: i64, value: i64, exclusive: bool) -> Result<(), i32> {
+    fn write(&mut self, index: i64, value: T, exclusive: bool) -> Result<(), i32> {
         let index = usize::try_from(index).map_err(|_| BOUNDS)?;
         if index >= self.0.borrow().len() {
             return Err(BOUNDS);
@@ -91,7 +91,7 @@ impl Data {
     }
 }
 
-impl Window {
+impl<T: Clone> Window<T> {
     fn view(&self) -> Self {
         self.clone()
     }
@@ -109,9 +109,9 @@ impl Window {
         })
     }
 
-    fn read(&self, index: i64) -> Option<i64> {
+    fn read(&self, index: i64) -> Option<T> {
         let i = usize::try_from(index).ok()?;
-        (i < self.count).then(|| self.source.0.borrow()[self.offset + i])
+        (i < self.count).then(|| self.source.0.borrow()[self.offset + i].clone())
     }
 }
 
@@ -120,26 +120,6 @@ fn push_row<T>(values: &mut Vec<T>, value: T, reserve: i64) {
         values.reserve_exact((reserve as usize).saturating_sub(values.len()));
     }
     values.push(value);
-}
-
-fn append_row<T: Clone>(data: &mut Rc<Vec<T>>, value: T, reserve: i64) {
-    if let Some(vec) = Rc::get_mut(data) {
-        push_row(vec, value, reserve);
-    } else {
-        let mut next = Vec::with_capacity(reserve as usize);
-        next.extend_from_slice(data);
-        next.push(value);
-        *data = Rc::new(next);
-    }
-}
-
-fn set_item<T: Clone>(data: &mut Rc<Vec<T>>, index: i64, value: T) -> Result<(), i32> {
-    let i = usize::try_from(index).map_err(|_| BOUNDS)?;
-    if i >= data.len() {
-        return Err(BOUNDS);
-    }
-    Rc::make_mut(data)[i] = value;
-    Ok(())
 }
 
 fn hash_text(key: &str) -> i64 {
