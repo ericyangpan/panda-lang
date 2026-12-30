@@ -1,0 +1,56 @@
+fn batch(mut _ rows: Array[Int], _ index: Int)
+  fails Bounds
+
+  try rows.set!(0, 7)
+  try rows.set!(index, 8)
+
+fn forward(mut _ rows: Array[Int])
+  fails Bounds
+
+  try batch(mut rows, 2)
+
+fn local(_ index: Int) -> Int
+  fails Bounds
+
+  mut rows = Array(2, 4)
+  try batch(mut rows, index)
+  try rows.get(0).require(Bounds)
+
+fn exchange(mut _ a: Array[Int], mut _ b: Array[Int])
+  fails Bounds
+
+  try a.set!(0, 10)
+  try b.set!(0, 11)
+
+fn with_snapshot(mut _ a: Array[Int], _ before: Array[Int]) -> Int
+  fails Bounds
+
+  try a.set!(0, 12)
+  try before.get(0).require(Bounds)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  do print(try local(1))
+  match local(2)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(0)
+  mut rows = Array(2, 1)
+  match forward(mut rows)
+    Ok(_) -> do print(-2)
+    Err(_) -> do print(try rows.get(0).require(Bounds))
+  let original = rows
+  for index in [0, 1]
+    try batch(mut rows, index)
+    do print(try rows.get(0).require(Bounds))
+  do print(try original.get(0).require(Bounds))
+  match batch(mut rows, 2)
+    Ok(_) -> do print(-3)
+    Err(_) -> do print(try rows.get(1).require(Bounds))
+  mut other = Array(2, 3)
+  try exchange(mut rows, mut other)
+  do print(try rows.get(0).require(Bounds))
+  do print(try other.get(0).require(Bounds))
+  do print(try with_snapshot(mut rows, rows))
+  do print(try rows.get(0).require(Bounds))

@@ -49,6 +49,13 @@ struct Flow<'a> {
     loops: Vec<(Id, Id)>,
 }
 
+#[derive(Clone, Copy)]
+enum CallExit {
+    Value,
+    Handled(Id),
+    Propagated(Id),
+}
+
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
     validate_all(module, last_use, None)
 }
@@ -68,6 +75,7 @@ fn analyze(
 ) -> Result<()> {
     crate::pil::verify(module, "lowering")?;
     let mut cleanups = vec![];
+    let mut transfers = vec![];
     let mut first = None;
     for function in &module.functions {
         let (flow, entry) = graph(module, function);
@@ -104,7 +112,9 @@ fn analyze(
                 }
             }
         }
-        cleanups.push((drops, moves, flow.direct_params()));
+        let direct = flow.direct_params();
+        transfers.push(flow.transfer_candidates(&direct, last_use));
+        cleanups.push((drops, moves, direct));
     }
     // Never apply any ownership plans to a partially checked module.
     if let Some(e) = first {
@@ -115,6 +125,7 @@ fn analyze(
         function.direct_params = direct_params;
         for expr in &mut function.body {
             expr.visit_mut(&mut |item| {
+                transfer_locals(item, &transfers, function.params.len(), &function.locals);
                 if let Kind::Get(place) = item.kind
                     && moves.contains(&std::ptr::from_ref(item))
                 {
@@ -140,6 +151,50 @@ fn analyze(
         }
     }
     crate::pil::verify(module, "ownership")
+}
+
+// Earlier ordinary arguments already own their snapshots. A subsequent
+// expression could still observe the local, exit a loop or pass a live view.
+// Limit this optimization to known independent operands. Verification checks
+// every path in the rewritten graph without relying on these syntax tests.
+fn transfer_locals(item: &mut Expr, candidates: &[Vec<usize>], params: usize, locals: &[ir::Type]) {
+    let Kind::Try(inner) = &mut item.kind else {
+        return;
+    };
+    let Kind::Call {
+        target: Target::Function(id),
+        args,
+        ..
+    } = &mut inner.kind
+    else {
+        return;
+    };
+    if candidates[*id].is_empty()
+        || args
+            .iter()
+            .any(|a| matches!(a.ty, ir::Ty::Value(t) if t.view()))
+    {
+        return;
+    }
+    for &i in &candidates[*id] {
+        let Kind::Get(p) = args[i].kind else { continue };
+        if p.slot < params || p.offset != 0 || p.ty != locals[p.slot] {
+            continue;
+        }
+        if args[i + 1..].iter().all(|a| match a.kind {
+            Kind::Get(q) => q.slot != p.slot,
+            Kind::Int(_)
+            | Kind::Bool(_)
+            | Kind::Float(_)
+            | Kind::Decimal(_)
+            | Kind::Text(_)
+            | Kind::Unit
+            | Kind::Tag(_) => true,
+            _ => false,
+        }) {
+            args[i].kind = Kind::Move(p);
+        }
+    }
 }
 
 fn graph<'a>(module: &'a ir::Module, function: &'a Function) -> (Flow<'a>, Id) {
@@ -247,12 +302,16 @@ impl Flow<'_> {
                 let right = self.expr(right, next);
                 self.expr(left, right)
             }
-            Kind::Call { .. } => self.call(expr, next, None),
+            Kind::Call { .. } => self.call(expr, next, CallExit::Value),
             Kind::Sequence(body) => self.block(body, next),
             Kind::Field(inner, _) | Kind::Discard(inner) => self.expr(inner, next),
             Kind::Try(value) => {
                 let fail = self.add(Event::Fail, span, vec![]);
-                self.outcome(value, next, fail)
+                if matches!(value.kind, Kind::Call { .. }) {
+                    self.call(value, next, CallExit::Propagated(fail))
+                } else {
+                    self.outcome(value, next, fail)
+                }
             }
             Kind::Fail(value) => {
                 let fail = self.add(Event::Fail, span, vec![]);
@@ -347,7 +406,7 @@ impl Flow<'_> {
 
     fn outcome(&mut self, value: &Expr, yes: Id, no: Id) -> Id {
         if matches!(value.kind, Kind::Call { .. }) {
-            return self.call(value, yes, Some(no));
+            return self.call(value, yes, CallExit::Handled(no));
         }
         if let Kind::Sequence(body) = &value.kind {
             let (last, prefix) = body.split_last().unwrap();
@@ -358,7 +417,7 @@ impl Flow<'_> {
         self.expr(value, branch)
     }
 
-    fn call(&mut self, expr: &Expr, next: Id, failure: Option<Id>) -> Id {
+    fn call(&mut self, expr: &Expr, next: Id, exit: CallExit) -> Id {
         let Kind::Call {
             target,
             args,
@@ -374,14 +433,33 @@ impl Flow<'_> {
             Target::Function(i) => self.module.functions[*i].fails,
             _ => false,
         };
+        let failure = match exit {
+            CallExit::Value => None,
+            CallExit::Handled(err) | CallExit::Propagated(err) => Some(err),
+        };
+        // Only an immediate try can make the old local unobservable on
+        // failure. All other paths retain the read below, so a forged move
+        // fails the ordinary use-after-move proof.
+        let module = self.module;
+        let transferred = |ordinal: usize| {
+            matches!(exit, CallExit::Propagated(_))
+                && conditional
+                && matches!(target, Target::Function(i)
+                    if matches!(args[module.functions[*i].mutable_params[ordinal]].kind, Kind::Move(_)))
+        };
         let mut start = next;
         if let Some(err) = failure
             && !conditional
         {
             start = self.add(Event::Branch, expr.span, vec![start, err]);
         }
-        for place in writes {
-            start = self.add(Event::Write(place.slot), expr.span, vec![start]);
+        for (ordinal, place) in writes.iter().enumerate() {
+            let write = if transferred(ordinal) {
+                Event::Define(place.slot)
+            } else {
+                Event::Write(place.slot)
+            };
+            start = self.add(write, expr.span, vec![start]);
         }
         if let Some(err) = failure
             && conditional
@@ -390,8 +468,10 @@ impl Flow<'_> {
         }
         // An input stays live while later arguments are evaluated. A
         // failure edge also needs the original value for conditional calls.
-        for place in writes {
-            start = self.add(Event::Read(place.slot), expr.span, vec![start]);
+        for (ordinal, place) in writes.iter().enumerate() {
+            if !transferred(ordinal) {
+                start = self.add(Event::Read(place.slot), expr.span, vec![start]);
+            }
         }
         for arg in args {
             start = self.hold_source(arg, start);
@@ -454,6 +534,26 @@ impl Flow<'_> {
             }
         }
         Ok(())
+    }
+
+    // A callee that may need rollback normally receives its own snapshot.
+    // At a propagating call the caller's local can supply that reference.
+    // Success returns a replacement and failure destroys the caller's frame.
+    fn transfer_candidates(&self, direct: &BTreeSet<usize>, last_use: bool) -> Vec<usize> {
+        let f = self.function;
+        if !last_use || !f.fails {
+            return vec![];
+        }
+        f.mutable_params
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let ty = f.locals[i];
+                !direct.contains(&i)
+                    && !ty.exclusive()
+                    && self.module.scalars(&ty).iter().any(|t| t.managed())
+            })
+            .collect()
     }
 
     // A managed value can temporarily transfer its reference to a callee

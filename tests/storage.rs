@@ -150,6 +150,34 @@ fn main()
 }
 
 #[test]
+fn a_propagating_batch_can_reuse_only_an_unobserved_local() {
+    let source = "fn batch(mut _ items: Array[Int], _ index: Int)
+  fails Bounds
+  try items.set!(0, 7)
+  try items.set!(index, 8)
+
+fn main()
+  fails Bounds
+  uses Console
+  mut rows = Array(16384, -1)
+  try batch(mut rows, 1)
+  do print(try rows.get(1).require(Bounds))";
+    let saved = source.replace("  try batch(", "  let old = rows\n  try batch(")
+        + "\n  do print(try old.get(0).require(Bounds))";
+    for last_use in [false, true] {
+        let m = measure_with(source, "8\n", last_use);
+        assert_eq!(m["copiedBytes"], if last_use { 0 } else { 131072 });
+        let m = measure_with(&saved, "8\n-1\n", last_use);
+        assert_eq!(m["copiedBytes"], 131072);
+        measure_with(
+            include_str!("fixtures/transfer_on_success.pnd"),
+            "7\n0\n1\n8\n7\n1\n8\n10\n11\n10\n12\n",
+            last_use,
+        );
+    }
+}
+
+#[test]
 fn ordinary_arguments_have_independent_rollback_and_loan_plans() {
     let source = include_str!("fixtures/direct_mutation.pnd");
     for last_use in [true, false] {

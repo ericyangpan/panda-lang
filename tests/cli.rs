@@ -163,6 +163,14 @@ fn all_targets(source: &str, expected: &str) {
 }
 
 #[test]
+fn only_propagating_calls_can_transfer_their_local_write_back() {
+    all_targets(
+        include_str!("fixtures/transfer_on_success.pnd"),
+        "7\n0\n1\n8\n7\n1\n8\n10\n11\n10\n12\n",
+    );
+}
+
+#[test]
 fn direct_mutation_across_disjoint_fields_preserves_all_failure_edges() {
     all_targets(
         include_str!("fixtures/direct_mutation.pnd"),

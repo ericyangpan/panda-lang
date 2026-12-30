@@ -91,11 +91,6 @@ impl Check<'_> {
             while reservations.last().is_some_and(|&(end, _, _)| end > base) {
                 reservations.pop();
             }
-            for (_, arg, _) in &mut reservations {
-                if arg.is_some_and(|a| std::ptr::eq(a, e)) {
-                    *arg = None;
-                }
-            }
             let at = e.span;
             let t = e.ty;
             if at.start > at.end {
@@ -273,6 +268,13 @@ impl Check<'_> {
                 };
                 if changes.iter().copied().any(conflicts) {
                     return Err(self.error(at, "change to an earlier mutable argument"));
+                }
+                // The operand itself can transfer a local to a fallible
+                // callee. Its reservation constrains all later operands.
+                for (_, arg, _) in &mut reservations {
+                    if arg.is_some_and(|a| std::ptr::eq(a, e)) {
+                        *arg = None;
+                    }
                 }
                 if let Kind::Call {
                     target,

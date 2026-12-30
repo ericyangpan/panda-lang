@@ -149,6 +149,15 @@ impl Check<'_> {
                         args.get(i).is_some_and(|a| {
                             matches_write(a, *p)
                                 && (p.ty.exclusive() || matches!(a.kind, Kind::Get(_)))
+                                || (self.pass != "lowering"
+                                    && callee.fails
+                                    && !callee.direct_params.contains(&i)
+                                    && matches!(a.kind, Kind::Move(q) if q == *p)
+                                    && p.slot >= f.params.len()
+                                    && p.offset == 0
+                                    && p.ty == f.locals[p.slot]
+                                    && !p.ty.exclusive()
+                                    && m.scalars(&p.ty).iter().any(|t| t.managed()))
                         })
                     })
                 {

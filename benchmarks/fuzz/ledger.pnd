@@ -41,18 +41,23 @@ fn remove_history[K, V](mut _ entries: Map[K, Array[V]], _ key: K) -> Array[V]
     Some(items) -> items
     None -> []
 
-fn apply(mut _ entries: Map[String, Array[Item]], _ change: Change)
+fn append_change(mut _ items: Array[Item], _ change: Change)
   fails Overflow, Rejected
 
-  mut items = remove_history(mut entries, change.key)
   let previous = match items.last()
     Some(item) -> item.total
     None -> 0
   let total = try (previous + change.delta)
   items.append!(Item(total: total, note: change.note))
-  entries.set!(change.key, items)
   if change.cancel
     fail Cancelled
+
+fn apply(mut _ entries: Map[String, Array[Item]], _ change: Change)
+  fails Overflow, Rejected
+
+  mut items = remove_history(mut entries, change.key)
+  try append_change(mut items, change)
+  entries.set!(change.key, items)
 
 fn balance(_ entries: Map[String, Array[Item]], _ key: String) -> Option[Int]
   match entries.get(key)

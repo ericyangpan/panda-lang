@@ -445,6 +445,8 @@ impl<'a> Body<'a> {
             };
         }
         let mut evaluate = String::new();
+        let transfer = matches!(target, Target::Function(i)
+            if self.module.functions[i].mutable_params.iter().any(|&index| matches!(args[index].kind, Kind::Move(_))));
         let args = if let Target::Function(i) = target
             && !self.module.functions[i].direct_params.is_empty()
         {
@@ -562,7 +564,11 @@ impl<'a> Body<'a> {
             write!(outputs, ",change{i}").unwrap();
             write!(commits, "{}=change{i};", self.place(place)).unwrap();
         }
-        if self.module.functions[index].fails {
+        if transfer {
+            // PIL permits a moved mutable operand only beneath try. Exit
+            // before the local could be used without its replacement.
+            format!("{{let ({outputs})={call}?; {commits} Ok::<_,i32>(answer)}}")
+        } else if self.module.functions[index].fails {
             format!(
                 "match {call} {{ Ok(({outputs}))=>{{{commits} Ok(answer)}},Err(err)=>Err(err) }}"
             )

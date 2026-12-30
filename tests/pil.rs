@@ -55,6 +55,34 @@ fn a_pass_cannot_bypass_rollback_after_earlier_writes() {
 }
 
 #[test]
+fn locally_handled_failure_requires_the_old_binding() {
+    let mut module = check(
+        "fn batch(mut _ rows: Array[Int])
+  fails Bounds
+  try rows.set!(0, 7)
+  try rows.set!(2, 8)
+fn main()
+  mut rows = [1]
+  match batch(mut rows)
+    Ok(_) -> ()
+    Err(_) -> discard rows.length()",
+    )
+    .unwrap();
+    let body = &mut module.functions[1].body;
+    let Kind::Match { value, .. } = &mut body[1].kind else {
+        panic!()
+    };
+    let Kind::Call { args, .. } = &mut value.kind else {
+        panic!()
+    };
+    let Kind::Get(place) = args[0].kind else {
+        panic!()
+    };
+    args[0].kind = Kind::Move(place);
+    reject(&module, "use after move");
+}
+
+#[test]
 fn definitions_must_dominate_reads_and_preserve_let() {
     let mut module =
         check("fn main()\n  uses Console\n\n  let a = 1\n  let b = 2\n  do print(a)\n").unwrap();
