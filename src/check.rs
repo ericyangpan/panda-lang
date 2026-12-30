@@ -2134,15 +2134,22 @@ impl<'a, 'm> Checker<'a, 'm> {
         };
         let mut left = self.base_value(left);
         let right = self.base_value(right);
-        if op == Op::Equal && left.ty == Value(Text) {
-            if right.ty != Value(Text) {
-                return Err(self.mismatch(right.span, Text, right.ty));
+        if op == Op::Equal
+            && let Value(ty @ (Text | Enum(_))) = left.ty
+        {
+            if right.ty != Value(ty) {
+                return Err(self.mismatch(right.span, ty, right.ty));
             }
+            let target = if ty == Text {
+                Target::TextCompare { exact: true }
+            } else {
+                Target::Collection(Collection::KeyEqual)
+            };
             return Ok(Expr::new(
                 span,
                 Value(Bool),
                 Kind::Call {
-                    target: Target::TextCompare { exact: true },
+                    target,
                     args: vec![left, right],
                     writes: vec![],
                 },

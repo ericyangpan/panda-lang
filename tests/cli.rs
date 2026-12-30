@@ -1417,6 +1417,46 @@ fn main()
 }
 
 #[test]
+fn enum_equality_requires_a_single_payload_free_type() {
+    let declarations = "type Level\n  Low\n  High\n\ntype Status\n  Busy\n  Idle\n\n";
+    all_targets(
+        &format!(
+            "{declarations}{}",
+            r#"fn same?(_ left: Level, _ right: Level)
+  forbids HeapAlloc
+
+  left == right
+
+fn main()
+  uses Console
+
+  mut levels = Map[Level, Level]()
+  levels.set!(Low, High)
+  match levels.get(Low)
+    None -> do print(0)
+    Some(value) ->
+      if value == High and same?(Low, value) == false
+        do print(1)
+"#
+        ),
+        "1\n",
+    );
+    for expr in [
+        "Low == Busy",
+        "High == 1",
+        "Low < High",
+        "Some(1) == Some(1)",
+    ] {
+        let source = format!("{declarations}fn bad?() => {expr}\n");
+        assert_eq!(
+            panda_lang::check(&source).unwrap_err().code,
+            panda_lang::Code::TYPE,
+            "{expr}"
+        );
+    }
+}
+
+#[test]
 fn ordered_maps_index_compound_values_and_preserve_colliding_keys() {
     all_targets(
         include_str!("../examples/0.11/order_index.pnd"),
