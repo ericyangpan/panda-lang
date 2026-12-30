@@ -40,6 +40,8 @@ The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UT
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
 
+The implementation checks adjacent elements through a read-only `View[T]`. Ordered input returns in O(n) time without allocating merge storage. Other input uses a stable O(n log n) merge with two fixed-size buffers. The current buffer can reuse the input allocation when unique. A retained input snapshot can require a separate copy. The buffers exchange roles after each pass, then the final `Array(take current)` transfers the sorted storage. These costs exclude the user comparator.
+
 `collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). Both operations leave the original array unchanged. See the [record example](../../tests/fixtures/sorted.pnd).
 
 ## Pure operations

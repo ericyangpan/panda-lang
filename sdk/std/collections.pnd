@@ -19,45 +19,63 @@ fn advance(_ index: Int, _ count: Int, _ end: Int) -> Int
         end
     Err(_) -> end
 
-fn at[T](_ items: Array[T], _ index: Int) -> T
+fn at[T](_ items: View[T], _ index: Int) -> T
   match items.get(index)
     Some(value) -> value
     None -> invariant_failed()
 
+fn ordered?[T: Ordered](_ input: View[T])
+  let size = input.length()
+  mut cursor = 0
+  loop
+    let next = advance(cursor, 1, size)
+    if next == size
+      break true
+    if T.before?(at(input, next), at(input, cursor))
+      break false
+    cursor = next
+
+fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
+  let size = input.length()
+  mut cursor = 0
+  while cursor < size
+    let middle = advance(cursor, width, size)
+    let end = advance(middle, width, size)
+    mut left = cursor
+    mut right = middle
+    while cursor < end
+      let index = if left == middle or (right < end and T.before?(at(input, right), at(input, left)))
+        let next_right = right
+        right = advance(right, 1, end)
+        next_right
+      else
+        let next_left = left
+        left = advance(left, 1, middle)
+        next_left
+      match output.set!(cursor, at(input, index))
+        Ok(_) -> ()
+        Err(_) -> invariant_failed()
+      cursor = advance(cursor, 1, end)
+
 ## Bottom-up stable merge. Equal elements from the left run come first.
 fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
-  let size = items.length()
-  mut current = items
-  mut width = 1
-  while width < size
-    mut output: Array[T] = match Array[T](capacity: size)
-      Ok(reserved) -> take reserved
-      Err(_) -> []
-    mut base = 0
-    while base < size
-      let middle = advance(base, width, size)
-      let end = advance(middle, width, size)
-      mut left = base
-      mut right = middle
-      while output.length() < end
-        let use_right = if right == end
-          false
-        else
-          if left == middle
-            true
-          else
-            T.before?(at(current, right), at(current, left))
-        if use_right
-          output.append!(at(current, right))
-          right = advance(right, 1, end)
-        else
-          output.append!(at(current, left))
-          left = advance(left, 1, middle)
-      base = end
-    current = take output
-    width = advance(width, width, size)
-  take current
-
+  if ordered?(items.view())
+    items
+  else
+    let size = items.length()
+    mut output = match Buffer(size, at(items.view(), 0))
+      Ok(buffer) -> take buffer
+      # A grown array can exceed the initial allocation limit.
+      Err(_) -> Buffer(items)
+    mut current = Buffer(items)
+    mut width = 1
+    while width < size
+      merge(current.view(), mut output, width)
+      let previous = take current
+      current = take output
+      output = take previous
+      width = advance(width, width, size)
+    Array(take current)
 ## Keep the first occurrence of each key in input order.
 fn unique[T](_ items: Array[T]) -> Array[T]
   mut seen = Map[T, Bool]()

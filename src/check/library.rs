@@ -139,6 +139,8 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
     match key {
         "advance" => Some("$std.collections.advance"),
         "at" => Some("$std.collections.at"),
+        "ordered?" => Some("$std.collections.ordered?"),
+        "merge" => Some("$std.collections.merge"),
         "compare_text" => Some("std.text.compare"),
         _ => codec::intrinsic(key),
     }
@@ -183,7 +185,10 @@ pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Res
             f.owner = Some(owner);
             f.implementation = Some(interface);
         } else {
-            let prefix = if matches!(f.name.text.as_str(), "at" | "advance") {
+            let prefix = if matches!(
+                f.name.text.as_str(),
+                "at" | "advance" | "ordered?" | "merge"
+            ) {
                 "$std.collections"
             } else {
                 "std.collections"

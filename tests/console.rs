@@ -1570,3 +1570,35 @@ fn literal_search_matches_utf8_reference_for_short_and_periodic_inputs() {
         None,
     );
 }
+
+#[test]
+fn stable_sort_reuses_two_row_blocks_and_bypasses_merges_on_ordered_input() {
+    for (input, sorted, writes) in [
+        ("[]", "", 0),
+        ("[7]", "7\n", 0),
+        ("[1, 2, 2, 3]", "1\n2\n2\n3\n", 0),
+        (
+            "[9, 8, 7, 6, 5, 4, 3, 2, 1]",
+            "1\n2\n3\n4\n5\n6\n7\n8\n9\n",
+            36,
+        ),
+    ] {
+        let source = format!(
+            "use std.collections\n\nfn main()\n  uses Console\n\n  let rows = {input}\n  for n in collections.sorted(rows)\n    do print(n)\n"
+        );
+        for optimize in [true, false] {
+            let mut output = vec![];
+            let report = trace(&source, "sort.pnd", optimize)
+                .unwrap()
+                .execute(&mut output)
+                .unwrap();
+            assert_eq!(output, sorted.as_bytes());
+            let m = &report["memory"];
+            assert_eq!(m["allocations"], if writes == 0 { 0 } else { 2 });
+            assert_eq!(m["poolHits"], 0);
+            assert_eq!(m["liveBlocks"], 0);
+            assert_eq!(m["inPlaceWrites"], writes);
+            assert!(m["retains"].as_u64().unwrap() <= 1);
+        }
+    }
+}
