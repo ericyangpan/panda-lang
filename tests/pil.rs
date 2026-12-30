@@ -55,6 +55,38 @@ fn main()
 }
 
 #[test]
+fn json_map_requires_typed_ordered_columns_and_the_checked_sdk_setter() {
+    let source = "use std.json\nfn main()\n  fails json.DecodeError\n\n  discard try json.decode[Map[String, Bool]](\"{}\")";
+    let mut module = check(source).unwrap();
+    let map = module
+        .records
+        .iter_mut()
+        .find(|r| r.name == "Map[String, Bool]")
+        .unwrap();
+    map.fields[1].ty = Type::ArrayInt;
+    map.scalars[1] = Type::ArrayInt;
+    reject(&module, "JSON map");
+    let mut module = check(source).unwrap();
+    let map_id = module
+        .records
+        .iter()
+        .position(|r| r.name == "Map[String, Bool]")
+        .unwrap();
+    let setter = module
+        .functions
+        .iter_mut()
+        .find(|f| {
+            f.params.len() == 3
+                && f.locals
+                    .starts_with(&[Type::Record(map_id), Type::Text, Type::Bool])
+                && f.result == Type::Unit
+        })
+        .unwrap();
+    setter.fails = true;
+    reject(&module, "JSON map");
+}
+
+#[test]
 fn a_pass_cannot_forge_managed_array_elements() {
     let mut m = check("fn main()\n  let data = [true]\n  discard data.length()").unwrap();
     for invalid in [

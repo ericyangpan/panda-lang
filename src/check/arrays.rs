@@ -195,7 +195,7 @@ impl Checker<'_, '_> {
             let mut args = vec![Expr::new(
                 site,
                 Value(Int),
-                Kind::Int(if initial.is_some() { 16 } else { 8 }),
+                Kind::Int(ir::MAP_CAPACITY * if initial.is_some() { 2 } else { 1 }),
             )];
             if let Some(n) = initial {
                 args.push(Expr::new(site, Value(Int), Kind::Int(n)));

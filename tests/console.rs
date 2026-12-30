@@ -723,6 +723,66 @@ fn main()
 }
 
 #[test]
+fn json_map_streams_preserve_key_identity_order_updates_and_snapshots() {
+    let source = r#"use std.json
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  mut rows = try json.decode[Map[String, Int]](try do read_stdin())
+  let saved = rows
+  match rows.get("k0")
+    Some(n) -> do print(n)
+    None -> do print(0)
+  rows.set!("k0", 77)
+  rows.set!("new", 88)
+  do print(try json.encode(saved))
+  do print(try json.encode(rows))
+"#;
+    let module = check(source).unwrap();
+    let code = panda_lang::native::emit(&module).unwrap();
+    let id = module
+        .records
+        .iter()
+        .position(|r| r.name == "Map[String, Int]")
+        .unwrap();
+    for direction in ["Decode", "Encode"] {
+        assert!(code.contains(&format!("impl Wire{direction} for super::R{id} ")));
+    }
+    let program = Program::new(source);
+    program.verify(b"{}", "0\n{}\n{\"k0\":77,\"new\":88}\n", None);
+    let mut fields = (1..260)
+        .rev()
+        .map(|i| format!("\"k{i}\":{i}"))
+        .collect::<Vec<_>>();
+    fields.push(r#""\u006b0":-9223372036854775808"#.into());
+    fields.push(r#""🐼.\n\"":2"#.into());
+    let wire = format!("{{ {} }}", fields.join(", "));
+    let saved = format!("{{{}}}", fields.join(",").replace(r#"\u006b0"#, "k0"));
+    let updated = saved
+        .replace("-9223372036854775808", "77")
+        .replace('}', ",\"new\":88}");
+    program.verify(
+        wire.as_bytes(),
+        &format!("{}\n{saved}\n{updated}\n", i64::MIN),
+        None,
+    );
+    for (bad, path) in [
+        (r#"{"k0":1,"\u006b0":2}"#, "$.k0"),
+        (r#"{"bad.key":false}"#, r#"$["bad.key"]"#),
+        (r#"{"n":9223372036854775808}"#, "$.n"),
+        (r#"{"n":false,"k":1,"k":2}"#, "$.k"),
+    ] {
+        program.verify(
+            bad.as_bytes(),
+            "",
+            Some(&format!("main failed: std.json.DecodeError at {path}")),
+        );
+    }
+}
+
+#[test]
 fn json_nested_manual_codecs_are_respected_per_direction() {
     let source = r#"use std.json
 
@@ -772,6 +832,22 @@ fn main()
 "#;
     let module = check(source).unwrap();
     let native = panda_lang::native::emit(&module).unwrap();
+    let grouped = source.replace("Array[Packet]", "Map[String, Packet]");
+    let grouped_module = check(&grouped).unwrap();
+    let map = grouped_module
+        .records
+        .iter()
+        .position(|r| r.name == "Map[String, Packet]")
+        .unwrap();
+    let grouped_code = panda_lang::native::emit(&grouped_module).unwrap();
+    for direction in ["Decode", "Encode"] {
+        assert!(!grouped_code.contains(&format!("impl Wire{direction} for super::R{map} ")));
+    }
+    Program::new(&grouped).verify(
+        br#"{"x":{"input":8,"output":{"value":10}}}"#,
+        "{\"x\":{\"input\":{\"value\":8},\"output\":10}}\n",
+        None,
+    );
     for (name, encode, decode) in [
         ("Incoming", true, false),
         ("Outgoing", false, true),

@@ -5,7 +5,11 @@ use crate::json::{self, Lane};
 
 /// These layouts have a standard wire format in the specified direction.
 /// User-defined methods retain their own semantics, even on public records.
-pub(super) fn layouts(types: &Types) -> BTreeMap<usize, ir::JsonLayout> {
+pub(super) fn layouts(
+    types: &Types,
+    functions: &[ir::Function],
+    specializations: &BTreeMap<usize, usize>,
+) -> BTreeMap<usize, ir::JsonLayout> {
     use ir::JsonDirection::{Decode, Encode};
     let mut layouts = BTreeMap::<usize, ir::JsonLayout>::new();
     for implementation in &types.source.implementations {
@@ -37,6 +41,28 @@ pub(super) fn layouts(types: &Types) -> BTreeMap<usize, ir::JsonLayout> {
                 .or_default()
                 .directions
                 .extend([Encode, Decode]);
+        }
+    }
+    for (&id, &(key, value, _)) in &types.maps {
+        if key == Text {
+            let layout = layouts.entry(id).or_default();
+            layout.directions.insert(Encode);
+            layout.map = Some(ir::JsonMap {
+                value,
+                insert: None,
+            });
+        }
+    }
+    // The generic decoder already calls the bundled set! method. Keep that
+    // exact specialization so the native reader never implements a hash table.
+    for (&index, &declaration) in specializations {
+        if types.source.functions[declaration].name.text == "$std.map.set!"
+            && let Some(Record(id)) = functions[index].locals.first()
+            && let Some(layout) = layouts.get_mut(id)
+            && let Some(map) = &mut layout.map
+        {
+            map.insert = Some(index);
+            layout.directions.insert(Decode);
         }
     }
     layouts

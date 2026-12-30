@@ -57,9 +57,21 @@ pub(crate) enum JsonDirection {
     Encode,
 }
 
+/// Ordered Map[String, V] columns and the checked SDK insertion routine.
+/// Encoding a map does not require a set! specialization.
+#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
+pub(crate) struct JsonMap {
+    pub value: Type,
+    pub insert: Option<usize>,
+}
+
+pub(crate) const MAP_CAPACITY: i64 = 8;
+
 #[derive(Default, Debug, serde::Serialize, PartialEq, Eq)]
 pub(crate) struct JsonLayout {
     pub directions: std::collections::BTreeSet<JsonDirection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map: Option<JsonMap>,
     /// Checked field defaults by ordinal. Only literals can occur here.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub defaults: std::collections::BTreeMap<usize, Kind>,
@@ -80,7 +92,7 @@ pub struct Module {
     pub(crate) graphemes: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
-    /// Explicit JSON derivations and built-in options, by direction.
+    /// Explicit JSON derivations, options and string-keyed maps, by direction.
     /// Manual codecs can have the same layout and a different wire format.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) json_layouts: std::collections::BTreeMap<usize, JsonLayout>,

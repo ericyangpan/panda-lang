@@ -87,7 +87,9 @@ fn supported_layouts(
             {
                 records.push((i, direction));
                 let record = &module.records[i];
-                if record.tagged {
+                if let Some(map) = module.json_layouts[&i].map {
+                    pending.push(map.value);
+                } else if record.tagged {
                     pending.push(record.fields[0].ty);
                 } else {
                     pending.extend(record.fields.iter().map(|f| f.ty));
@@ -126,6 +128,16 @@ impl Plan {
         }
         for &(id, direction) in &self.records {
             let record = &module.records[id];
+            if let Some(map) = module.json_layouts[&id].map {
+                match direction {
+                    JsonDirection::Encode => map_encoder(id, out),
+                    JsonDirection::Decode => {
+                        let insert = map.insert.expect("verified map insertion");
+                        map_decoder(id, insert, &module.functions[insert], out);
+                    }
+                }
+                continue;
+            }
             match (record.tagged, direction) {
                 (false, JsonDirection::Encode) => encoder(id, record, out),
                 (false, JsonDirection::Decode) => {
@@ -155,6 +167,70 @@ impl Plan {
             None => {}
         }
     }
+}
+
+fn map_decoder(id: usize, insert: usize, setter: &Function, out: &mut String) {
+    let capacity = crate::ir::MAP_CAPACITY;
+    let arg = |i, name: &str| {
+        if setter.shared_params.contains(&i) {
+            format!("&{name}")
+        } else {
+            name.to_owned()
+        }
+    };
+    let key = arg(1, "key");
+    let value = arg(2, "value");
+    let call = if setter.direct_params.contains(&0) {
+        format!("super::f{insert}(&mut map, {key}, {value});")
+    } else {
+        format!("map = super::f{insert}(map, {key}, {value}).1;")
+    };
+    // An overwrite leaves the dense key count unchanged. Replaying the
+    // checked decoder then reports the original duplicate-key path.
+    writeln!(
+        out,
+        r#"impl WireDecode for super::R{id} {{
+        fn read(p: &mut Parser<'_>, depth: usize) -> Option<Self> {{
+            p.take(b'{{').then_some(())?;
+            let mut map = Self(
+                Data::from(Vec::with_capacity({capacity})),
+                Data::from(Vec::with_capacity({capacity})),
+                Data::new({slots}, -1)
+            );
+            p.ws();
+            if !p.take(b'}}') {{
+                loop {{
+                    let key = Text::read(p, depth)?;
+                    p.separator(b':')?;
+                    let value = p.typed(depth + 1)?;
+                    let count = map.0.length();
+                    {call}
+                    if map.0.length() == count {{ return None; }}
+                    p.ws();
+                    if p.take(b'}}') {{ break; }}
+                    p.take(b',').then_some(())?;
+                    p.ws();
+                }}
+            }}
+            Some(map)
+        }}
+    }}"#,
+        slots = capacity * 2
+    )
+    .unwrap();
+}
+
+fn map_encoder(id: usize, out: &mut String) {
+    writeln!(
+        out,
+        r#"impl WireEncode for super::R{id} {{
+        const HINT: usize = 2;
+        fn emit(&self, w: &mut Writer, depth: usize) -> Option<()> {{
+            w.object(&self.0, &self.1, depth)
+        }}
+    }}"#
+    )
+    .unwrap();
 }
 
 // A present option shares the payload's wire value. Neither Some nor None

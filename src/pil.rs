@@ -160,6 +160,31 @@ impl Check<'_> {
         }
         for (&id, layout) in &m.json_layouts {
             let record = &m.records[id];
+            if let Some(map) = layout.map {
+                let columns = &record.fields;
+                if record.tagged
+                    || !layout.defaults.is_empty()
+                    || columns.len() != 3
+                    || columns[0].ty != ArrayText
+                    || columns[1].ty.array_element(&m.elements) != Some(map.value)
+                    || columns[2].ty != ArrayInt
+                    || layout.directions.contains(&ir::JsonDirection::Decode)
+                        != map.insert.is_some()
+                    || map.insert.is_some_and(|index| {
+                        m.library.get(&index) != Some(&"set!")
+                            || !m.specializations.contains_key(&index)
+                            || m.functions.get(index).is_none_or(|f| {
+                                f.params != [Access::Mut, Access::Value, Access::Value]
+                                    || !f.locals.starts_with(&[Record(id), Text, map.value])
+                                    || f.result != Unit
+                                    || f.fails
+                                    || !f.effects.is_empty()
+                            })
+                    })
+                {
+                    return Err(self.error(ZERO, "invalid JSON map layout or insertion target"));
+                }
+            }
             if record.tagged && (m.variants[&id] != [0, 1, 1] || !layout.defaults.is_empty())
                 || layout.defaults.iter().any(|(&i, value)| {
                     record
