@@ -187,6 +187,30 @@ fn valid_spans(source: &str, value: &Value) {
     }
 }
 
+fn check_translation(path: &Path, unit: &str) {
+    // Native emission can succeed even when the generated Rust has a type
+    // error or moves a value too early. Check it without linking or running it.
+    let input = path.with_extension("rs");
+    fs::write(&input, unit).unwrap();
+    let output = std::process::Command::new("rustc")
+        .args([
+            "--edition=2021",
+            "--crate-name=panda_program",
+            "--emit=metadata",
+            "-Cpanic=abort",
+            "-o",
+        ])
+        .arg(path.with_extension("rmeta"))
+        .arg(input)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn inspect(path: &Path, source: &str) -> bool {
     fs::write(path, source).unwrap();
     let diagnostics = project::diagnostics(path, Lock::Read).unwrap();
@@ -213,7 +237,7 @@ fn inspect(path: &Path, source: &str) -> bool {
         Ok(wasm) => {
             assert!(items.is_empty(), "{report}");
             let module = panda_lang::check(source).unwrap();
-            native::emit(&module).unwrap();
+            check_translation(path, &native::emit(&module).unwrap());
             compile_configured(source, true, false).unwrap();
             project::edit(path, EditMode::Format, false).unwrap();
             let formatted = fs::read_to_string(path).unwrap();

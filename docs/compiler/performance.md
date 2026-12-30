@@ -63,7 +63,7 @@ The Wasm artifact for the combined workload measured 32,880 bytes in 0.17 and 40
 PANDA_FUZZ_SEED=3983 PANDA_FUZZ_CASES=50000 cargo test --release --locked --test projects fuzz:: -- --nocapture
 ```
 
-The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs must pass PIL verification and native source emission, compile with and without last-use optimizations and retain identical Wasm after idempotent formatting. Mutated programs are never executed. To isolate an input, set `PANDA_FUZZ_START` to its zero-based index and `PANDA_FUZZ_CASES=1` with the same seed.
+The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs must pass PIL verification, compile with and without last-use optimizations and retain identical Wasm after idempotent formatting. `rustc --emit=metadata` checks the generated native code for type and ownership errors. Mutated programs are never linked or executed. To isolate an input, set `PANDA_FUZZ_START` to its zero-based index and `PANDA_FUZZ_CASES=1` with the same seed.
 
 ## Differential execution
 
