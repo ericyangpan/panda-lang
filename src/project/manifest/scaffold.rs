@@ -184,6 +184,7 @@ fn scaffold(
             version: VERSION.into(),
             dependencies: vec![],
             sha256: None,
+            source: None,
         }],
     )?;
     let mut files = vec![];

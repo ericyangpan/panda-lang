@@ -27,7 +27,9 @@ fn help_and_parser_share_the_documented_command_set() {
                 .starts_with(format!("Usage: panda {cmd}").as_bytes())
         );
     }
-    for sub in ["add", "remove", "lock", "pack", "bind", "generate"] {
+    for sub in [
+        "add", "update", "fetch", "remove", "lock", "pack", "bind", "generate",
+    ] {
         assert_eq!(
             panda(&app, &["pkg", sub, "--help"], 0).stdout,
             panda(&app, &["help", "pkg", sub], 0).stdout

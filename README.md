@@ -97,6 +97,8 @@ Use [interface values and generic bounds](docs/language/interfaces.md) to select
 
 ## Libraries and generated code
 
+[Git dependencies](docs/compiler/projects.md#pinned-git-dependencies) use an explicit commit. Restore a checkout with `panda pkg fetch --locked`. `panda pkg pack --source demo -o demo-source` exports a [relocatable source project](docs/compiler/projects.md#source-packages) with all resolved dependencies for offline builds.
+
 `panda pkg pack` emits a [public module interface and portable implementation](docs/compiler/module-interfaces.md#portable-libraries) from a locked library. Consumers use `panda pkg add` and ordinary imports even without the producer's source. The compiler verifies both files. A [native SDK package](docs/compiler/module-interfaces.md#native-zlib) exposes system zlib on macOS and Linux. The [generator](docs/compiler/module-interfaces.md#bounded-source-generation) runs only on an explicit request and checks the whole project before installing its output.
 
 ```sh

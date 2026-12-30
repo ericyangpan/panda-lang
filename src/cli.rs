@@ -70,13 +70,24 @@ fn help(command: &str) -> Result<(), String> {
         }
         "pkg" => {
             "pkg add <name> --path <relative-path> [--version <requirement>]
+       panda pkg add <name> --git <repository> --rev <commit> [--version <requirement>]
+       panda pkg update <name> --rev <commit>
+       panda pkg fetch [<directory>] [--locked]
        panda pkg remove <name>
        panda pkg lock [<directory>]
        panda pkg pack [--source] [<directory>] -o <new-directory>
        panda pkg bind <plan.pndo> -o <new-directory>
        panda pkg generate [<directory>] --input <filename> [--json]"
         }
-        "pkg add" => "pkg add <name> --path <relative-path> [--version <requirement>]",
+        "pkg add" => {
+            "pkg add <name> (--path <relative-path> | --git <repository> --rev <commit>) [--version <requirement>]\nGit requires a full lowercase commit ID and an HTTPS URL or relative repository directory."
+        }
+        "pkg update" => {
+            "pkg update <name> --rev <commit>\nReplace one Git pin and check the resulting graph."
+        }
+        "pkg fetch" => {
+            "pkg fetch [<directory>] [--locked]\nFetch missing Git dependencies named by this manifest. Use --locked to require the recorded pins."
+        }
         "pkg remove" => "pkg remove <name>",
         "pkg lock" => "pkg lock [<directory>]",
         "pkg bind" => {
@@ -109,6 +120,15 @@ pub enum Action {
     Init {
         library: bool,
         name: Option<String>,
+    },
+    Fetch,
+    Update {
+        rev: String,
+    },
+    AddGit {
+        git: String,
+        rev: String,
+        version: String,
     },
     Add {
         path: String,
@@ -204,7 +224,11 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             }
             Some(sub) => command = format!("pkg {}", text(sub)?),
             None if requested_help => {}
-            None => return Err("expected pkg add, remove, lock, pack, bind or generate".into()),
+            None => {
+                return Err(
+                    "expected pkg add, update, fetch, remove, lock, pack, bind or generate".into(),
+                );
+            }
         }
     }
     if requested_help && command != "help" {
@@ -255,6 +279,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--mock-network"
                     | "--profile"
                     | "--path"
+                    | "--git"
+                    | "--rev"
                     | "--version"
                     | "--project"
                     | "--seed"
@@ -288,10 +314,29 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             library: flags.remove("--lib"),
             name: values.remove("--name").map(text).transpose()?,
         },
-        "pkg add" => Action::Add {
-            path: text(values.remove("--path").ok_or("missing --path")?)?,
-            version: text(values.remove("--version").unwrap_or_else(|| "*".into()))?,
+        "pkg add" => {
+            let version = text(values.remove("--version").unwrap_or_else(|| "*".into()))?;
+            match (
+                values.remove("--path"),
+                values.remove("--git"),
+                values.remove("--rev"),
+            ) {
+                (Some(path), None, None) => Action::Add {
+                    path: text(path)?,
+                    version,
+                },
+                (None, Some(git), Some(rev)) => Action::AddGit {
+                    git: text(git)?,
+                    rev: text(rev)?,
+                    version,
+                },
+                _ => return Err("expected --path or both --git and --rev".into()),
+            }
+        }
+        "pkg update" => Action::Update {
+            rev: text(values.remove("--rev").ok_or("missing --rev")?)?,
         },
+        "pkg fetch" => Action::Fetch,
         "pkg remove" => Action::Remove,
         "pkg lock" => Action::Lock,
         "pkg bind" => Action::Bind {
@@ -474,7 +519,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     };
     if matches!(
         action,
-        Action::Check
+        Action::Fetch
+            | Action::Check
             | Action::Test(_)
             | Action::Lint
             | Action::Serve { .. }
@@ -495,7 +541,9 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             input.unwrap_or_else(|| PathBuf::from("."))
         }
         Action::Bind { .. } => input.ok_or("missing binding plan")?,
-        Action::Add { .. } | Action::Remove => input.ok_or("missing package name")?,
+        Action::Add { .. } | Action::AddGit { .. } | Action::Update { .. } | Action::Remove => {
+            input.ok_or("missing package name")?
+        }
         _ => match input {
             Some(path) => path,
             None if panda_lang::project::has_manifest(Path::new(".")) => PathBuf::from("."),

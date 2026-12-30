@@ -1,5 +1,7 @@
 //! Resolve a name to one local directory and one checked SemVer version.
-//! Only relative paths from the declaring manifest are accepted.
+//! Resolution is always offline. Git acquisition is an explicit package operation.
+mod git;
+pub use git::fetch_dependencies;
 mod publication;
 mod scaffold;
 mod sources;
@@ -57,7 +59,9 @@ fn check_app_name(path: &Path, name: &str) -> Result<()> {
 #[derive(Deserialize, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Dependency {
-    path: String,
+    path: Option<String>,
+    git: Option<String>,
+    rev: Option<String>,
     version: String,
 }
 
@@ -68,6 +72,7 @@ pub(super) struct Package {
     pub(super) version: Version,
     dependencies: BTreeMap<String, Dependency>,
     checksum: Option<String>,
+    source: Option<git::Origin>,
     // Longest path from here to a leaf, including this package.
     height: usize,
 }
@@ -80,6 +85,7 @@ impl Package {
             app_name: None,
             dependencies: BTreeMap::new(),
             checksum: Some(checksum),
+            source: None,
             height: 1,
         }
     }
@@ -103,6 +109,8 @@ struct Resolved<'a> {
     dependencies: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sha256: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'a git::Origin>,
 }
 
 fn load_sources(dir: &Path, name: &str, inputs: &mut Inputs) -> Result<Vec<Source>> {
@@ -238,6 +246,7 @@ impl Project {
         path: &Path,
         proposed: Option<&str>,
         expected: Option<(&str, &str)>,
+        checkout: Option<&Path>,
         stack: &mut Vec<String>,
         inputs: &mut Inputs,
     ) -> Result<usize> {
@@ -365,13 +374,41 @@ impl Project {
                     "expected a portable ASCII package name for '{dep}'"
                 )));
             }
+            let pin = spec.pin(&manifest_path)?;
+            let dependency = if let Some(pin) = pin {
+                if checkout.is_some() {
+                    return Err(git::nested(&manifest_path));
+                }
+                pin.cached(path)?
+            } else {
+                let relative = spec.path.as_deref().unwrap();
+                if let Some(root) = checkout {
+                    git::inside(root, path, relative)?
+                } else {
+                    super::paths::dependency(path, relative)?
+                }
+            };
+            let boundary = pin.map(|_| dependency.as_path()).or(checkout);
             let child_height = self.visit(
-                &super::paths::dependency(path, &spec.path)?,
+                &dependency,
                 None,
                 Some((dep, &spec.version)),
+                boundary,
                 stack,
                 inputs,
             )?;
+            if let Some(pin) = pin {
+                let origin = pin.verify(&dependency, inputs)?;
+                let package = self.packages.get_mut(dep).unwrap();
+                if package
+                    .source
+                    .as_ref()
+                    .is_some_and(|previous| previous != &origin)
+                {
+                    return Err(fail(format!("conflicting Git pins for '{dep}'")));
+                }
+                package.source = Some(origin);
+            }
             height = height.max(1 + child_height);
         }
         stack.pop();
@@ -387,6 +424,7 @@ impl Project {
                 dir,
                 dependencies: manifest.dependencies,
                 checksum: expected.map(|_| checksum(&sources)),
+                source: None,
                 height,
             },
         );
@@ -395,6 +433,14 @@ impl Project {
     }
 
     fn resolve(root: &Path, proposed: Option<&str>) -> Result<Self> {
+        Self::resolve_within(root, proposed, None)
+    }
+
+    fn resolve_within(
+        root: &Path,
+        proposed: Option<&str>,
+        checkout: Option<&Path>,
+    ) -> Result<Self> {
         let mut inputs = Inputs::new(root)?;
         let mut project = Self {
             root: root.to_owned(),
@@ -404,7 +450,7 @@ impl Project {
             packages: BTreeMap::new(),
             sources: vec![],
         };
-        project.visit(root, proposed, None, &mut vec![], &mut inputs)?;
+        project.visit(root, proposed, None, checkout, &mut vec![], &mut inputs)?;
         project.inputs = Some(Arc::new(inputs));
         project
             .sources
@@ -423,6 +469,10 @@ impl Project {
     }
 
     fn lock_text(&self) -> Result<String> {
+        self.encode_resolution(true)
+    }
+
+    fn encode_resolution(&self, include_origins: bool) -> Result<String> {
         let package = self
             .packages
             .iter()
@@ -430,6 +480,7 @@ impl Project {
                 name,
                 version: p.version.to_string(),
                 sha256: p.checksum.as_deref(),
+                source: p.source.as_ref().filter(|_| include_origins),
                 dependencies: p
                     .dependencies
                     .iter()
@@ -511,6 +562,33 @@ impl Inputs {
 /// Change a dependency only after resolving the proposed graph. Preserve
 /// comments and unrelated keys in the existing manifest.
 pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Result<()> {
+    edit(
+        root,
+        name,
+        add.map_or(Edit::Remove, |(path, version)| Edit::AddPath(path, version)),
+    )
+}
+
+pub fn add_git(root: &Path, name: &str, url: &str, rev: &str, version: &str) -> Result<()> {
+    edit(
+        root,
+        name,
+        Edit::AddGit(git::Pin { git: url, rev }, version),
+    )
+}
+
+pub fn update_git(root: &Path, name: &str, rev: &str) -> Result<()> {
+    edit(root, name, Edit::Update(rev))
+}
+
+enum Edit<'a> {
+    Remove,
+    AddPath(&'a str, &'a str),
+    AddGit(git::Pin<'a>, &'a str),
+    Update(&'a str),
+}
+
+fn edit(root: &Path, name: &str, request: Edit<'_>) -> Result<()> {
     let path = root.join(names::MANIFEST);
     let fail = |msg: String| Problem::input(&path, msg);
     if !identifier(name) {
@@ -530,20 +608,56 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
         .or_insert_with(|| Table::new().into())
         .as_table_like_mut()
         .ok_or_else(|| fail("expected a dependencies table".into()))?;
-    if let Some((path, version)) = add {
-        if deps.contains_key(name) {
-            return Err(fail(format!("dependency '{name}' already exists")));
+    match request {
+        Edit::Remove => {
+            if deps.remove(name).is_none() {
+                return Err(fail(format!("unknown dependency '{name}'")));
+            }
         }
-        let mut spec = InlineTable::new();
-        #[cfg(windows)]
-        let path = path.replace('\\', "/");
-        spec.insert("path", path.into());
-        spec.insert("version", version.into());
-        deps.insert(name, value(spec));
-    } else if deps.remove(name).is_none() {
-        return Err(fail(format!("unknown dependency '{name}'")));
+        Edit::Update(rev) => {
+            let fields = deps
+                .get_mut(name)
+                .and_then(|item| item.as_table_like_mut())
+                .filter(|entry| entry.contains_key("git") && entry.contains_key("rev"))
+                .ok_or_else(|| fail(format!("expected an existing Git dependency '{name}'")))?;
+            fields.insert("rev", value(rev));
+        }
+        Edit::AddPath(_, version) | Edit::AddGit(_, version) => {
+            if deps.contains_key(name) {
+                return Err(fail(format!("dependency '{name}' already exists")));
+            }
+            let mut spec = InlineTable::new();
+            match request {
+                Edit::AddPath(path, _) => {
+                    #[cfg(windows)]
+                    let path = path.replace('\\', "/");
+                    spec.insert("path", path.into());
+                }
+                Edit::AddGit(pin, _) => {
+                    #[cfg(windows)]
+                    let git = pin.git.replace('\\', "/");
+                    #[cfg(not(windows))]
+                    let git = pin.git;
+                    spec.insert("git", git.into());
+                    spec.insert("rev", pin.rev.into());
+                }
+                _ => unreachable!(),
+            }
+            spec.insert("version", version.into());
+            deps.insert(name, value(spec));
+        }
     }
     let text = doc.to_string();
+    if matches!(request, Edit::AddGit(..) | Edit::Update(_)) {
+        super::paths::check_directory(root)?;
+        super::layout::package_directory(root)?;
+        let proposed: Manifest = toml_edit::de::from_str(&text).map_err(|e| fail(e.to_string()))?;
+        let dep = &proposed.dependencies[name];
+        let pin = dep
+            .pin(&path)?
+            .ok_or_else(|| fail("expected a Git dependency".into()))?;
+        pin.acquire(root, name, &dep.version, None, &original)?;
+    }
     let project = Project::resolve(root, Some(&text))?;
     let resolution = project.lock_text()?;
     let inputs = project.project_inputs()?;

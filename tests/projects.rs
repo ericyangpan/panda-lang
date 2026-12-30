@@ -1299,3 +1299,6 @@ mod generation;
 
 #[path = "projects/editor.rs"]
 mod editor;
+
+#[path = "projects/git.rs"]
+mod git;

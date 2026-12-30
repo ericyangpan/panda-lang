@@ -151,11 +151,31 @@ panda check --locked
 
 `pkg add` and `pkg remove` validate the proposed graph and the original revisions of both `Panda.toml` and `Panda.lock` before the first write. If the proposed lock already matches, Panda leaves it in place and checks it again before accepting the manifest. A conflicting edit stops the operation and triggers [rollback of any writes already made](../tooling/cli.md#output-paths). Both commands preserve unrelated manifest comments.
 
+## Pinned Git dependencies
+
+A Git dependency specifies `git`, `rev` and `version`. The repository is an HTTPS URL without credentials, query or fragment, or a trusted repository directory relative to the declaring manifest. Use a full lowercase 40- or 64-digit commit ID. The version requirement independently checks the selected package. Branches, tags, abbreviated IDs and implicit upgrades are unavailable.
+
+For a local Git repository containing a committed `numbers` package, run these commands in its neighboring consumer.
+
+```sh
+panda pkg add numbers --git ../numbers --rev "$(git -C ../numbers rev-parse HEAD)" --version '^0.1'
+panda verify
+panda pkg fetch --locked
+```
+
+`panda pkg update numbers --rev <commit>` changes one pin and preserves the repository and version requirement. Adding or updating a pin verifies the candidate before publishing the manifest and lock together. Removing a dependency leaves cached files in place. A failed operation can leave a previously verified snapshot in the cache.
+
+- Acquisition requires Git with support for the repository's object format. It runs only for `pkg add --git`, `pkg update` and `pkg fetch`. These commands read committed objects in a temporary bare repository with no checkout, submodule recursion, redirect following or interactive credential prompt. Use a trusted local clone for private repositories.
+- `pkg fetch` acquires missing pins in the named manifest and resolves the graph. Use `--locked` in CI to require matching repository, commit, content and lockfile. For a local path dependency with its own Git pins, run `pkg fetch` in that project first. Checking, editing, verifying and building operate offline, including when the cache is absent.
+- Each Git repository supplies a source package at its root. Its dependencies must use paths contained in the same commit. A [source export](#source-packages) supports multi-package libraries. Git sources cannot lead to another fetch. Linked sources, submodules in `src/`, escaping paths and mixed source and precompiled packages are rejected. The tree listing is limited to 16 MiB. Selected inputs have a combined limit of 4096 files and 32 MiB of UTF-8. The Git transfer itself can be larger.
+- Snapshots under `vendor/panda-<digest>/` contain only selected compilation inputs, a receipt and line-ending rules. A changed snapshot fails resolution. Move that directory aside before restoring it with `panda pkg fetch --locked`. Retaining the snapshot permits offline builds with no Git installation.
+- Each pinned package's `[package.source]` in `Panda.lock` records `git`, `rev` and `tree_sha256`. The tree digest covers the repository string, commit ID and the sorted slash-separated relative names and binary SHA-256 digests of all resolved package inputs in that checkout. Strings use 64-bit big-endian byte lengths. Review and protect the lockfile. These checks establish consistency with the pin and lock, without authenticating the author.
+
 ## Source packages
 
 `panda pkg pack --source demo -o demo-source` checks the locked library or application and creates a relocatable project. Run `panda verify demo-source` or `panda build demo-source --locked` from the parent. A consumer can add the exported library with `panda pkg add numbers --path ../numbers-source`. The output directory must be new, outside `src/`, with an existing parent.
 
-The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved `src/` files. Each direct or transitive dependency appears once under `deps/<package>`. The manifests use relative paths inside the export. A source dependency includes all checked modules and tests, including generated `.pnd` files. A [precompiled package](module-interfaces.md#portable-libraries) retains its verified `Panda.pndi` and `Panda.pndo` pair. The project can be rebuilt offline after the originals are removed.
+The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved `src/` files. Each direct or transitive dependency appears once under `deps/<package>`. The manifests use relative paths inside the export. Git pins become local packages with a fresh offline lock that omits repository locations. A source dependency includes all checked modules and tests, including generated `.pnd` files. A [precompiled package](module-interfaces.md#portable-libraries) retains its verified `Panda.pndi` and `Panda.pndo` pair. The project can be rebuilt offline after the originals are removed.
 
 The export contains compilation inputs. It omits repository history, manifest comments, build products, generator inputs outside `src/`, runtime data and unrelated files. Check the source for private information and include applicable license notices before redistribution. A program that needs host permissions, system libraries or an external adapter still needs them at run time.
 
@@ -167,7 +187,8 @@ The lock excludes machine paths and timestamps. Moving a package without changin
 
 | Command | Lock behavior |
 | --- | --- |
-| `init`, `pkg lock`, `pkg add`, `pkg remove` | Write the resolved graph |
+| `init`, `pkg lock`, `pkg add`, `pkg update`, `pkg remove`, `pkg fetch` | Write the resolved graph |
+| `pkg fetch --locked`, `pkg pack`, `pkg pack --source` | Require an exact lock and leave it unchanged |
 | `build`, `run`, `test` | Refresh a missing or outdated lock by default |
 | `check`, `lint`, `doc`, semantic queries and contract diffs | Read current sources without modifying the lock |
 | `--locked` with either of the two preceding groups | Require an exact lock. For a diff, check both roots. |

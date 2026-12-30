@@ -37,7 +37,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use manifest::{Lock, create, edit_dependency, init, init_with_name};
+pub use manifest::{
+    Lock, add_git, create, edit_dependency, fetch_dependencies, init, init_with_name, update_git,
+};
 
 /// Both presentations of an error refer to the same source snapshot.
 #[derive(Debug)]

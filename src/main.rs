@@ -233,6 +233,11 @@ fn perform(request: Request) -> Result<bool> {
         Action::Lock => {
             Project::open(&input, Lock::Update)?;
         }
+        Action::AddGit { git, rev, version } => {
+            project::add_git(Path::new("."), package()?, &git, &rev, &version)?
+        }
+        Action::Update { rev } => project::update_git(Path::new("."), package()?, &rev)?,
+        Action::Fetch => project::fetch_dependencies(&input, locked)?,
         Action::Add { path, version } => {
             project::edit_dependency(Path::new("."), package()?, Some((&path, &version)))?
         }

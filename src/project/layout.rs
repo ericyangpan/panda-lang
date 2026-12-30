@@ -68,7 +68,7 @@ fn role(path: &Path) -> Result<Role> {
     })
 }
 
-fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
+pub(super) fn plain_directory(path: &Path, kind: fs::FileType) -> Result<()> {
     let error = || Problem::input(path, "expected a real source or build directory");
     if !kind.is_dir() {
         return Err(error());
@@ -84,6 +84,11 @@ fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
             return Err(error());
         }
     }
+    Ok(())
+}
+
+fn require_real_directory(path: &Path, kind: fs::FileType) -> Result<()> {
+    plain_directory(path, kind)?;
     // Reserve the slot in both directions. Adopting an outer directory must
     // not turn an existing package into a source or build directory.
     let manifest = path.join(names::MANIFEST);

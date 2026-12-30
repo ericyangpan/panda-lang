@@ -62,7 +62,7 @@ impl Project {
                 files.insert(path, file.text.clone());
             }
         }
-        let lock = self.lock_text()?;
+        let lock = self.encode_resolution(false)?;
         files.insert(names::LOCKFILE.into(), lock.clone());
         tree::install(
             destination,

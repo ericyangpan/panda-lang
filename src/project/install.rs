@@ -180,6 +180,10 @@ impl Snapshot {
         Ok(identity(path)? == self.file)
     }
 
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+
     pub fn for_text(path: &Path, file: Handle, text: &str) -> Result<Self> {
         Self::capture(file, Sha256::digest(text.as_bytes()).into())
             .map_err(|e| Problem::input(path, e))
