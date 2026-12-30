@@ -50,7 +50,7 @@ Rollback chooses the largest installed version below the active version. `--vers
 
 The builder applies [rustc path mappings](https://doc.rust-lang.org/rustc/remap-source-paths.html) to the checkout, target, temporary directory, user home, Cargo dependencies and toolchain. [Symbol stripping](https://doc.rust-lang.org/cargo/reference/profiles.html#strip) removes separate linker records. The native Panda target applies its own mappings when translating a program and the bundled zlib bridge. Logical locations such as `/rustc/` and `/cargo/registry/` can still appear. Source literals and explicit program output retain their original bytes.
 
-`create` also checks the supplied compiler before packaging. The [release corpus](../../tools/check-release.py) scans the compiler, seed and generated sample artifacts for known local prefixes in UTF-8 and UTF-16LE. This is a regression check with a finite set of patterns. External linkers can introduce other metadata. Keep build directories, debug companions, remapping tables and logs out of a distributed kit.
+`create` checks the supplied compiler and scans each uncompressed kit resource for local build roots before writing the archive. A resource error identifies the relative file in the kit and omits the matched path. The [release corpus](../../tools/check-release.py) scans the compiler, seed and generated sample artifacts for known local prefixes in UTF-8 and UTF-16LE. This is a regression check with a finite set of patterns. External linkers can introduce other metadata. Keep build directories, debug companions, remapping tables and logs out of a distributed kit.
 
 ## Create a kit
 

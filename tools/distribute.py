@@ -116,20 +116,38 @@ def spellings(path):
                 yield "\\\\?\\" + str(name)
 
 
-def check_paths(data, extra=()):
-    """Inspect the final bytes, including native linker strings on Windows."""
+def path_markers(extra, *, binary):
     roots = [p for p, _ in local_roots()] + list(extra)
     # Shared system defaults such as /tmp can also be ordinary OS constants.
     paths = {p for root in roots for p in spellings(root)
              if p not in {"/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"}}
-    data = data.lower()
     needles = {p.replace("\\", "/") for p in paths}
-    needles.update(("/Users/", "/home/", "/.cargo/registry/src/", "/.rustup/toolchains/"))
-    for path in needles:
-        for value in {path, path.replace("/", "\\")}:
-            for encoding in ("utf-8", "utf-16-le"):
-                require(value.encode(encoding).lower() not in data,
-                        "artifact contains a local build path. Rebuild with tools/distribute.py build")
+    if binary:
+        needles.update(("/Users/", "/home/", "/.cargo/registry/src/", "/.rustup/toolchains/"))
+    return {value.encode(encoding).lower()
+            for path in needles for value in (path, path.replace("/", "\\"))
+            for encoding in ("utf-8", "utf-16-le")}
+
+
+def contains_path(data, markers):
+    data = data.lower()
+    return any(marker in data for marker in markers)
+
+
+def check_paths(data, extra=()):
+    """Inspect the final bytes, including native linker strings on Windows."""
+    require(not contains_path(data, path_markers(extra, binary=True)),
+            "artifact contains a local build path. Rebuild with tools/distribute.py build")
+
+
+def check_kit_paths(files, compiler_dir):
+    check_paths(files[BIN], [compiler_dir])
+    # Inspect uncompressed resources too. The bundled checker itself
+    # contains generic directory names, so match actual local roots here.
+    markers = path_markers([compiler_dir], binary=False)
+    for name, data in files.items():
+        if name != BIN:
+            require(not contains_path(data, markers), f"local build path in kit resource {name}")
 
 
 def build(target, install):
@@ -243,7 +261,7 @@ def create(panda, out):
     expected = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)
     require(expected and expected[1] == version, "compiler and checkout versions differ")
     files = inputs(panda)
-    check_paths(files[BIN], [panda.parent])
+    check_kit_paths(files, panda.parent)
     data = bundle(version, files)
     unpack(data)
     path = out / f"panda-{version}-{host()}.zip"

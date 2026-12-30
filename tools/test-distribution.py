@@ -96,6 +96,19 @@ def exercise(root, compiler):
                 assert spelling not in str(error)
             else:
                 raise AssertionError("private path passed distribution checks")
+    # Literal examples of generic prefixes are safe. An absolute local
+    # path copied into a guide or generated sample must block the archive.
+    files = {dist.BIN: b"compiler", "docs/guide.md": b"/Users/ /home/"}
+    dist.check_kit_paths(files, root)
+    for encoding in ("utf-8", "utf-16-le"):
+        spelling = str(root / "private")
+        files["docs/guide.md"] = spelling.encode(encoding)
+        try:
+            dist.check_kit_paths(files, root)
+        except ValueError as error:
+            assert "docs/guide.md" in str(error) and spelling not in str(error)
+        else:
+            raise AssertionError("local path in a kit resource survived packaging")
     release = tool("create", "--panda", compiler, "--out", root / "one")
     other = tool("create", "--panda", compiler, "--out", root / "two")
     new = release["version"]
