@@ -3,7 +3,7 @@ use super::{Inputs, Resolved, check_app_name, encode_lock, load_sources};
 use crate::project::{
     Problem, Result, artifact,
     files::{self, Batch, Change},
-    install::{CreatedDirectories, Guards, identity},
+    install::{CreatedDirectories, identity},
     layout,
     names::{self, initial_package},
     paths,
@@ -109,7 +109,7 @@ impl InitialTree {
         let mut has_entry = false;
         let src = if src.try_exists().map_err(|e| Problem::input(&src, e))? {
             let directory = identity(&src)?;
-            let sources = load_sources(root, name, &mut |path| inputs.read(path))?;
+            let sources = load_sources(root, name, &mut inputs)?;
             has_entry = sources.iter().any(|source| {
                 source.module.is_empty()
                     && crate::parser::parse_at(&source.text, 0, true)
@@ -128,14 +128,11 @@ impl InitialTree {
 
     fn install(&self, name: &str, changes: &[Change<'_>]) -> Result<()> {
         let root = &self.inputs.root;
-        let src = root.join("src");
-        let writes = changes.iter().map(|change| change.path.parent().unwrap());
-        let guards = Guards::acquire(writes, Some(&src))?;
         Batch {
             changes,
-            inputs: Some(&self.inputs.files),
+            inputs: Some(&self.inputs),
         }
-        .install_under(Some(&guards), || {
+        .install(|| {
             if Self::read(root, name)? != *self {
                 return Err(Problem::input(
                     root,
@@ -187,6 +184,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
     if tree.src.is_none() {
         dirs.create(&src).map_err(|e| Problem::input(&src, e))?;
         tree.src = Some(identity(&src)?);
+        tree.inputs.directories.insert(src.clone());
     }
     let mut manifest = format!("[package]\nname = \"{name}\"\nversion = \"{VERSION}\"\n\n");
     if application {
@@ -199,6 +197,7 @@ fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
         let math = src.join("math");
         if !layout::real_directory(&math)? {
             dirs.create(&math).map_err(|e| Problem::input(&math, e))?;
+            tree.inputs.directories.insert(math.clone());
         }
         files.push((math.join("square.pnd"), MATH));
         if !library {

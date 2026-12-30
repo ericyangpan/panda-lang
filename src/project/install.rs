@@ -201,7 +201,7 @@ struct DirectoryGuard {
 impl Guards {
     pub fn acquire<'a>(
         writes: impl IntoIterator<Item = &'a Path>,
-        read: Option<&Path>,
+        reads: impl IntoIterator<Item = &'a Path>,
     ) -> Result<Self> {
         use guard::Access;
         let mut requests = BTreeMap::new();
@@ -212,12 +212,14 @@ impl Guards {
             requests.insert(dir, access);
             Ok(())
         };
-        if let Some(path) = read {
+        for path in reads {
             request(path, Access::Read)?;
         }
         for path in writes {
             request(path, Access::Write)?;
         }
+        #[cfg(test)]
+        timing::before_guards();
         let mut held = BTreeMap::new();
         for (path, access) in requests {
             let file = guard::acquire(&path, access)

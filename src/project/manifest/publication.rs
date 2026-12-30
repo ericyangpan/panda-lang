@@ -53,7 +53,7 @@ impl Project {
         }
         let path = self.root.join(names::LOCKFILE);
         // A refresh belongs to the installing build until it accepts the artifact.
-        let _reader = Guards::acquire([], Some(&self.root))?;
+        let _reader = Guards::acquire([], [self.root.as_path()])?;
         if let Some(locked) = &self.locked {
             locked.verify(&path)?;
             return Ok(LockPlan::Current(Arc::clone(locked)));
@@ -107,10 +107,7 @@ impl Publication {
     fn guards(&self, output: Option<&Path>) -> Result<Guards> {
         let root = self.inputs.root.as_path();
         let writes = output.into_iter().chain(self.changes().then_some(root));
-        Guards::acquire(
-            writes,
-            (!matches!(self.lock, LockPlan::Ignore)).then_some(root),
-        )
+        Guards::acquire(writes, self.inputs.directories())
     }
 
     fn refresh(&self) -> Result<()> {
@@ -191,9 +188,9 @@ impl Refresh {
         }];
         let batch = Batch {
             changes: &changes,
-            inputs: Some(&inputs.files),
+            inputs: Some(inputs),
         };
-        let installed = match batch.install_under(Some(guards), || inputs.verify(None)) {
+        let installed = match batch.install_under(guards, || inputs.verify(None)) {
             Ok(installed) => installed,
             // Another target may have completed this exact refresh. Never
             // adopt a replacement for an already-current or locked revision.

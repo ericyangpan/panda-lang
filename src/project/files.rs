@@ -10,6 +10,7 @@ use std::{
 use super::{
     Problem, Result,
     install::{Guards, Snapshot, Staging},
+    manifest::Inputs,
     paths,
 };
 
@@ -119,6 +120,24 @@ impl Change<'_> {
         self.original.map(|(_, snapshot)| snapshot)
     }
 
+    fn unchanged(&self) -> bool {
+        self.original.is_some_and(|(text, _)| text == self.text)
+    }
+
+    fn verify(&self) -> Result<()> {
+        if let Some(original) = self.expected() {
+            return original.verify(self.path);
+        }
+        match self.path.symlink_metadata() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(Problem::input(self.path, error)),
+            Ok(_) => Err(Problem::input(
+                self.path,
+                "file appeared during publication",
+            )),
+        }
+    }
+
     fn rollback(
         &self,
         staging: &Staging,
@@ -141,7 +160,7 @@ impl Change<'_> {
 
 pub(super) struct Batch<'a> {
     pub changes: &'a [Change<'a>],
-    pub inputs: Option<&'a BTreeMap<PathBuf, Snapshot>>,
+    pub inputs: Option<&'a Inputs>,
 }
 
 impl<'a> Batch<'a> {
@@ -166,7 +185,7 @@ impl<'a> Batch<'a> {
         let inputs = self
             .inputs
             .into_iter()
-            .flatten()
+            .flat_map(|inputs| &inputs.files)
             .map(|(path, file)| (path.as_path(), file));
         for (path, revision) in originals.chain(inputs) {
             if let Some(&target) = writes.get(&revision.file_id())
@@ -185,16 +204,15 @@ impl<'a> Batch<'a> {
     }
 
     pub fn install(self, validate: impl FnOnce() -> Result<()>) -> Result<Installed<'a>> {
-        self.install_under(None, validate)
+        self.install_with(None, validate, |_| {})
     }
 
     pub fn install_under(
         self,
-        guards: Option<&Guards>,
+        guards: &Guards,
         validate: impl FnOnce() -> Result<()>,
     ) -> Result<Installed<'a>> {
-        self.check_aliases()?;
-        install_with(self.changes, guards, validate, |_| {})
+        self.install_with(Some(guards), validate, |_| {})
     }
 }
 
@@ -224,58 +242,74 @@ impl Drop for Installed<'_> {
     }
 }
 
-fn install_with<'a>(
-    changes: &'a [Change<'a>],
-    held: Option<&Guards>,
-    validate: impl FnOnce() -> Result<()>,
-    mut published: impl FnMut(usize),
-) -> Result<Installed<'a>> {
-    let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
-    check_names()?;
-    let mut dirs = BTreeMap::new();
-    let mut staged = vec![];
-    for (i, change) in changes.iter().enumerate() {
-        if let Some((text, original)) = change.original {
-            original.verify(change.path)?;
-            if text == change.text {
+impl<'a> Batch<'a> {
+    fn install_with(
+        self,
+        held: Option<&Guards>,
+        validate: impl FnOnce() -> Result<()>,
+        mut published: impl FnMut(usize),
+    ) -> Result<Installed<'a>> {
+        self.check_aliases()?;
+        let changes = self.changes;
+        let check_names = || paths::check_batch(changes.iter().map(|change| change.path));
+        check_names()?;
+        let mut dirs = BTreeMap::new();
+        let mut staged = vec![];
+        for (i, change) in changes.iter().enumerate() {
+            if change.unchanged() {
                 continue;
             }
+            let parent = change.path.parent().unwrap();
+            if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
+                slot.insert(Staging::new(parent)?);
+            }
+            let tmp = stage(&dirs[parent], i, change.text, change.expected())
+                .map_err(|e| Problem::input(change.path, e))?;
+            staged.push((i, tmp));
         }
-        let parent = change.path.parent().unwrap();
-        if let std::collections::btree_map::Entry::Vacant(slot) = dirs.entry(parent) {
-            slot.insert(Staging::new(parent)?);
+        let guards = match held {
+            Some(guards) => guards.clone(),
+            None => {
+                let inputs = self.inputs.into_iter().flat_map(Inputs::directories);
+                let unchanged = changes
+                    .iter()
+                    .filter(|change| change.unchanged())
+                    .filter_map(|change| change.path.parent());
+                Guards::acquire(dirs.values().map(Staging::parent), inputs.chain(unchanged))?
+            }
+        };
+        let mut batch = Installed {
+            changes,
+            dirs,
+            guards,
+            published: Vec::new(),
+        };
+        validate()?;
+        check_names()?;
+        // A no-op is still a precondition. Check the entire batch after
+        // acquiring the guards, before replacing even its first file.
+        for change in changes {
+            change.verify()?;
         }
-        let tmp = stage(&dirs[parent], i, change.text, change.expected())
-            .map_err(|e| Problem::input(change.path, e))?;
-        staged.push((i, tmp));
+        if staged.is_empty() {
+            return Ok(batch);
+        }
+        for (i, tmp) in staged {
+            let change = &changes[i];
+            let dir = batch.dirs[change.path.parent().unwrap()].guard(&batch.guards)?;
+            let file = dir.publish(&tmp, change.path, change.expected())?;
+            let revision = Snapshot::for_text(change.path, file, change.text)?;
+            batch.published.push((i, revision));
+            published(i);
+        }
+        // A sibling can appear after preflight on case-sensitive volumes.
+        // One final scan per directory preserves linear batch behaviour.
+        check_names()?;
+        for change in changes.iter().filter(|change| change.unchanged()) {
+            change.verify()?;
+        }
+        Ok(batch)
     }
-    let guards = match held {
-        Some(guards) => guards.clone(),
-        None => Guards::acquire(dirs.values().map(Staging::parent), None)?,
-    };
-    let mut batch = Installed {
-        changes,
-        dirs,
-        guards,
-        published: Vec::new(),
-    };
-    validate()?;
-    if staged.is_empty() {
-        return Ok(batch);
-    }
-    check_names()?;
-    for (i, tmp) in staged {
-        let change = &changes[i];
-        let dir = batch.dirs[change.path.parent().unwrap()].guard(&batch.guards)?;
-        let file = dir.publish(&tmp, change.path, change.expected())?;
-        let revision = Snapshot::for_text(change.path, file, change.text)?;
-        batch.published.push((i, revision));
-        published(i);
-    }
-    // A sibling can appear after preflight on case-sensitive volumes.
-    // One final scan per directory preserves linear batch behaviour.
-    check_names()?;
-    Ok(batch)
 }
 
 #[cfg(test)]
@@ -349,8 +383,11 @@ mod tests {
                     fs::rename(tmp, path).unwrap();
                 };
                 let mut replacement = None;
-                let result = install_with(
-                    &changes,
+                let result = Batch {
+                    changes: &changes,
+                    inputs: None,
+                }
+                .install_with(
                     None,
                     || Ok(()),
                     |index| {
@@ -391,12 +428,11 @@ mod tests {
             original: Some(revision.original()),
             text: "after",
         };
-        let result = install_with(
-            &[change],
-            None,
-            || Ok(()),
-            |_| fs::write(&alias, "other").unwrap(),
-        )
+        let result = Batch {
+            changes: &[change],
+            inputs: None,
+        }
+        .install_with(None, || Ok(()), |_| fs::write(&alias, "other").unwrap())
         .map(Installed::keep);
         assert!(result.unwrap_err().rendered.contains("conflicts"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "before");

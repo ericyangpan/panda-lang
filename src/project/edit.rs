@@ -245,25 +245,24 @@ fn edit_with<T>(
         }
     }
     let output = prepare(edits)?;
-    let changes = project
-        .sources
+    let changes = originals
         .iter()
-        .enumerate()
-        .map(|(i, file)| Change {
-            path: &file.path,
-            original: Some((
-                originals.get(&i).unwrap_or(&file.text),
-                match &project.inputs {
-                    Some(inputs) => &inputs.files[&file.path],
-                    None => standalone.as_ref().unwrap(),
-                },
-            )),
-            text: &file.text,
+        .map(|(&i, original)| {
+            let file = &project.sources[i];
+            let revision = match &project.inputs {
+                Some(inputs) => &inputs.files[&file.path],
+                None => standalone.as_ref().unwrap(),
+            };
+            Change {
+                path: &file.path,
+                original: Some((original, revision)),
+                text: &file.text,
+            }
         })
         .collect::<Vec<_>>();
     let batch = files::Batch {
         changes: &changes,
-        inputs: project.inputs.as_ref().map(|inputs| &inputs.files),
+        inputs: project.inputs.as_deref(),
     };
     if preview {
         batch.check_aliases()?;

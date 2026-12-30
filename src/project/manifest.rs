@@ -17,7 +17,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -109,11 +109,7 @@ struct Resolved<'a> {
     sha256: Option<&'a str>,
 }
 
-fn load_sources(
-    dir: &Path,
-    name: &str,
-    read: &mut dyn FnMut(&Path) -> Result<String>,
-) -> Result<Vec<Source>> {
+fn load_sources(dir: &Path, name: &str, inputs: &mut Inputs) -> Result<Vec<Source>> {
     let dir = dir.join("src");
     let meta = dir
         .symlink_metadata()
@@ -124,6 +120,7 @@ fn load_sources(
     let mut pending = vec![(dir, String::new(), 0usize)];
     let mut sources = vec![];
     while let Some((dir, module, depth)) = pending.pop() {
+        inputs.directories.insert(dir.clone());
         let mut entries = fs::read_dir(&dir)
             .and_then(|files| files.collect::<std::io::Result<Vec<_>>>())
             .map_err(|e| Problem::input(&dir, e))?;
@@ -182,7 +179,7 @@ fn load_sources(
                     bundle: None,
                     package: name.to_owned(),
                     module: module.clone(),
-                    text: read(&path)?,
+                    text: inputs.read(&path)?,
                     path,
                     base: 0,
                 });
@@ -246,10 +243,11 @@ impl Project {
         proposed: Option<&str>,
         expected: Option<(&str, &str)>,
         stack: &mut Vec<String>,
-        read: &mut dyn FnMut(&Path) -> Result<String>,
+        inputs: &mut Inputs,
     ) -> Result<usize> {
         let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
         super::layout::check_layout(path)?;
+        inputs.directories.insert(path.to_owned());
         let manifest_path = path.join(names::MANIFEST);
         if let Some((dependency, requirement)) = expected {
             let interface = path.join(super::pack::INTERFACE);
@@ -273,7 +271,8 @@ impl Project {
                 let requirement: VersionReq = requirement
                     .parse()
                     .map_err(|e| Problem::input(&interface, e))?;
-                let loaded = super::pack::read(&dir, &read(&interface)?, &read(&object)?)?;
+                let loaded =
+                    super::pack::read(&dir, &inputs.read(&interface)?, &inputs.read(&object)?)?;
                 if dependency != loaded.name || !requirement.matches(&loaded.package.version) {
                     return Err(Problem::input(
                         &interface,
@@ -305,7 +304,7 @@ impl Project {
         let manifest: Manifest = toml_edit::de::from_str(match proposed {
             Some(s) => s,
             None => {
-                text = read(&manifest_path)?;
+                text = inputs.read(&manifest_path)?;
                 &text
             }
         })
@@ -376,12 +375,12 @@ impl Project {
                 None,
                 Some((dep, &spec.version)),
                 stack,
-                read,
+                inputs,
             )?;
             height = height.max(1 + child_height);
         }
         stack.pop();
-        let sources = load_sources(path, &name, read)?;
+        let sources = load_sources(path, &name, inputs)?;
         if sources.is_empty() {
             return Err(Problem::input(&path.join("src"), "no .pnd source files"));
         }
@@ -410,9 +409,7 @@ impl Project {
             packages: BTreeMap::new(),
             sources: vec![],
         };
-        project.visit(root, proposed, None, &mut vec![], &mut |path| {
-            inputs.read(path)
-        })?;
+        project.visit(root, proposed, None, &mut vec![], &mut inputs)?;
         project.inputs = Some(Arc::new(inputs));
         project
             .sources
@@ -461,6 +458,8 @@ impl Project {
 pub(super) struct Inputs {
     root: PathBuf,
     directory: same_file::Handle,
+    // Include empty modules: a generator may create their first source.
+    directories: BTreeSet<PathBuf>,
     pub files: BTreeMap<PathBuf, Snapshot>,
 }
 
@@ -470,8 +469,13 @@ impl Inputs {
         Ok(Self {
             root: root.to_owned(),
             directory: identity(root)?,
+            directories: BTreeSet::from([root.to_owned()]),
             files: BTreeMap::new(),
         })
+    }
+
+    pub fn directories(&self) -> impl Iterator<Item = &Path> {
+        self.directories.iter().map(PathBuf::as_path)
     }
 
     fn read(&mut self, path: &Path) -> Result<String> {
@@ -562,7 +566,7 @@ pub fn edit_dependency(root: &Path, name: &str, add: Option<(&str, &str)>) -> Re
     ];
     Batch {
         changes: &changes,
-        inputs: Some(&inputs.files),
+        inputs: Some(inputs),
     }
     .install(|| inputs.verify(Some(&text)))
     .map(files::Installed::keep)

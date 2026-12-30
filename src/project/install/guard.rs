@@ -41,7 +41,7 @@ fn wait_for(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
+pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
     use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
     use rustix::io::Errno;
 
@@ -63,7 +63,7 @@ fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
+pub(super) fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::{
         Foundation::ERROR_SHARING_VIOLATION,
@@ -92,7 +92,7 @@ fn try_acquire(parent: &Path, access: Access) -> io::Result<File> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn try_acquire(_: &Path, _: Access) -> io::Result<File> {
+pub(super) fn try_acquire(_: &Path, _: Access) -> io::Result<File> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

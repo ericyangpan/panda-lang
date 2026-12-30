@@ -205,7 +205,7 @@ impl Project {
                     changes: &changes,
                     inputs: None,
                 }
-                .install_under(Some(guards), || {
+                .install_under(guards, || {
                     layout::check_destination(destination)?;
                     if identity(destination)? != created {
                         return Err(Problem::input(destination, "library destination changed"));

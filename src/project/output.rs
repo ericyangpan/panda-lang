@@ -215,8 +215,15 @@ impl Output {
                 publish,
             )?,
             Origin::Standalone { source, revision } => {
-                let guards = Guards::acquire([staging.parent()], None)?;
-                revision.verify(&super::resolve_source_path(source)?)?;
+                let resolved = super::resolve_source_path(source)?;
+                let guards = Guards::acquire([staging.parent()], resolved.parent())?;
+                if super::resolve_source_path(source)? != resolved {
+                    return Err(Problem::input(
+                        source,
+                        "source path changed during generation",
+                    ));
+                }
+                revision.verify(&resolved)?;
                 publish(&guards)?;
             }
         }

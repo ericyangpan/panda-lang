@@ -139,7 +139,7 @@ fn generate_with(root: &Path, name: &str, before_install: impl FnOnce()) -> Resu
     }];
     let batch = Batch {
         changes: &changes,
-        inputs: project.inputs.as_ref().map(|inputs| &inputs.files),
+        inputs: project.inputs.as_deref(),
     };
     before_install();
     publication.publish(
@@ -147,7 +147,7 @@ fn generate_with(root: &Path, name: &str, before_install: impl FnOnce()) -> Resu
         || Ok(()),
         |guards| {
             batch
-                .install_under(Some(guards), || {
+                .install_under(guards, || {
                     publication.verify_current()?;
                     paths::required(&script)?;
                     paths::required(&input)?;

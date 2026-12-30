@@ -4,8 +4,10 @@ use super::*;
 use crate::project::{EditMode, Lock, Project, create, edit};
 use std::cell::Cell;
 
+type Hook = Cell<Option<Box<dyn FnOnce()>>>;
 thread_local! {
-    static AFTER_HASH: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    static AFTER_HASH: Hook = const { Cell::new(None) };
+    static BEFORE_GUARDS: Hook = const { Cell::new(None) };
 }
 
 pub(super) fn after_hash() {
@@ -14,16 +16,33 @@ pub(super) fn after_hash() {
     }
 }
 
-fn during_hash(other: impl FnOnce() + Send + 'static, publish: impl FnOnce() -> Result<()>) {
-    AFTER_HASH.set(Some(Box::new(move || {
+pub(super) fn before_guards() {
+    if let Some(other) = BEFORE_GUARDS.take() {
+        other();
+    }
+}
+
+fn interleave(
+    hook: &'static std::thread::LocalKey<Hook>,
+    other: impl FnOnce() + Send + 'static,
+    publish: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    hook.set(Some(Box::new(move || {
         std::thread::spawn(other).join().unwrap()
     })));
     let result = publish();
     assert!(
-        AFTER_HASH.take().is_none(),
+        hook.take().is_none(),
         "did not reach validation: {result:?}"
     );
-    assert!(result.is_err(), "published a stale plan");
+    result
+}
+
+fn during_hash(other: impl FnOnce() + Send + 'static, publish: impl FnOnce() -> Result<()>) {
+    assert!(
+        interleave(&AFTER_HASH, other, publish).is_err(),
+        "published a stale plan"
+    );
 }
 
 fn link(dir: &Path, target: &Path) {
@@ -155,4 +174,136 @@ fn a_replacement_after_the_read_is_not_mistaken_for_the_open_file() {
         || plan.write(b"new"),
     );
     assert_eq!(fs::read(&dest).unwrap(), b"someone else");
+}
+
+#[test]
+fn dependency_edits_do_not_skip_an_initially_matching_lock() {
+    use crate::project::edit_dependency;
+
+    for adding in [true, false] {
+        for before_lock in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let app = tmp.path().join("demo");
+            create(&app, false).unwrap();
+            create(&tmp.path().join("sensor"), true).unwrap();
+            let edit =
+                |add: bool| edit_dependency(&app, "sensor", add.then_some(("../sensor", "*")));
+            if !adding {
+                edit(true).unwrap();
+            }
+            let manifest = app.join("Panda.toml");
+            let lock = app.join("Panda.lock");
+            let original = fs::read(&manifest).unwrap();
+            let valid = fs::read(&lock).unwrap();
+            edit(adding).unwrap();
+            assert_ne!(fs::read(&lock).unwrap(), valid);
+            // The proposed manifest already has its desired lock. A competing
+            // writer then restores the valid old pair before installation.
+            fs::write(&manifest, &original).unwrap();
+            let prior = Snapshot::read(&manifest).unwrap();
+            let previous = valid.clone();
+            let destination = lock.clone();
+            let when = if before_lock {
+                &BEFORE_GUARDS
+            } else {
+                &AFTER_HASH
+            };
+            let result = interleave(
+                when,
+                move || fs::write(destination, previous).unwrap(),
+                || edit(adding),
+            );
+            assert!(result.is_err());
+            if before_lock {
+                prior.verify(&manifest).unwrap();
+            }
+            assert_eq!(fs::read(&manifest).unwrap(), original);
+            assert_eq!(fs::read(&lock).unwrap(), valid);
+            Project::open(&app, Lock::Locked).unwrap();
+        }
+    }
+}
+
+#[test]
+fn graph_inputs_stay_guarded_through_the_last_write() {
+    use crate::project::{Artifact, Output, edit_dependency};
+    use guard::{
+        Access::{Read, Write},
+        try_acquire,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("demo");
+    let dep = tmp.path().join("sensor");
+    create(&app, false).unwrap();
+    create(&dep, true).unwrap();
+    let Some(probe) = guard::acquire(&app, Write).unwrap() else {
+        return;
+    };
+    drop(probe);
+    edit_dependency(&app, "sensor", Some(("../sensor", "*"))).unwrap();
+    let dest = tmp.path().join("output");
+    fs::write(&dest, "old").unwrap();
+    let source = app.join("src/main.pnd");
+    let text = "fn main()\n  uses Console\n\n  do   print(42)";
+    for mode in ["build", "doc", "standalone", "fmt", "fix"] {
+        fs::write(&source, text).unwrap();
+        let mut reads = vec![app.join("src")];
+        if mode != "standalone" {
+            reads.extend([
+                app.clone(),
+                app.join("src/math"),
+                dep.clone(),
+                dep.join("src"),
+                dep.join("src/math"),
+            ]);
+        }
+        let writing = if matches!(mode, "fmt" | "fix") {
+            app.join("src")
+        } else {
+            tmp.path().to_owned()
+        };
+        let dirs = reads.clone();
+        let output = writing.clone();
+        interleave(
+            &AFTER_HASH,
+            move || {
+                for dir in dirs {
+                    assert_eq!(
+                        try_acquire(&dir, Write).unwrap_err().kind(),
+                        io::ErrorKind::WouldBlock,
+                        "{mode}: {}",
+                        dir.display()
+                    );
+                    if dir != output {
+                        try_acquire(&dir, Read).unwrap();
+                    }
+                }
+                assert_eq!(
+                    try_acquire(&output, Read).unwrap_err().kind(),
+                    io::ErrorKind::WouldBlock
+                );
+            },
+            || match mode {
+                "standalone" => Output::standalone(&source, &dest)?.write(b"standalone"),
+                "fmt" => edit(&app, EditMode::Format, false).map(drop),
+                "fix" => edit(&app, EditMode::Safe, false).map(drop),
+                _ => {
+                    let project = Project::open(&app, Lock::Read)?;
+                    let policy = if mode == "doc" {
+                        Lock::Read
+                    } else {
+                        Lock::Locked
+                    };
+                    Artifact::Package(&project)
+                        .plan(Some(dest.clone()), false, policy)?
+                        .write(mode.as_bytes())
+                }
+            },
+        )
+        .unwrap();
+        for dir in reads.iter().chain([&writing]) {
+            try_acquire(dir, Write).unwrap();
+        }
+    }
 }
