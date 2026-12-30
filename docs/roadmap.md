@@ -19,7 +19,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.15 | Concurrent services | [Isolated parallel workers](language/concurrency.md) and a [local HTTP service](language/concurrency.md#request-handling) |
 | 0.16 | Packages and distribution | [Pinned Git dependencies](compiler/projects.md#pinned-git-dependencies), [source packages](compiler/projects.md#source-packages) and [installation, upgrades and rollback](tooling/installation.md) |
 | 0.17 | Performance and reliability | [Cross-language benchmarks](compiler/performance.md), [randomized tests](compiler/performance.md#differential-execution) and a [large multi-package build](compiler/performance.md#multi-package-projects) |
-| 0.18+ | Self-hosting preparation | A complete lexer written in Panda and an initial compiler front end, compared against the seed |
+| 0.18 | Self-hosting preparation | [A Panda lexer and multi-file constant compiler](compiler/bootstrap.md#panda-front-end), seed comparisons and independently checked Wasm exports |
 | 1.0 RC | Compatibility review | Independent projects, migration coverage and a reviewed list of stable contracts |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
@@ -30,7 +30,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 
 **Panda should be powerful enough to build its own standard library.** Standard algorithms and collection policies belong in Panda source. The compiler checks their types, effects and ownership. Runtime code manages raw storage, reference counts and host interfaces. The same safe abstractions are available to applications and library authors.
 
-See the [development conformance index](release-1.0.md#development-coverage-through-017) for executable checks through 0.17. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
+See the [development conformance index](release-1.0.md#development-coverage-through-018) for executable checks through 0.18. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
 

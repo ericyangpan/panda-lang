@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.17.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.18.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -55,9 +55,17 @@ The [line filter](examples/README.md#017-line-filter) reads [one UTF-8 line](doc
 printf 'info ready\nERROR 熊猫\n' | panda run examples/0.17/find_lines --locked -- error --ignore-case --line-number
 ```
 
+## A compiler front end in Panda
+
+The [front end](examples/README.md#018-panda-front-end) tokenizes its own source and resolves integer constants across explicitly granted files. Its Wasm writer exports the constants as immutable globals. The [bootstrap guide](docs/compiler/bootstrap.md#panda-front-end) defines this subset and the remaining work for self-hosting.
+
+```sh
+printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/frontend --locked -- constants
+```
+
 ## Processing JSON
 
-The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md).
+The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md) and [cross-language measurements](docs/compiler/performance.md#cross-language-measurements) for typed arrays, string-keyed maps and individual codec operations.
 
 ```sh
 panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
@@ -69,6 +77,7 @@ panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
 
 ```sh
 printf '10\n-23\n' | panda batch benchmarks/agent/reference/square.pnd --workers 2
+panda verify examples/0.15/word_service --host serve
 panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080
 ```
 

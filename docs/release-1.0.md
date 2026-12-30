@@ -98,7 +98,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.17
+### Development coverage through 0.18
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -118,6 +118,11 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | [Isolated workers](language/concurrency.md) | Batch results retain input order. A failed request discards its pending response. | [`concurrent_results`](../tests/workers.rs), [`worker_contract`](../tests/workers.rs), [`http_response`](../tests/workers.rs) |
 | [Source distribution](compiler/projects.md#source-packages) | Pinned sources and exported packages support locked offline builds after relocation. | [`git_pins_are`](../tests/projects/git.rs), [`source_pack_moves`](../tests/projects/archives.rs) |
 | [Reliability](compiler/performance.md) | Seeded source edits preserve verified compilation or yield UTF-8 diagnostics. | [`seeded_source_edits`](../tests/projects/fuzz.rs) |
+| [Panda front end](compiler/bootstrap.md#panda-front-end) | Lexer ranges agree with the seed. Constant modules preserve file locations and produce independently verified Wasm bytes. | [`panda_frontend`](../src/frontend_tests.rs) |
+| [Typed JSON](compiler/performance.md#native-json) | String-keyed maps maintain identity, ordering and snapshots. The worker codec preserves byte limits and error paths. | [`json_map_streams`](../tests/console.rs), [`json_map_requires`](../tests/pil.rs), [`json_record_joins`](../tests/console.rs), [`nested_json_round_trips`](../tests/workers.rs) |
+| [Worker checks](tooling/verification.md#aggregate-verification) | A locked check for `serve` or `batch` validates the selected entry and target without invoking `main`. | [`verify_checks_the_requested`](../tests/projects/verification.rs) |
+| [File and byte input](language/programs.md#host-backed-standard-modules) | Read grants select exact file names. Converting a byte view to text validates UTF-8 and preserves the input's owner. | [`repeated_read_grants`](../tests/console.rs), [`utf8_from_a_byte_view`](../tests/console.rs) |
+| [Value composition](language/types.md) | Loop exits inherit contextual types. Unsupported result storage identifies the innermost container. | [`loop_exit_hints`](../tests/console.rs), [`result_storage_names`](../tests/check.rs) |
 
 ## Compatibility
 
