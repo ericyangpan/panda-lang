@@ -40,6 +40,7 @@ fn lane(t: Lane) -> &'static str {
         Lane::Float => "Float",
         Lane::Decimal => "Decimal",
         Lane::Bool => "Bool",
+        Lane::Unit => "Unit",
     }
 }
 impl Item {

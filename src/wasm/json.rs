@@ -244,7 +244,7 @@ impl Body<'_> {
                 Field::Decimal => {
                     self.w.local_set(hi).local_set(lo);
                 }
-                Field::Bool => unreachable!(),
+                Field::Bool | Field::Unit => unreachable!(),
             }
         }
         self.w.local_get(lo).local_get(hi);
@@ -264,6 +264,7 @@ impl Body<'_> {
             self.release_local(s);
         }
         match c.output {
+            Field::Unit => {}
             Field::Int | Field::Float => {
                 self.w.local_get(lo);
             }

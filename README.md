@@ -54,6 +54,15 @@ The [orders application](examples/0.12/orders/src/main.pnd) groups orders by cus
 panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
 ```
 
+## Concurrent programs
+
+`panda batch` runs independent input lines with ordered output. `panda serve` starts a loopback HTTP service with a separate Wasm instance per request. Both use [bounded workers](docs/language/concurrency.md).
+
+```sh
+printf '10\n-23\n' | panda batch benchmarks/agent/reference/square.pnd --workers 2
+panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080
+```
+
 ## Network and native adapters
 
 The [status client](examples/0.14/fetch/src/main.pnd) reads JSON from a [granted HTTP(S) endpoint](docs/language/programs.md#host-backed-standard-modules). The [SQLite application](docs/compiler/foreign-bindings.md#sqlite-example) counts labels using a checked C adapter. Both programs run on WebAssembly and native targets. The runtime requires an explicit grant for each external resource.

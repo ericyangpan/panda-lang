@@ -112,3 +112,70 @@ fn worker_contract_and_resource_limits_fail_closed() {
     assert!(error.to_string().contains("output exceeds"), "{error}");
     assert_eq!(output.execute(&b"again"[..], 1).unwrap(), b"again\n");
 }
+
+#[test]
+fn http_response_is_visible_only_after_a_successful_entry() {
+    let source = r#"use std.http
+
+fn main()
+  fails http.HttpError, InputError
+  uses Http
+
+  let path = try do http.target()
+  let body = try do http.body()
+  if path == "/bad"
+    try do http.respond(status: 600, body: body, content_type: "text/plain")
+  else
+    if path == "/type"
+      try do http.respond(status: 200, body: body, content_type: "text/plain\nX-Invalid: 1")
+    else
+      if path == "/none"
+        discard 0
+      else
+        try do http.respond(status: 200, body: body, content_type: "text/plain")
+        if path == "/fail"
+          fail InputError
+        if path == "/twice"
+          try do http.respond(status: 200, body: body, content_type: "text/plain")
+"#;
+    let program = check(source).unwrap();
+    let service = panda_lang::HttpService::new(&program).unwrap();
+    assert!(Batch::new(&program).is_err());
+    for path in ["/bad", "/none", "/twice", "/fail", "/type"] {
+        let result = service.handle("GET", path, "private".to_owned());
+        assert!(result.is_err(), "{path} {result:?}");
+        let ok = service.handle("POST", "/ok", "🐼".to_owned()).unwrap();
+        assert_eq!(ok.status, 200);
+        assert_eq!(ok.body, "🐼");
+    }
+}
+
+#[test]
+fn http_capability_is_separate_from_outbound_network() {
+    let service = r#"use std.http
+
+fn main()
+  fails http.HttpError
+  uses Network
+
+  discard try do http.method()
+"#;
+    assert_eq!(check(service).unwrap_err().code.0, "E0501");
+    let extra = check(&service.replace("uses Network", "uses Network, Http")).unwrap();
+    assert!(panda_lang::HttpService::new(&extra).is_err());
+    for args in [
+        &["serve", "--listen", "0.0.0.0:0"][..],
+        &["serve", "--listen", "127.0.0.1:0", "--max-requests", "0"],
+        &["serve", "--listen", "127.0.0.1:0", "--workers", "33"],
+        &["serve", "--listen", "localhost:81"],
+        &["serve"],
+        &["batch", "--workers", "0"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_panda"))
+            .args(args)
+            .arg("examples/0.15/word_service")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{args:?} {result:?}");
+    }
+}

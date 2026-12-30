@@ -19,6 +19,7 @@ pub struct Grants {
     pub allow_create: Option<String>,
     pub mock_network: Option<String>,
     pub allow_http: Option<String>,
+    pub http: Option<Box<HttpExchange>>,
     pub allow_native: Option<String>,
     pub arguments: Vec<String>,
     pub allow_env: Option<String>,
@@ -122,5 +123,48 @@ impl Grants {
             return published.ok();
         }
         None
+    }
+}
+
+/// Each request owns one private reply slot. Only a successful return from
+/// its entry point allows the host to publish that slot.
+#[derive(Debug)]
+pub struct HttpExchange {
+    pub(crate) method: String,
+    pub(crate) target: String,
+    pub(crate) body: String,
+    pub(crate) reply: std::sync::Arc<std::sync::Mutex<Option<HttpResponse>>>,
+}
+
+#[derive(Debug)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: String,
+}
+
+impl HttpExchange {
+    pub(crate) fn respond(&self, status: i64, body: &str, content_type: &str) -> Option<()> {
+        if !(200..=599).contains(&status)
+            || body.len() > 1024 * 1024
+            || (matches!(status, 204 | 205 | 304) && !body.is_empty())
+        {
+            return None;
+        }
+        let content_type = match content_type {
+            "text/plain" => "text/plain",
+            "application/json" => "application/json",
+            _ => return None,
+        };
+        let mut reply = self.reply.lock().ok()?;
+        if reply.is_some() {
+            return None;
+        }
+        *reply = Some(HttpResponse {
+            status: status as u16,
+            content_type,
+            body: body.to_owned(),
+        });
+        Some(())
     }
 }

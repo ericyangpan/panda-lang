@@ -32,10 +32,10 @@ mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};
 pub use host::{
-    Batch, EntryFailure, MemoryTrace, execute, execute_profiled, execute_with_grants,
+    Batch, EntryFailure, HttpService, MemoryTrace, execute, execute_profiled, execute_with_grants,
     execute_with_input,
 };
-pub use input::{Grants, INPUT_LIMIT};
+pub use input::{Grants, HttpExchange, HttpResponse, INPUT_LIMIT};
 pub use parser::parse;
 
 fn nfc(text: &str) -> std::borrow::Cow<'_, str> {

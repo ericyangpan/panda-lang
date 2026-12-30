@@ -7,6 +7,7 @@ use std::{
 };
 
 mod cli;
+mod serve;
 use cli::{Action, HELP, Request, parse_args};
 use panda_lang::{
     Diagnostic,
@@ -271,6 +272,17 @@ fn perform(request: Request) -> Result<bool> {
                 let bytes = program.compile()?;
                 destination.write(&bytes)?;
             }
+        }
+        Action::Serve {
+            listen,
+            workers,
+            max_requests,
+        } => {
+            let checked = Input::read(&input, policy)?.check()?;
+            let service =
+                panda_lang::HttpService::new(&checked).map_err(|e| Problem::input(&input, e))?;
+            serve::listen(service, listen, workers, max_requests)
+                .map_err(|e| Problem::input(&input, e))?;
         }
         Action::Batch { workers } => {
             let checked = Input::read(&input, policy)?.check()?;

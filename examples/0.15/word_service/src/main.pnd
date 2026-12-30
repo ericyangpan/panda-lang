@@ -1,0 +1,56 @@
+use std.http
+use std.json
+
+type Document
+  pub init
+  pub text: String
+
+extend type Document as json.Decodable
+  derive
+
+fn count(_ text: String) -> Map[String, Int]
+  fails Overflow
+
+  mut counts = Map[String, Int]()
+  for word in text.words()
+    let old = match counts.get(word)
+      Some(n) -> n
+      None -> 0
+    counts.set!(word, try (old + 1))
+  counts
+
+fn reply(status: Int, body: String)
+  fails http.HttpError
+  uses Http
+
+  try do http.respond(status: status, body: body, content_type: "application/json")
+
+fn main()
+  fails http.HttpError, Overflow, json.EncodeError
+  uses Http
+
+  let target = try do http.target()
+  let method = try do http.method()
+  if target == "/status"
+    try do reply(status: 200, body: "{\"message\":\"online\"}")
+  else
+    if target == "/counts"
+      if method == "POST"
+        match json.decode[Document](try do http.body())
+          Ok(document) ->
+            let counts = try count(document.text)
+            try do reply(status: 200, body: try json.encode(counts))
+          Err(_) -> try do reply(status: 400, body: "{\"error\":\"expected a text field\"}")
+      else
+        try do reply(status: 405, body: "{\"error\":\"POST required\"}")
+    else
+      try do reply(status: 404, body: "{\"error\":\"unknown path\"}")
+
+fn test_case_sensitive_counts()
+  match count("熊猫 Panda panda 熊猫")
+    Ok(counts) ->
+      assert(counts.length() == 3)
+      match counts.get("熊猫")
+        Some(n) -> assert(n == 2)
+        None -> assert(false)
+    Err(_) -> assert(false)

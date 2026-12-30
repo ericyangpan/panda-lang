@@ -15,6 +15,7 @@ Development
   build      Build a WebAssembly module or native executable
   batch      Run isolated input lines concurrently in order
   run        Execute the program
+  serve      Listen for local HTTP requests
 
 Quality
   fmt        Format source layout
@@ -44,6 +45,9 @@ fn help(command: &str) -> Result<(), String> {
             "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
+        "serve" => {
+            "serve [<file.pnd>|<directory>] --listen <loopback-ip:port> [--workers <1..32>] [--max-requests <count>] [--locked]\nRun main in a fresh Http context per request. Use port zero to allocate a local port."
+        }
         "batch" => {
             "batch [<file.pnd>|<directory>] [--workers <1..32>] [--locked]\nRun main once per UTF-8 input line. Publish ordered stdout if every invocation succeeds."
         }
@@ -127,6 +131,11 @@ pub enum Action {
     Build {
         native: bool,
         output: Option<PathBuf>,
+    },
+    Serve {
+        workers: usize,
+        listen: std::net::SocketAddr,
+        max_requests: Option<usize>,
     },
     Batch {
         workers: usize,
@@ -231,6 +240,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let duplicate = if matches!(
                 key.as_str(),
                 "-o" | "--name"
+                    | "--listen"
+                    | "--max-requests"
                     | "--workers"
                     | "--target"
                     | "--allow-env"
@@ -400,6 +411,28 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 output: values.remove("-o").map(PathBuf::from),
             }
         }
+        "serve" => {
+            let listen = text(values.remove("--listen").ok_or("missing --listen")?)?
+                .parse::<std::net::SocketAddr>()
+                .ok()
+                .filter(|a| a.ip().is_loopback())
+                .ok_or("expected --listen with an explicit loopback IP and port")?;
+            let max_requests = values
+                .remove("--max-requests")
+                .map(|v| {
+                    text(v)?
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .ok_or_else(|| "expected positive --max-requests".to_owned())
+                })
+                .transpose()?;
+            Action::Serve {
+                listen,
+                max_requests,
+                workers: worker_count(values.remove("--workers"))?,
+            }
+        }
         "batch" => Action::Batch {
             workers: worker_count(values.remove("--workers"))?,
         },
@@ -417,6 +450,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 allow_read: values.remove("--allow-read").map(text).transpose()?,
                 allow_create: values.remove("--allow-create").map(text).transpose()?,
                 allow_native: values.remove("--allow-native").map(text).transpose()?,
+                http: None,
                 allow_http: values.remove("--allow-http").map(text).transpose()?,
                 mock_network: values.remove("--mock-network").map(text).transpose()?,
             };
@@ -441,6 +475,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         Action::Check
             | Action::Test(_)
             | Action::Lint
+            | Action::Serve { .. }
             | Action::Batch { .. }
             | Action::Build { .. }
             | Action::Run { .. }

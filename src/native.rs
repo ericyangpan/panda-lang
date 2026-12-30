@@ -869,7 +869,7 @@ impl Body<'_> {
                     nums[0] = format!("s{i}.0 as i64");
                     nums[1] = format!("(s{i}.0>>64) as i64");
                 }
-                Bool => unreachable!(),
+                Bool | Unit => unreachable!(),
             }
         }
         strings.resize(3, "\"\"".to_owned());
@@ -886,6 +886,7 @@ impl Body<'_> {
                 "Rc::new(r.items.into_iter().map(|s|Text::Owned(Rc::new(s))).collect::<Vec<_>>())"
             }
             Bool => "r.number!=0",
+            Unit => "()",
             Int => "r.number",
             Float => "f64::from_bits(r.number as u64)",
             Decimal => unreachable!(),

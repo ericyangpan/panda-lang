@@ -19,6 +19,7 @@ pub(crate) const CAPABILITIES: &[&str] = &[
     "FileSystem.Read",
     "FileSystem.Write",
     "Network",
+    "Http",
     "Native",
 ];
 

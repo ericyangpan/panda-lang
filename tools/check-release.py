@@ -99,6 +99,7 @@ PROGRAMS = {
         Case(failure="std.net.NetworkError", grants=("--", "http://example.test/status")),
         Case(failure="Bounds"),
     ],
+    "0.15/word_service": [Case(failure="std.http.HttpError")],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),

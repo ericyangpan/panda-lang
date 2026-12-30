@@ -12,7 +12,7 @@ use std::{
     io::{self, Read, Write},
 };
 use wasmi::{Caller, Engine, Error, Linker, Module, Store};
-pub use worker::Batch;
+pub use worker::{Batch, HttpService};
 
 /// The entry returned a declared failure. Traps and host protocol errors
 /// remain separate, even when they occur in a fallible entry.

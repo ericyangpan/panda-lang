@@ -161,3 +161,43 @@ impl Batch {
         })
     }
 }
+
+/// Reuse one checked service across host threads. A failure discards any
+/// response staged by that request and leaves other requests untouched.
+pub struct HttpService(Worker);
+
+impl HttpService {
+    pub fn new(program: &ir::Module) -> Result<Self, Error> {
+        Worker::new(program, "Http").map(Self)
+    }
+
+    pub fn handle(
+        &self,
+        method: &str,
+        target: &str,
+        body: String,
+    ) -> Result<crate::HttpResponse, Error> {
+        if body.len() > MESSAGE || method.len() > 16 || target.len() > 8192 {
+            return Err(Error::new("request exceeds worker limits"));
+        }
+        let exchange = crate::HttpExchange {
+            method: method.into(),
+            target: target.into(),
+            body,
+            reply: Default::default(),
+        };
+        let reply = exchange.reply.clone();
+        self.0.run(
+            &[],
+            Grants {
+                http: Some(Box::new(exchange)),
+                ..Grants::default()
+            },
+        )?;
+        reply
+            .lock()
+            .map_err(|_| Error::new("HTTP reply unavailable"))?
+            .take()
+            .ok_or_else(|| Error::new("main returned without an HTTP response"))
+    }
+}

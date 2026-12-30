@@ -21,6 +21,7 @@ impl crate::standard::Lane {
             Self::Decimal => Type::Decimal,
             Self::Text => Type::Text,
             Self::Strings => Type::ArrayText,
+            Self::Unit => Type::Unit,
         }
     }
 }

@@ -12,6 +12,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | Development | `build` | Produce a build artifact for the selected target. |
 | Development | `batch` | Run isolated input lines concurrently and return ordered output. |
 | Development | `run` | Execute the program. |
+| Development | `serve` | Run an HTTP service on an explicitly granted loopback address. |
 | Quality | `fmt` | Apply canonical source layout. |
 | Quality | `lint` | Check conventions, including canonical layout. |
 | Quality | `check` | Check language rules and contracts. |
@@ -27,7 +28,7 @@ Each command has one responsibility. Options select a view, an output format or 
 
 Help groups the top-level commands by task. Command-specific help lists the accepted inputs and options.
 
-Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.pnd` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.pnd` in the package root.
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build`, `batch`, `serve` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.pnd` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.pnd` in the package root.
 
 The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.pnd` file also reserves its build tree. Every named directory component is checked before traversal, including components before `..`. The same roles apply to single-file inputs, project and dependency paths, explicit outputs and nested initialization. An ordinary directory link may be traversed, but a link at a reserved directory is rejected. A file cannot occupy a reserved directory slot even before that directory exists.
 
@@ -73,6 +74,7 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Add a local dependency | `panda pkg add numbers --path ../numbers` |
 | Remove a dependency | `panda pkg remove numbers` |
 | Refresh the lockfile | `panda pkg lock` |
+| Generate an isolated C binding | `panda pkg bind meter.pndo -o meter` |
 | Package a locked portable library | `panda pkg pack numbers -o numbers-bin` |
 | [Generate checked source](../compiler/module-interfaces.md#bounded-source-generation) | `panda pkg generate demo --input options.json --json` |
 
@@ -118,6 +120,9 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--locked` | Require an exact lockfile and leave it unchanged. |
 | `--target` | Select the compilation target. |
 | `--profile` | Collect runtime measurements. |
+| `--workers <count>` | Use 1 to 32 [isolated workers](../language/concurrency.md) with `batch` or `serve`. |
+| `--listen <address>` | Authorize `serve` to listen on one loopback IP and port. |
+| `--max-requests <count>` | Stop accepting connections after a positive number of requests and join the workers. |
 | `--allow-read <path>` | Grant one exact file spelling for `run`. |
 | `--allow-create <path>` | Grant creation of a new file at one exact spelling for `run`. Existing files are protected. |
 | `--allow-env <name>` | Grant access to one environment variable. |

@@ -8,6 +8,7 @@ pub const ENV_ERROR: i32 = 13;
 pub const CLOCK_ERROR: i32 = 14;
 pub const PATH_ERROR: i32 = 15;
 pub const NATIVE_ERROR: i32 = 16;
+pub const HTTP_ERROR: i32 = 17;
 const FILE_ERROR: i32 = 8;
 const LIMIT: usize = 65_535;
 
@@ -19,6 +20,7 @@ pub enum Lane {
     Float,
     Decimal,
     Bool,
+    Unit,
 }
 
 pub struct Contract {
@@ -78,6 +80,10 @@ standard! {
     Parent => "std.path.parent", [Text], Text, None, None;
     Extension => "std.path.extension", [Text], Text, None, None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
+    HttpMethod => "std.http.method", [], Text, Some(HTTP_ERROR), Some("Http");
+    HttpTarget => "std.http.target", [], Text, Some(HTTP_ERROR), Some("Http");
+    HttpBody => "std.http.body", [], Text, Some(HTTP_ERROR), Some("Http");
+    HttpRespond => "std.http.respond", [Int => "status",Text => "body",Text => "content_type"], Unit, Some(HTTP_ERROR), Some("Http");
     NativeInt => "std.ffi.int", [Text, Text, Strings], Int, Some(NATIVE_ERROR), Some("Native");
     NativeText => "std.ffi.string", [Text, Text, Strings], Text, Some(NATIVE_ERROR), Some("Native");
     Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
@@ -92,7 +98,7 @@ impl Op {
 
     pub fn allocates(self) -> bool {
         matches!(self.contract().output, Lane::Text | Lane::Strings)
-            || matches!(self, Self::FileSize | Self::NativeInt)
+            || matches!(self, Self::FileSize | Self::NativeInt | Self::HttpRespond)
     }
 }
 
@@ -251,6 +257,18 @@ pub fn invoke(
     let trimmed = || x.trim_end_matches(['/', '\\']);
     let basename = || trimmed().rsplit(['/', '\\']).next().unwrap_or_default();
     Ok(match op {
+        HttpMethod | HttpTarget | HttpBody | HttpRespond => {
+            let request = grants.http.as_ref().ok_or(HTTP_ERROR)?;
+            match op {
+                HttpMethod => text(request.method.clone()),
+                HttpTarget => text(request.target.clone()),
+                HttpBody => text(request.body.clone()),
+                _ => {
+                    request.respond(a, x, y).ok_or(HTTP_ERROR)?;
+                    number(0)
+                }
+            }
+        }
         NativeInt | NativeText => {
             if items.bytes > INPUT_LIMIT {
                 return Err(NATIVE_ERROR);

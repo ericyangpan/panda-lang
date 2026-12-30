@@ -16,7 +16,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.12 | Practical standard library | A standalone command-line data processing tool |
 | 0.13 | Agent and editor support | [Multiple diagnostics and capability discovery](tooling/agent-interface.md), a [language server](tooling/editor.md) and a reproducible [agent benchmark](tooling/agent-benchmark.md) |
 | 0.14 | Interoperability and networking | [C value bindings](compiler/foreign-bindings.md), [HTTP requests](language/programs.md#host-backed-standard-modules) and a [SQLite application](compiler/foreign-bindings.md#sqlite-example) |
-| 0.15 | Concurrent services | A defined concurrency model and an executable HTTP service |
+| 0.15 | Concurrent services | [Isolated parallel workers](language/concurrency.md) and a [local HTTP service](language/concurrency.md#request-handling) |
 | 0.16 | Packages and distribution | Pinned Git dependencies, portable source packages, cross-platform installation and upgrades |
 | 0.17 | Performance and reliability | Cross-language benchmarks, randomized testing and a large multi-package build |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
@@ -151,4 +151,4 @@ Acceptance includes identical Wasm builds in separate directories, affected call
 
 ## Outside the scheduled gates
 
-Full self-hosting, mandatory direct LLVM generation, general macros, arbitrary native FFI, concurrency, a public registry, user-defined resource restrictions and a JavaScript backend have no fixed 1.0 requirement. Future targets can include browser, server, embedded and plugin hosts. Each needs explicit capability support and cross-target tests.
+Full self-hosting, mandatory direct LLVM generation, general macros, arbitrary in-process FFI, shared-memory concurrency, a public registry, user-defined resource restrictions and a JavaScript backend have no fixed 1.0 requirement. Future targets can include browser, server, embedded and plugin hosts. Each needs explicit capability support and cross-target tests.

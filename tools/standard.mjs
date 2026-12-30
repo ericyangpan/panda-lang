@@ -118,6 +118,11 @@ export function standard(text, memory, grants, args) {
     }
   };
   const functions = {
+    // This one-shot host has no active server request.
+    "std.http.method": () => fail(17),
+    "std.http.target": () => fail(17),
+    "std.http.body": () => fail(17),
+    "std.http.respond": () => fail(17),
     "std.ffi.int": (x,y) => native(x,y,true),
     "std.ffi.string": (x,y) => native(x,y,false),
     "std.env.args": () => args,
