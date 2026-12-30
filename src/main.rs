@@ -229,15 +229,16 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
         Action::Check => {
-            let program = Input::read(&input, policy)?;
-            if json && let Input::Project(p) = &program {
-                p.diagnose()?;
-            } else {
-                program.check()?;
-            }
+            let errors = project::diagnostics(&input, policy)?;
             if json {
-                print_line(project::report(None))?;
+                let diagnostics: Vec<_> = errors.iter().map(|p| &p.diagnostic).collect();
+                print_line(json!({"version":1,"ok":errors.is_empty(),"diagnostics":diagnostics}))?;
+            } else {
+                for error in &errors {
+                    eprintln!("{}", error.rendered.trim_end());
+                }
             }
+            return Ok(errors.is_empty());
         }
         Action::Build { native, output } => {
             // Plan without side effects. Refresh a stale lock only when the

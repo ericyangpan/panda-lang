@@ -326,27 +326,32 @@ impl Index<'_> {
         result
     }
 
-    pub(super) fn annotate(&mut self) {
-        if let Some(mut problem) = self.problem.take() {
-            if let Some(id) = problem.diagnostic["enclosingFunction"]["name"].as_str() {
-                let affected = self
-                    .affected(id)
-                    .into_iter()
-                    .map(|(r, depth)| {
-                        let mut item = self.reference(r);
-                        item["depth"] = json!(depth);
-                        item
-                    })
-                    .collect();
-                problem.diagnostic["reviewImpact"] = Value::Array(affected);
-            }
-            self.problem = Some(problem);
+    pub(super) fn annotate(&self, problem: &mut Problem) {
+        if self.project.packages.is_empty() {
+            return;
+        }
+        if let Some(id) = problem.diagnostic["enclosingFunction"]["name"].as_str() {
+            let affected = self
+                .affected(id)
+                .into_iter()
+                .map(|(r, depth)| {
+                    let mut item = self.reference(r);
+                    item["depth"] = json!(depth);
+                    item
+                })
+                .collect();
+            problem.diagnostic["reviewImpact"] = Value::Array(affected);
         }
     }
 
     fn answer(&self, mut text: String, mut data: Value) -> Answer {
-        let diagnostics: Vec<_> = self.problem.iter().map(|p| &p.diagnostic).collect();
-        if let Some(p) = &self.problem {
+        let diagnostics: Vec<_> = self
+            .problem
+            .iter()
+            .chain(&self.additional)
+            .map(|p| &p.diagnostic)
+            .collect();
+        for p in self.problem.iter().chain(&self.additional) {
             writeln!(text, "\nPartial analysis\n{}", p.rendered.trim_end()).unwrap();
         }
         data["version"] = json!(1);
@@ -363,6 +368,31 @@ impl Index<'_> {
 impl Project {
     /// A failed project check can still show which callers to review before
     /// changing a declaration. Never treat a partial index as success.
+    /// A diagnostic snapshot is read-only. Syntax errors in separate files
+    /// are independent. Ill-formed declarations block dependent analysis.
+    pub fn diagnostics(&self) -> Vec<Problem> {
+        match self.index(true, false) {
+            Ok(index) => index.problem.into_iter().chain(index.additional).collect(),
+            Err(problem) => {
+                let syntax: Vec<_> = self
+                    .sources
+                    .iter()
+                    .filter(|s| s.bundle.is_none())
+                    .filter_map(|s| {
+                        crate::parser::parse_at(&s.text, s.base, !self.packages.is_empty()).err()
+                    })
+                    .take(crate::check::MAX_DIAGNOSTICS)
+                    .map(|e| self.problem(e))
+                    .collect();
+                if syntax.len() > 1 {
+                    syntax
+                } else {
+                    vec![problem]
+                }
+            }
+        }
+    }
+
     pub fn diagnose(&self) -> Result<()> {
         match self.index(true, false)?.problem {
             Some(problem) => Err(problem),

@@ -14,7 +14,7 @@
     "checkEnvelope": {
       "$ref": "#/$defs/envelope",
       "properties": {
-        "diagnostics": {"maxItems": 1, "items": {"$ref": "#/$defs/checkDiagnostic"}}
+        "diagnostics": {"maxItems": 32, "uniqueItems": true, "items": {"$ref": "#/$defs/checkDiagnostic"}}
       }
     },
     "checkDiagnostic": {"properties": {"code": {"pattern": "^E0[0-8]"}}},

@@ -174,6 +174,10 @@ fn read_source_text(input: &Path, mut file: impl std::io::Read) -> Result<String
     })
 }
 
+pub fn diagnostics(path: &Path, policy: Lock) -> Result<Vec<Problem>> {
+    Ok(input(path, policy, read_utf8)?.diagnostics())
+}
+
 fn input(path: &Path, policy: Lock, read_file: fn(&Path) -> Result<String>) -> Result<Project> {
     if path.is_dir() {
         return Project::open(path, policy);

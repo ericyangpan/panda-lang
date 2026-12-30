@@ -865,3 +865,76 @@ pub fn empty() -> Meter => Meter(count: 0)
             .any(|v| v["kind"] == "documentation" && v["status"] == "unchecked")
     );
 }
+
+#[test]
+fn check_reports_independent_errors_and_skips_poisoned_statements() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.pnd");
+    let helper = app.join("src/work.pnd");
+    let source = "fn main()\n  let x = missing\n  let follows = x\n  do print(follows)\n  let n = 1\n  n = 4\n  work()\n\nfn test_never_runs() => assert(false)\n";
+    let work = "fn work()\n  let a = absent\n  let b = another\n";
+    fs::write(&main, source).unwrap();
+    fs::write(&helper, work).unwrap();
+    let checked = json_output(&app, &["check", "--json", "--locked"], 1);
+    let d = checked["diagnostics"].as_array().unwrap();
+    assert_eq!(d.len(), 4, "{checked}");
+    for (item, (code, s, word)) in d.iter().zip([
+        ("E0201", source, "missing"),
+        ("E0401", source, "n = 4"),
+        ("E0201", work, "absent"),
+        ("E0201", work, "another"),
+    ]) {
+        assert_eq!(item["code"], code);
+        assert_eq!(item["primary"]["startByte"], s.find(word).unwrap());
+    }
+    assert_eq!(d[2]["reviewImpact"][0]["from"], "demo.main");
+    let verify = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(
+        &verify["diagnostics"].as_array().unwrap()[..4],
+        d.as_slice()
+    );
+    assert_eq!(verify["stages"]["test"]["status"], "blocked");
+    assert_eq!(verify["tests"], serde_json::json!([]));
+    assert_eq!(checked, json_output(&app, &["check", "--json"], 1));
+    assert_eq!(fs::read_to_string(&main).unwrap(), source);
+    fs::write(&main, "fn main(\n").unwrap();
+    fs::write(&helper, "fn work(\n").unwrap();
+    let parse = json_output(&app, &["check", "--json"], 1);
+    assert_eq!(parse["diagnostics"].as_array().unwrap().len(), 2);
+    assert_ne!(
+        parse["diagnostics"][0]["primary"]["file"],
+        parse["diagnostics"][1]["primary"]["file"]
+    );
+}
+
+#[test]
+fn diagnostics_are_bounded_and_ownership_checks_are_independent() {
+    let temp = Temp::new();
+    let path = temp.0.join("one.pnd");
+    let mut source = "fn main()\n".to_owned();
+    for n in 0..60 {
+        source.push_str(&format!("  let x{n} = bad{n}\n"));
+    }
+    fs::write(&path, &source).unwrap();
+    let report = json_output(&temp.0, &["check", "one.pnd", "--json"], 1);
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 32);
+    assert!(
+        report["diagnostics"][31]["message"]
+            .as_str()
+            .unwrap()
+            .contains("bad31")
+    );
+    let body = "  let x = Buffer(2, 1)\n  let saved = take x\n  discard x.length()\n";
+    fs::write(&path, format!("fn main()\n{body}\nfn another()\n{body}")).unwrap();
+    let result = json_output(&temp.0, &["check", "one.pnd", "--json"], 1);
+    assert_eq!(
+        result["diagnostics"].as_array().unwrap().len(),
+        2,
+        "{result}"
+    );
+    assert_eq!(
+        result["diagnostics"][0]["code"],
+        result["diagnostics"][1]["code"]
+    );
+}

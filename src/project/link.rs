@@ -1203,7 +1203,7 @@ impl Project {
     }
 
     pub(super) fn lower(&self, linked: &Linked, last_use: bool) -> Result<ir::Module> {
-        self.validate(linked, check::lower(&linked.module)?, last_use)
+        self.validate(linked, check::lower(&linked.module)?, last_use, None)
     }
 
     pub(super) fn validate(
@@ -1211,6 +1211,7 @@ impl Project {
         linked: &Linked,
         mut checked: ir::Module,
         last_use: bool,
+        extra: Option<&mut Vec<crate::Diagnostic>>,
     ) -> Result<ir::Module> {
         // Methods are selected by the receiver's resolved nominal type.
         for caller in &mut checked.functions {
@@ -1252,7 +1253,7 @@ impl Project {
                 return Err(e);
             }
         }
-        ownership::validate(&mut checked, last_use)?;
+        ownership::validate_all(&mut checked, last_use, extra)?;
         Ok(checked)
     }
 }

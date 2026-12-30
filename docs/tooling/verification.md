@@ -83,7 +83,7 @@ All stages share one source snapshot and a checked production program. The test 
 
 Only a blocked stage carries `prerequisite`, and only a skipped stage carries `reason`. Any failed or blocked stage sets `ok` to false and produces exit status 1.
 
-- A failed check, including a missing or stale lock, contributes one diagnostic. Independent [naming and layout findings](#when-a-program-fails-to-check) (`E0901`, `E0902`, `E0905`) may accompany it. Both later stages are blocked and `tests` is empty.
+- A failed check contributes up to 32 diagnostics. A missing or stale lock stops checking at the input error. Independent [naming and layout findings](#when-a-program-fails-to-check) (`E0901`, `E0902`, `E0905`) may accompany it. Both later stages are blocked and `tests` is empty.
 - After a successful check, a failed lint stage contributes at least one `E09xx` error. A passed lint stage contributes none. Lint errors leave tests runnable.
 - A checked package with no root tests skips the test stage. An invalid test signature (`E1001`) or a failure to prepare the Wasm test environment (`E1002`) fails the stage with an empty `tests` array. Input errors such as a stale lock (`E0001`) and type mismatches in the program (`E0301`) belong to `check`.
 - Once individual results are available, an assertion failure, an unchecked case or a trap appears in `tests`. Only lint can contribute diagnostics alongside those results.

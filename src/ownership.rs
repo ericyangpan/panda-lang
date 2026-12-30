@@ -50,18 +50,49 @@ struct Flow<'a> {
 }
 
 pub(crate) fn validate(module: &mut ir::Module, last_use: bool) -> Result<()> {
-    crate::stack::run(module.deep, || analyze(module, last_use))
+    validate_all(module, last_use, None)
 }
 
-fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
+pub(crate) fn validate_all(
+    module: &mut ir::Module,
+    last_use: bool,
+    extra: Option<&mut Vec<crate::Diagnostic>>,
+) -> Result<()> {
+    crate::stack::run(module.deep, || analyze(module, last_use, extra))
+}
+
+fn analyze(
+    module: &mut ir::Module,
+    last_use: bool,
+    mut extra: Option<&mut Vec<crate::Diagnostic>>,
+) -> Result<()> {
     crate::pil::verify(module, "lowering")?;
     let mut cleanups = vec![];
+    let mut first = None;
     for function in &module.functions {
         let (flow, entry) = graph(module, function);
-        flow.check_results(entry)?;
-        flow.check_views()?;
-        flow.atomicity(entry)?;
-        let moves = flow.moves(last_use)?;
+        let plan = flow
+            .check_results(entry)
+            .and_then(|_| flow.check_views())
+            .and_then(|_| flow.atomicity(entry))
+            .and_then(|_| flow.moves(last_use));
+        let moves = match plan {
+            Ok(moves) => moves,
+            Err(e) => {
+                let Some(more) = extra.as_deref_mut() else {
+                    return Err(e);
+                };
+                if first.is_some() {
+                    more.push(e);
+                } else {
+                    first = Some(e);
+                }
+                if more.len() + 1 >= crate::check::MAX_DIAGNOSTICS {
+                    break;
+                }
+                continue;
+            }
+        };
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
             if borrowed_buffer(function, slot) {
@@ -74,6 +105,10 @@ fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
             }
         }
         cleanups.push((drops, moves, flow.direct_params()));
+    }
+    // Never apply any ownership plans to a partially checked module.
+    if let Some(e) = first {
+        return Err(e);
     }
     for (function, (drops, moves, direct_params)) in module.functions.iter_mut().zip(cleanups) {
         function.drops = drops;

@@ -402,7 +402,7 @@ fn forward(
         None,
         None,
     )
-    .function(&wrapper, required)
+    .function(&wrapper, required, None)
 }
 
 pub(super) fn dispatch(

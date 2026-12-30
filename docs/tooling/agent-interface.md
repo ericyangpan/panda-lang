@@ -27,7 +27,8 @@ The `--json` commands write one object to standard output. A successful `doc --j
 
 The command determines which diagnostics can appear together.
 
-- `check`, `fmt`, `fix`, `doc`, `inspect` and `diff` report at most one input or compiler error (`E00xx` through `E08xx`). This also applies to partial queries.
+- `check`, partial symbol queries and the check stage of `verify` report up to 32 distinct compiler diagnostics. Independent syntax errors are collected across files. A body can resume at its next top-level statement after a failed expression. Statements using a failed declaration are skipped. An invalid declaration, import or specialization can block further checking. Ownership diagnostics require fully typed bodies. Failed analysis cannot be executed or used as a successful build.
+- `fmt`, `fix` and `doc` stop at the first input or compiler error (`E00xx` through `E08xx`).
 - `test` stops at the first input, compiler or test setup error (`E1001` for an invalid test signature, `E1002` for runner setup). Once tests run, individual failures appear in `tests` with an empty `diagnostics` array.
 - `lint` reports a single input error (`E0001`) or a list of convention violations (`E09xx`). When blocked, it can report only naming and layout violations (`E0901`, `E0902`, `E0905`).
 - `verify` combines stage results. A failed check can accompany independent lint findings. After a successful check, lint findings can accompany a test setup error or individual test results.
@@ -51,7 +52,7 @@ fn main()
   print(7)
 ```
 
-Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and the first diagnostic. Usage errors retain exit code 2 and go to standard error.
+Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and one or more diagnostics in source traversal order. Usage errors retain exit code 2 and go to standard error.
 
 ```json
 {

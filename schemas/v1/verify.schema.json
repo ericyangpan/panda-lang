@@ -21,7 +21,8 @@
         },
         "diagnostics": {
           "contains": {"$ref": "common.schema.json#/$defs/checkDiagnostic"},
-          "maxContains": 1,
+          "maxContains": 32,
+          "uniqueItems": true,
           "items": {
             "anyOf": [
               {"$ref": "common.schema.json#/$defs/checkDiagnostic"},

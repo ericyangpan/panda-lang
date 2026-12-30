@@ -141,6 +141,7 @@ pub(super) struct Index<'a> {
     pub symbols: BTreeMap<String, Symbol>,
     pub incoming: BTreeMap<String, Vec<Reference>>,
     pub problem: Option<Problem>,
+    pub additional: Vec<Problem>,
     pub unused_modules: Vec<Name>,
     pub memory: BTreeMap<String, Value>,
     pub requirements: BTreeMap<String, Requirements>,
@@ -560,8 +561,15 @@ impl Project {
         let mut requirements = BTreeMap::new();
         let mut authority = super::authority::Graph::default();
         let mut sites = vec![];
-        let checked = check::index(&linked.module, &mut sites, markers)
-            .and_then(|p| self.validate(&linked, p, true));
+        let mut extra = vec![];
+        let recover = partial && problem.is_none();
+        let checked = check::index(
+            &linked.module,
+            &mut sites,
+            markers,
+            recover.then_some(&mut extra),
+        )
+        .and_then(|p| self.validate(&linked, p, true, recover.then_some(&mut extra)));
         let ids: Vec<_> = linked.module.functions.iter().map(check::key).collect();
         for site in sites {
             refs.push(Reference {
@@ -674,12 +682,27 @@ impl Project {
             symbols,
             incoming,
             problem,
+            additional: extra.into_iter().map(|e| self.problem(e)).collect(),
             unused_modules: linked.unused_modules,
             memory: analyses,
             requirements,
             authority,
         };
-        index.annotate();
+        if let Some(mut first) = index.problem.take() {
+            index.annotate(&mut first);
+            for mut issue in std::mem::take(&mut index.additional) {
+                index.annotate(&mut issue);
+                if issue.diagnostic != first.diagnostic
+                    && !index
+                        .additional
+                        .iter()
+                        .any(|p| p.diagnostic == issue.diagnostic)
+                {
+                    index.additional.push(issue);
+                }
+            }
+            index.problem = Some(first);
+        }
         if !partial && let Some(error) = index.problem.take() {
             return Err(error);
         }

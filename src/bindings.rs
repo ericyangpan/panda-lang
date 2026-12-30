@@ -15,6 +15,14 @@ impl<T: Copy> Scopes<T> {
         self.0.push(HashMap::new());
     }
 
+    pub fn depth(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn unwind(&mut self, depth: usize) {
+        self.0.truncate(depth);
+    }
+
     pub fn leave(&mut self) {
         self.0.pop();
     }

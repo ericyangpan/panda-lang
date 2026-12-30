@@ -100,7 +100,13 @@ pub fn verify(path: &Path) -> (bool, Answer) {
     let checked = match checked {
         Ok(checked) => checked,
         Err(error) => {
-            report.error(error);
+            let diagnostics = project.diagnostics();
+            if diagnostics.is_empty() {
+                report.error(error);
+            }
+            for problem in diagnostics {
+                report.error(problem);
+            }
             report.lint(lint);
             return report.finish(Failed, blocked, blocked);
         }

@@ -278,7 +278,7 @@ pub(crate) struct MethodSite {
 }
 
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
-    crate::stack::run(module.deep, || lower_inner(module, None, None))
+    crate::stack::run(module.deep, || lower_inner(module, None, None, None))
 }
 
 // Record resolved receivers before checking arguments and effects. Checking
@@ -288,14 +288,20 @@ pub(crate) fn index(
     module: &ast::Module,
     sites: &mut Vec<MethodSite>,
     markers: Option<&mut Vec<Span>>,
+    extra: Option<&mut Vec<crate::Diagnostic>>,
 ) -> Result<ir::Module> {
-    crate::stack::run(module.deep, || lower_inner(module, markers, Some(sites)))
+    crate::stack::run(module.deep, || {
+        lower_inner(module, markers, Some(sites), extra)
+    })
 }
+
+pub(crate) const MAX_DIAGNOSTICS: usize = 32;
 
 fn lower_inner(
     module: &ast::Module,
     mut redundant: Option<&mut Vec<Span>>,
     mut sites: Option<&mut Vec<MethodSite>>,
+    mut extra: Option<&mut Vec<crate::Diagnostic>>,
 ) -> Result<ir::Module> {
     let linked = library::link(module)?;
     let module = linked.as_ref();
@@ -595,13 +601,32 @@ fn lower_inner(
         } else {
             f
         };
+        let mut statements = vec![];
+        let recover = extra
+            .as_ref()
+            .is_some_and(|d| d.len() + 1 < MAX_DIAGNOSTICS);
         match checker
-            .function(f, sig)
+            .function(f, sig, recover.then_some(&mut statements))
             .map_err(|e| e.enclosing(key(f), f.name.span))
         {
             Ok(function) => functions.push(function),
             Err(e) if sites.is_some() => {
-                first_error.get_or_insert(e);
+                if first_error.is_none() {
+                    first_error = Some(e);
+                } else if let Some(errors) = extra.as_deref_mut()
+                    && errors.len() + 1 < MAX_DIAGNOSTICS
+                {
+                    errors.push(e);
+                }
+                if let Some(errors) = extra.as_deref_mut() {
+                    let room = MAX_DIAGNOSTICS - 1 - errors.len();
+                    errors.extend(
+                        statements
+                            .into_iter()
+                            .take(room)
+                            .map(|e| e.enclosing(key(f), f.name.span)),
+                    );
+                }
             }
             Err(e) => return Err(e),
         }
@@ -631,7 +656,7 @@ fn lower_inner(
         checker.substitutions = work.sub;
         checker.specializing = true;
         let checked = checker
-            .function(f, sig)
+            .function(f, sig, None)
             .map_err(|e| e.enclosing(key(f), f.name.span))?;
         specializations.insert(id, work.decl);
         lifted.functions[id - lifted.base] = Some(checked);
@@ -862,7 +887,12 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
     }
 
-    fn function(mut self, f: &ast::Function, sig: &Signature) -> Result<ir::Function> {
+    fn function(
+        mut self,
+        f: &ast::Function,
+        sig: &Signature,
+        diagnostics: Option<&mut Vec<crate::Diagnostic>>,
+    ) -> Result<ir::Function> {
         self.library = library::bundled(f);
         let result = sig.success;
         let mut mutable_params = vec![];
@@ -881,7 +911,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         let body = if f.requirement() || f.binding.is_some() {
             vec![Expr::new(f.name.span, Never, Kind::Unreachable)]
         } else {
-            let body = self.block_hint(&f.body, Some(result))?;
+            let body = self.body(&f.body, Some(result), diagnostics)?;
             self.finish()?;
             body
         };
@@ -1000,29 +1030,85 @@ impl<'a, 'm> Checker<'a, 'm> {
         self.block_hint(source, None)
     }
     fn block_hint(&mut self, source: &ast::Block, hint: Option<Type>) -> Result<ir::Block> {
+        self.body(source, hint, None)
+    }
+
+    /// Only a complete body enters PIL. A diagnostic pass can resume at
+    /// function-level statement boundaries, after unwinding nested loans
+    /// and scopes. Never invent a type for a failed declaration.
+    fn body(
+        &mut self,
+        source: &ast::Block,
+        hint: Option<Type>,
+        mut extra: Option<&mut Vec<crate::Diagnostic>>,
+    ) -> Result<ir::Block> {
         self.scopes.enter();
+        let depth = self.scopes.depth();
         let mut body = vec![];
+        let mut first = None;
+        let mut missing = std::collections::HashSet::new();
         for (index, line) in source.iter().enumerate() {
             if tail(&body) == Never {
-                return Err(line
-                    .span
-                    .issue(Code::CONTROL, "unreachable after unconditional exit"));
+                first.get_or_insert_with(|| {
+                    line.span
+                        .issue(Code::CONTROL, "unreachable after unconditional exit")
+                });
+                break;
             }
-            let expr = self.expr_hint(
-                line,
-                if index + 1 == source.len() {
-                    hint
-                } else {
-                    None
-                },
-            )?;
-            if index + 1 != source.len() {
-                self.require_consumed(expr.ty, line.span)?;
+            let mut dependent = false;
+            if !missing.is_empty() {
+                line.visit(&mut |expr| match &expr.kind {
+                    ast::Kind::Name(n)
+                    | ast::Kind::Call {
+                        name: n,
+                        receiver: None,
+                        ..
+                    } => dependent |= missing.contains(&n.text),
+                    _ => {}
+                });
             }
-            body.push(expr);
+            if !dependent {
+                let last = index + 1 == source.len();
+                let checked = self
+                    .expr_hint(line, if last { hint } else { None })
+                    .and_then(|expr| {
+                        if !last {
+                            self.require_consumed(expr.ty, line.span)?;
+                        }
+                        Ok(expr)
+                    });
+                match checked {
+                    Ok(expr) => {
+                        body.push(expr);
+                        continue;
+                    }
+                    Err(e) => {
+                        let Some(errors) = extra.as_deref_mut() else {
+                            return Err(e);
+                        };
+                        if first.is_some() {
+                            errors.push(e);
+                        } else {
+                            first = Some(e);
+                        }
+                        if errors.len() + 1 >= MAX_DIAGNOSTICS {
+                            break;
+                        }
+                        self.scopes.unwind(depth);
+                        self.loops.clear();
+                        self.active_reads.clear();
+                        self.active_writes.clear();
+                    }
+                }
+            }
+            if let ast::Kind::Assign { mode, target, .. } = &line.kind
+                && let Some(n) = self.scopes.declaration(*mode, target)
+            {
+                missing.insert(n.text.clone());
+            }
         }
         self.scopes.leave();
-        Ok(body)
+        first.map_or(Ok(body), Err)
     }
 
     fn unhandled(&self, id: usize, at: Span, message: String) -> crate::Diagnostic {
