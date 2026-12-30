@@ -76,8 +76,8 @@ fn create_named(root: &Path, library: bool, name: Option<&str>) -> Result<()> {
     paths::entry(root)?;
     layout::check_destination(root)?;
     let mut created = CreatedDirectories::default();
-    created.create(root).map_err(|e| Problem::input(root, e))?;
-    scaffold(root, &package, app, library)?;
+    let directory = created.create(root).map_err(|e| Problem::input(root, e))?;
+    scaffold(root, &package, app, library, directory)?;
     created.keep();
     Ok(())
 }
@@ -99,7 +99,7 @@ pub fn init_with_name(root: &Path, library: bool, name: Option<&str>) -> Result<
     }
     let app = existing_name(root, &dir)?;
     let package = initial_package(root, &app, name)?;
-    scaffold(root, &package, &app, library)
+    scaffold(root, &package, &app, library, &identity(&dir)?)
 }
 
 // Initialization has no manifest to resolve yet. Bind the template choice
@@ -161,8 +161,20 @@ impl InitialTree {
     }
 }
 
-fn scaffold(root: &Path, name: &str, app: &str, library: bool) -> Result<()> {
+fn scaffold(
+    root: &Path,
+    name: &str,
+    app: &str,
+    library: bool,
+    expected: &same_file::Handle,
+) -> Result<()> {
     let mut tree = InitialTree::read(root, name)?;
+    if tree.inputs.directory != *expected {
+        return Err(Problem::input(
+            root,
+            "project directory changed during initialization",
+        ));
+    }
     const VERSION: &str = "0.1.0";
     let lock = encode_lock(
         root,

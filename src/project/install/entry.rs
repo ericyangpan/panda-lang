@@ -52,6 +52,28 @@ impl<'a> Entry<'a> {
         Ok(file.into())
     }
 
+    pub fn create_dir(&self) -> io::Result<()> {
+        Ok(fs::mkdirat(
+            self.dir,
+            self.name(),
+            Mode::from_raw_mode(0o777),
+        )?)
+    }
+
+    pub fn directory(&self) -> io::Result<Handle> {
+        let file = fs::openat(
+            self.dir,
+            self.name(),
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        Handle::from_file(file.into())
+    }
+
+    pub fn remove_dir(&self) -> io::Result<()> {
+        Ok(fs::unlinkat(self.dir, self.name(), AtFlags::REMOVEDIR)?)
+    }
+
     pub fn remove_file(&self) -> io::Result<()> {
         Ok(fs::unlinkat(self.dir, self.name(), AtFlags::empty())?)
     }
@@ -93,7 +115,11 @@ impl<'a> Entry<'a> {
         let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
         let dir = super::paths::directory(path.parent().unwrap()).canonicalize()?;
         #[cfg(windows)]
-        let pins = pin_directories(&dir)?;
+        let pins = dir
+            .ancestors()
+            .filter(|p| p.parent().is_some())
+            .map(|p| open_directory(p, false))
+            .collect::<io::Result<_>>()?;
         if Handle::from_path(&dir)? != *parent {
             return Err(io::Error::other("destination directory changed"));
         }
@@ -116,6 +142,26 @@ impl<'a> Entry<'a> {
         File::create_new(&self.resolved)
     }
 
+    pub fn create_dir(&self) -> io::Result<()> {
+        std::fs::create_dir(&self.resolved)
+    }
+
+    pub fn directory(&self) -> io::Result<Handle> {
+        #[cfg(windows)]
+        return Handle::from_file(open_directory(&self.resolved, true)?);
+        #[cfg(not(windows))]
+        {
+            if !self.resolved.symlink_metadata()?.is_dir() {
+                return Err(io::Error::other("expected a directory"));
+            }
+            Handle::from_path(&self.resolved)
+        }
+    }
+
+    pub fn remove_dir(&self) -> io::Result<()> {
+        std::fs::remove_dir(&self.resolved)
+    }
+
     pub fn remove_file(&self) -> io::Result<()> {
         std::fs::remove_file(&self.resolved)
     }
@@ -132,29 +178,28 @@ impl<'a> Entry<'a> {
     }
 }
 
-// Win32 path operations need a stable absolute path. Hold each real ancestor
-// without FILE_SHARE_DELETE so it cannot be renamed or replaced by a junction.
+// Win32 operations use a resolved path. Pin its real ancestors against
+// deletion and renaming for the duration of each operation. A handle kept
+// only for identity must still allow a later rollback to delete the directory.
 #[cfg(windows)]
-fn pin_directories(dir: &Path) -> io::Result<Vec<File>> {
+fn open_directory(path: &Path, share_delete: bool) -> io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_SHARE_READ, FILE_SHARE_WRITE,
+        FILE_LIST_DIRECTORY, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
-    let mut pins = vec![];
-    for path in dir.ancestors().filter(|p| p.parent().is_some()) {
-        let pin = File::options()
-            .access_mode(0)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(path)?;
-        let meta = pin.metadata()?;
-        if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return Err(io::Error::other("directory changed during publication"));
-        }
-        pins.push(pin);
+    let share =
+        FILE_SHARE_READ | FILE_SHARE_WRITE | if share_delete { FILE_SHARE_DELETE } else { 0 };
+    let file = File::options()
+        .access_mode(FILE_LIST_DIRECTORY)
+        .share_mode(share)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::Error::other("directory changed during publication"));
     }
-    Ok(pins)
+    Ok(file)
 }
 
 impl Entry<'_> {

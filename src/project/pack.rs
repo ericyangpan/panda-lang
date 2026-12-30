@@ -181,9 +181,9 @@ impl Project {
         // performs, including bounds on encoded and expanded instructions.
         read(destination, &api, &body)?;
         let mut dirs = CreatedDirectories::default();
-        dirs.create(destination)
+        let created = dirs
+            .create(destination)
             .map_err(|e| Problem::input(destination, e))?;
-        let created = identity(destination)?;
         let paths = [destination.join(OBJECT), destination.join(INTERFACE)];
         let changes = [
             Change {
@@ -207,7 +207,7 @@ impl Project {
                 }
                 .install_under(guards, || {
                     layout::check_destination(destination)?;
-                    if identity(destination)? != created {
+                    if identity(destination)? != *created {
                         return Err(Problem::input(destination, "library destination changed"));
                     }
                     Ok(())

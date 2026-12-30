@@ -123,7 +123,7 @@ pub(super) fn create_below(anchor: &Path, dir: &Path) -> Result<CreatedDirectori
         if !layout::real_directory(&path)? {
             // A parallel build may have created a shared prefix.
             match created.create(&path) {
-                Ok(()) => (),
+                Ok(_) => (),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
                 Err(e) => return Err(Problem::input(&path, e)),
             }

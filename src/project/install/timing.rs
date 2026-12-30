@@ -329,3 +329,51 @@ fn a_failed_refresh_is_not_retried_as_a_matching_peer_refresh() {
     assert!(!dest.exists());
     Project::open(&app, Lock::Locked).unwrap();
 }
+
+#[test]
+fn directory_cleanup_stays_with_the_created_directory_after_retargeting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = tmp.path().join("first");
+    let second = tmp.path().join("second");
+    let via = tmp.path().join("via");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    link(&via, &first);
+    let mut dirs = CreatedDirectories::default();
+    for name in ["empty", "swapped", "populated"] {
+        dirs.create(&via.join(name)).unwrap();
+        fs::create_dir(second.join(name)).unwrap();
+    }
+    fs::rename(first.join("swapped"), first.join("moved")).unwrap();
+    fs::create_dir(first.join("swapped")).unwrap();
+    fs::write(first.join("populated/other"), "keep").unwrap();
+    retarget(&via, &second);
+    drop(dirs);
+    assert!(!first.join("empty").exists());
+    assert!(first.join("swapped").is_dir());
+    assert!(first.join("moved").is_dir());
+    assert_eq!(fs::read(first.join("populated/other")).unwrap(), b"keep");
+    for name in ["empty", "swapped", "populated"] {
+        assert!(second.join(name).is_dir());
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_bound_windows_entry_pins_the_physical_ancestor_chain() {
+    let tmp = tempfile::tempdir().unwrap();
+    let outer = tmp.path().join("outer");
+    let parent = outer.join("inner");
+    fs::create_dir_all(&parent).unwrap();
+    let path = parent.join("leaf");
+    let moved = tmp.path().join("moved");
+    let dir = identity(&parent).unwrap();
+    let bound = Entry::new(&dir, &path).unwrap();
+    assert!(fs::rename(&parent, &moved).is_err());
+    assert!(fs::rename(&outer, &moved).is_err());
+    bound.create_new().unwrap();
+    drop(bound);
+    drop(dir);
+    fs::rename(&outer, &moved).unwrap();
+    assert!(moved.join("inner/leaf").exists());
+}

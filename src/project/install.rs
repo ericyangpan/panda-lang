@@ -26,13 +26,34 @@ pub(super) fn identity(path: &Path) -> Result<Handle> {
 // Keep the identities of newly created directories until their files are in
 // place. Never recursively delete entries or remove a replacement directory.
 #[derive(Default)]
-pub(super) struct CreatedDirectories(Vec<(PathBuf, Handle)>);
+pub(super) struct CreatedDirectories(Vec<Created>);
+
+struct Created {
+    path: PathBuf,
+    parent: Handle,
+    directory: Handle,
+}
 
 impl CreatedDirectories {
-    pub fn create(&mut self, path: &Path) -> io::Result<()> {
-        fs::create_dir(path)?;
-        self.0.push((path.to_owned(), Handle::from_path(path)?));
-        Ok(())
+    pub fn create(&mut self, path: &Path) -> io::Result<&Handle> {
+        let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let dir = paths::directory(path.parent().unwrap());
+        let resolved = dir.canonicalize()?;
+        let parent = Handle::from_path(&resolved)?;
+        let bound = resolved.join(name);
+        let entry = Entry::new(&parent, &bound)?;
+        entry.create_dir()?;
+        let directory = entry.directory()?;
+        self.0.push(Created {
+            path: bound,
+            parent,
+            directory,
+        });
+        let created = &self.0.last().unwrap().directory;
+        if Handle::from_path(path)? != *created {
+            return Err(io::Error::other("directory changed during creation"));
+        }
+        Ok(created)
     }
 
     pub fn keep(mut self) {
@@ -42,11 +63,13 @@ impl CreatedDirectories {
 
 impl Drop for CreatedDirectories {
     fn drop(&mut self) {
-        while let Some((path, handle)) = self.0.pop() {
-            if path.symlink_metadata().is_ok_and(|m| m.is_dir())
-                && identity(&path).is_ok_and(|current| current == handle)
+        while let Some(created) = self.0.pop() {
+            if let Ok(entry) = Entry::new(&created.parent, &created.path)
+                && entry
+                    .directory()
+                    .is_ok_and(|current| current == created.directory)
             {
-                let _ = fs::remove_dir(path);
+                let _ = entry.remove_dir();
             }
         }
     }
