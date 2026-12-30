@@ -27,6 +27,7 @@
         "liveBlocks": {"type": "integer", "minimum": 0},
         "liveBytes": {"type": "integer", "minimum": 0},
         "peakLiveBytes": {"type": "integer", "minimum": 0},
+        "heapBytes": {"type": "integer", "minimum": 0},
         "retains": {"type": "integer", "minimum": 0},
         "releases": {"type": "integer", "minimum": 0}
       }
@@ -43,7 +44,8 @@
           "allocations": {"type": "integer", "minimum": 0},
           "poolHits": {"type": "integer", "minimum": 0},
           "copiedBytes": {"type": "integer", "minimum": 0},
-          "inPlaceWrites": {"type": "integer", "minimum": 0}
+          "inPlaceWrites": {"type": "integer", "minimum": 0},
+          "heapBytes": {"type": "integer", "minimum": 0}
         }
       }
     }

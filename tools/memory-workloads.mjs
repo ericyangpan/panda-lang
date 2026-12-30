@@ -117,7 +117,16 @@ try {
       assert.equal(m.releases, m.allocations + m.poolHits + m.retains);
       const copies = Math.max(mode.history, !mode.buffer && !lastUse ? 1 : 0);
       assert.equal(m.copiedBytes, 8 * size * copies);
-      assert.equal(m.peakLiveBytes, 8 * size * (1 + copies));
+      let words = size;
+      if (m.heapBytes !== undefined) {
+        if (size > 64 && size <= 131072) {
+          const step = 2 ** (Math.ceil(Math.log2(size)) - 4);
+          words = Math.ceil(size / step) * step;
+        }
+        assert.equal(m.heapBytes, (16 + 8 * words) * m.allocations);
+        assert.equal(report.sites.reduce((sum, site) => sum + site.heapBytes, 0), m.heapBytes);
+      }
+      assert.equal(m.peakLiveBytes, 8 * words * (1 + copies));
       assert.equal(m.inPlaceWrites, steps - copies);
       rows.push([mode.name, lastUse ? "On" : "Off", m.allocations, m.poolHits, m.retains,
         m.releases, m.inPlaceWrites, m.copiedBytes, m.peakLiveBytes]);
@@ -128,7 +137,7 @@ try {
 }
 
 const table = rows.map((row) => "| " + row.join(" | ") + " |").join("\n");
-console.log(`# Panda 0.3 · Collection storage measurements
+console.log(`# Panda ${version.stdout.trim().split(" ")[1]} · Collection storage measurements
 
 Each program starts with ${size} signed 64-bit elements set to 1. It updates eight positions and computes nine position-weighted sums. A snapshot preserves the state before a write. Each program computes the same sums, either immediately or from a retained snapshot.
 
@@ -136,7 +145,7 @@ Each program starts with ${size} signed 64-bit elements set to 1. It updates eig
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 ${table}
 
-Each row measures the instrumented Wasm program. Allocations count new dynamic blocks. Pool hits reuse released blocks of the same size. Live and copied bytes count element payloads. Headers, free blocks, literal templates, Wasm page slack, compiler and host memory are excluded. In-place writes count updates to a unique block. Every run finishes with zero live blocks and bytes.
+Each row measures the instrumented Wasm program. Allocations count new dynamic blocks. Pool hits reuse released blocks of the same physical size. Live bytes include rounded payload capacity. Copied bytes count initialized payload moved between blocks. Both exclude headers, free blocks, literal templates, Wasm page slack, compiler and host memory. In-place writes count updates to a unique block. Every run finishes with zero live blocks and bytes.
 
 The buffer explicitly transfers ownership. The unique array has an ordinary assignment whose original binding is never read again. Disabling automatic last-use transfer preserves that extra reference until function exit. Retaining one or eight snapshots keeps the corresponding old values observable, so each first write after sharing needs an independent block.
 

@@ -1,0 +1,20 @@
+type Reading
+  index: Int
+  value: Int
+  name: String
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut records = Array[Reading](capacity: 25)
+  let guard = Array(7, 903)
+  mut n = 0
+  while n < 27
+    records.append!(Reading(index: n, value: 42, name: "☕"))
+    try n += 1
+  let after = try records.last().require(Bounds)
+  do print(after.index)
+  do print(after.value)
+  do print(after.name)
+  do print(try guard.last().require(Bounds))

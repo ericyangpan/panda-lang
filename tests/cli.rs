@@ -1430,6 +1430,8 @@ fn ordered_maps_index_compound_values_and_preserve_colliding_keys() {
 
 #[test]
 fn growing_arrays_keep_their_initialized_range_on_every_host() {
+    all_targets(include_str!("fixtures/odd_rows.pnd"), "26\n42\n☕\n903\n");
+    all_targets(include_str!("fixtures/variable_capacity.pnd"), "8390656\n");
     all_targets(
         include_str!("fixtures/bulk_arrays.pnd"),
         "🛶\n3\n4096\n8192\n2\n7\n11\n514\n0\n",

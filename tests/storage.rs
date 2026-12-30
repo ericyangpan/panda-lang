@@ -21,6 +21,7 @@ fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String
     check_sites(source, &trace);
     assert_eq!(metrics["liveBlocks"], 0, "{metrics:?}");
     assert_eq!(metrics["liveBytes"], 0, "{metrics:?}");
+    assert!(metrics["heapBytes"] >= metrics["peakLiveBytes"] + 16 * metrics["allocations"]);
     assert_eq!(
         metrics["releases"],
         metrics["allocations"] + metrics["poolHits"] + metrics["retains"],
@@ -494,7 +495,13 @@ fn main()
 
 fn check_sites(source: &str, trace: &serde_json::Value) {
     let sites = trace["sites"].as_array().unwrap();
-    for key in ["allocations", "poolHits", "inPlaceWrites", "copiedBytes"] {
+    for key in [
+        "allocations",
+        "poolHits",
+        "inPlaceWrites",
+        "copiedBytes",
+        "heapBytes",
+    ] {
         assert_eq!(
             sites.iter().map(|s| s[key].as_u64().unwrap()).sum::<u64>(),
             trace["memory"][key],
@@ -1014,4 +1021,71 @@ fn main()
         assert_eq!(totals["copiedBytes"], 0);
         assert!(totals["inPlaceWrites"] >= 160);
     }
+}
+
+#[test]
+fn varying_capacities_use_bounded_size_classes_and_report_physical_heap_bytes() {
+    let m = measured(include_str!("fixtures/variable_capacity.pnd"), "8390656\n");
+    let payload = (1..=64).sum::<u64>() + (3..=8).map(|n| (9..=16).sum::<u64>() << n).sum::<u64>();
+    assert_eq!(m["peakLiveBytes"], 4096 * 8);
+    assert_eq!(m["allocations"], 64 + 6 * 8);
+    assert_eq!(m["poolHits"], 4096 - 112);
+    assert_eq!(m["heapBytes"], payload * 8 + 112 * 16);
+    assert_eq!(m["copiedBytes"], 0);
+}
+
+#[test]
+fn the_last_record_must_fit_as_a_complete_row_in_rounded_storage() {
+    // 25 triples reserve 75 words, rounded to 80. Row 26 fits, row 27
+    // needs 81 words. Only the first 26 rows are moved during growth.
+    let m = measured(include_str!("fixtures/odd_rows.pnd"), "26\n42\n☕\n903\n");
+    assert_eq!(m["copiedBytes"], 26 * 3 * 8);
+}
+
+#[test]
+fn rounding_is_bounded_and_large_allocations_keep_the_exact_word_count() {
+    for (count, capacity) in [
+        (0, 0),
+        (64, 64),
+        (65, 72),
+        (73, 80),
+        (129, 144),
+        (131071, 131072),
+        (131072, 131072),
+        (131073, 131073),
+    ] {
+        let m = measured(
+            &format!(
+                "fn main()
+  uses Console
+
+  let a = Array[Int](capacity: {count})
+  do print(a.length())"
+            ),
+            "0\n",
+        );
+        assert_eq!(m["heapBytes"], capacity * 8 + 16);
+        assert_eq!(m["peakLiveBytes"], capacity * 8);
+    }
+}
+
+#[test]
+fn collisions_preserve_disjoint_blocks_and_every_initialized_byte() {
+    // 32 and 176 words have the same bucket. A mismatched block must
+    // remain linked, and its contents must never be exposed to a reader.
+    let source = "fn scratch(_ count: Int) -> Int
+  fails Bounds
+
+  let items = try Array(count, count)
+  try items.last().require(Bounds)
+fn main()
+  fails Bounds
+  uses Console
+
+  for n in [32, 175, 32, 176, 176, 32]
+    do print(try scratch(n))";
+    let m = measured(source, "32\n175\n32\n176\n176\n32\n");
+    assert_eq!(m["allocations"], 2);
+    assert_eq!(m["heapBytes"], (32 + 176) * 8 + 2 * 16);
+    assert_eq!(m["poolHits"], 4);
 }

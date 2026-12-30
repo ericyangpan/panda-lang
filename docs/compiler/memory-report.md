@@ -17,6 +17,14 @@ The map copies 1,920 bytes to grow the two dense arrays. The shared update copie
 
 In the [batch example](../../tests/fixtures/bulk_arrays.pnd), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.pnd) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
 
+## Heap footprint and reuse
+
+`heapBytes` counts the dynamic heap reserved since entry, including 16-byte headers and the rounded capacity of all active and free blocks. It never decreases during an invocation. A pool hit adds zero. The per-site values show which operations extended the heap. `peakLiveBytes` counts the largest simultaneous live capacity, excluding headers. Neither measure includes Wasm page slack, static data, the 1 KiB free-list index, the compiler or host allocations.
+
+The Wasm allocator uses exact word counts through 512 bytes and above 1 MiB. Between those boundaries, up to and including 1 MiB, it uses eight size classes per doubling. The maximum extra payload is less than one eighth of a request. The free lists are indexed by physical size. A matching bucket alone cannot establish that a block fits. The initialized length stays independent of this capacity, including for rows that occupy several words.
+
+The [variable-capacity program](../../tests/fixtures/variable_capacity.pnd) reserves 1 through 4,096 integer slots in turn. Its 4,096 requests create 112 blocks and reuse 3,984. The report shows 32,768 peak live bytes and 421,632 heap bytes. The same program must finish under the [worker limits](../language/concurrency.md) with a sum of `8390656`.
+
 ## Array snapshots
 
 Each program starts with 16384 signed 64-bit elements set to 1. It updates eight positions and computes nine position-weighted sums. A snapshot preserves the state before a write. Each program computes the same sums, either immediately or from a retained snapshot.
@@ -32,7 +40,7 @@ Each program starts with 16384 signed 64-bit elements set to 1. It updates eight
 | Eight snapshots | On | 9 | 0 | 8 | 17 | 0 | 1048576 | 1179648 |
 | Eight snapshots | Off | 9 | 0 | 9 | 18 | 0 | 1048576 | 1179648 |
 
-Each row measures the instrumented Wasm program. Allocations count new dynamic blocks. Pool hits reuse released blocks of the same size. Live and copied bytes count element payloads. Headers, free blocks, literal templates, Wasm page slack, compiler and host memory are excluded. In-place writes count updates to a unique block. Every run finishes with zero live blocks and bytes.
+Each row measures the instrumented Wasm program. Allocations count new dynamic blocks. Pool hits reuse released blocks of the same physical size. Live bytes include rounded payload capacity. Copied bytes count initialized payload moved between blocks. Both exclude headers, free blocks, literal templates, Wasm page slack, compiler and host memory. In-place writes count updates to a unique block. Every run finishes with zero live blocks and bytes.
 
 The buffer explicitly transfers ownership. The unique array has an ordinary assignment whose original binding is never read again. Disabling automatic last-use transfer preserves that extra reference until function exit. Retaining one or eight snapshots keeps the corresponding old values observable, so each first write after sharing needs an independent block.
 

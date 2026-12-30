@@ -311,12 +311,15 @@ fn module(
         data.extend(storage::static_header(0));
     }
     if !data.is_empty() {
-        storage.functions(&mut types, &mut funcs, &mut code);
+        storage.functions(&mut types, &mut funcs, &mut code, data.len());
     }
     let mut module = Module::new();
     module.section(&types).section(&imports).section(&funcs);
     if !data.is_empty() {
-        let pages = (data.len() as u64).div_ceil(65536);
+        // WebAssembly initializes the free-list heads to zero. Keep them
+        // outside the data segment so they cost no bytes in the module.
+        let heap = data.len() + storage::POOL_BYTES;
+        let pages = (heap as u64).div_ceil(65536);
         let mut memories = MemorySection::new();
         memories.memory(MemoryType {
             minimum: pages,
@@ -326,7 +329,7 @@ fn module(
             page_size_log2: None,
         });
         module.section(&memories);
-        module.section(&storage.globals(data.len(), &mut exports, sites.map_or(0, |s| s.len())));
+        module.section(&storage.globals(heap, &mut exports, sites.map_or(0, |s| s.len())));
     }
     module.section(&exports).section(&code);
     if !data.is_empty() {

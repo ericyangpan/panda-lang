@@ -1,6 +1,6 @@
 //! Private collection operations. A handle addresses a 16-byte header followed
-//! by packed i64 values. Freed blocks form an exact-size free list. The
-//! reserved header at address zero is its sentinel and the null handle.
+//! by packed i64 values. Free lists group blocks by physical size. Address
+//! zero is a permanent null handle, separate from the free-list heads.
 
 pub(super) mod segments;
 use wasm_encoder::{
@@ -11,7 +11,10 @@ use wasm_encoder::{
 };
 
 pub(super) const HEADER: i32 = 16;
+pub(super) const MAX_WORDS: u32 = (u32::MAX - HEADER as u32) / 8;
 const END: u32 = 0;
+const BUCKET_BITS: u32 = 8;
+pub(super) const POOL_BYTES: usize = 4 << BUCKET_BITS;
 const LEN: MemArg = field(0);
 const REFS: MemArg = field(4);
 const NEXT: MemArg = field(8);
@@ -80,10 +83,11 @@ enum Counter {
     Retains,
     Releases,
     InPlace,
+    HeapBytes,
 }
 use Counter::*;
 
-const TRACED: [Counter; 4] = [Allocations, PoolHits, CopiedBytes, InPlace];
+const TRACED: [Counter; 5] = [Allocations, PoolHits, CopiedBytes, InPlace, HeapBytes];
 
 pub(crate) fn site_counters() -> impl Iterator<Item = &'static str> {
     std::iter::once("executions").chain(TRACED.map(|c| COUNTERS[c as usize - 1]))
@@ -121,6 +125,7 @@ pub(crate) const COUNTERS: &[&str] = &[
     "retains",
     "releases",
     "inPlaceWrites",
+    "heapBytes",
 ];
 
 #[derive(Clone, Copy)]
@@ -169,6 +174,7 @@ impl Storage {
         types: &mut TypeSection,
         funcs: &mut FunctionSection,
         code: &mut CodeSection,
+        pool: usize,
     ) {
         let mut add = |op, params: &[ValType], results: &[ValType], body: Function| {
             debug_assert_eq!(funcs.len() + self.imports, self.id(op));
@@ -178,9 +184,9 @@ impl Storage {
                 .function(params.iter().copied(), results.iter().copied());
             code.function(&body);
         };
-        add(Op::Alloc, &[I32], &[I32], self.alloc());
+        add(Op::Alloc, &[I32], &[I32], self.alloc(pool));
         add(Op::Retain, &[I32], &[I32], self.retain());
-        add(Op::Release, &[I32], &[], self.release());
+        add(Op::Release, &[I32], &[], self.release(pool));
         add(Op::Unique, &[I32, I32], &[I32], self.unique());
         add(Op::Fill, &[I32, I64], &[I32], self.fill());
         add(Op::New, &[I64, I64], &[I32], self.new_array());
@@ -258,18 +264,63 @@ impl Storage {
         }
     }
 
-    // Local 0 is the requested element count. Local 1 walks the free list,
+    // Input: a physical size in words. Output: a sentinel whose NEXT field
+    // refers to a zero-initialized list head just beyond the static data.
+    // Multiplicative hashing spreads powers of two across the table. Every
+    // candidate still has to match the exact physical size.
+    fn bucket(w: &mut InstructionSink, pool: usize) {
+        w.i32_const(0x9e37_79b9u32 as i32)
+            .i32_mul()
+            .i32_const(32 - BUCKET_BITS as i32)
+            .i32_shr_u()
+            .i32_const(4)
+            .i32_mul()
+            .i32_const(pool as i32 - NEXT.offset as i32)
+            .i32_add();
+    }
+
+    // Local 0 is the requested word count. Local 1 walks a free list,
     // 2 is its predecessor, 3 the new heap end and 4 the required page delta.
-    fn alloc(self) -> Function {
+    fn alloc(self, pool: usize) -> Function {
         let mut f = Function::new([(4, I32)]);
         let mut w = f.instructions();
         // Reject both multiplication and header overflow before the request.
         w.local_get(0)
-            .i32_const(((u32::MAX - HEADER as u32) / 8) as i32)
+            .i32_const(MAX_WORDS as i32)
             .i32_gt_u()
             .if_(Empty)
             .unreachable()
             .end();
+        // Keep small blocks exact. From 513 bytes through 1 MiB use eight
+        // sizes per doubling. Larger requests keep exact sizes to avoid
+        // rounding a valid large allocation past the worker memory limit.
+        // shift = floor(log2(words - 1)) - 3. Round up to 1 << shift.
+        w.local_get(0)
+            .i32_const(65)
+            .i32_sub()
+            .i32_const((1 << 17) - 65)
+            .i32_le_u()
+            .if_(Empty)
+            .i32_const(28)
+            .local_get(0)
+            .i32_const(1)
+            .i32_sub()
+            .local_tee(1)
+            .i32_clz()
+            .i32_sub()
+            .local_set(2)
+            .local_get(1)
+            .local_get(2)
+            .i32_shr_u()
+            .i32_const(1)
+            .i32_add()
+            .local_get(2)
+            .i32_shl()
+            .local_set(0)
+            .end();
+        w.local_get(0);
+        Self::bucket(&mut w, pool);
+        w.local_set(2);
         w.block(Empty).block(Empty).loop_(Empty);
         w.local_get(2)
             .i32_load(NEXT)
@@ -321,6 +372,10 @@ impl Storage {
             .end();
         w.local_get(3).global_set(END);
         self.count(&mut w, Allocations, 1);
+        // END only advances on fresh allocations. Include header and rounded
+        // capacity, including blocks that have since returned to the pool.
+        self.count(&mut w, HeapBytes, i64::from(HEADER));
+        self.bytes(&mut w, HeapBytes, 0, 8);
         w.end();
         self.count(&mut w, LiveBlocks, 1);
         self.bytes(&mut w, LiveBytes, 0, 8);
@@ -442,7 +497,7 @@ impl Storage {
         f
     }
 
-    fn release(self) -> Function {
+    fn release(self, pool: usize) -> Function {
         let mut f = Function::new([(2, I32)]);
         let mut w = f.instructions();
         w.local_get(0)
@@ -469,12 +524,12 @@ impl Storage {
         w.local_get(1).i32_eqz().if_(Empty);
         w.local_get(0).i32_const(0).call(self.id(Op::Children));
         self.count(&mut w, LiveBlocks, -1);
-        if self.profile {
-            w.local_get(0).i32_load(LEN).local_set(2);
-            self.bytes(&mut w, LiveBytes, 2, -8);
-        }
-        w.local_get(0).i32_const(0).i32_load(NEXT).i32_store(NEXT);
-        w.i32_const(0).local_get(0).i32_store(NEXT).end().end();
+        w.local_get(0).i32_load(LEN).local_set(2);
+        self.bytes(&mut w, LiveBytes, 2, -8);
+        w.local_get(0).local_get(2);
+        Self::bucket(&mut w, pool);
+        w.local_tee(1).i32_load(NEXT).i32_store(NEXT);
+        w.local_get(1).local_get(0).i32_store(NEXT).end().end();
         f
     }
 
@@ -539,10 +594,13 @@ impl Storage {
             .local_get(1)
             .i32_mul()
             .local_set(words);
+        // Rounded space is usable only if the complete next row fits.
         w.local_get(0)
             .i32_load(LEN)
             .local_get(words)
-            .i32_gt_u()
+            .local_get(1)
+            .i32_add()
+            .i32_ge_u()
             .local_get(0)
             .i32_load(REFS)
             .i32_const(1)
@@ -559,7 +617,7 @@ impl Storage {
             .i64_extend_i32_u()
             .i64_le_s()
             .local_get(2)
-            .i64_const(((u32::MAX - HEADER as u32) / 8) as i64)
+            .i64_const(i64::from(MAX_WORDS))
             .local_get(1)
             .i64_extend_i32_u()
             .i64_div_u()

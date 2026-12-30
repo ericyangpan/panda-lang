@@ -138,6 +138,18 @@ impl Body<'_> {
             self.storage_call(span, "new", op);
             self.w.local_set(root);
         } else {
+            // Check representability before narrowing the product to i32.
+            // A host capacity failure is distinct from a bad logical count.
+            let max = i64::from(storage::MAX_WORDS) / i64::from(row.words);
+            if max < ir::MAX_LENGTH {
+                self.w
+                    .local_get(count)
+                    .i64_const(max)
+                    .i64_gt_u()
+                    .if_(BlockType::Empty)
+                    .unreachable()
+                    .end();
+            }
             self.w.i32_wrap_i64().i32_const(row.words).i32_mul();
             self.storage_call(span, "new", HeapOp::Alloc);
             self.w

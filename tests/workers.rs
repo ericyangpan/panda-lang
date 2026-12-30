@@ -91,6 +91,15 @@ fn main()
 }
 
 #[test]
+fn changing_temporary_sizes_reuse_storage_within_one_worker_budget() {
+    let jobs = batch(include_str!("fixtures/variable_capacity.pnd"));
+    assert_eq!(
+        jobs.execute(&b"a\nb\n"[..], 2).unwrap(),
+        b"8390656\n8390656\n"
+    );
+}
+
+#[test]
 fn worker_contract_and_resource_limits_fail_closed() {
     let network = check("fn main()\n  uses Console, Network\n\n  do print(42)\n").unwrap();
     assert!(Batch::new(&network).is_err());

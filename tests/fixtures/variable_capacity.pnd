@@ -1,0 +1,12 @@
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut count = 1
+  mut sum = 0
+  while count <= 4096
+    mut row = try Array[Int](capacity: count)
+    row.append!(count)
+    try sum += try row.first().require(Bounds)
+    try count += 1
+  do print(sum)

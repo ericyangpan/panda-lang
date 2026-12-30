@@ -122,7 +122,9 @@ def execute(cmd, data=b"", profile=False):
         counters = report["memory"]
         if counters["liveBytes"] or counters["liveBlocks"]:
             raise RuntimeError(f"managed storage remains live: {counters}")
-        for name in ("allocations", "poolHits", "copiedBytes", "inPlaceWrites"):
+        if counters["heapBytes"] < counters["peakLiveBytes"] + 16 * counters["allocations"]:
+            raise RuntimeError(f"heap footprint cannot contain live data: {counters}")
+        for name in ("allocations", "poolHits", "copiedBytes", "inPlaceWrites", "heapBytes"):
             if counters[name] != sum(site[name] for site in report["sites"]):
                 raise RuntimeError(f"memory profile does not balance: {name}")
     return out.stdout
