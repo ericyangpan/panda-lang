@@ -79,6 +79,15 @@ impl Program {
 }
 
 #[test]
+fn read_only_calls_keep_snapshots_across_mutating_and_failing_operands() {
+    Program::new(include_str!("fixtures/shared_inputs.pnd")).verify(
+        b"",
+        "23\n90\n1\n2\n7\n7\n10\n",
+        None,
+    );
+}
+
+#[test]
 fn sparse_map_keys_keep_insertion_order_on_all_hosts() {
     let program = Program::new(include_str!("fixtures/key_spacing.pnd"));
     let expected: i64 = (0..4096).map(|i| i * (4096 - i)).sum();

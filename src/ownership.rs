@@ -114,14 +114,15 @@ fn analyze(
         }
         let direct = flow.direct_params();
         transfers.push(flow.transfer_candidates(&direct, last_use));
-        cleanups.push((drops, moves, direct));
+        cleanups.push((drops, moves, direct, flow.shared_params()));
     }
     // Never apply any ownership plans to a partially checked module.
     if let Some(e) = first {
         return Err(e);
     }
-    for (function, (drops, moves, direct_params)) in module.functions.iter_mut().zip(cleanups) {
-        function.drops = drops;
+    for (function, (mut drops, moves, direct_params, mut shared)) in
+        module.functions.iter_mut().zip(cleanups)
+    {
         function.direct_params = direct_params;
         for expr in &mut function.body {
             expr.visit_mut(&mut |item| {
@@ -131,24 +132,31 @@ fn analyze(
                 {
                     item.kind = Kind::Move(place);
                 }
-                // Prefer a final transfer: dropping the outer array can
-                // make the returned child unique. Earlier simple reads
-                // need no snapshot of their own.
+                if let Kind::Move(place) = item.kind {
+                    shared.remove(&place.slot);
+                }
+                // Final reads of owned arrays release the outer array to
+                // make a child unique. A read-only parameter can instead
+                // keep its caller's reference until the call returns.
                 if let Kind::Call {
                     target: Target::Collection(Collection::Read),
                     args,
                     ..
                 } = &mut item.kind
                     && let [receiver, index] = args.as_mut_slice()
-                    && index.simple_index()
+                    && index.simple_operand()
                     && let Kind::Get(place) = receiver.kind
                     && place.ty.array_element(&module.elements).is_some()
-                    && !moves.contains(&std::ptr::from_ref(receiver))
+                    && (shared.contains(&place.slot)
+                        || !moves.contains(&std::ptr::from_ref(receiver)))
                 {
                     receiver.kind = Kind::Borrow(place);
                 }
             });
         }
+        drops.retain(|p| !shared.contains(&p.slot));
+        function.drops = drops;
+        function.shared_params = shared;
     }
     crate::pil::verify(module, "ownership")
 }
@@ -181,17 +189,10 @@ fn transfer_locals(item: &mut Expr, candidates: &[Vec<usize>], params: usize, lo
         if p.slot < params || p.offset != 0 || p.ty != locals[p.slot] {
             continue;
         }
-        if args[i + 1..].iter().all(|a| match a.kind {
-            Kind::Get(q) => q.slot != p.slot,
-            Kind::Int(_)
-            | Kind::Bool(_)
-            | Kind::Float(_)
-            | Kind::Decimal(_)
-            | Kind::Text(_)
-            | Kind::Unit
-            | Kind::Tag(_) => true,
-            _ => false,
-        }) {
+        if args[i + 1..]
+            .iter()
+            .all(|a| a.simple_operand() && !matches!(a.kind, Kind::Get(q) if q.slot == p.slot))
+        {
             args[i].kind = Kind::Move(p);
         }
     }
@@ -223,6 +224,11 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
             return Err(flow.nodes[entry]
                 .span
                 .issue(Code::PIL, "invalid direct mutation plan"));
+        }
+        if !f.shared_params.is_subset(&flow.shared_params()) {
+            return Err(flow.nodes[entry]
+                .span
+                .issue(Code::PIL, "invalid shared input plan"));
         }
     }
     Ok(())
@@ -554,6 +560,42 @@ impl Flow<'_> {
                     && self.module.scalars(&ty).iter().any(|t| t.managed())
             })
             .collect()
+    }
+
+    // A read-only helper can leave arrays owned by the caller. Exclude
+    // writes, including those through helper calls, so an earlier release
+    // never competes with a write that could need unique storage.
+    fn shared_params(&self) -> BTreeSet<usize> {
+        let f = self.function;
+        if !f.mutable_params.is_empty() {
+            return BTreeSet::new();
+        }
+        let mut shared: BTreeSet<_> = f
+            .params
+            .iter()
+            .enumerate()
+            .filter_map(|(i, access)| {
+                let scalars = self.module.scalars(&f.locals[i]);
+                (*access == Access::Value
+                    && scalars
+                        .iter()
+                        .any(|s| s.array_element(&self.module.elements).is_some())
+                    && !scalars.iter().any(|s| s.exclusive() || s.view()))
+                .then_some(i)
+            })
+            .collect();
+        if !shared.is_empty() {
+            for node in &self.nodes {
+                match node.event {
+                    Event::Write(_) => return BTreeSet::new(),
+                    Event::Define(slot) | Event::Move(slot) => {
+                        shared.remove(&slot);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        shared
     }
 
     // A managed value can temporarily transfer its reference to a callee

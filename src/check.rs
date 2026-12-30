@@ -840,6 +840,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
             direct_params: Default::default(),
+            shared_params: Default::default(),
             drops: vec![],
             result,
             fails: !self.fails.is_empty(),

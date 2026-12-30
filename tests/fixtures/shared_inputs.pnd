@@ -1,0 +1,50 @@
+type Page
+  name: String
+  rows: Array[Array[Int]]
+  more: Array[Int]
+
+fn read(_ values: Array[Int], _ index: Int) -> Int
+  fails Bounds
+
+  try values.get(index).require(Bounds)
+
+fn child(_ page: Page, _ index: Int) -> Array[Int]
+  fails Bounds
+
+  try page.rows.get(index).require(Bounds)
+
+fn fill(mut _ values: Array[Int]) -> Int
+  values.fill!(90)
+  1
+
+fn stop() -> Int
+  fails Bounds
+
+  fail Bounds
+
+fn interrupted() -> Array[Int]
+  fails Bounds
+
+  try child(Page(name: "early", rows: [[7]], more: [4]), try stop())
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut data = [12, 23]
+  do print(try read(data, fill(mut data)))
+  do print(try read(data, 0))
+  match interrupted()
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(1)
+  match child(Page(name: "missing", rows: [[6]], more: [5]), 1)
+    Ok(_) -> do print(-2)
+    Err(_) -> do print(2)
+  mut row = try child(Page(name: "one", rows: [Array(32, 8)], more: data), 0)
+  try row.set!(0, 7)
+  do print(try read(row, 0))
+  let archive = Page(name: "two", rows: [row], more: [4])
+  mut copy = try child(archive, 0)
+  try copy.set!(0, 10)
+  do print(try read(try child(archive, 0), 0))
+  do print(try read(copy, 0))

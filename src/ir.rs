@@ -107,6 +107,9 @@ pub struct Function {
     /// A recoverable exit can never follow a write to any such parameter.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub direct_params: std::collections::BTreeSet<usize>,
+    /// Immutable inputs that keep their owner in the calling frame.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub shared_params: std::collections::BTreeSet<usize>,
     /// Slots that accept writes beyond the initial definition.
     pub(crate) writable: std::collections::BTreeSet<usize>,
     /// Source obligations for Result parameters, local bindings and patterns.
@@ -123,6 +126,21 @@ pub struct Function {
 }
 
 pub type Block = Vec<Expr>;
+
+impl Function {
+    /// A plain place needs no snapshot if the remaining operands cannot
+    /// replace it, transfer it or invoke code before the callee starts.
+    pub(crate) fn shared_place(&self, args: &[Expr], index: usize) -> Option<Place> {
+        if self.shared_params.contains(&index)
+            && let Kind::Get(p) = args[index].kind
+            && args[index + 1..].iter().all(Expr::simple_operand)
+        {
+            Some(p)
+        } else {
+            None
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Ty {
@@ -160,9 +178,19 @@ impl Expr {
         }
     }
 
-    /// A simple index cannot write or move the receiver while the read is pending.
-    pub(crate) fn simple_index(&self) -> bool {
-        matches!(self.kind, Kind::Int(_) | Kind::Get(_))
+    /// Evaluating these operands cannot transfer storage or modify a binding.
+    pub(crate) fn simple_operand(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Int(_)
+                | Kind::Get(_)
+                | Kind::Unit
+                | Kind::Tag(_)
+                | Kind::Text(_)
+                | Kind::Bool(_)
+                | Kind::Float(_)
+                | Kind::Decimal(_)
+        )
     }
 
     pub(crate) fn new(span: Span, ty: Ty, kind: Kind) -> Self {

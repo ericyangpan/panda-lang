@@ -141,7 +141,12 @@ impl Body<'_> {
             _ => None,
         };
         let saved = self.pending.len();
+        let mut snapshots = Vec::new();
         for (index, arg) in args.iter().enumerate() {
+            if let Some(p) = callee.and_then(|f| f.shared_place(args, index)) {
+                self.load(p, &Kind::Borrow(p));
+                continue;
+            }
             if callee.is_some_and(|f| f.direct_params.contains(&index)) {
                 let Kind::Get(p) = arg.kind else {
                     unreachable!("verified mutable value")
@@ -152,11 +157,19 @@ impl Body<'_> {
                 continue;
             }
             self.expr(arg);
-            if index + 1 < args.len()
+            let shared = callee.is_some_and(|f| f.shared_params.contains(&index));
+            if (shared || index + 1 < args.len())
                 && !matches!(arg.kind, Kind::Borrow(_))
                 && let Ty::Value(ty) = arg.ty
             {
+                let start = self.pending.len();
                 self.protect(ty);
+                if shared {
+                    // The original value may change in a later operand.
+                    // Own this snapshot through the call. Early exits use
+                    // the ordinary pending-operand cleanup instead.
+                    snapshots.extend_from_slice(&self.pending[start..]);
+                }
             }
         }
         self.pending.truncate(saved);
@@ -229,6 +242,9 @@ impl Body<'_> {
             }
             Target::Collection(_) => unreachable!(),
         };
+        for slot in snapshots {
+            self.release_local(slot);
+        }
         if conditional {
             self.w.local_set(self.status);
         }

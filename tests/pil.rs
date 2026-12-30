@@ -115,6 +115,18 @@ fn check_ownership_again_after_last_use_rewrites() {
 }
 
 #[test]
+fn a_shared_input_cannot_transfer_storage_even_with_a_matching_drop_list() {
+    let mut m =
+        check("fn same(_ rows: Array[Int]) -> Array[Int] => rows\nfn main()\n  discard same([7])")
+            .unwrap();
+    let same = &mut m.functions[0];
+    assert!(matches!(same.body[0].kind, Kind::Move(_)));
+    same.shared_params.insert(0);
+    same.drops.clear();
+    reject(&m, "shared input");
+}
+
+#[test]
 fn a_borrow_cannot_replace_an_owned_argument_or_return_value() {
     let mut module =
         check("fn main()\n  uses Console\n\n  let msg = \"a\"\n  do print(msg)\n  do print(msg)\n")

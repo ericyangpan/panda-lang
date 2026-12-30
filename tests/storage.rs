@@ -1340,6 +1340,40 @@ fn main()
 }
 
 #[test]
+fn shared_arguments_hold_snapshots_only_as_long_as_the_call_needs_them() {
+    for last_use in [true, false] {
+        let metrics = measure_with(
+            include_str!("fixtures/shared_inputs.pnd"),
+            "23\n90\n1\n2\n7\n7\n10\n",
+            last_use,
+        );
+        // The child of the temporary page becomes unique. The child of
+        // the saved archive must still detach before its first change.
+        assert_eq!(metrics["copiedBytes"], 32 * 8);
+    }
+}
+
+#[test]
+fn repeated_map_lookups_borrow_the_index_keys_and_values() {
+    let source = r#"fn main()
+  fails Bounds
+  uses Console
+
+  mut totals = Map[Int, Int]()
+  totals.set!(5, 7)
+  for key in Array(4096, 5)
+    let old = try totals.get(key).require(Bounds)
+    totals.set!(key, old)
+  do print(try totals.get(5).require(Bounds))
+"#;
+    for last_use in [true, false] {
+        let metrics = measure_with(source, "7\n", last_use);
+        assert_eq!(metrics["retains"], 0);
+        assert_eq!(metrics["copiedBytes"], 0);
+    }
+}
+
+#[test]
 fn simple_indices_borrow_and_last_reads_release_nested_owners() {
     let repeat = r#"fn main()
   fails Bounds

@@ -286,7 +286,10 @@ impl Check<'_> {
         if self.pass != "lowering" {
             let mut drops = f.drops.iter();
             for (i, t) in f.locals.iter().enumerate() {
-                if t.exclusive() && matches!(f.params.get(i), Some(Access::Value | Access::Mut)) {
+                if f.shared_params.contains(&i)
+                    || (t.exclusive()
+                        && matches!(f.params.get(i), Some(Access::Value | Access::Mut)))
+                {
                     continue;
                 }
                 for (j, &ty) in self.module.scalars(t).iter().enumerate() {

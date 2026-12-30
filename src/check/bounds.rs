@@ -72,6 +72,7 @@ pub(super) fn abstract_method(
         result_bindings: BTreeMap::new(),
         mutable_params,
         direct_params: Default::default(),
+        shared_params: Default::default(),
         drops: vec![],
         view_sources: BTreeMap::new(),
         result: sig.success,

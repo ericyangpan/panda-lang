@@ -217,7 +217,7 @@ impl<'a> Body<'a> {
                     let ty = rust_type(self.module, f.locals[i]);
                     if f.direct_params.contains(&i) {
                         format!("v{i}:&mut {ty}")
-                    } else if f.locals[i].view() {
+                    } else if f.shared_params.contains(&i) || f.locals[i].view() {
                         format!("v{i}:&{ty}")
                     } else {
                         format!("mut v{i}:{ty}")
@@ -299,6 +299,7 @@ impl<'a> Body<'a> {
             .path(self.f.locals[p.slot], p.offset, p.ty, owned)
             .expect("checked place");
         if self.f.direct_params.contains(&p.slot)
+            || self.f.shared_params.contains(&p.slot)
             || (p.slot < self.f.params.len() && self.f.locals[p.slot].view())
         {
             format!("(*v{}){suffix}", p.slot)
@@ -492,7 +493,19 @@ impl<'a> Body<'a> {
                 .join(",")
         } else {
             args.iter()
-                .map(|a| self.argument(target, a))
+                .enumerate()
+                .map(|(index, a)| {
+                    if let Target::Function(i) = target {
+                        let callee = &self.module.functions[i];
+                        if let Some(p) = callee.shared_place(args, index) {
+                            return format!("&{}", self.place(p));
+                        }
+                        if callee.shared_params.contains(&index) {
+                            return format!("&({})", self.expr(a));
+                        }
+                    }
+                    self.argument(target, a)
+                })
                 .collect::<Vec<_>>()
                 .join(",")
         };

@@ -339,6 +339,7 @@ impl Checker<'_, '_> {
             params: inputs.iter().map(|p| p.1).collect(),
             mutable_params,
             direct_params: Default::default(),
+            shared_params: Default::default(),
             drops: vec![],
             view_sources: checker.view_sources,
             result,

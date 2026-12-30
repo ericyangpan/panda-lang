@@ -420,7 +420,7 @@ impl Check<'_> {
                     && self.option(t) == row
                     && (!is_array
                         || !matches!(first.kind, Kind::Borrow(_))
-                        || rest[0].simple_index())
+                        || rest[0].simple_operand())
             }
             Write => {
                 writable && row.is_some_and(|item| signature(rest, &[Int, item])) && bounds(Unit)
