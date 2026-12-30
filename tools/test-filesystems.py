@@ -286,6 +286,9 @@ def exercise(compiler, root, mount, filesystem):
     wasm = app / "target/wasm/气象站.wasm"
     original = wasm.read_bytes()
     assert original.startswith(b"\0asm")
+    panda(app, "pkg", "pack", "--source", "-o", "../export")
+    panda(mount / "export", "build", "--locked", "-o", "../export.wasm")
+    assert (mount / "export.wasm").read_bytes() == original
     check_parallel_builds(panda, app, wasm)
     panda(app, "doc", "-o", "TARGET/wasm/气象站.wasm", expect=1)
     assert wasm.read_bytes() == original

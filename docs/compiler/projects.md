@@ -182,6 +182,8 @@ The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved 
 
 The export contains compilation inputs. It omits repository history, manifest comments, build products, generator inputs outside `src/`, runtime data and unrelated files. Check the source for private information and include applicable license notices before redistribution. A program that needs host permissions, system libraries or an external adapter still needs them at run time.
 
+Panda validates the complete package in a staging directory before moving it to its new name. On Linux and macOS filesystems without exclusive rename, Panda reserves the name by creating an empty directory, rechecks both directory identities and moves the complete tree into place. A reader may briefly see the empty reservation. On FAT and exFAT, a structurally valid AppleDouble file accompanying an expected entry counts as filesystem metadata.
+
 ## Reproducible builds
 
 Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over all source files sorted by relative path components. Each file contributes a dotted ASCII key of its directories and file stem (for example `math.square` for `src/math/square.pnd`), followed by its exact UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.

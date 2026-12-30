@@ -82,7 +82,8 @@ impl<'a> Entry<'a> {
         Ok(fs::renameat(from.dir, from.name(), self.dir, self.name())?)
     }
 
-    pub fn move_new(&self, from: &Self) -> io::Result<()> {
+    // A filesystem can support renameat but lack the no-replace flag.
+    fn try_exclusive_rename(&self, from: &Self) -> io::Result<bool> {
         use rustix::io::Errno;
         match fs::renameat_with(
             from.dir,
@@ -91,21 +92,49 @@ impl<'a> Entry<'a> {
             self.name(),
             RenameFlags::NOREPLACE,
         ) {
-            Ok(()) => Ok(()),
-            Err(Errno::NOSYS | Errno::INVAL | Errno::NOTSUP) => {
-                fs::linkat(
-                    from.dir,
-                    from.name(),
-                    self.dir,
-                    self.name(),
-                    AtFlags::empty(),
-                )?;
-                // The staging directory also cleans up its private link.
-                let _ = from.remove_file();
-                Ok(())
-            }
+            Ok(()) => Ok(true),
+            Err(Errno::NOSYS | Errno::INVAL | Errno::NOTSUP) => Ok(false),
             Err(error) => Err(error.into()),
         }
+    }
+
+    pub fn move_new(&self, from: &Self) -> io::Result<()> {
+        if !self.try_exclusive_rename(from)? {
+            fs::linkat(
+                from.dir,
+                from.name(),
+                self.dir,
+                self.name(),
+                AtFlags::empty(),
+            )?;
+            // The staging directory also cleans up its private link.
+            let _ = from.remove_file();
+        }
+        Ok(())
+    }
+
+    pub fn move_directory_new(&self, from: &Self, directory: &Handle) -> io::Result<()> {
+        if self.try_exclusive_rename(from)? {
+            return Ok(());
+        }
+        self.move_into_reservation(from, directory)
+    }
+
+    // Directories cannot be hard linked. Reserve the name under our parent
+    // guard. POSIX directory rename can replace only an empty directory.
+    fn move_into_reservation(&self, from: &Self, directory: &Handle) -> io::Result<()> {
+        self.create_dir()?;
+        let slot = self.directory()?;
+        let result = (|| {
+            if from.directory()? != *directory || self.directory()? != slot {
+                return Err(io::Error::other("package directory changed"));
+            }
+            self.replace(from)
+        })();
+        if result.is_err() && self.directory().is_ok_and(|current| current == slot) {
+            let _ = self.remove_dir();
+        }
+        result
     }
 }
 
@@ -176,6 +205,10 @@ impl<'a> Entry<'a> {
         tmp.persist_noclobber(&self.resolved)
             .map_err(|err| err.error)
     }
+
+    pub fn move_directory_new(&self, from: &Self, _directory: &Handle) -> io::Result<()> {
+        self.move_new(from)
+    }
 }
 
 // Win32 operations use a resolved path. Pin its real ancestors against
@@ -209,5 +242,40 @@ impl Entry<'_> {
             return Err(io::Error::other("expected a regular file"));
         }
         Handle::from_file(file)
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn directory_fallback_reserves_a_new_name_and_cleans_up_its_own_slot() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = Handle::from_path(temp.path()).unwrap();
+        let source = temp.path().join("package");
+        let destination = temp.path().join("copy");
+        let from = Entry::new(&parent, &source).unwrap();
+        let to = Entry::new(&parent, &destination).unwrap();
+        from.create_dir().unwrap();
+        fs::write(source.join("Panda.toml"), "contents").unwrap();
+        let original = from.directory().unwrap();
+
+        to.create_dir().unwrap();
+        let existing = to.directory().unwrap();
+        assert!(to.move_into_reservation(&from, &original).is_err());
+        assert_eq!(to.directory().unwrap(), existing);
+        to.remove_dir().unwrap();
+
+        assert!(to.move_into_reservation(&from, &parent).is_err());
+        assert!(!destination.exists());
+        assert_eq!(from.directory().unwrap(), original);
+        to.move_into_reservation(&from, &original).unwrap();
+        assert!(!source.exists());
+        assert_eq!(
+            fs::read(destination.join("Panda.toml")).unwrap(),
+            b"contents"
+        );
     }
 }

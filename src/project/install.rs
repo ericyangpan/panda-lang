@@ -399,7 +399,7 @@ impl Guarded<'_> {
         if from.directory().map_err(fail)? != *directory {
             return Err(Problem::input(dest, "staged package changed"));
         }
-        to.move_new(&from).map_err(fail)
+        to.move_directory_new(&from, directory).map_err(fail)
     }
 
     // Return the actual published handle, including on exclusive-copy volumes.

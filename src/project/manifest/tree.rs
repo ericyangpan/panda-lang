@@ -19,16 +19,48 @@ fn vacant(path: &Path) -> Result<()> {
 
 pub(super) type Tree = BTreeMap<PathBuf, String>;
 
-fn verify_contents(root: &Path, files: &Tree, entries: usize) -> Result<()> {
+// macOS can create AppleDouble siblings even for newly created directories
+// on FAT volumes. Only count them as metadata for an expected package entry.
+fn paired_metadata(root: &Path, path: &Path, entries: &BTreeMap<String, PathBuf>) -> Result<bool> {
+    let Some(name) = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix("._"))
+    else {
+        return Ok(false);
+    };
+    if name.is_empty() || !layout::apple_double(path).map_err(|e| Problem::input(path, e))? {
+        return Ok(false);
+    }
+    let relative = path.strip_prefix(root).unwrap().with_file_name(name);
+    let Some(actual) = relative.to_str() else {
+        return Ok(false);
+    };
+    Ok(entries
+        .get(&names::collision_key(actual))
+        .and_then(|p| p.to_str())
+        .is_some_and(|expected| {
+            expected == actual
+                || paths::decomposes(root) && names::decomposed_spelling(expected, actual)
+        }))
+}
+
+fn verify_contents(root: &Path, files: &Tree, entries: &BTreeMap<String, PathBuf>) -> Result<()> {
     let mut dirs = vec![root.to_owned()];
     let mut found = 0;
     while let Some(dir) = dirs.pop() {
         let fail = |e| Problem::input(&dir, e);
         for file in fs::read_dir(&dir).map_err(fail)? {
             let file = file.map_err(fail)?;
+            if paired_metadata(root, &file.path(), entries)? {
+                continue;
+            }
             found += 1;
-            if found > entries {
-                return Err(Problem::input(root, "unexpected staged package entry"));
+            if found > entries.len() {
+                return Err(Problem::input(
+                    &file.path(),
+                    "unexpected staged package entry",
+                ));
             }
             let ty = file.file_type().map_err(fail)?;
             if !ty.is_file() {
@@ -99,7 +131,7 @@ pub(super) fn install(
         inputs.into_iter().flat_map(Inputs::directories),
     )?;
     validate()?;
-    verify_contents(&root, files, unique.len())?;
+    verify_contents(&root, files, &unique)?;
     paths::check_parents(destination)?;
     layout::check_destination(destination)?;
     vacant(destination)?;
@@ -111,6 +143,32 @@ pub(super) fn install(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_well_formed_metadata_for_a_planned_entry_is_ignored() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let files = Tree::from([("first.pnd".into(), "test".into())]);
+        let entries = BTreeMap::from([("first.pnd".into(), "first.pnd".into())]);
+        fs::write(root.join("first.pnd"), "test").unwrap();
+        let mut sidecar = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
+        sidecar.resize(24, 0);
+        sidecar.extend_from_slice(&1u16.to_be_bytes());
+        for field in [9u32, 38, 32] {
+            sidecar.extend_from_slice(&field.to_be_bytes());
+        }
+        sidecar.resize(70, 0);
+        let path = root.join("._first.pnd");
+        fs::write(&path, &sidecar).unwrap();
+        verify_contents(root, &files, &entries).unwrap();
+        let wrong_case = BTreeMap::from([("first.pnd".into(), "FIRST.pnd".into())]);
+        assert!(!paired_metadata(root, &path, &wrong_case).unwrap());
+        fs::write(&path, &sidecar[..69]).unwrap();
+        assert!(verify_contents(root, &files, &entries).is_err());
+        fs::write(&path, &sidecar).unwrap();
+        fs::write(root.join("._other.pnd"), &sidecar).unwrap();
+        assert!(verify_contents(root, &files, &entries).is_err());
+    }
 
     #[test]
     fn only_a_verified_complete_tree_can_occupy_the_new_slot() {
