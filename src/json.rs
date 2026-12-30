@@ -5,6 +5,9 @@ use std::{borrow::Cow, collections::BTreeMap, fmt::Write, ops::Range};
 
 pub const DECODE: i32 = 10;
 pub const ENCODE: i32 = 11;
+// Validate and CheckEncoding preserve the exact input bytes. New emitters
+// keep that input live across the check. Older guests request a copy (0).
+pub const KEEP_INPUT: i64 = 1;
 const LIMIT: usize = 16 * 1024 * 1024;
 const MAX_ITEMS: usize = 65_536;
 const DEPTH: usize = 64;
@@ -94,6 +97,10 @@ pub const OPS: &[Op] = &[
     Op::IsNull,
 ];
 impl Op {
+    pub fn preserves_input(self) -> bool {
+        matches!(self, Self::Validate | Self::CheckEncoding)
+    }
+
     pub fn inputs(self) -> &'static [Lane] {
         use Lane::*;
         use Op::*;
@@ -591,10 +598,14 @@ impl State {
         Ok(match op {
             Validate | CheckEncoding => {
                 let parsed = Parser::new(x).document()?;
-                if let Some(obj) = parsed {
+                if let (Validate, Some(obj)) = (op, parsed) {
                     self.cached = Some((x.to_owned(), obj));
                 }
-                text(x.to_owned())
+                if lo == KEEP_INPUT {
+                    scalar(0)
+                } else {
+                    text(x.to_owned())
+                }
             }
             Shape => {
                 let obj = self.object(x)?;
@@ -620,7 +631,10 @@ impl State {
                 if x.len() + y.len() > LIMIT {
                     return Err(wrong());
                 }
-                text(x.to_owned() + y)
+                let mut result = String::with_capacity(x.len() + y.len());
+                result.push_str(x);
+                result.push_str(y);
+                text(result)
             }
             DecodeString => {
                 let mut p = Parser::new(x);
@@ -744,6 +758,24 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validation_can_return_the_original_text_without_copying_it() {
+        let mut state = State::default();
+        for op in [Op::Validate, Op::CheckEncoding] {
+            let wire = r#"  {"name":"🐼\n","count":2} "#;
+            let copied = state.invoke(op, 0, 0, wire, "");
+            assert_eq!(copied.text.as_deref(), Some(wire));
+            let retained = state.invoke(op, KEEP_INPUT, 0, wire, "");
+            assert!(retained.status == 0 && retained.text.is_none());
+            for mode in [KEEP_INPUT, 0] {
+                let bad = state.invoke(op, mode, 0, r#"{"a":[0,1,]}"#, "");
+                assert_eq!(class(bad.status), op.failure().unwrap());
+                assert_eq!(state.path(bad.status), "$.a[2]");
+                assert!(bad.text.is_none());
+            }
+        }
+    }
+
     #[test]
     fn object_index_preserves_key_order_escapes_and_duplicate_detection() {
         let mut state = State::default();

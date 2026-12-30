@@ -9,7 +9,16 @@ impl Body<'_> {
         let id = self.host_index(Host::Json);
         let (lo, hi, status) = (self.temp(I64), self.temp(I64), self.temp(I32));
         let mut text = vec![];
-        self.w.i64_const(0).local_set(lo).i64_const(0).local_set(hi);
+        let mode = if op.preserves_input() {
+            crate::json::KEEP_INPUT
+        } else {
+            0
+        };
+        self.w
+            .i64_const(mode)
+            .local_set(lo)
+            .i64_const(0)
+            .local_set(hi);
         for t in op.inputs().iter().rev() {
             match t {
                 Lane::Text => {
@@ -57,6 +66,19 @@ impl Body<'_> {
             .local_set(status)
             .local_set(hi)
             .local_set(lo);
+        if op.preserves_input() {
+            // Retain the operand's ownership on success. On failure the
+            // inactive success value is null and owns no reference.
+            let input = text[0];
+            self.w
+                .local_get(status)
+                .i32_eqz()
+                .if_(wasm_encoder::BlockType::Result(I32));
+            self.w.local_get(input).else_();
+            self.release_local(input);
+            self.w.i32_const(0).end().local_get(status);
+            return;
+        }
         for s in text {
             self.release_local(s);
         }

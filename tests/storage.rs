@@ -1017,6 +1017,25 @@ fn rehash_rebuilds_slots_and_updating_a_shared_key_only_copies_values() {
 }
 
 #[test]
+fn validating_an_existing_json_value_does_not_create_a_guest_copy() {
+    let source = r#"use std.json
+
+fn main()
+  fails json.DecodeError
+  uses Console
+
+  do print(try json.decode[Int](" 42 "))
+  match json.decode[Int]("1x")
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(0)"#;
+    for last_use in [false, true] {
+        let m = measure_with(source, "42\n0\n", last_use);
+        assert_eq!(m["allocations"], 0);
+        assert_eq!(m["poolHits"], 0);
+    }
+}
+
+#[test]
 fn typed_json_arrays_reserve_the_known_count_in_both_directions() {
     let wire = (0..80)
         .map(|i| format!(r#"{{"n":{i}}}"#))

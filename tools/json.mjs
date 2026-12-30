@@ -177,7 +177,8 @@ export function codec(text, memory) {
       case 1: case 2:
         fields = scan(x);
         cached = x;
-        return string(x);
+        // A validating caller can keep the original Panda string.
+        return lo === 1n ? scalar(0) : string(x);
       case 3: {
         if (y !== shape) {
           allowed = new Set(y.split("|"));

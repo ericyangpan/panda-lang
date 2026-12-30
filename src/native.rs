@@ -322,6 +322,9 @@ impl<'a> Body<'a> {
             }
         }
         strings.resize(2, "\"\"".to_owned());
+        if op.preserves_input() {
+            lo = "json::KEEP_INPUT".to_owned();
+        }
         write!(
             code,
             "let reply=CODEC.with(|s|s.borrow_mut().invoke(json::Op::{op:?},{lo},{hi},{},{}));",
@@ -329,6 +332,7 @@ impl<'a> Body<'a> {
         )
         .unwrap();
         let value = match op.output() {
+            Text if op.preserves_input() => "j0",
             Text => "Text::Owned(Rc::new(reply.text.unwrap()))",
             IntArray => {
                 "CODEC.with(|s|{let mut s=s.borrow_mut();Data::from((0..reply.lo).map(|_|s.next_element().unwrap().lo).collect())})"
