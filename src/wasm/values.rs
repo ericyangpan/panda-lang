@@ -274,6 +274,17 @@ impl Body<'_> {
             self.elements(span, item, args);
             return;
         }
+        if op == Collection::Length
+            && let Some(text) = args[0].word_source()
+        {
+            self.expr(text);
+            let source = self.temp(I32);
+            self.w.local_tee(source).i32_const(0);
+            self.storage_call(args[0].span, "words", HeapOp::Split);
+            self.w.i64_extend_i32_u();
+            self.release_local(source);
+            return;
+        }
         if op == Collection::Append {
             let Ty::Value(element) = args[1].ty else {
                 unreachable!()

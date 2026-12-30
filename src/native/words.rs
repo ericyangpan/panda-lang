@@ -11,11 +11,10 @@ fn is_space(c: char) -> bool {
         .is_some_and(|&index| SPACE_MASKS[usize::from(index)] & (1 << (cp & 31)) != 0)
 }
 
+fn word_spans(s: &str) -> impl Iterator<Item = &str> {
+    s.split(is_space).filter(|w| !w.is_empty())
+}
+
 fn words(s: &str) -> Data<Text> {
-    Data::from(
-        s.split(is_space)
-            .filter(|w| !w.is_empty())
-            .map(copy_text)
-            .collect(),
-    )
+    Data::from(word_spans(s).map(copy_text).collect())
 }

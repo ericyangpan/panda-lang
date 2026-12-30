@@ -66,6 +66,7 @@ pub(super) enum Op {
     NextSegment,
     CountSegments,
     CopyText,
+    NextWord,
     Split,
     Words,
     Category,
@@ -257,7 +258,13 @@ impl Storage {
                 self.count_segments(),
             );
             add(Op::CopyText, &[I32, I32], &[I32], self.copy_text());
-            add(Op::Split, &[I32, I32], &[I32], self.split(layout));
+            add(
+                Op::NextWord,
+                &[I32, I32],
+                &[I32, I32, I32],
+                self.next_word(layout),
+            );
+            add(Op::Split, &[I32, I32], &[I32], self.split());
             add(Op::Words, &[I32], &[I32], self.words());
             if let Some(g) = layout.graphemes {
                 add(Op::Category, &[I32], &[I32], segments::category(g));

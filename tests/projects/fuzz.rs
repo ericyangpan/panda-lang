@@ -21,6 +21,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../../benchmarks/fuzz/ordering.pnd"),
     include_str!("../../benchmarks/fuzz/ledger.pnd"),
     include_str!("../fixtures/literal_search.pnd"),
+    include_str!("../fixtures/word_cursor.pnd"),
     include_str!("../fixtures/typed_storage.pnd"),
     include_str!("../fixtures/typed_bounds.pnd"),
     include_str!("../fixtures/transfer_on_success.pnd"),

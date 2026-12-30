@@ -844,6 +844,44 @@ fn main()
 }
 
 #[test]
+fn direct_word_loops_allocate_only_for_consumed_words() {
+    for optimize in [true, false] {
+        let input = "a ".repeat(4096);
+        let source = format!(
+            r#"fn main()
+  uses Console
+
+  let text = "{input}"
+  for item in text.words()
+    do print(item)
+    break"#
+        );
+        let early = measure_with(&source, "a\n", optimize);
+        assert_eq!(early["copiedBytes"], 1);
+        assert_eq!(early["allocations"], 1);
+        let count = source.replace(
+            "for item in text.words()\n    do print(item)\n    break",
+            "do print(text.words().length())",
+        );
+        let counted = measure_with(&count, "4096\n", optimize);
+        assert_eq!(counted["allocations"], 0);
+        assert_eq!(counted["copiedBytes"], 0);
+        let full = source.replace("do print(item)\n    break", "discard item.bytes().length()");
+        let scanned = measure_with(&full, "", optimize);
+        assert_eq!(scanned["copiedBytes"], 4096);
+        assert_eq!(scanned["heapBytes"], early["heapBytes"]);
+        assert_eq!(scanned["poolHits"], 4095);
+        let all = source.replace(
+            "for item in text.words()",
+            "let items = text.words()\n  for item in items",
+        );
+        let collected = measure_with(&all, "a\n", optimize);
+        assert_eq!(collected["copiedBytes"], 4096);
+        assert_eq!(collected["allocations"], 4097);
+    }
+}
+
+#[test]
 fn dynamic_text_views_release_each_segment_on_all_exits() {
     let source = r#"fn first(_ text: String)
   fails Bounds

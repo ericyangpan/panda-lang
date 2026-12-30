@@ -79,6 +79,35 @@ impl Program {
 }
 
 #[test]
+fn word_loops_hold_their_input_and_keep_captured_words_on_every_exit() {
+    let source = include_str!("fixtures/word_cursor.pnd");
+    let program = Program::new(source);
+    for (input, expected) in [
+        ("", "-\n0\n\n"),
+        ("  \t", "-\n0\n  \t\n"),
+        ("skip  skip ", "-\n0\nreplaced\n"),
+        ("stop x", "stop\n1\nreplaced\n"),
+        ("skip 🐼\u{3000}ab stop tail", "🐼\n1\nreplaced\n🐼\nab\n"),
+        (
+            "e\u{301}\u{a0}mañana",
+            "e\u{301}\n0\nreplaced\ne\u{301}\nmañana\n",
+        ),
+    ] {
+        program.verify(input.as_bytes(), expected, None);
+        for last_use in [true, false] {
+            let mut output = vec![];
+            let trace = trace(source, "cursor.pnd", last_use)
+                .unwrap()
+                .execute_with_input(input.as_bytes(), &mut output)
+                .unwrap();
+            assert_eq!(output, expected.as_bytes());
+            assert_eq!(trace["memory"]["liveBlocks"], 0);
+            assert_eq!(trace["memory"]["liveBytes"], 0);
+        }
+    }
+}
+
+#[test]
 fn word_and_scalar_scans_preserve_whitespace_boundaries_without_grapheme_tables() {
     let source = r#"fn main()
   fails InputError
@@ -88,6 +117,7 @@ fn word_and_scalar_scans_preserve_whitespace_boundaries_without_grapheme_tables(
   do print(text.scalars().count())
   for scalar in text.scalars()
     do print(scalar)
+  do print(text.words().length())
   let words = text.words()
   do print(words.length())
   for word in words
@@ -114,6 +144,7 @@ fn word_and_scalar_scans_preserve_whitespace_boundaries_without_grapheme_tables(
         for c in sample.chars() {
             writeln!(expected, "{c}").unwrap();
         }
+        writeln!(expected, "{}", sample.split_whitespace().count()).unwrap();
         writeln!(expected, "{}", sample.split_whitespace().count()).unwrap();
         for word in sample.split_whitespace() {
             writeln!(expected, "{word}").unwrap();

@@ -130,7 +130,9 @@ fn iteration_stride(ty: Ty, program: &ir::Module) -> i32 {
         Ty::Value(Type::Array(id) | Type::ViewRows(id) | Type::BufferRows(id)) => {
             (program.scalars(&program.elements[id]).len().max(1) * 8) as i32
         }
-        Ty::Value(Type::BufferByte | Type::ViewByte | Type::Scalars | Type::Graphemes) => 1,
+        Ty::Value(
+            Type::BufferByte | Type::ViewByte | Type::Scalars | Type::Graphemes | Type::Text,
+        ) => 1,
         _ => 8,
     }
 }
@@ -623,9 +625,16 @@ impl Body<'_> {
             ordering: None,
         };
         let outer = self.depth;
-        // Evaluate the iterable exactly once. Its private data segment contains
-        // a u32 length and packed signed 64-bit elements.
-        let cursor = if let ir::Loop::For(_, array) = control {
+        // Evaluate once and hold the source through every iteration. Direct
+        // word loops own the original string in place of a temporary array.
+        let mut word = None;
+        let cursor = if let ir::Loop::For(_, values) = control {
+            let array = if let Some(text) = values.word_source() {
+                word = Some((self.temp(I32), self.temp(I32)));
+                text
+            } else {
+                values.as_ref()
+            };
             self.ensure_memory();
             let ptr = self.temp(I32);
             let end = self.temp(I32);
@@ -674,7 +683,17 @@ impl Body<'_> {
                 self.expr(condition);
                 self.w.i32_eqz();
             } else if let Some((ptr, end, _)) = cursor {
-                self.w.local_get(ptr).local_get(end).i32_eq();
+                self.w.local_get(ptr).local_get(end);
+                if let Some((start, stop)) = word {
+                    self.heap(HeapOp::NextWord);
+                    self.w
+                        .local_set(ptr)
+                        .local_set(stop)
+                        .local_tee(start)
+                        .i32_eqz();
+                } else {
+                    self.w.i32_eq();
+                }
             }
             self.w.if_(BlockType::Empty);
             // Natural completion handles break/continue in the *outer* scope.
@@ -689,7 +708,12 @@ impl Body<'_> {
         if let (ir::Loop::For(slot, values), Some((ptr, end, _))) = (control, cursor) {
             let dest = self.slots[*slot].start;
             let scan = matches!(values.ty, Ty::Value(Type::Scalars | Type::Graphemes));
-            if scan {
+            if let Some((start, stop)) = word {
+                self.release_local(dest);
+                self.w.local_get(start).local_get(stop);
+                self.storage_call(values.span, "words", HeapOp::CopyText);
+                self.w.local_set(dest);
+            } else if scan {
                 self.release_local(dest);
                 self.w
                     .local_get(ptr)
@@ -718,7 +742,7 @@ impl Body<'_> {
                 self.w.local_get(ptr).i64_load(LOAD).local_set(dest);
             }
             // Advance before body evaluation so continue always makes progress.
-            if !scan {
+            if !scan && word.is_none() {
                 let stride = iteration_stride(values.ty, self.program);
                 self.w
                     .local_get(ptr)

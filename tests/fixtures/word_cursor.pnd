@@ -1,0 +1,36 @@
+fn selected(_ text: String) -> String
+  for word in text.words()
+    if word == "skip"
+      continue
+    break word
+  else
+    "-"
+
+fn reject(_ text: String)
+  fails Bounds
+
+  for word in text.words()
+    for inner in word.words()
+      if inner == "stop"
+        fail Bounds
+
+fn main()
+  fails InputError
+  uses Console
+
+  mut text = try do read_stdin()
+  do print(selected(text))
+  match reject(text)
+    Ok(_) -> do print(0)
+    Err(_) -> do print(1)
+  mut kept: Array[String] = []
+  for item in text.words()
+    text = "replaced"
+    if item == "skip"
+      continue
+    if item == "stop"
+      break
+    kept.append!(item)
+  do print(text)
+  for saved in kept
+    do print(saved)

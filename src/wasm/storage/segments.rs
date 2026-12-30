@@ -230,19 +230,15 @@ impl Storage {
         f
     }
 
-    // With no destination only count runs. The materializing pass writes to
-    // exactly that many slots and preserves both spelling and source order.
-    pub(super) fn split(self, layout: Layout) -> Function {
-        let mut f = Function::new([(7, I32)]);
-        let (ptr, end, count, start, next, space, cp) = (2, 3, 4, 5, 6, 7, 8);
+    // Return (start, stop, resume) for the next nonempty run. Start zero
+    // means exhausted. A text payload always follows a nonzero header.
+    pub(super) fn next_word(self, layout: Layout) -> Function {
+        let mut f = Function::new([(3, I32)]);
+        let (ptr, end, start, next, cp) = (0, 1, 2, 3, 4);
         let mut w = f.instructions();
-        w.local_get(0).i32_const(HEADER).i32_add().local_tee(ptr);
-        w.local_get(0).i32_load(COUNT).i32_add().local_set(end);
         w.block(Empty).loop_(Empty);
-        w.local_get(ptr).local_get(end).i32_eq().if_(Empty);
-        w.i32_const(1).local_set(space);
-        w.else_()
-            .local_get(ptr)
+        w.local_get(ptr).local_get(end).i32_eq().br_if(1);
+        w.local_get(ptr)
             .call(self.id(Op::Decode))
             .local_set(cp)
             .local_set(next);
@@ -270,25 +266,14 @@ impl Storage {
             .i32_and()
             .else_()
             .i32_const(0)
-            .end()
-            .local_set(space)
             .end();
-        w.local_get(space).if_(Empty);
+        w.if_(Empty);
         w.local_get(start).if_(Empty);
-        w.local_get(1).if_(Empty);
-        w.local_get(1)
-            .local_get(count)
-            .i32_const(8)
-            .i32_mul()
-            .i32_add();
         w.local_get(start)
             .local_get(ptr)
-            .call(self.id(Op::CopyText))
-            .i64_extend_i32_u()
-            .i64_store(field(HEADER as u64));
-        w.end();
-        w.local_get(count).i32_const(1).i32_add().local_set(count);
-        w.i32_const(0).local_set(start).end();
+            .local_get(next)
+            .return_()
+            .end();
         w.else_()
             .local_get(start)
             .i32_eqz()
@@ -297,8 +282,42 @@ impl Storage {
             .local_set(start)
             .end()
             .end();
-        w.local_get(ptr).local_get(end).i32_eq().br_if(1);
         w.local_get(next).local_set(ptr).br(0).end().end();
+        w.local_get(start).local_get(end).local_get(end).end();
+        f
+    }
+
+    // With no destination only count runs. The materializing pass writes to
+    // exactly that many slots and preserves both spelling and source order.
+    pub(super) fn split(self) -> Function {
+        let mut f = Function::new([(5, I32)]);
+        let (ptr, end, count, start, stop) = (2, 3, 4, 5, 6);
+        let mut w = f.instructions();
+        w.local_get(0).i32_const(HEADER).i32_add().local_tee(ptr);
+        w.local_get(0).i32_load(COUNT).i32_add().local_set(end);
+        w.block(Empty).loop_(Empty);
+        w.local_get(ptr)
+            .local_get(end)
+            .call(self.id(Op::NextWord))
+            .local_set(ptr)
+            .local_set(stop)
+            .local_tee(start)
+            .i32_eqz()
+            .br_if(1);
+        w.local_get(1).if_(Empty);
+        w.local_get(1)
+            .local_get(count)
+            .i32_const(8)
+            .i32_mul()
+            .i32_add();
+        w.local_get(start)
+            .local_get(stop)
+            .call(self.id(Op::CopyText))
+            .i64_extend_i32_u()
+            .i64_store(field(HEADER as u64));
+        w.end();
+        w.local_get(count).i32_const(1).i32_add().local_set(count);
+        w.br(0).end().end();
         w.local_get(count).end();
         f
     }

@@ -594,6 +594,14 @@ impl<'a> Body<'a> {
     }
 
     fn collection(&mut self, ty: Ty, op: Collection, args: &[Expr], writes: &[Place]) -> String {
+        if op == Collection::Length
+            && let Some(text) = args[0].word_source()
+        {
+            return format!(
+                "(word_spans(({}).as_str()).count() as i64)",
+                self.expr(text)
+            );
+        }
         let values = args.iter().map(|a| self.expr(a)).collect::<Vec<_>>();
         if let Collection::Elements(element) = op {
             return format!(
@@ -732,11 +740,19 @@ impl<'a> Body<'a> {
                 format!("'l{id}: loop {{ if !({condition}) {{break 'l{id} {normal};}} {body}; }}")
             }
             Loop::For(slot, values) => {
-                if matches!(values.ty, Ty::Value(Type::Scalars | Type::Graphemes)) {
-                    let groups = values.ty == Ty::Value(Type::Graphemes);
-                    let source = self.expr(values);
+                let scan = match values.ty {
+                    Ty::Value(Type::Scalars | Type::Graphemes) => {
+                        let groups = values.ty == Ty::Value(Type::Graphemes);
+                        Some((values.as_ref(), format!("segments(text.as_str(),{groups})")))
+                    }
+                    _ => values
+                        .word_source()
+                        .map(|s| (s, "word_spans(text.as_str())".to_owned())),
+                };
+                if let Some((source, iterator)) = scan {
+                    let source = self.expr(source);
                     return format!(
-                        "{{let text={source};let mut cursor=segments(text.as_str(),{groups});'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
+                        "{{let text={source};let mut cursor={iterator};'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
                     );
                 }
                 let values = self.expr(values);

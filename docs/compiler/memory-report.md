@@ -19,6 +19,10 @@ In the [batch example](../../tests/fixtures/bulk_arrays.pnd), the snapshot keeps
 
 The [nested comparator test](../../tests/storage.rs) checks source attribution. `collections.sorted` and `collections.unique` charge their internal storage work to the public call. If a comparator allocates or calls another library function, each of its operations keeps its own location. Summing those locations counts every event once, including calls inside another sort.
 
+`for word in text.words()` holds a snapshot of the input and copies each word as the loop reaches it. The `words` site counts those materializations. Breaking the loop skips the remaining words. `text.words().length()` scans once without allocating an array or individual words. Storing `text.words()` in a variable materializes an `Array[String]`. All three expressions retain the same pre-optimization `HeapAlloc` restriction.
+
+The [word loop test](../../tests/storage.rs) uses a literal containing 4,096 single-byte words. Direct counting allocates zero blocks. Iterating all the words without keeping them uses one block and 4,095 pool hits. Collecting the array uses 4,097 blocks, including the array itself. Both backends use the same Unicode `White_Space` bit masks. Only programs with grapheme views include the full grapheme boundary table.
+
 ## Heap footprint and reuse
 
 `heapBytes` counts the dynamic heap reserved since entry, including 16-byte headers and the rounded capacity of all active and free blocks. It never decreases during an invocation. A pool hit adds zero. The per-site values show which operations extended the heap. `peakLiveBytes` counts the largest simultaneous live capacity, excluding headers. Neither measure includes Wasm page slack, static data, the 1 KiB free-list index, the compiler or host allocations.

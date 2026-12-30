@@ -147,6 +147,19 @@ pub struct Expr {
 }
 
 impl Expr {
+    /// A direct loop or count cannot observe the array returned by `words()`.
+    /// Both backends can retain its input once and consume the spans on demand.
+    pub(crate) fn word_source(&self) -> Option<&Expr> {
+        match &self.kind {
+            Kind::Call {
+                target: Target::Collection(Collection::Words),
+                args,
+                ..
+            } => args.first(),
+            _ => None,
+        }
+    }
+
     /// A simple index cannot write or move the receiver while the read is pending.
     pub(crate) fn simple_index(&self) -> bool {
         matches!(self.kind, Kind::Int(_) | Kind::Get(_))
