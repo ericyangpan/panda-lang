@@ -209,3 +209,14 @@ fn failure_examples_preserve_each_layer_and_handle_input_locally() {
     assert_eq!(bytes, b"Unavailable\nOverflow\n42\n");
     assert!(programs.next().is_none());
 }
+
+#[test]
+fn integer_array_reductions_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("math.sum("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"6\n-30\n-2\n");
+}

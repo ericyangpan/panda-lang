@@ -223,3 +223,29 @@ fn refuses_invalid_or_oversized_frames() {
         assert!(result.is_empty());
     }
 }
+
+#[test]
+fn math_reductions_offer_their_checked_signatures() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("math.pnd"));
+    let source = "use std.math\nfn main()\n  fails Overflow\n\n  let items = [1, 2]\n  discard try math.sum(items)\n  discard math.minimum(items)\n";
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 5, 20),
+        ask(2, "hover", &uri, 6, 16),
+        ask(3, "completion", &uri, 6, 15),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(
+        result(&answers, 1)["contents"]["value"],
+        "sum(_ items: Array[Int]) -> Int fails Overflow forbids HeapAlloc"
+    );
+    assert_eq!(
+        result(&answers, 2)["contents"]["value"],
+        "minimum(_ items: Array[Int]) -> Option[Int] forbids HeapAlloc"
+    );
+    let offered = result(&answers, 3).as_array().unwrap();
+    for name in ["sum", "product", "minimum", "maximum", "min", "max"] {
+        assert_eq!(offered.iter().filter(|v| v["label"] == name).count(), 1);
+    }
+}

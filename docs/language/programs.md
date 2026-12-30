@@ -47,7 +47,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.http` | `HttpError`, `body`, `method`, `respond`, `target` |
 | `std.io` | `read_line` |
 | `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
-| `std.math` | `abs`, `max`, `min`, `sqrt` |
+| `std.math` | `abs`, `max`, `maximum`, `min`, `minimum`, `product`, `sqrt`, `sum` |
 | `std.net` | `NetworkError`, `request` |
 | `std.path` | `PathError`, `extension`, `join`, `name`, `parent` |
 | `std.text` | `TextError`, `compare`, `concat`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_int`, `replace`, `split`, `starts_with?`, `trim`, `upper_ascii` |

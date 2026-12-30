@@ -6,6 +6,9 @@ use std::{
     process::Command,
 };
 
+#[path = "console/math_sdk.rs"]
+mod math_sdk;
+
 /// One pair of built artifacts serves the entire fixture matrix.
 struct Program {
     work: tempfile::TempDir,

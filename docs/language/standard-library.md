@@ -67,3 +67,33 @@ The implementation checks adjacent elements through a read-only `View[T]`. Order
 | `try math.sqrt(f)` | Return a binary64 square root. A nonfinite result fails with `NonFinite`. |
 
 Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a transfer exceeding 16 MiB. Splitting and joining preserve embedded NULs. Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.
+
+## Integer array reductions
+
+The [`std.math` reductions](../../sdk/std/math.pnd) read an `Array[Int]` through a read-only view. Each makes one pass in input order, uses constant extra space and declares `forbids HeapAlloc`. The input remains unchanged.
+
+| Call | Result | Empty input |
+| --- | --- | --- |
+| `try math.sum(items)` | The `Int` sum, starting at zero. | `0` |
+| `try math.product(items)` | The `Int` product, starting at one. | `1` |
+| `math.minimum(items)` | `Some(n)` for the smallest element `n`. | `None` |
+| `math.maximum(items)` | `Some(n)` for the largest element `n`. | `None` |
+
+`sum` and `product` fail with `Overflow` on the first intermediate result outside the signed 64-bit range. For example, `math.product([Int.max, 2, 0])` fails before reaching zero. The two extrema return `Option[Int]`. For two individual integers, use `math.min(a, b)` and `math.max(a, b)`.
+
+```panda
+use std.math
+
+fn main()
+  fails Overflow
+  uses Console
+
+  let values = [3, -2, 5]
+  do print(try math.sum(values))
+  do print(try math.product(values))
+  match math.minimum(values)
+    Some(low) -> do print(low)
+    None -> do print("empty")
+```
+
+The output is `6`, `-30` and `-2` on separate lines.

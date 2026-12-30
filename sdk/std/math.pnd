@@ -22,3 +22,45 @@ fn abs(_ value: Int) -> Int
     try (0 - value)
   else
     value
+
+fn sum(_ items: Array[Int]) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  mut total = 0
+  for item in items.view()
+    try total += item
+  total
+
+fn product(_ items: Array[Int]) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  mut total = 1
+  for item in items.view()
+    try total *= item
+  total
+
+fn minimum(_ items: Array[Int]) -> Option[Int]
+  forbids HeapAlloc
+
+  if items.length() == 0
+    None
+  else
+    mut least = Int.max
+    for item in items.view()
+      if item < least
+        least = item
+    Some(least)
+
+fn maximum(_ items: Array[Int]) -> Option[Int]
+  forbids HeapAlloc
+
+  if items.length() == 0
+    None
+  else
+    mut greatest = Int.min
+    for item in items.view()
+      if item > greatest
+        greatest = item
+    Some(greatest)

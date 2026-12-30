@@ -142,6 +142,40 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item("std.math.abs", "function", "abs(_ value: Int) -> Int")
         },
         Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.sum",
+                "function",
+                "sum(_ items: Array[Int]) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.product",
+                "function",
+                "product(_ items: Array[Int]) -> Int",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.minimum",
+                "function",
+                "minimum(_ items: Array[Int]) -> Option[Int]",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.maximum",
+                "function",
+                "maximum(_ items: Array[Int]) -> Option[Int]",
+            )
+        },
+        Item {
             uses: vec!["Console"],
             constraints: vec!["T is Int, Float, Decimal or String"],
             ..item("print", "function", "print[T](_ value: T) -> Unit")

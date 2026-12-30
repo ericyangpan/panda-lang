@@ -61,7 +61,9 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     {
                         arrays.entry(name.text.clone()).or_insert(expr.span);
                     }
-                    if let Some(op @ ("min" | "max" | "abs")) = name.text.strip_prefix("std.math.")
+                    if let Some(
+                        op @ ("min" | "max" | "abs" | "sum" | "product" | "minimum" | "maximum"),
+                    ) = name.text.strip_prefix("std.math.")
                     {
                         math.entry(op.to_string()).or_insert(name.span);
                     }
