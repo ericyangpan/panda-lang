@@ -12,13 +12,15 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.8 | A configuration reader with replaceable data sources | JSON round-trip, interface checks and permission paths |
 | 0.9 | A reusable external library | Consumer builds without implementation source and rejects invalid bindings |
 | 0.10 | A development build of the initial language profile | Compatibility corpus and cross-platform build checks |
-| 0.11 | Composable types and collections | Growable arrays, ordered maps, nested values, rollback and storage measurements |
+| 0.11 | Composable types and collections | Growable arrays, ordered maps, [generic records](language/types.md#generic-records), nested values, rollback and storage measurements |
 | 0.12 | Practical standard library | A standalone command-line data processing tool |
 | 0.13 | Agent and editor support | [Multiple diagnostics and capability discovery](tooling/agent-interface.md), a [language server](tooling/editor.md) and a reproducible [agent benchmark](tooling/agent-benchmark.md) |
 | 0.14 | Interoperability and networking | [C value bindings](compiler/foreign-bindings.md), [HTTP requests](language/programs.md#host-backed-standard-modules) and a [SQLite application](compiler/foreign-bindings.md#sqlite-example) |
 | 0.15 | Concurrent services | [Isolated parallel workers](language/concurrency.md) and a [local HTTP service](language/concurrency.md#request-handling) |
 | 0.16 | Packages and distribution | [Pinned Git dependencies](compiler/projects.md#pinned-git-dependencies), [source packages](compiler/projects.md#source-packages) and [installation, upgrades and rollback](tooling/installation.md) |
 | 0.17 | Performance and reliability | [Cross-language benchmarks](compiler/performance.md), [randomized tests](compiler/performance.md#differential-execution) and a [large multi-package build](compiler/performance.md#multi-package-projects) |
+| 0.18+ | Self-hosting preparation | A complete lexer written in Panda and an initial compiler front end, compared against the seed |
+| 1.0 RC | Compatibility review | Independent projects, migration coverage and a reviewed list of stable contracts |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
 
@@ -28,7 +30,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 
 **Panda should be powerful enough to build its own standard library.** Standard algorithms and collection policies belong in Panda source. The compiler checks their types, effects and ownership. Runtime code manages raw storage, reference counts and host interfaces. The same safe abstractions are available to applications and library authors.
 
-The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
+See the [development conformance index](release-1.0.md#development-coverage-through-017) for executable checks through 0.17. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
 
