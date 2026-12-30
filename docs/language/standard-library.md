@@ -152,6 +152,7 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
 | `time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
+| `try time.parse_utc(s)` | Convert exactly the 24 ASCII bytes emitted by `time.utc` to signed Unix milliseconds (`Int`). Invalid Gregorian dates, hours outside 00–23, leap seconds, offsets and any other spelling fail with `time.ClockError`. |
 | `path.name(s)`, `path.parent(s)`, `path.extension(s)` | Inspect the last component, parent prefix or extension. A leading dot alone does not start an extension. |
 | `try path.join(base, child)` | Join a nonempty relative child, using slash separators. NUL, absolute children, drive prefixes or an oversized result fail with `path.PathError`. |
 | `math.min(a, b)`, `math.max(a, b)` | Choose between two integers. |
@@ -163,6 +164,8 @@ Fallible text operations report `text.TextError` for a bad argument, an integer 
 `text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. Both `text.blank?` and `text.ascii?` can be called under `forbids HeapAlloc`.
 
 `text.trim`, `text.trim_start`, `text.trim_end`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent` and `path.extension` return at most as many UTF-8 bytes as their input, even for string literals larger than 16 MiB.
+
+Both UTC conversions use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
 
 Path operations are lexical and recognize both slash and backslash. They neither resolve dot components nor authorize any filesystem access.
 

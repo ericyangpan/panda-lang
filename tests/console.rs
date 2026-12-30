@@ -16,6 +16,8 @@ mod map_sdk;
 mod math_sdk;
 #[path = "console/text_sdk.rs"]
 mod text_sdk;
+#[path = "console/time_sdk.rs"]
+mod time_sdk;
 
 /// One pair of built artifacts serves the entire fixture matrix.
 struct Program {

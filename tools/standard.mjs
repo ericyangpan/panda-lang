@@ -150,6 +150,12 @@ export function standard(text, memory, grants, args) {
       if (n < -62167219200000n || n > 253402300799999n) return fail(clockError);
       return new Date(Number(n)).toISOString();
     },
+    "std.time.parse_utc": x => {
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(x)) return fail(clockError);
+      // ISO input preserves years 0000–0099. Round-trip to reject calendar rollovers.
+      const ms = Date.parse(x);
+      return Number.isFinite(ms) && new Date(ms).toISOString() === x ? number(ms) : fail(clockError);
+    },
     "std.fs.size": x => {
       if (!grants.get("--allow-read")?.has(x)) return fail(file);
       try {

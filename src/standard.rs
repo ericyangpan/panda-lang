@@ -60,6 +60,7 @@ standard! {
     Env => "std.env.value", [Text], Text, Some(ENV_ERROR), Some("Environment");
     Millis => "std.time.unix_millis", [], Int, Some(CLOCK_ERROR), Some("Clock");
     Utc => "std.time.utc", [Int], Text, Some(CLOCK_ERROR), None;
+    ParseUtc => "std.time.parse_utc", [Text], Int, Some(CLOCK_ERROR), None;
     FileSize => "std.fs.size", [Text], Int, Some(FILE_ERROR), Some("FileSystem.Read");
     List => "std.fs.list", [Text], Strings, Some(FILE_ERROR), Some("FileSystem.Read");
     Trim => "std.text.trim", [Text], Text, None, None;
@@ -209,10 +210,13 @@ fn replaced(input: &str, pattern: &str, replacement: &str) -> Result<Output, i32
     Ok(Output::text(out))
 }
 
+const MILLIS_PER_DAY: i64 = 86_400_000;
+const UNIX_EPOCH_DAY: i64 = 719_468; // Days since 0000-03-01.
+
 // Split elapsed days into Gregorian 400-year eras starting on March 1.
 // Euclidean division keeps the time of day nonnegative before 1970.
 fn utc(ms: i64) -> Result<String, i32> {
-    let days = ms.div_euclid(86_400_000) + 719_468;
+    let days = ms.div_euclid(MILLIS_PER_DAY) + UNIX_EPOCH_DAY;
     let d = days.rem_euclid(146_097);
     let y = (d - d / 1460 + d / 36524 - d / 146096) / 365;
     let ord = d - (365 * y + y / 4 - y / 100);
@@ -223,7 +227,7 @@ fn utc(ms: i64) -> Result<String, i32> {
     if !(0..=9999).contains(&year) {
         return Err(CLOCK_ERROR);
     }
-    let t = ms.rem_euclid(86_400_000);
+    let t = ms.rem_euclid(MILLIS_PER_DAY);
     Ok(format!(
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
         t / 3_600_000,
@@ -231,6 +235,48 @@ fn utc(ms: i64) -> Result<String, i32> {
         t / 1000 % 60,
         t % 1000
     ))
+}
+
+fn parse_utc(input: &str) -> Result<i64, i32> {
+    let mut bytes = input.bytes();
+    let mut field = |width, separator| {
+        let mut value = 0;
+        for _ in 0..width {
+            let digit = bytes.next().filter(u8::is_ascii_digit).ok_or(CLOCK_ERROR)?;
+            value = value * 10 + i64::from(digit - b'0');
+        }
+        if bytes.next() != Some(separator) {
+            return Err(CLOCK_ERROR);
+        }
+        Ok(value)
+    };
+    let year = field(4, b'-')?;
+    let month = field(2, b'-')?;
+    let day = field(2, b'T')?;
+    let hour = field(2, b':')?;
+    let minute = field(2, b':')?;
+    let second = field(2, b'.')?;
+    let millis = field(3, b'Z')?;
+    if bytes.next().is_some() || hour > 23 || minute > 59 || second > 59 {
+        return Err(CLOCK_ERROR);
+    }
+    let last = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => return Err(CLOCK_ERROR),
+    };
+    if !(1..=last).contains(&day) {
+        return Err(CLOCK_ERROR);
+    }
+    // Invert utc's March-based calendar. January and February of year
+    // zero belong to year -1, so the leap-day counts need floor division.
+    let y = year - i64::from(month <= 2);
+    let m = (month + 9) % 12;
+    let years = 365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400);
+    let days = years + (153 * m + 2) / 5 + day - 1 - UNIX_EPOCH_DAY;
+    Ok(days * MILLIS_PER_DAY + hour * 3_600_000 + minute * 60_000 + second * 1000 + millis)
 }
 
 fn entries(grants: &Grants, path: &str) -> Option<Output> {
@@ -316,6 +362,7 @@ pub fn invoke(
             number(i64::try_from(t.as_millis()).map_err(|_| CLOCK_ERROR)?)
         }
         Utc => text(utc(a)?),
+        ParseUtc => number(parse_utc(x)?),
         FileSize => {
             if !grants.allow_read.contains(x) {
                 return Err(FILE_ERROR);
