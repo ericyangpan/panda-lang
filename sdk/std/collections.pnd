@@ -81,15 +81,66 @@ fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
       width = advance(width, width, size)
     Array(take current)
 
+fn key_set[T](_ items: View[T]) -> Map[T, Bool]
+  mut seen = Map[T, Bool]()
+  for item in items
+    discard seen.insert_or_find!(item, true)
+  take seen
+
 ## Keep the first occurrence of each key in input order.
 fn unique[T](_ items: Array[T]) -> Array[T]
   if items.length() < 2
     items
   else
-    mut seen = Map[T, Bool]()
-    for item in items.view()
-      discard seen.insert_or_find!(item, true)
-    seen.keys()
+    key_set(items.view()).keys()
+
+## Keep the first occurrence across both inputs without concatenating them.
+fn union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  if left.length() == 0
+    unique(right)
+  else
+    if right.length() == 0
+      unique(left)
+    else
+      mut seen = key_set(left.view())
+      for item in right.view()
+        discard seen.insert_or_find!(item, true)
+      seen.keys()
+
+## A true entry is a right-hand key that has not yet appeared in the output.
+fn intersection[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  if left.length() == 0
+    left
+  else
+    if right.length() == 0
+      right
+    else
+      mut pending = key_set(right.view())
+      mut result = Array[T](capacity: 4)
+      for item in left.view()
+        match pending.get(item)
+          Some(available) ->
+            if available
+              pending.set!(item, false)
+              result.append!(item)
+          None -> ()
+      take result
+
+## Exclude right-hand keys and any left-hand keys already emitted.
+fn difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  if left.length() == 0
+    left
+  else
+    if right.length() == 0
+      unique(left)
+    else
+      mut excluded = key_set(right.view())
+      mut result = Array[T](capacity: 4)
+      for item in left.view()
+        match excluded.insert_or_find!(item, true)
+          None -> result.append!(item)
+          Some(_) -> ()
+      take result
 
 ## Count keys in first occurrence order.
 fn frequencies[T](_ items: Array[T]) -> Map[T, Int]

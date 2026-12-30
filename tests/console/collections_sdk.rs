@@ -151,7 +151,18 @@ fn unsupported_map_keys_report_the_public_call_after_specialization() {
         ("[Entry(id: 1)]", "Entry"),
         ("[Tagged(1)]", "Tag"),
     ] {
-        for op in ["frequencies", "unique"] {
+        for op in [
+            "frequencies",
+            "unique",
+            "union",
+            "intersection",
+            "difference",
+        ] {
+            let args = if matches!(op, "frequencies" | "unique") {
+                "items"
+            } else {
+                "items, items"
+            };
             let source = format!(
                 r#"use std.collections
 
@@ -162,7 +173,7 @@ type Tag
   Tagged(_ value: Int)
 
 fn distinct[T](_ items: Array[T]) -> Int
-  collections.{op}(items).length()
+  collections.{op}({args}).length()
 
 fn main()
   discard distinct({items})
@@ -201,6 +212,14 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             "collections.frequencies",
         ),
         ("collections.sorted?(items: [1])", Code::LABEL, "items"),
+        ("collections.union([1], [\"x\"])", Code::TYPE, "\"x\""),
+        (
+            "collections.difference(left: [1], [2])",
+            Code::LABEL,
+            "left",
+        ),
+        ("collections.intersection([1])", Code::ARITY, "intersection"),
+        ("collections.key_set([1])", Code::IMPORT, "key_set"),
         ("try collections.frequencies([1])", Code::PROPAGATION, "try"),
         ("do collections.sorted?([1])", Code::PURE, "do"),
         (
@@ -300,6 +319,10 @@ fn dependency_generics_resolve_the_callers_ordering_and_key_type_on_all_hosts() 
   Ordered
   frequencies
   sorted?
+  difference
+
+pub fn excluded[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  difference(left, right)
 
 pub fn tally[T](_ items: Array[T]) -> Map[T, Int]
   frequencies(items)
@@ -329,6 +352,8 @@ fn main()
 
   let counts = reports.tally([Id(5), Id(1), Id(5)])
   do print(try counts.get(Id(5)).require(Bounds))
+  let ids = reports.excluded([Id(5), Id(1), Id(1)], [Id(5)])
+  do print((try ids.first().require(Bounds)) == Id(1))
   let rows = [Rank(number: 9), Rank(number: 3), Rank(number: 3)]
   if reports.ordered?(rows) and reports.ordered?(rows.reversed()) == false
     do print("descending")
@@ -336,7 +361,7 @@ fn main()
     )
     .unwrap();
     edit_dependency(&app, "reports", Some(("../reports", "*"))).unwrap();
-    Program::build(work, app).verify(b"", "2\ndescending\n", None);
+    Program::build(work, app).verify(b"", "2\ntrue\ndescending\n", None);
 }
 
 #[test]
@@ -390,5 +415,133 @@ fn main()
         assert!(copied > 0);
         // Both maps grow alike. Only counting writes once per duplicate.
         assert_eq!(count_writes, writes + 6 * keys.len() as u64);
+    }
+}
+
+#[test]
+fn set_operations_match_first_occurrence_order_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.collections
+  union
+  intersection
+  difference
+use std.json
+
+fn compare[T](_ left: Array[T], _ right: Array[T]) -> Array[Array[T]]
+  [union(left, right), intersection(left, right), difference(left, right)]
+
+fn main()
+  fails InputError, Bounds, json.DecodeError, json.EncodeError
+  uses Console
+
+  let pairs = try json.decode[Array[Array[Array[Int]]]](try do read_stdin())
+  for pair in pairs
+    let left = try pair.first().require(Bounds)
+    let right = try pair.last().require(Bounds)
+    do print(try json.encode(compare(left, right)))
+  do print(try json.encode(compare(["🐼", "", "a\0", "é", "🐼"], ["é", "🐼", "é", "🐼"])))
+  do print(try json.encode(compare([true, false, true], [false, false])))
+  do print(try json.encode(union[String]([], ["a", "a"])))
+"#,
+    );
+    let mut inputs = vec![];
+    for length in 0..=2 {
+        for mut seed in 0..3usize.pow(length) {
+            let mut rows = vec![];
+            for _ in 0..length {
+                rows.push([i64::MIN, 0, i64::MAX][seed % 3]);
+                seed /= 3;
+            }
+            inputs.push(rows);
+        }
+    }
+    // The first three keys collide in the final slot of a 16-slot index.
+    inputs.push(vec![49, 61, 66, 0, 61, 49]);
+    inputs.push((0..200).map(|i| i * 37 % 67).collect());
+    let distinct = |values: Vec<i64>| {
+        let mut output = vec![];
+        for item in values {
+            if !output.contains(&item) {
+                output.push(item);
+            }
+        }
+        output
+    };
+    let mut pairs = vec![];
+    let mut expected = String::new();
+    for left in &inputs {
+        for right in &inputs {
+            pairs.push([left, right]);
+            let all = distinct([left.as_slice(), right.as_slice()].concat());
+            let (common, rest): (Vec<_>, Vec<_>) = distinct(left.clone())
+                .into_iter()
+                .partition(|item| right.contains(item));
+            writeln!(expected, "{}", serde_json::json!([all, common, rest])).unwrap();
+        }
+    }
+    expected.push_str(
+        r#"[["🐼","","a\u0000","é","é"],["🐼","é"],["","a\u0000"]]
+[[true,false],[false],[true]]
+["a"]
+"#,
+    );
+    program.verify(&serde_json::to_vec(&pairs).unwrap(), &expected, None);
+}
+
+#[test]
+fn set_operations_keep_snapshots_and_charge_storage_once_per_distinct_key() {
+    let source = r#"use std.collections
+
+fn main()
+  fails InputError, Bounds
+  uses Console
+
+  let key = try do read_stdin()
+  mut left = Array(4096, key)
+  left.append!("other")
+  let right = Array(4096, key)
+  mut both = collections.union(left, right)
+  let common = collections.intersection(left, right)
+  let rest = collections.difference(left, right)
+  try both.set!(0, "changed")
+  do print(try left.first().require(Bounds))
+  try left.set!(0, "left")
+  do print(try common.first().require(Bounds))
+  do print(try rest.first().require(Bounds))
+  do print(both.length())
+  do print(common.length())
+  do print(rest.length())
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "sets.pnd", last_use)
+            .unwrap()
+            .execute_with_input("🐼".as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, "🐼\n🐼\nother\n2\n1\n1\n".as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        for (name, blocks, writes) in [
+            ("union", 3, 6),
+            ("intersection", 4, 5),
+            ("difference", 4, 7),
+        ] {
+            let site = sites.iter().find(|site| site["operation"] == name).unwrap();
+            assert_eq!(
+                site["location"]["startByte"],
+                source.find(&format!("collections.{name}")).unwrap()
+            );
+            assert_eq!(site["executions"], 1);
+            assert_eq!(site["copiedBytes"], 0);
+            assert_eq!(
+                site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap(),
+                blocks
+            );
+            assert_eq!(site["inPlaceWrites"], writes);
+        }
+        for site in sites.iter().filter(|site| site["operation"] == "set!") {
+            assert_eq!(site["copiedBytes"], 0);
+        }
     }
 }

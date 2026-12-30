@@ -104,6 +104,24 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "std.collections.sorted",
         ),
         (
+            "discard collections.union(items, items)",
+            "collections.union",
+            "collection construction",
+            "std.collections.union",
+        ),
+        (
+            "discard collections.intersection(items, items)",
+            "collections.intersection",
+            "collection construction",
+            "std.collections.intersection",
+        ),
+        (
+            "discard collections.difference(items, items)",
+            "collections.difference",
+            "collection construction",
+            "std.collections.difference",
+        ),
+        (
             "discard collections.unique(items)",
             "collections.unique",
             "collection construction",

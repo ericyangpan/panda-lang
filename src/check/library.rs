@@ -13,7 +13,10 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "insert!" => Some("insert!"),
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
-        "unique" => Some("unique"),
+        "unique" | "key_set" => Some("unique"),
+        "union" => Some("union"),
+        "intersection" => Some("intersection"),
+        "difference" => Some("difference"),
         "frequencies" | "increment!" => Some("frequencies"),
         "set!" | "reindex!" | "insert_at!" | "insert_or_find!" => Some("set!"),
         "close_gap!" | "shift_indices!" => Some("remove!"),
@@ -171,6 +174,8 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
         "at" => Some("$std.collections.at"),
         "ordered?" => Some("$std.collections.ordered?"),
         "merge" => Some("$std.collections.merge"),
+        "unique" => Some("std.collections.unique"),
+        "key_set" => Some("$std.collections.key_set"),
         "compare_text" => Some("std.text.compare"),
         _ => codec::intrinsic(key),
     }
@@ -217,7 +222,7 @@ pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Res
         } else {
             let prefix = if matches!(
                 f.name.text.as_str(),
-                "at" | "advance" | "ordered?" | "merge"
+                "at" | "advance" | "ordered?" | "merge" | "key_set"
             ) {
                 "$std.collections"
             } else {

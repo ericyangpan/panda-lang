@@ -90,6 +90,20 @@ The [map library](../../sdk/std/map.pnd) repairs the affected chain of hash slot
 
 All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.pnd) and the [stock report](../../examples/0.19/stock_report/src/main.pnd).
 
+## Set operations
+
+The [set functions](../../sdk/std/collections.pnd) take two positional `Array[T]` arguments and return an `Array[T]` with each key at most once. Both arguments use the same [map key type](types.md#collections-and-text). The order follows the first occurrence in the left array. Union appends new keys in their first occurrence order on the right.
+
+For `left = [3, 3, 2, 1]` and `right = [1, 3, 4, 1]` the results are as follows.
+
+| Call | Keys included | Result |
+| --- | --- | --- |
+| `collections.union(left, right)` | Either input | `[3, 2, 1, 4]` |
+| `collections.intersection(left, right)` | Both inputs | `[3, 1]` |
+| `collections.difference(left, right)` | Left input only | `[2]` |
+
+Each operation reads each input at most once and leaves both unchanged. Union and difference track distinct keys from both arrays. Intersection tracks keys from the right array and marks each match when emitted. These operations can allocate and have no declared effects or failures.
+
 ## Pure operations
 
 | Function | Behavior |

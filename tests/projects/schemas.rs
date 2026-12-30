@@ -796,10 +796,28 @@ fn main()
   discard collections.frequencies(rows)
   discard collections.sorted(rows)
   discard collections.unique(rows)
+  discard collections.union(rows, rows)
+  discard collections.intersection(rows, rows)
+  discard collections.difference(rows, rows)
 "#;
     fs::write(app.join("src/main.pnd"), source).unwrap();
     for (name, returns, constraints) in [
         ("std.collections.sorted?", "Bool", json!([])),
+        (
+            "std.collections.union",
+            "Array[T]",
+            json!(["T is a Map key"]),
+        ),
+        (
+            "std.collections.intersection",
+            "Array[T]",
+            json!(["T is a Map key"]),
+        ),
+        (
+            "std.collections.difference",
+            "Array[T]",
+            json!(["T is a Map key"]),
+        ),
         (
             "std.collections.frequencies",
             "Map[T, Int]",
@@ -821,6 +839,9 @@ fn main()
         if name.ends_with('?') {
             assert_eq!(contract["bounds"]["T"], "std.collections.Ordered");
         }
+        if returns == "Array[T]" {
+            assert_eq!(contract["parameters"][1]["type"], "Array[T]");
+        }
         assert_eq!(inspect["bodyRequirements"]["effects"], json!([]));
         let callers = json_output(&app, &["inspect", name, "--callers", "--json"], 0);
         assert_eq!(callers["references"][0]["from"], "stats.main");
@@ -829,7 +850,14 @@ fn main()
     let profile = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &profile);
     let sites = profile["sites"].as_array().unwrap();
-    for op in ["sorted", "unique", "frequencies"] {
+    for op in [
+        "sorted",
+        "unique",
+        "frequencies",
+        "union",
+        "intersection",
+        "difference",
+    ] {
         assert!(sites.iter().any(|site| site["operation"] == op));
     }
 }
