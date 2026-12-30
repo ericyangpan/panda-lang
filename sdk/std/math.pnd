@@ -77,6 +77,30 @@ fn lcm(_ left: Int, _ right: Int) -> Int
       Err(_) -> invariant_failed()
     try abs(try (reduced * right))
 
+fn pow(_ base: Int, _ exponent: Int) -> Int
+  fails DivisionByZero, InexactDivision, Overflow
+  forbids HeapAlloc
+
+  if exponent < 0
+    # Only 1 and -1 have integer reciprocals. Parity works even for Int.min.
+    let reciprocal = try (1 / base)
+    if even?(exponent)
+      1
+    else
+      reciprocal
+  else
+    mut result = 1
+    mut factor = base
+    mut remaining = exponent
+    while remaining > 0
+      if even?(remaining) == false
+        try result *= factor
+      remaining = try (remaining // 2)
+      # Squaring after the last bit could overflow a representable power.
+      if remaining > 0
+        try factor *= factor
+    result
+
 fn sum(_ items: Array[Int]) -> Int
   fails Overflow
   forbids HeapAlloc

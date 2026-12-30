@@ -267,7 +267,7 @@ fn math_calls_offer_their_checked_signatures() {
     let uri = file_uri(&temp.0.join("math.pnd"));
     let source = r#"use std.math
 fn main()
-  fails Overflow
+  fails DivisionByZero, InexactDivision, Overflow
 
   let items = [1, 2]
   discard try math.sum(items)
@@ -277,6 +277,7 @@ fn main()
   discard math.odd?(-1)
   discard try math.gcd(4, 6)
   discard try math.lcm(4, 6)
+  discard try math.pow(-2, 63)
 "#;
     let answers = session(vec![
         open(&uri, source),
@@ -288,6 +289,7 @@ fn main()
         ask(6, "hover", &uri, 9, 18),
         ask(7, "hover", &uri, 10, 20),
         ask(8, "hover", &uri, 11, 20),
+        ask(9, "hover", &uri, 12, 20),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     assert_eq!(
@@ -315,6 +317,11 @@ fn main()
             8,
             "lcm",
             "lcm(_ left: Int, _ right: Int) -> Int fails Overflow forbids HeapAlloc",
+        ),
+        (
+            9,
+            "pow",
+            "pow(_ base: Int, _ exponent: Int) -> Int fails DivisionByZero, InexactDivision, Overflow forbids HeapAlloc",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);

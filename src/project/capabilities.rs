@@ -257,6 +257,15 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            fails: vec!["DivisionByZero", "InexactDivision", "Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.pow",
+                "function",
+                "pow(_ base: Int, _ exponent: Int) -> Int",
+            )
+        },
+        Item {
             fails: vec!["Overflow"],
             forbids: vec!["HeapAlloc"],
             ..item(

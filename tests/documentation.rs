@@ -222,6 +222,17 @@ fn integer_sign_parity_and_factors_example() {
 }
 
 #[test]
+fn integer_powers_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("math.pow("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"1\n-9223372036854775808\n1\n");
+}
+
+#[test]
 fn integer_array_reductions_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")

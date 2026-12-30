@@ -43,6 +43,18 @@ def integer(x):
     return str(x) if x.denominator == 1 else "PrecisionLoss"
 
 
+def power(base, exponent):
+    if abs(base) == 1:
+        return str(base if exponent % 2 else 1)
+    if exponent < 0:
+        return "DivisionByZero" if base == 0 else "InexactDivision"
+    # For |base| >= 2, even the smallest magnitude at 64 is too large.
+    # Keep Python's exact power bounded for arbitrary signed 64-bit inputs.
+    if exponent > 63:
+        return "0" if base == 0 else "Overflow"
+    return integer(pow(base, exponent))
+
+
 def expected(a, b, left, right):
     x, y = Fraction(a), Fraction(b)
     for z in [x + y, x - y, x * y]:
@@ -63,6 +75,7 @@ def expected(a, b, left, right):
     yield str(left % 2 == 1).lower()
     yield integer(math.gcd(left, right))
     yield integer(math.lcm(left, right))
+    yield power(left, right)
 
 
 def samples(seed, count):
@@ -89,6 +102,10 @@ def samples(seed, count):
     for a, left in zip(edges, integers):
         for b, right in zip(edges, integers):
             yield a, b, left, right
+    # Exercise both sides of the last representable power for each sign.
+    for base, boundary in [(2, 63), (-2, 64), (3, 40), (-3, 40)]:
+        for exponent in range(boundary - 2, boundary + 1):
+            yield str(base), str(exponent), base, exponent
     int_rng = random.Random(f"std.math/{seed}")
     for _ in range(count):
         limit = 1 << int_rng.choice([8, 31, 63])
@@ -121,6 +138,11 @@ def program(pairs):
   match math.lcm(left, right)
     Ok(value) -> do print(value)
     Err(Overflow) -> do print("Overflow")
+  match math.pow(left, right)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+    Err(DivisionByZero) -> do print("DivisionByZero")
+    Err(InexactDivision) -> do print("InexactDivision")
 
 fn main()
   uses Console
@@ -139,7 +161,7 @@ def main():
         parser.error("--cases must be between 0 and 4096")
     pairs = list(samples(args.seed, args.cases))
     labels = [expr for expr, _ in EXPRESSIONS] + [
-        "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm"
+        "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm", "pow"
     ]
     oracle = [v for pair in pairs for v in expected(*pair)]
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")

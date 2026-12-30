@@ -81,7 +81,7 @@ These [transparent sets](contracts.md#aliases) illustrate grouping. A function d
 
 A zero divisor gives `DivisionByZero` and an out-of-range rounded value gives `Overflow`. A positive scale can still yield `InexactDivision` if the rounded value needs more than 34 significant digits. A scale of zero rules out this last case.
 
-The [independent reference check](../../tools/check-numbers.py) compares the embedded runner, Node and native output against Python reference values, including error names, ordering and trailing newlines. Each case includes ten decimal checks using exact fractions and five [integer checks](standard-library.md#integer-signs-parity-and-common-factors) using integer comparisons, modulo, `math.gcd` and `math.lcm`. Run `python3 tools/check-numbers.py --panda target/release/panda` from the repository root.
+The [independent reference check](../../tools/check-numbers.py) compares the embedded runner, Node and native output against Python reference values, including error names, ordering and trailing newlines. Each case includes ten decimal checks using exact fractions and six integer checks covering [sign, parity and common factors](standard-library.md#integer-signs-parity-and-common-factors) and [exact powers](standard-library.md#integer-powers). The reference uses Python's integer `pow` for exponents from 0 through 63. At larger exponents every base with magnitude at least 2 overflows. Run `python3 tools/check-numbers.py --panda target/release/panda` from the repository root.
 
 Binary64 arithmetic uses IEEE 754 operations. Floating-point division produces a value without adding a recoverable failure.
 

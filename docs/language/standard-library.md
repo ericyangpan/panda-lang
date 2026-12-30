@@ -236,6 +236,32 @@ fn main()
 
 The output is `-1`, `true`, `true`, `2` and `24` on separate lines.
 
+## Integer powers
+
+[`math.pow(_ base: Int, _ exponent: Int) -> Int`](../../sdk/std/math.pnd) returns the exact integer power. It takes positional arguments, has no external effects and declares `forbids HeapAlloc`.
+
+| Exponent | Result |
+| --- | --- |
+| Zero | 1 for every base, including zero. |
+| Positive | The exact power, or `Overflow` if the result is outside the signed 64-bit range. |
+| Negative | A base of 1 gives 1. A base of −1 gives 1 for even exponents and −1 for odd ones. Zero fails with `DivisionByZero` and every other base fails with `InexactDivision`. |
+
+Positive powers use exponentiation by squaring. `math.pow(-2, 63)` gives `Int.min`, while `math.pow(2, 63)` fails with `Overflow`. Negative exponents follow [exact integer division](arithmetic.md#exact-division--accepted-design), even at `Int.min`.
+
+```panda
+use std.math
+
+fn main()
+  fails DivisionByZero, InexactDivision, Overflow
+  uses Console
+
+  do print(try math.pow(0, 0))
+  do print(try math.pow(-2, 63))
+  do print(try math.pow(-1, Int.min))
+```
+
+The output is `1`, `-9223372036854775808` and `1` on separate lines.
+
 ## Integer array reductions
 
 The [`std.math` reductions](../../sdk/std/math.pnd) read an `Array[Int]` through a read-only view. Each makes one pass in input order, uses constant extra space and declares `forbids HeapAlloc`. The input remains unchanged.

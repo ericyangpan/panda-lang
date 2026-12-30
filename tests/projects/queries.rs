@@ -1113,6 +1113,7 @@ fn math_calls_keep_contracts_across_module_boundaries() {
             r#"use std.math
   lcm
   minimum
+  pow
   sum
 
 pub fn interval(_ a: Int, _ b: Int) -> Int
@@ -1120,6 +1121,12 @@ pub fn interval(_ a: Int, _ b: Int) -> Int
   forbids HeapAlloc
 
   try lcm(a, b)
+
+pub fn power(_ base: Int, _ exponent: Int) -> Int
+  fails DivisionByZero, InexactDivision, Overflow
+  forbids HeapAlloc
+
+  try pow(base, exponent)
 
 pub fn total(_ items: Array[Int]) -> Int
   fails Overflow
@@ -1139,7 +1146,7 @@ pub fn least(_ items: Array[Int]) -> Option[Int]
 use std.math
 
 fn main()
-  fails Bounds, Overflow
+  fails Bounds, DivisionByZero, InexactDivision, Overflow
   uses Console
 
   let items = [3, -2, 5]
@@ -1148,6 +1155,7 @@ fn main()
   do print(try stats.least(items).require(Bounds))
   do print(try math.maximum(items).require(Bounds))
   do print(try stats.interval(-8, 12))
+  do print(try stats.power(-2, 63))
 "#,
         ),
     ]);
@@ -1156,6 +1164,12 @@ fn main()
         ("stats.total", "Array[Int]", "Int", json!(["Overflow"])),
         ("stats.least", "Array[Int]", "Option[Int]", json!([])),
         ("stats.interval", "Int", "Int", json!(["Overflow"])),
+        (
+            "stats.power",
+            "Int",
+            "Int",
+            json!(["DivisionByZero", "InexactDivision", "Overflow"]),
+        ),
     ] {
         let view = json_output(root, &["inspect", name, "--memory", "--json"], 0);
         let contract = &view["symbol"]["contract"];
@@ -1169,6 +1183,6 @@ fn main()
     }
     assert_eq!(
         panda(root, &["run", "--locked"], 0).stdout,
-        b"6\n-30\n-2\n5\n24\n"
+        b"6\n-30\n-2\n5\n24\n-9223372036854775808\n"
     );
 }

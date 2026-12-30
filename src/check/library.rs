@@ -115,7 +115,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     }
                     if let Some(
                         op @ ("min" | "max" | "abs" | "sign" | "even?" | "odd?" | "gcd" | "lcm"
-                        | "sum" | "product" | "minimum" | "maximum"),
+                        | "pow" | "sum" | "product" | "minimum" | "maximum"),
                     ) = name.text.strip_prefix("std.math.")
                     {
                         math.entry(op.to_string()).or_insert(name.span);

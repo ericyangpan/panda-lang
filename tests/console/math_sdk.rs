@@ -232,13 +232,25 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
         ("odd?", "Bool", 2),
         ("gcd", "Int", 2),
         ("lcm", "Int", 3),
+        ("pow", "Int", 2),
     ] {
         let id = format!("std.math.{name}");
         let catalog = capabilities(Some(&id));
         let symbols = catalog.json["symbols"].as_array().unwrap();
         assert_eq!(symbols.len(), 1);
         let item = &symbols[0];
-        let (params, args, fails, marker) = if matches!(name, "gcd" | "lcm") {
+        let (params, args, fails, marker) = if name == "pow" {
+            assert_eq!(
+                item["fails"],
+                json!(["DivisionByZero", "InexactDivision", "Overflow"])
+            );
+            (
+                "_ base: Int, _ exponent: Int",
+                "base, exponent",
+                "  fails DivisionByZero, InexactDivision, Overflow\n",
+                "try ",
+            )
+        } else if matches!(name, "gcd" | "lcm") {
             assert_eq!(item["fails"], json!(["Overflow"]));
             (
                 "_ left: Int, _ right: Int",
@@ -277,6 +289,11 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
         ("math.even?(1.0)", Code::TYPE),
         ("math.odd?(1d)", Code::TYPE),
         ("math.gcd(1, false)", Code::TYPE),
+        ("math.pow(1.0, 2)", Code::TYPE),
+        ("math.pow(2, 3d)", Code::TYPE),
+        ("math.pow(2)", Code::ARITY),
+        ("math.pow(base: 2, exponent: 3)", Code::LABEL),
+        ("math.pow(2, 3)", Code::UNHANDLED),
         ("math.lcm(1)", Code::ARITY),
         ("math.even?(value: 2)", Code::LABEL),
         ("math.gcd(left: 1, right: 2)", Code::LABEL),
@@ -287,6 +304,19 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
     ] {
         let source = format!("use std.math\nfn main()\n  discard {call}");
         assert_eq!(check(&source).unwrap_err().code, code, "{call}");
+    }
+    for fails in [
+        "Overflow, DivisionByZero",
+        "Overflow, InexactDivision",
+        "DivisionByZero, InexactDivision",
+    ] {
+        let source =
+            format!("use std.math\nfn main()\n  fails {fails}\n\n  discard try math.pow(2, 3)");
+        assert_eq!(
+            check(&source).unwrap_err().code,
+            Code::PROPAGATION,
+            "{fails}"
+        );
     }
 }
 
@@ -303,6 +333,15 @@ type gcd
   value: Int
 
 fn even?(_ n: Int) => false
+
+fn power(_ base: Int, _ exponent: Int)
+  uses Console
+
+  match math.pow(base, exponent)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+    Err(DivisionByZero) -> do print("DivisionByZero")
+    Err(InexactDivision) -> do print("InexactDivision")
 
 fn show(_ result: Result[Int, Overflow])
   uses Console
@@ -364,6 +403,32 @@ fn main()
                 None => expected.push_str("Overflow\n"),
             }
         }
+    }
+    for (base, exponent, result) in [
+        (0, 0, "1"),
+        (0, high, "0"),
+        (0, low, "DivisionByZero"),
+        (1, low, "1"),
+        (-1, low, "1"),
+        (-1, low + 1, "-1"),
+        (-1, high, "-1"),
+        (-2, -2, "InexactDivision"),
+        (low, low, "InexactDivision"),
+        (low, 0, "1"),
+        (low, 1, "-9223372036854775808"),
+        (high, 1, "9223372036854775807"),
+        (low, 2, "Overflow"),
+        (-2, 63, "-9223372036854775808"),
+        (2, 63, "Overflow"),
+        (-2, 64, "Overflow"),
+        (2, high, "Overflow"),
+        (-3, 5, "-243"),
+        (-3, 6, "729"),
+        (3_037_000_499, 2, "9223372030926249001"),
+        (3_037_000_500, 2, "Overflow"),
+    ] {
+        writeln!(source, "  do power({base}, {exponent})").unwrap();
+        writeln!(expected, "{result}").unwrap();
     }
     Program::new(&source).verify(b"", &expected, None);
     for optimized in [false, true] {
