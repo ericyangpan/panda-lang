@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.21.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.22.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -111,7 +111,7 @@ panda test examples/0.7/calculator --seed 42 --json
 panda verify examples/0.7/word_count
 ```
 
-[Collection views](docs/language/types.md#collections-and-text) select the unit of iteration. `get` reports absence and `require` turns it into a chosen failure. A [resource contract](docs/language/memory.md#storage-cost-contracts) can rule out heap allocation at compile time. Use `python3 tools/check-numbers.py --panda target/release/panda` to compare numeric behavior on the three hosts with an independent reference.
+[Collection views](docs/language/types.md#collections-and-text) select the unit of iteration. `get` reports absence. Use [`value_or`](docs/language/standard-library.md#optional-values) to supply a default or `require` to return a chosen failure. A [resource contract](docs/language/memory.md#storage-cost-contracts) can rule out heap allocation at compile time. Use `python3 tools/check-numbers.py --panda target/release/panda` to compare numeric behavior on the three hosts with an independent reference.
 
 ## Interfaces, capabilities and JSON
 
