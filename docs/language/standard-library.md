@@ -38,15 +38,20 @@ The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UT
 
 ## Searching arrays
 
-[Array search methods](../../sdk/std/array.pnd) compare whole elements with `==`. Pass one positional value of the array's element type. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
+[Array search methods](../../sdk/std/array.pnd) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
 
-| Call on `let items = ["tea", "pear", "pear"]` | Result | No match or empty array |
+| Call on `let items = ["tea", "pear", "pear"]` | Result | No match |
 | --- | --- | --- |
 | `items.contains?("pear")` | `true` | `false` |
 | `items.index_of("pear")` | `Some(1)`, the first zero-based index | `None` |
+| `items.last_index_of("pear")` | `Some(2)`, the last zero-based index | `None` |
 | `items.count("pear")` | `2`, the number of matching elements | `0` |
+| `items.starts_with?(["tea", "pear"])` | `true` | `false` |
+| `items.ends_with?(["pear", "pear"])` | `true` | `false` |
 
-All three methods read the array in order and permit `forbids HeapAlloc`. The first two stop at the first match. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
+An empty prefix or suffix matches every array, including an empty array. A longer prefix or suffix never matches. Both methods compare elements in order and stop at the first mismatch.
+
+All six methods permit `forbids HeapAlloc`. `last_index_of` searches from the end. `index_of` and `contains?` search from the beginning. These searches stop at the first match in their direction. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
 
 ## Inserting and removing array elements
 

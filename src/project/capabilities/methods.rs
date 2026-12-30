@@ -65,6 +65,15 @@ pub(super) fn add(out: &mut Vec<Item>) {
     for (name, signature) in [
         ("Array.contains?", "contains?(_ value: T) -> Bool"),
         ("Array.index_of", "index_of(_ value: T) -> Option[Int]"),
+        (
+            "Array.last_index_of",
+            "last_index_of(_ value: T) -> Option[Int]",
+        ),
+        (
+            "Array.starts_with?",
+            "starts_with?(_ prefix: Array[T]) -> Bool",
+        ),
+        ("Array.ends_with?", "ends_with?(_ suffix: Array[T]) -> Bool"),
         ("Array.count", "count(_ value: T) -> Int"),
     ] {
         out.push(Item {

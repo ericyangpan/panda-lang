@@ -16,12 +16,29 @@ fn search_specializes_across_packages_and_hosts() {
         r#"pub type Matches
   pub found: Bool
   pub position: Option[Int]
+  pub last: Option[Int]
   pub total: Int
 
 pub fn query[T](_ items: Array[T], _ needle: T) -> Matches
   forbids HeapAlloc
 
-  Matches(found: items.contains?(needle), position: items.index_of(needle), total: items.count(needle))
+  Matches(found: items.contains?(needle), position: items.index_of(needle), last: items.last_index_of(needle), total: items.count(needle))
+
+pub fn edges[T](_ items: Array[T], _ part: Array[T]) -> Int
+  forbids HeapAlloc
+
+  let first = items.starts_with?(part)
+  let last = items.ends_with?(part)
+  if first and last
+    3
+  else
+    if first
+      1
+    else
+      if last
+        2
+      else
+        0
 "#,
     )
     .unwrap();
@@ -29,6 +46,7 @@ pub fn query[T](_ items: Array[T], _ needle: T) -> Matches
     fs::write(
         app.join("src/main.pnd"),
         r#"use search.query
+use search.edges
 use std.text
 
 type Status
@@ -50,7 +68,14 @@ fn report[T](_ items: Array[T], _ needle: T)
   match hits.position
     Some(index) -> do print(index)
     None -> do print(-1)
+  match hits.last
+    Some(index) -> do print(index)
+    None -> do print(-1)
   do print(hits.total)
+
+fn change(mut _ items: Array[String]) -> Array[String]
+  items.fill!("new")
+  ["old"]
 
 fn rewrite(mut _ items: Array[String]) -> String
   items.fill!("new")
@@ -64,6 +89,16 @@ fn main()
   do print(items.count(rewrite(mut items)))
   if items.contains?("new") and "older".contains?("old")
     do print("old".scalars().count())
+  mut changed = ["old", "x"]
+  if changed.starts_with?(change(mut changed)) and changed.ends_with?(["new"])
+    do print(4)
+  let nans = [0.0 / 0.0]
+  do print(edges(nans, nans))
+  do print(edges([1.0, -0.0], [0.0]))
+  do print(edges([0.10d, 0.2d], [0.1d]))
+  do print(edges([Closed, Open, Closed], [Closed]))
+  do print(edges([Id(3)], [Id(3)]))
+  do report(nans, 0.0 / 0.0)
   do report(Array[String](), "")
   do report(["", "x", ""], "")
   do report([Int.min, 0, Int.max, Int.max], Int.max)
@@ -79,28 +114,31 @@ fn main()
     let words = row.words()
     for needle in ["a", "aa", "🐼", "é", "é", "a\0b", ""]
       do report(words, needle)
+    for pattern in [Array[String](), ["a"], ["aa", "🐼"], ["🐼", "aa"], ["a", "aa", "🐼"], ["é"], ["é"], ["a\0b"], words]
+      do print(edges(words, pattern))
 "#,
     )
     .unwrap();
     let program = Program::build(work, app);
-    let mut expected = String::from("2\n3\n");
-    let mut expect = |index: i64, count: usize| {
-        writeln!(expected, "{}\n{index}\n{count}", u8::from(index >= 0)).unwrap();
+    let mut expected = String::from("2\n3\n4\n0\n2\n1\n3\n3\n");
+    let report = |out: &mut String, first: i64, last: i64, count: usize| {
+        writeln!(out, "{}\n{first}\n{last}\n{count}", u8::from(first >= 0)).unwrap();
     };
-    // First index and count for each fixed example.
-    for (index, count) in [
-        (-1, 0),
-        (0, 2),
-        (2, 2),
-        (1, 2),
-        (0, 2),
-        (0, 2),
-        (1, 2),
-        (1, 1),
-        (1, 1),
-        (1, 2),
+    // First and last index and count for each fixed example.
+    for (first, last, count) in [
+        (-1, -1, 0),
+        (-1, -1, 0),
+        (0, 2, 2),
+        (2, 3, 2),
+        (1, 2, 2),
+        (0, 2, 2),
+        (0, 2, 2),
+        (1, 2, 2),
+        (1, 1, 1),
+        (1, 1, 1),
+        (1, 2, 2),
     ] {
-        expect(index, count);
+        report(&mut expected, first, last, count);
     }
     // Every sequence of up to four tokens, plus exact UTF-8 edge cases.
     let alphabet = ["a", "aa", "🐼"];
@@ -116,13 +154,32 @@ fn main()
         }
     }
     for row in input.lines() {
+        let words: Vec<_> = row.split_whitespace().collect();
         for needle in ["a", "aa", "🐼", "é", "e\u{301}", "a\0b", ""] {
-            let index = row.split_whitespace().position(|word| word == needle);
-            let count = row
-                .split_whitespace()
-                .filter(|&word| word == needle)
-                .count();
-            expect(index.map_or(-1, |i| i as i64), count);
+            let first = words.iter().position(|&word| word == needle);
+            let last = words.iter().rposition(|&word| word == needle);
+            let count = words.iter().filter(|&&word| word == needle).count();
+            report(
+                &mut expected,
+                first.map_or(-1, |i| i as i64),
+                last.map_or(-1, |i| i as i64),
+                count,
+            );
+        }
+        for pattern in [
+            &[][..],
+            &["a"],
+            &["aa", "🐼"],
+            &["🐼", "aa"],
+            &["a", "aa", "🐼"],
+            &["é"],
+            &["e\u{301}"],
+            &["a\0b"],
+            &words,
+        ] {
+            let flags =
+                u8::from(words.starts_with(pattern)) + 2 * u8::from(words.ends_with(pattern));
+            writeln!(expected, "{flags}").unwrap();
         }
     }
     program.verify(input.as_bytes(), &expected, None);
@@ -141,6 +198,8 @@ fn searches_preserve_borrowed_snapshots_without_allocating() {
     do print(try items.index_of(needle).require(Bounds))
   do print(items.count(needle))
   do print(items.count("absent"))
+  if items.starts_with?(items) and items.ends_with?(items)
+    do print(try items.last_index_of(needle).require(Bounds))
   do print(try before.get(1023).require(Bounds))
 "#;
     for last_use in [false, true] {
@@ -149,7 +208,7 @@ fn searches_preserve_borrowed_snapshots_without_allocating() {
             .unwrap()
             .execute_with_input("🐼".as_bytes(), &mut output)
             .unwrap();
-        assert_eq!(output, "0\n1024\n0\n🐼\n".as_bytes());
+        assert_eq!(output, "0\n1024\n0\n1023\n🐼\n".as_bytes());
         let memory = &report["memory"];
         assert_eq!(memory["allocations"], 2, "{report}");
         for metric in ["copiedBytes", "liveBlocks", "liveBytes"] {
@@ -168,6 +227,11 @@ fn integer_scans_borrow_the_array_without_retaining_it() {
   if items.contains?(2)
     do print(try items.index_of(2).require(Bounds))
   do print(items.count(2))
+  let edge = Array(128, 2)
+  if items.starts_with?(edge) and items.ends_with?(edge)
+    do print(try items.last_index_of(2).require(Bounds))
+  discard items.last_index_of(1)
+  do print(edge.length())
   do print(items.length())";
     for last_use in [false, true] {
         let mut output = vec![];
@@ -175,9 +239,10 @@ fn integer_scans_borrow_the_array_without_retaining_it() {
             .unwrap()
             .execute(&mut output)
             .unwrap();
-        assert_eq!(output, b"0\n1024\n1024\n");
+        assert_eq!(output, b"0\n1024\n1023\n128\n1024\n");
         let memory = &report["memory"];
-        assert_eq!(memory["allocations"], 1, "{report}");
+        assert_eq!(memory["allocations"], 2, "{report}");
+        assert_eq!(memory["copiedBytes"], 0, "{report}");
         assert_eq!(memory["retains"], 0, "{report}");
         assert_eq!(memory["liveBytes"], 0, "{report}");
     }
@@ -187,12 +252,17 @@ fn integer_scans_borrow_the_array_without_retaining_it() {
 fn unsupported_equality_reports_the_call_without_widening_user_generics() {
     for (expression, element) in [
         ("[[1]].contains?([1])", "Array[Int]"),
+        ("[[1]].last_index_of([1])", "Array[Int]"),
+        ("[[1]].starts_with?([])", "Array[Int]"),
+        ("[Some(1)].ends_with?([None])", "Option[Int]"),
+        ("[Row(x: 1)].starts_with?([Row(x: 1)])", "Row"),
+        ("ends?([[1]], [[1]])", "Array[Int]"),
         ("[Some(1)].index_of(None)", "Option[Int]"),
         ("[Row(x: 1)].count(Row(x: 1))", "Row"),
         ("occurrences([Row(x: 1)], Row(x: 1))", "Row"),
     ] {
         let source = format!(
-            "type Row\n  x: Int\n\nfn occurrences[T](_ items: Array[T], _ value: T) -> Int\n  items.count(value)\n\nfn main()\n  discard {expression}\n"
+            "type Row\n  x: Int\n\nfn occurrences[T](_ items: Array[T], _ value: T) -> Int\n  items.count(value)\n\nfn ends?[T](_ items: Array[T], _ part: Array[T])\n  items.ends_with?(part)\n\nfn main()\n  discard {expression}\n"
         );
         let err = check(&source).unwrap_err();
         let issue = err.json("search.pnd");
@@ -210,6 +280,17 @@ fn unsupported_equality_reports_the_call_without_widening_user_generics() {
 fn searches_infer_the_receiver_and_require_one_positional_read() {
     for (call, code) in [
         ("items.count()", Code::ARITY),
+        ("items.last_index_of()", Code::ARITY),
+        ("items.starts_with?([1], [2])", Code::ARITY),
+        ("items.ends_with?[Int]([1])", Code::ARITY),
+        ("items.last_index_of(value: 1)", Code::LABEL),
+        ("items.starts_with?(prefix: [1])", Code::LABEL),
+        ("items.ends_with?(suffix: [1])", Code::LABEL),
+        ("items.starts_with?([true])", Code::TYPE),
+        ("items.ends_with?(1)", Code::TYPE),
+        ("items.ends_with?(items.view())", Code::TYPE),
+        ("items.starts_with?(mut items)", Code::MUTATION),
+        ("items.ends_with?(take items)", Code::TAKE),
         ("items.index_of(1, 2)", Code::ARITY),
         ("items.index_of[Int](1)", Code::ARITY),
         ("items.contains?(value: 1)", Code::LABEL),
@@ -220,21 +301,24 @@ fn searches_infer_the_receiver_and_require_one_positional_read() {
         ("items.view().count(1)", Code::UNKNOWN),
         ("Buffer(1, 1).index_of(1)", Code::UNKNOWN),
     ] {
-        let source = format!("fn main()\n  let items = [1]\n  mut value = 1\n  discard {call}\n");
+        let source = format!("fn main()\n  mut items = [1]\n  mut value = 1\n  discard {call}\n");
         let err = check(&source).unwrap_err();
         assert_eq!(err.code, code, "{call}: {err:?}");
     }
-    for (method, result) in [
-        ("contains?", "Bool"),
-        ("index_of", "Option[Int]"),
-        ("count", "Int"),
+    for (method, argument, result) in [
+        ("contains?", "value: T", "Bool"),
+        ("index_of", "value: T", "Option[Int]"),
+        ("last_index_of", "value: T", "Option[Int]"),
+        ("count", "value: T", "Int"),
+        ("starts_with?", "prefix: Array[T]", "Bool"),
+        ("ends_with?", "suffix: Array[T]", "Bool"),
     ] {
         let response = capabilities(Some(&format!("Array.{method}")));
         let item = &response.json["symbols"][0];
         assert_eq!(item["receiver"], "Array[T]");
         assert_eq!(
             item["signature"],
-            format!("{method}(_ value: T) -> {result}")
+            format!("{method}(_ {argument}) -> {result}")
         );
         assert_eq!(item["constraints"], json!(["T supports =="]));
         assert_eq!(item["uses"], json!([]));

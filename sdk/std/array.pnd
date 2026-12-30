@@ -111,6 +111,62 @@ fn index_of[T](_ items: Array[T], _ value: T) -> Option[Int]
   else
     None
 
+fn last_index_of[T](_ items: Array[T], _ value: T) -> Option[Int]
+  forbids HeapAlloc
+
+  mut cursor = items.length()
+  while cursor > 0
+    match cursor - 1
+      Ok(index) -> cursor = index
+      Err(_) -> invariant_failed()
+    match items.get(cursor)
+      Some(item) ->
+        if item == value
+          break Some(cursor)
+      None -> invariant_failed()
+  else
+    None
+
+fn starts_with?[T](_ items: Array[T], _ prefix: Array[T])
+  forbids HeapAlloc
+
+  if prefix.length() > items.length()
+    false
+  else
+    mut index = 0
+    for expected in prefix.view()
+      match items.get(index)
+        Some(item) ->
+          if (item == expected) == false
+            break false
+        None -> invariant_failed()
+      match index + 1
+        Ok(next) -> index = next
+        Err(_) -> invariant_failed()
+    else
+      true
+
+fn ends_with?[T](_ items: Array[T], _ suffix: Array[T])
+  forbids HeapAlloc
+
+  mut index = match items.length() - suffix.length()
+    Ok(start) -> start
+    Err(_) -> invariant_failed()
+  if index < 0
+    false
+  else
+    for expected in suffix.view()
+      match items.get(index)
+        Some(item) ->
+          if (item == expected) == false
+            break false
+        None -> invariant_failed()
+      match index + 1
+        Ok(next) -> index = next
+        Err(_) -> invariant_failed()
+    else
+      true
+
 fn count[T](_ items: Array[T], _ value: T) -> Int
   forbids HeapAlloc
 

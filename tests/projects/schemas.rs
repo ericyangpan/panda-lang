@@ -628,7 +628,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                 .map(|param| match param {
                     "" => "",
                     "start..end" => "0..1",
-                    "_ values: Array[T]" => "[2]",
+                    "_ values: Array[T]" | "_ prefix: Array[T]" | "_ suffix: Array[T]" => "[2]",
                     "_ error: E" => "Bounds",
                     "_ pattern: String" => "\"a\"",
                     "_ index: Int" | "_ key: K" => "0",
@@ -667,7 +667,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 47);
+    assert_eq!(count, 50);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
@@ -876,6 +876,9 @@ fn main()
   discard "🐼".contains?("x")
   discard entries.contains?("x")
   discard entries.keys().contains?("x")
+  discard [1].last_index_of(1)
+  discard ["a"].starts_with?([])
+  discard ["a"].ends_with?(["a"])
   discard count([1])
   mut items = [1]
   try items.insert!(0, 2)
@@ -891,6 +894,9 @@ fn main()
         ("Map.contains?", "Map[String, Int]"),
         ("Map.keys", "Map[String, Int]"),
         ("Array.contains?", "Array[String]"),
+        ("Array.last_index_of", "Array[Int]"),
+        ("Array.starts_with?", "Array[String]"),
+        ("Array.ends_with?", "Array[String]"),
         ("Array.insert!", "Array[Int]"),
         ("Array.remove!", "Array[Int]"),
         ("Array.pop!", "Array[Int]"),

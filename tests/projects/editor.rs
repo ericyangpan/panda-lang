@@ -327,6 +327,9 @@ fn main()
   discard try names.get(0).require(Bounds)
   discard "a".graphemes().count()
   discard names.count("a")
+  discard names.last_index_of("b")
+  discard names.starts_with?(["a"])
+  discard names.ends_with?([])
 "#;
     let pos = |id, method, line: usize, token: &str| {
         let row = text.lines().nth(line).unwrap();
@@ -348,6 +351,9 @@ fn main()
         pos(11, "references", 13, "contains?"),
         pos(12, "definition", 12, "contains?"),
         pos(13, "definition", 15, "contains?"),
+        pos(14, "hover", 19, "last_index_of"),
+        pos(15, "hover", 20, "starts_with?"),
+        pos(16, "hover", 21, "ends_with?"),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     for (id, prefix) in [
@@ -362,6 +368,9 @@ fn main()
         (7, "Option[T].require(_ error: E) -> T fails E"),
         (8, "String.Graphemes.count() -> Int"),
         (9, "Array[T].count(_ value: T) -> Int"),
+        (14, "Array[T].last_index_of(_ value: T) -> Option[Int]"),
+        (15, "Array[T].starts_with?(_ prefix: Array[T]) -> Bool"),
+        (16, "Array[T].ends_with?(_ suffix: Array[T]) -> Bool"),
     ] {
         let hover = result(&answers, id);
         assert!(
@@ -490,7 +499,11 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     assert_eq!(labels(4), ["index_of"]);
     assert_eq!(labels(5), ["require"]);
     assert!(labels(6).contains(&"set!") && !labels(6).contains(&"fill!"));
-    assert!(labels(7).contains(&"get") && !labels(7).contains(&"contains?"));
+    assert!(labels(7).contains(&"get"));
+    for name in ["contains?", "last_index_of", "starts_with?", "ends_with?"] {
+        assert!(labels(1).contains(&name));
+        assert!(!labels(7).contains(&name));
+    }
     assert!(labels(8).contains(&"count") && !labels(8).contains(&"view"));
     assert_eq!(labels(9), ["get", "length", "view"]);
     assert_eq!(labels(10), ["contains?"]);

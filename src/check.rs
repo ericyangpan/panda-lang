@@ -838,10 +838,10 @@ impl<'a, 'm> Checker<'a, 'm> {
         diagnostics: Option<&mut Vec<crate::Diagnostic>>,
     ) -> Result<ir::Function> {
         self.library = library::bundled(f);
-        // Only the search parameter has a checked equality constraint.
-        // Specializations with a concrete element use ordinary equality.
+        // Search methods constrain the receiver's element, whether the
+        // argument is one element or another array of the same type.
         if library::array_search(f).is_some()
-            && let ty @ Parameter(_) = sig.params[1].0
+            && let Some(ty @ Parameter(_)) = sig.params[0].0.array_element(&self.types.elements)
         {
             self.opaque_equality = Some(ty);
         }
