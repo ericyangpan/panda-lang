@@ -1,0 +1,57 @@
+# Offline development kits
+
+[`tools/distribute.py`](../../tools/distribute.py) uses Python 3.9 or newer and the standard library. Use a matching kit for macOS, Linux or Windows and the host CPU (x86-64 or arm64). A kit contains one host compiler, SDK sources and bindings, schemas, documentation, examples, the Node Wasm host and selected tools. The embedded runner and Wasm compiler work without Rust or Node. Native output still requires `rustc` and a platform linker. See the [host requirements](../release-1.0.md#build-and-run).
+
+## Install
+
+Obtain the installer and the expected archive SHA-256 through a trusted channel. Each command reads a local archive. There is no package download, signing service, background update or global PATH edit. A hash supplied by an untrusted archive distributor cannot establish the publisher's identity.
+
+Use a **new, dedicated** prefix. Set `KIT` to the path to a kit and `SHA256` to its 64 lowercase hex digits. An installation uses a stable executable path across upgrades.
+
+```sh
+python3 tools/distribute.py install "$KIT" --sha256 "$SHA256" --prefix "$HOME/.panda-kit"
+export PATH="$HOME/.panda-kit/bin:$PATH"
+panda --version
+panda init hello
+panda verify hello
+```
+
+On Windows, set `$env:KIT` and `$env:SHA256` and use PowerShell.
+
+```powershell
+py -3 tools/distribute.py install $env:KIT --sha256 $env:SHA256 --prefix "$HOME\.panda-kit"
+$env:Path = "$HOME\.panda-kit\bin;$env:Path"
+panda --version
+panda init hello
+panda verify hello
+```
+
+`status` checks the installation and prints JSON containing `active`, `versions`, `executable` and the active `resources` directory. Copy examples elsewhere before editing them. Modifying managed files blocks switching versions.
+
+## Upgrade and rollback
+
+Point `KIT` and `SHA256` at a newer verified archive.
+
+```sh
+python3 tools/distribute.py upgrade "$KIT" --sha256 "$SHA256" --prefix "$HOME/.panda-kit"
+python3 tools/distribute.py status --prefix "$HOME/.panda-kit"
+python3 tools/distribute.py rollback --prefix "$HOME/.panda-kit"
+```
+
+The installer validates the archive digest, platform, version, inventory, portable filenames and file digests. It stages a full version before replacing `bin/panda` or `bin/panda.exe` in a single filesystem operation. A failed activation can leave an inactive kit under `versions/`. An executable in use on Windows may need to exit before replacement. Close it and repeat the upgrade.
+
+Rollback chooses the largest installed version below the active version. `--version X.Y.Z` selects a particular older kit. Upgrades reject same-version replacement and downgrades. To reactivate a newer version, repeat its verified upgrade. The installer retains inactive versions. Its checks assume a trusted local prefix and do not authenticate changes made by a party able to rewrite all local receipts and files.
+
+## Create a kit
+
+Run from a clean Git checkout on the target host. The compiler version must match `Cargo.toml`. Use `target/release/panda.exe` on Windows.
+
+```sh
+cargo build --release --locked
+python3 tools/distribute.py create --panda target/release/panda --out target/kits
+python3 tools/test-distribution.py target/release/panda
+```
+
+`create` prints the version, host, new ZIP path and SHA-256 as JSON. It includes tracked resources from disk, uses fixed ZIP metadata and refuses to overwrite an archive. Two runs with identical input bytes, Python and compression library should produce identical archives. Compiler binaries can differ by host and toolchain.
+
+The [distribution checks](../../tools/test-distribution.py) accept a previous Panda binary as an optional second argument. Without one, the test uses a small host executable as the earlier version. They cover rejected archives, a failed activation, recovery, tamper detection and running the installed compiler and Wasm host in a temporary directory.

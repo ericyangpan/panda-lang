@@ -47,6 +47,8 @@ jobs:
         run: ./target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --version
       - name: Test project lifecycle and filesystem protections
         run: python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check the offline installer, upgrade and rollback
+        run: python tools/test-distribution.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Check agent tasks and submission scoring
         run: |
           python tools/agent-benchmark.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}

@@ -1,0 +1,334 @@
+"""Create and install offline, host-specific Panda archives. Python 3.9+."""
+import argparse
+from contextlib import contextmanager
+from hashlib import sha256
+import io
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import zipfile
+import zlib
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = "bin/panda" + (".exe" if os.name == "nt" else "")
+MANIFEST = "Panda.dist.json"
+LIMIT = 128 << 20
+HOSTS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
+ARCHES = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "arm64", "aarch64": "arm64"}
+VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
+HEX = re.compile(r"[a-f0-9]{64}")
+TOOLS = {"tools/" + name for name in (
+    "run-wasm.mjs", "json.mjs", "decimal.mjs", "standard.mjs", "distribute.py",
+    "memory-workloads.mjs", "agent-benchmark.py",
+)}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def host():
+    system = HOSTS.get(sys.platform)
+    arch = ARCHES.get(platform.machine().lower())
+    require(system and arch, "unsupported host")
+    return f"{system}-{arch}"
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def validate_name(name):
+    require(isinstance(name, str) and len(name) <= 1024, "invalid archive filename")
+    for part in name.split("/"):
+        require(re.fullmatch(r"[A-Za-z0-9_][-A-Za-z0-9_.]{0,239}", part)
+                and not part.endswith(".")
+                and not re.fullmatch(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])",
+                                     part.split(".")[0], re.I),
+                f"non-portable archive filename {name!r}")
+    require(name == BIN or name == "README.md" or re.fullmatch(r"tools/[-a-z]+\.(?:py|mjs)", name)
+            or name.split("/", 1)[0] in {"docs", "examples", "benchmarks", "schemas", "sdk"},
+            f"unexpected package member {name!r}")
+
+
+def unique_keys(items):
+    require(len(items) == len(dict(items)), "duplicate manifest key")
+    return dict(items)
+
+
+def checked_manifest(raw):
+    require(len(raw) <= 4 << 20, "oversized distribution manifest")
+    doc = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
+    require(isinstance(doc, dict) and set(doc) == {"format", "version", "host", "files"}
+            and doc["format"] == 1, "invalid distribution manifest")
+    require(isinstance(doc["version"], str) and VERSION.fullmatch(doc["version"]),
+            "expected an exact release version")
+    require(doc["host"] == host(), f"expected a {host()} package")
+    files = doc["files"]
+    require(isinstance(files, dict) and 0 < len(files) <= 4096 and BIN in files,
+            "invalid file inventory")
+    seen = {}
+    for name, expected in files.items():
+        validate_name(name)
+        require(isinstance(expected, str) and HEX.fullmatch(expected),
+                f"invalid checksum for {name!r}")
+        parts = name.split("/")
+        for end in range(1, len(parts) + 1):
+            key = "/".join(parts[:end])
+            item = (key, end == len(parts))
+            require(seen.setdefault(key.lower(), item) == item, f"conflicting path {key!r}")
+    return doc
+
+
+def binary_version(panda):
+    version = subprocess.check_output([str(panda), "--version"], timeout=30, text=True).strip()
+    require(version.startswith("panda ") and VERSION.fullmatch(version[6:]),
+            "expected a Panda development compiler")
+    return version[6:]
+
+
+def inputs(panda):
+    # Only tracked resources enter a kit. Never walk build trees or vendor caches.
+    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "README.md",
+                                     "docs", "examples", "benchmarks", "schemas", "sdk"],
+                                    cwd=ROOT).decode().split("\0")
+    files = {BIN: panda.read_bytes()}
+    for name in sorted((set(paths) - {""}) | TOOLS):
+        path = ROOT / name
+        require(path.is_file() and not linked(path), f"missing or linked input {name}")
+        files[name] = path.read_bytes()
+    return files
+
+
+def bundle(version, files):
+    raw = (json.dumps({"format": 1, "host": host(), "version": version,
+                      "files": {name: digest(data) for name, data in files.items()}},
+                      sort_keys=True, indent=2) + "\n").encode()
+    checked_manifest(raw)
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as output:
+        for name, content in sorted({**files, MANIFEST: raw}.items()):
+            entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | (0o755 if name == BIN else 0o644)) << 16
+            output.writestr(entry, content, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    return data.getvalue()
+
+
+def create(panda, out):
+    version = binary_version(panda)
+    expected = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)
+    require(expected and expected[1] == version, "compiler and checkout versions differ")
+    data = bundle(version, inputs(panda))
+    unpack(data)
+    path = out / f"panda-{version}-{host()}.zip"
+    out.mkdir(parents=True, exist_ok=True)
+    with path.open("xb") as f:
+        f.write(data)
+    return {"archive": str(path), "sha256": digest(data), "host": host(), "version": version}
+
+
+def unpack(data):
+    require(len(data) <= LIMIT, "archive exceeds the size limit")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        members = z.infolist()
+        require(len(members) <= 4097 and sum(item.file_size for item in members) <= LIMIT,
+                "oversized distribution")
+        names = set()
+        for item in members:
+            name = item.filename
+            require(name == item.orig_filename and name not in names and not item.is_dir()
+                    and stat.S_ISREG(item.external_attr >> 16)
+                    and item.compress_type == zipfile.ZIP_DEFLATED and not item.flag_bits & 1,
+                    "duplicate or unsupported archive entry")
+            names.add(name)
+        require(MANIFEST in names, "missing distribution manifest")
+        doc = checked_manifest(z.read(MANIFEST))
+        require(names == {*doc["files"], MANIFEST}, "archive does not match inventory")
+        files = {name: z.read(name) for name in names}
+    for name, expected in doc["files"].items():
+        require(digest(files[name]) == expected, f"checksum mismatch for {name}")
+    return doc, files
+
+
+def linked(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & 0x400)
+
+
+def plain(path, directory=False):
+    require(not linked(path) and (path.is_dir() if directory else path.is_file()),
+            f"missing or linked installation path {path}")
+
+
+def file_hash(path):
+    plain(path)
+    with path.open("rb") as f:
+        data = f.read(LIMIT + 1)
+    require(len(data) <= LIMIT, f"oversized file {path}")
+    return digest(data)
+
+
+def inspect_version(root, version):
+    plain(root, True)
+    plain(root / MANIFEST)
+    with (root / MANIFEST).open("rb") as stream:
+        doc = checked_manifest(stream.read((4 << 20) + 1))
+    require(doc["version"] == version, "installed version name mismatch")
+    for name, expected in doc["files"].items():
+        path = root / name
+        for parent in reversed(path.relative_to(root).parents):
+            plain(root / parent, True)
+        require(file_hash(path) == expected, f"modified installed file {path}")
+    return doc["files"][BIN]
+
+
+def key(version):
+    return tuple(map(int, version.split(".")))
+
+
+def status(prefix):
+    plain(prefix, True)
+    plain(prefix / "bin", True)
+    versions = prefix / "versions"
+    plain(versions, True)
+    actual = file_hash(prefix / BIN)
+    entries = {}
+    for path in versions.iterdir():
+        require(VERSION.fullmatch(path.name), f"unexpected version directory {path}")
+        entries[path.name] = inspect_version(path, path.name)
+    matches = [v for v, value in entries.items() if value == actual]
+    require(len(matches) == 1, "active compiler differs from its installed copy")
+    return {"active": matches[0], "versions": sorted(entries, key=key),
+            "executable": str(prefix / BIN), "resources": str(versions / matches[0])}
+
+
+@contextmanager
+def exclusive(prefix):
+    plain(prefix, True)
+    lock = prefix / ".panda-install.lock"
+    guard = lock.open("xb")
+    try:
+        with guard:
+            yield
+    finally:
+        lock.unlink()
+
+
+def write_version(directory, version, files):
+    directory.mkdir()
+    for name, data in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as f:
+            f.write(data)
+        if name == BIN:
+            path.chmod(0o755)
+    inspect_version(directory, version)
+
+
+def activate(prefix, work, version, current=None):
+    source = prefix / "versions" / version
+    expected = inspect_version(source, version)
+    staged = work / "new-compiler"
+    with staged.open("xb") as f:
+        f.write((source / BIN).read_bytes())
+    staged.chmod(0o755)
+    require(file_hash(staged) == expected, "compiler changed during activation")
+    if current is not None:
+        previous = prefix / "versions" / current / BIN
+        require(file_hash(prefix / BIN) == file_hash(previous), "active compiler changed")
+    os.replace(staged, prefix / BIN)
+
+
+def install(prefix, doc, files):
+    require(not prefix.exists() and not linked(prefix), "install requires a new prefix")
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=prefix.parent) as tmp:
+        root = Path(tmp) / "kit"
+        (root / "versions").mkdir(parents=True)
+        (root / "bin").mkdir()
+        version = doc["version"]
+        write_version(root / "versions" / version, version, files)
+        activate(root, Path(tmp), version)
+        status(root)
+        require(not prefix.exists() and not linked(prefix), "installation prefix changed")
+        root.rename(prefix)
+
+
+def switch(prefix, update=None, selected=None):
+    with exclusive(prefix), tempfile.TemporaryDirectory(dir=prefix) as tmp:
+        info = status(prefix)
+        current = info["active"]
+        work = Path(tmp)
+        if update is None:
+            options = [v for v in info["versions"] if key(v) < key(current)]
+            require(options and (selected is None or selected in options),
+                    "no matching earlier version is installed")
+            version = selected or options[-1]
+        else:
+            doc, files = update
+            version = doc["version"]
+            require(key(version) > key(current), "upgrade requires a newer version")
+            destination = prefix / "versions" / version
+            if version in info["versions"]:
+                require(files[MANIFEST] == (destination / MANIFEST).read_bytes(),
+                        "another build of this version is installed")
+            else:
+                require(all(file_hash(prefix / "versions" / v / BIN) != doc["files"][BIN]
+                            for v in info["versions"]), "duplicate compiler binary")
+                write_version(work / version, version, files)
+                (work / version).rename(destination)
+        activate(prefix, work, version, current)
+
+
+def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    pack = commands.add_parser("create", help="build an archive from a matching local compiler")
+    pack.add_argument("--panda", type=Path, required=True)
+    pack.add_argument("--out", type=Path, required=True)
+    for name in ["install", "upgrade", "rollback", "status"]:
+        cmd = commands.add_parser(name)
+        cmd.add_argument("--prefix", type=Path, required=True)
+        if name in ("install", "upgrade"):
+            cmd.add_argument("archive", type=Path)
+            cmd.add_argument("--sha256", required=True, help="trusted SHA-256 of the complete archive")
+        elif name == "rollback":
+            cmd.add_argument("--version", help="select an earlier installed version")
+    args = parser.parse_args()
+    if args.action == "create":
+        return create(args.panda.resolve(), args.out)
+    prefix = args.prefix.expanduser().absolute()
+    if args.action in ("install", "upgrade"):
+        require(HEX.fullmatch(args.sha256), "expected a lowercase SHA-256 digest")
+        with args.archive.open("rb") as f:
+            data = f.read(LIMIT + 1)
+        require(digest(data) == args.sha256, "archive SHA-256 mismatch")
+        package = unpack(data)
+        if args.action == "install":
+            install(prefix, *package)
+        else:
+            switch(prefix, update=package)
+    elif args.action == "rollback":
+        switch(prefix, selected=args.version)
+    return status(prefix)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(run(), sort_keys=True))
+    except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile, zlib.error,
+            EOFError, RecursionError) as error:
+        print(f"panda distribution: {error}", file=sys.stderr)
+        sys.exit(1)

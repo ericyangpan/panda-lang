@@ -1,0 +1,142 @@
+"""Exercise an offline install, upgrade, rollback and a rejected activation."""
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+from unittest.mock import patch
+import zipfile
+
+sys.dont_write_bytecode = True
+import distribute as dist
+
+
+def run(*args, fail=False, cwd=None):
+    proc = subprocess.run(args, capture_output=True, cwd=cwd, timeout=120)
+    if proc.returncode != int(fail) or b"Traceback" in proc.stderr:
+        raise AssertionError(f"{args}: {proc.returncode} {proc.stdout!r} {proc.stderr!r}")
+    return proc.stdout
+
+
+def tool(*args, fail=False):
+    output = run(sys.executable, dist.__file__, *args, fail=fail)
+    return None if fail else json.loads(output)
+
+
+def previous_binary(root):
+    if len(sys.argv) > 2:
+        return Path(sys.argv[2]).resolve()
+    # CI also exercises switching on hosts without a previous Panda build.
+    code = root / "fixture.rs"
+    code.write_text('fn main() { println!("panda 0.0.1"); }\n')
+    fixture = root / Path(dist.BIN).name
+    run("rustc", code, "-o", fixture)
+    return fixture
+
+
+def invalid_archives():
+    binary = b"placeholder"
+    metadata = dict(format=1, version="0.0.1", host=dist.host(), files={dist.BIN: dist.digest(binary)})
+    for entry, manifest in [
+        ("../outside", metadata),
+        ("docs/../../outside", metadata),
+        ("docs/CON.txt", metadata),
+        ("docs/linked", metadata),
+        (dist.BIN, dict(metadata, host="wrong")),
+        (dist.BIN, dict(metadata, files={dist.BIN: "0" * 64})),
+    ]:
+        if entry != dist.BIN:
+            manifest = dict(metadata, files={**metadata["files"], entry: dist.digest(binary)})
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name in {dist.BIN, dist.MANIFEST, entry}:
+                info = zipfile.ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = (0o120777 if name == "docs/linked" else 0o100644) << 16
+                z.writestr(info, json.dumps(manifest).encode() if name == dist.MANIFEST else binary,
+                           compress_type=zipfile.ZIP_DEFLATED)
+        yield buf.getvalue()
+
+
+def exercise(root, compiler):
+    release = tool("create", "--panda", compiler, "--out", root / "one")
+    other = tool("create", "--panda", compiler, "--out", root / "two")
+    new = release["version"]
+    assert release["sha256"] == other["sha256"]
+    current = [release["archive"], "--sha256", release["sha256"]]
+    tool("create", "--panda", compiler, "--out", root / "one", fail=True)
+    prefix = root / "开发 Panda"
+    dest = ["--prefix", prefix]
+    tool("install", current[0], "--sha256", "0" * 64, *dest, fail=True)
+    assert not prefix.exists()
+    for data in [*invalid_archives(), b"truncated"]:
+        bad = root / "bad.zip"
+        bad.write_bytes(data)
+        tool("install", bad, "--sha256", dist.digest(data), *dest, fail=True)
+        assert not prefix.exists() and not (root / "outside").exists()
+    existing = root / "unrelated"
+    existing.mkdir()
+    (existing / "keep").write_bytes(b"mine")
+    tool("install", *current, "--prefix", existing, fail=True)
+    assert (existing / "keep").read_bytes() == b"mine"
+    earlier = previous_binary(root)
+    old = dist.binary_version(earlier)
+    previous = dist.bundle(old, {dist.BIN: earlier.read_bytes()})
+    archived = root / "previous.zip"
+    archived.write_bytes(previous)
+    original = [archived, "--sha256", dist.digest(previous)]
+    info = tool("install", *original, *dest)
+    exe = Path(info["executable"])
+    assert dist.binary_version(exe) == old
+    tool("install", *current, *dest, fail=True)
+    tool("rollback", *dest, fail=True)
+    package = dist.unpack(Path(current[0]).read_bytes())
+    with patch.object(dist.os, "replace", side_effect=OSError("busy")):
+        try:
+            dist.switch(prefix, update=package)
+        except OSError as error:
+            assert str(error) == "busy"
+        else:
+            raise AssertionError("should reject failed activation")
+    assert dist.binary_version(exe) == old and tool("status", *dest)["active"] == old
+    info = tool("upgrade", *current, *dest)
+    assert info["active"] == new and info["versions"] == [old, new]
+    assert dist.binary_version(exe) == new
+    tool("upgrade", *current, *dest, fail=True)
+    tool("upgrade", *original, *dest, fail=True)
+    tool("rollback", "--version", "5.0.0", *dest, fail=True)
+    assert tool("rollback", *dest)["active"] == old
+    assert dist.binary_version(exe) == old
+    assert tool("upgrade", *current, *dest)["active"] == new
+    assert dist.binary_version(exe) == new
+    assets = Path(info["resources"])
+    assert (assets / "sdk/std/map.pnd").is_file()
+    app = assets / "examples/0.4/report"
+    expected = run(exe, "run", app, "--locked", cwd=root)
+    assert expected.startswith(b"42\n")
+    wasm = root / "report.wasm"
+    run(exe, "build", app, "--locked", "-o", wasm, cwd=root)
+    assert run("node", assets / "tools/run-wasm.mjs", wasm, cwd=root) == expected
+    run(exe, "init", "demo", cwd=root)
+    run(exe, "verify", "demo", cwd=root)
+    run(exe, "build", "demo", "--locked", "--target", "native", cwd=root)
+    assert run(root / ("demo/target/native/demo" + exe.suffix), cwd=root) == b"144\n"
+    assert tool("status", *dest) == info
+    # A modified stable executable must survive even a requested rollback.
+    exe.write_bytes(b"local change")
+    tool("status", *dest, fail=True)
+    tool("rollback", "--version", old, *dest, fail=True)
+    assert exe.read_bytes() == b"local change"
+    shutil.copyfile(compiler, exe)
+    (assets / "sdk/std/map.pnd").write_bytes(b"changed")
+    tool("status", *dest, fail=True)
+    print(json.dumps({"host": release["host"], "previous": old, "active": new,
+                      "sha256": release["sha256"], "archiveBytes": Path(current[0]).stat().st_size,
+                      "previousCompiler": "Panda" if len(sys.argv) > 2 else "fixture"}))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        exercise(Path(temp), Path(sys.argv[1]).resolve())

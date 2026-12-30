@@ -17,7 +17,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.13 | Agent and editor support | [Multiple diagnostics and capability discovery](tooling/agent-interface.md), a [language server](tooling/editor.md) and a reproducible [agent benchmark](tooling/agent-benchmark.md) |
 | 0.14 | Interoperability and networking | [C value bindings](compiler/foreign-bindings.md), [HTTP requests](language/programs.md#host-backed-standard-modules) and a [SQLite application](compiler/foreign-bindings.md#sqlite-example) |
 | 0.15 | Concurrent services | [Isolated parallel workers](language/concurrency.md) and a [local HTTP service](language/concurrency.md#request-handling) |
-| 0.16 | Packages and distribution | Pinned Git dependencies, portable source packages, cross-platform installation and upgrades |
+| 0.16 | Packages and distribution | [Pinned Git dependencies](compiler/projects.md#pinned-git-dependencies), [source packages](compiler/projects.md#source-packages) and [installation, upgrades and rollback](tooling/installation.md) |
 | 0.17 | Performance and reliability | Cross-language benchmarks, randomized testing and a large multi-package build |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
