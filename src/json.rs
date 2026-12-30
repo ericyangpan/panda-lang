@@ -270,7 +270,7 @@ impl Object {
     }
 }
 
-struct Parser<'a> {
+pub(super) struct Parser<'a> {
     source: &'a str,
     pos: usize,
     items: usize,
@@ -278,6 +278,23 @@ struct Parser<'a> {
 type Parse<T> = Result<T, String>;
 fn wrong() -> String {
     String::new()
+}
+
+fn decimal_token(token: &str) -> Parse<Decimal> {
+    Decimal::parse(token.trim_start_matches('-'), token.starts_with('-')).map_err(|_| wrong())
+}
+
+fn integer_token(token: &str) -> Parse<i64> {
+    if token.contains(['.', 'e', 'E']) {
+        decimal_token(token)?.to_int(false).map_err(|_| wrong())
+    } else {
+        token.parse::<i64>().map_err(|_| wrong())
+    }
+}
+
+fn float_token(token: &str) -> Parse<f64> {
+    let value = token.parse::<f64>().map_err(|_| wrong())?;
+    value.is_finite().then_some(value).ok_or_else(wrong)
 }
 
 impl<'a> Parser<'a> {
@@ -308,7 +325,8 @@ impl<'a> Parser<'a> {
         }
         (self.pos > start).then_some(()).ok_or_else(wrong)
     }
-    fn number(&mut self) -> Parse<()> {
+    fn number(&mut self) -> Parse<&'a str> {
+        let start = self.pos;
         self.take(b'-');
         if !self.take(b'0') {
             self.digits()?;
@@ -322,7 +340,32 @@ impl<'a> Parser<'a> {
             }
             self.digits()?;
         }
-        Ok(())
+        Ok(&self.source[start..self.pos])
+    }
+    // Accumulate up to 18 digits in one pass. Longer tokens and decimal
+    // notation use the exact conversion, including the asymmetric i64::MIN.
+    fn integer(&mut self) -> Parse<i64> {
+        let start = self.pos;
+        let negative = self.take(b'-');
+        let Some(first @ b'0'..=b'9') = self.peek() else {
+            return Err(wrong());
+        };
+        self.pos += 1;
+        let mut value = i64::from(first - b'0');
+        if value != 0 {
+            while let Some(digit @ b'0'..=b'9') = self.peek() {
+                if value >= 100_000_000_000_000_000 {
+                    break;
+                }
+                value = value * 10 + i64::from(digit - b'0');
+                self.pos += 1;
+            }
+        }
+        if matches!(self.peek(), Some(b'0'..=b'9' | b'.' | b'e' | b'E')) {
+            self.pos = start;
+            return integer_token(self.number()?);
+        }
+        Ok(if negative { -value } else { value })
     }
     fn code(&mut self) -> Parse<u32> {
         let mut value = 0;
@@ -336,25 +379,27 @@ impl<'a> Parser<'a> {
         }
         Ok(value)
     }
+    fn string_run(&mut self) -> &'a str {
+        let start = self.pos;
+        while matches!(self.peek(), Some(b) if b >= 32 && b != b'"' && b != b'\\') {
+            self.pos += 1;
+        }
+        &self.source[start..self.pos]
+    }
     fn string(&mut self) -> Parse<Cow<'a, str>> {
         if !self.take(b'"') {
             return Err(wrong());
         }
-        let mut value = String::new();
+        let first = self.string_run();
+        if self.take(b'"') {
+            return Ok(Cow::Borrowed(first));
+        }
+        self.escaped_string(first).map(Cow::Owned)
+    }
+    fn escaped_string(&mut self, first: &str) -> Parse<String> {
+        let mut value = String::with_capacity(first.len() + 16);
+        value.push_str(first);
         loop {
-            let start = self.pos;
-            while matches!(self.peek(),Some(b) if b>=32 && b!=b'"'&&b!=b'\\') {
-                self.pos += 1;
-            }
-            let run = &self.source[start..self.pos];
-            if self.take(b'"') {
-                if value.is_empty() {
-                    return Ok(Cow::Borrowed(run));
-                }
-                value.push_str(run);
-                return Ok(Cow::Owned(value));
-            }
-            value.push_str(run);
             if !self.take(b'\\') {
                 return Err(wrong());
             }
@@ -383,6 +428,10 @@ impl<'a> Parser<'a> {
                 }
                 _ => return Err(wrong()),
             });
+            value.push_str(self.string_run());
+            if self.take(b'"') {
+                return Ok(value);
+            }
         }
     }
     fn object(&mut self, depth: usize) -> Parse<Object> {
@@ -457,11 +506,15 @@ impl<'a> Parser<'a> {
             .then_some(())
             .ok_or_else(wrong)
     }
-    fn value(&mut self, depth: usize) -> Parse<Option<Object>> {
+    fn enter(&mut self, depth: usize) -> Parse<()> {
         self.items += 1;
         if depth > DEPTH || self.items > MAX_ITEMS {
             return Err(wrong());
         }
+        Ok(())
+    }
+    fn value(&mut self, depth: usize) -> Parse<Option<Object>> {
+        self.enter(depth)?;
         if self.take(b'{') {
             return self.object(depth).map(Some);
         }
@@ -724,29 +777,22 @@ impl State {
                 "false" => 0,
                 _ => return Err(wrong()),
             }),
-            DecodeInt | DecodeDecimal => {
-                let token = number()?;
-                if op == DecodeInt && !token.contains(['.', 'e', 'E']) {
-                    return token.parse::<i64>().map(scalar).map_err(|_| wrong());
-                }
-                let value = Decimal::parse(token.trim_start_matches('-'), token.starts_with('-'))
-                    .map_err(|_| wrong())?;
-                if op == DecodeInt {
-                    scalar(value.to_int(false).map_err(|_| wrong())?)
-                } else {
-                    Reply {
-                        lo: value.0 as i64,
-                        hi: (value.0 >> 64) as i64,
-                        ..Reply::default()
-                    }
-                }
-            }
-            DecodeFloat => {
-                let n = number()?.parse::<f64>().map_err(|_| wrong())?;
-                if !n.is_finite() {
+            DecodeInt => {
+                let mut p = Parser::new(x);
+                let value = p.integer()?;
+                if p.pos != x.len() {
                     return Err(wrong());
                 }
-                scalar(n.to_bits() as i64)
+                scalar(value)
+            }
+            DecodeFloat => scalar(float_token(number()?)?.to_bits() as i64),
+            DecodeDecimal => {
+                let value = decimal_token(number()?)?;
+                Reply {
+                    lo: value.0 as i64,
+                    hi: (value.0 >> 64) as i64,
+                    ..Reply::default()
+                }
             }
             IsNull => scalar(i64::from(x.trim_matches([' ', '\t', '\r', '\n']) == "null")),
             DecodeKeys | DecodeValues => {
@@ -925,6 +971,43 @@ mod tests {
                 let duplicate = format!("{},\"🐼\":0}}", &body[..body.len() - 1]);
                 let status = state.invoke(Op::Validate, 0, 0, &duplicate, "").status;
                 assert_eq!(state.path(status), "$[\"🐼\"]");
+            }
+        }
+    }
+
+    #[test]
+    fn integer_scan_matches_document_grammar_and_exact_conversion() {
+        for start in [
+            "",
+            "-",
+            "0",
+            "-0",
+            "00",
+            "01",
+            "-01",
+            "1",
+            "-1",
+            "9",
+            "99999999999999999",
+            "100000000000000000",
+            "-999999999999999999",
+            "1000000000000000000",
+            "-9223372036854775808",
+            "9223372036854775808",
+            "92233720368547758070",
+        ] {
+            for end in [
+                "", "0", "1", ".", ".0", ".5", "e", "e-1", "E+0", "e1000", "元",
+            ] {
+                let token = format!("{start}{end},");
+                let mut plain = Parser::new(&token);
+                let expected = plain.number().and_then(integer_token);
+                let mut fast = Parser::new(&token);
+                let result = fast.integer();
+                assert_eq!(result, expected, "{token}");
+                if result.is_ok() {
+                    assert_eq!(fast.pos, plain.pos, "{token}");
+                }
             }
         }
     }
