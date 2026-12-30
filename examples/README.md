@@ -275,6 +275,23 @@ In the [sample batch](0.20/dispatch/requests.json), B requests index 2 when the 
 
 The planner checks the ID before the index. Rejections stay in request order. Only successful bookings add an index to the undo stack. `undo` reverses up to that many bookings, newest first, and stops when the stack is empty. A negative count fails with `dispatch.BatchError.NegativeUndo`.
 
+## 0.22 Photo album changes
+
+The [album tool](0.22/reconcile/src/main.pnd) reads one JSON object from standard input. The `before` and `after` arrays contain file paths. For a first import, supply just `after`. A missing or null `before` becomes an empty list through `value_or([])`.
+
+```sh
+panda verify examples/0.22/reconcile
+panda run examples/0.22/reconcile --locked < examples/0.22/reconcile/photos.json
+```
+
+The [sample album](0.22/reconcile/photos.json) loses two photos and gains two. Each new photo gets a title from `path.stem`, which strips the directory and the final extension.
+
+```json
+{"removed":["山/雪.jpg","old.png"],"added":[{"file":"海/月光.v2.jpg","title":"月光.v2"},{"file":"Café.png","title":"Café"}]}
+```
+
+`collections.symmetric_difference` compares exact path strings and skips duplicates. Removals follow the order of first appearance in `before`, additions in `after`. The tool never opens the files. Empty lists produce `{"removed":[],"added":[]}`. Empty standard input fails with `std.json.DecodeError at $`.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.

@@ -65,6 +65,8 @@ printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/fr
 
 ## Processing JSON
 
+The [album comparison](examples/README.md#022-photo-album-changes) reads two JSON lists of photo paths. It reports each added or removed path once, in first occurrence order, and uses the file stem as the title of each new photo.
+
 The [stock report](examples/README.md#019-stock-report) counts product codes in a JSON array. Its unit and property tests check empty input, scan order and the total number of items.
 
 ```sh

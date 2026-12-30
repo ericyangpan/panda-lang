@@ -1,0 +1,78 @@
+use std.collections
+use std.json
+use std.path
+
+type Snapshots
+  pub init
+  pub before: Option[Array[String]]
+  pub after: Array[String]
+
+extend type Snapshots as json.Decodable
+  derive
+
+type Photo
+  pub file: String
+  pub title: String
+
+extend Photo as json.Encodable
+  derive
+
+type Changes
+  pub removed: Array[String]
+  pub added: Array[Photo]
+
+extend Changes as json.Encodable
+  derive
+
+fn reconcile(_ photos: Snapshots) -> Changes
+  let before = photos.before.value_or([])
+  let current = collections.frequencies(photos.after)
+  mut removed: Array[String] = []
+  mut added: Array[Photo] = []
+  for file in collections.symmetric_difference(before, photos.after)
+    if current.contains?(file)
+      added.append!(Photo(file: file, title: path.stem(file)))
+    else
+      removed.append!(file)
+  Changes(removed: removed, added: added)
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let photos = try json.decode[Snapshots](try do read_stdin())
+  do print(try json.encode(reconcile(photos)))
+
+fn test_first_import()
+  match json.decode[Snapshots]("{\"after\":[\"海/月光.v2.jpg\",\"海/月光.v2.jpg\"]}")
+    Ok(photos) ->
+      let changes = reconcile(photos)
+      assert(changes.removed.length() == 0)
+      assert(changes.added.length() == 1)
+      match changes.added.first()
+        Some(photo) -> assert(photo.title == "月光.v2")
+        None -> assert(false)
+    Err(_) -> assert(false)
+
+fn test_empty_album()
+  let changes = reconcile(Snapshots(before: Some([]), after: []))
+  assert(changes.removed.length() == 0)
+  assert(changes.added.length() == 0)
+
+fn test_changed_files()
+  let photos = Snapshots(before: Some(["b", "a", "x", "b"]), after: ["x", "z.png", "x", "y.png", "z.png"])
+  let changes = reconcile(photos)
+  assert(changes.removed.length() == 2)
+  assert(changes.removed.starts_with?(["b", "a"]))
+  assert(changes.added.length() == 2)
+  match changes.added.first()
+    Some(photo) -> assert(photo.file == "z.png")
+    None -> assert(false)
+  match changes.added.last()
+    Some(photo) -> assert(photo.file == "y.png")
+    None -> assert(false)
+
+fn test_invalid_file()
+  match json.decode[Snapshots]("{\"after\":[false]}")
+    Ok(_) -> assert(false)
+    Err(problem) -> assert(problem.path() == "$.after[0]")

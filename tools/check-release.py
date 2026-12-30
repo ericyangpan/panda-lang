@@ -206,6 +206,23 @@ PROGRAMS = {
         Case(stdin=b'{"waiting":{},"requests":[{"id":"A","index":"0"}],"undo":0}',
              failure="std.json.DecodeError at $.requests[0].index"),
     ],
+    "0.22/reconcile": [
+        Case('{"removed":["山/雪.jpg","old.png"],"added":['
+             '{"file":"海/月光.v2.jpg","title":"月光.v2"},{"file":"Café.png","title":"Café"}]}\n',
+             (ROOT / "examples/0.22/reconcile/photos.json").read_bytes()),
+        Case('{"removed":[],"added":[]}\n', b'{"before":[],"after":[]}'),
+        Case('{"removed":[],"added":[]}\n',
+             b'{"before":["a","b","b"],"after":["b","a","a"]}'),
+        Case('{"removed":["z","a"],"added":[]}\n', b'{"before":["z","a","z"],"after":[]}'),
+        Case('{"removed":[],"added":[{"file":"dir\\\\.hidden","title":".hidden"}]}\n',
+             b'{"after":["dir\\\\.hidden","dir\\\\.hidden"]}'),
+        Case('{"removed":[],"added":[{"file":"é.png","title":"é"},{"file":"e\u0301.png","title":"e\u0301"}]}\n',
+             '{"before":null,"after":["é.png","e\u0301.png"]}'.encode()),
+        Case(failure="std.json.DecodeError at $"),
+        Case(stdin=b'{"before":[]}', failure="std.json.DecodeError at $.after"),
+        Case(stdin=b'{"after":["a",false]}', failure="std.json.DecodeError at $.after[1]"),
+        Case(stdin=b"\xff", failure="InputError"),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),
