@@ -1,7 +1,9 @@
-"""Check typed JSON, value rollback, slices and stable sorting against Python."""
+"""Check typed JSON, rollback, slices, sorting and standard library calls against Python."""
 import argparse
+from collections import Counter
 from hashlib import sha256
 import json
+import operator
 import os
 from pathlib import Path
 import random
@@ -145,6 +147,74 @@ def ordering(seed, index):
     return wire(request, index % 2 == 0), wire(reply), size
 
 
+def checked_fold(items, initial, operation):
+    value = initial
+    for item in items:
+        value = operation(value, item)
+        if not LOW <= value <= HIGH:
+            return None
+    return value
+
+
+def stdlib(seed, index):
+    rng = random.Random(f"stdlib/{seed}/{index}")
+    size = rng.choice([2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65])
+    category = index % 16
+    if category == 0:
+        items = []
+    elif category == 1:
+        items = [rng.choice(NUMBERS)]
+    elif category == 2:
+        # Overflow before cancellation, even though the final sum fits.
+        edge = rng.choice([LOW, HIGH])
+        delta = -1 if edge == LOW else 1
+        items = [edge, delta, -delta]
+    elif category == 3:
+        # A later zero cannot erase an overflowing prefix.
+        items = [rng.choice([LOW, HIGH]), rng.choice([2, 3, 4]), 0]
+    elif category == 4:
+        items = [number(rng)] * size
+    elif category == 5:
+        items = sorted(rng.sample(range(-1000, 1000), size), reverse=bool(rng.randrange(2)))
+    elif category < 10:
+        items = [rng.randrange(-4, 5) for _ in range(size)]
+    else:
+        items = [number(rng) for _ in range(size)]
+    needle = rng.choice(items) if items and rng.randrange(2) else number(rng)
+    updates = [rng.choice(items)] if items else []
+    if index % 3:
+        updates.append(needle)
+    if index % 5 == 0:
+        # Fresh keys force growth while the old columns are still observable.
+        updates.extend(rng.sample(range(10000, 20000), 65))
+        updates.append(updates[0])
+
+    def summarize(values):
+        found = needle in values
+        return dict(ordered=values == sorted(values), found=found, count=values.count(needle),
+                    index=values.index(needle) if found else None,
+                    sum=checked_fold(values, 0, operator.add),
+                    product=checked_fold(values, 1, operator.mul),
+                    minimum=min(values, default=None), maximum=max(values, default=None))
+
+    counts = Counter(items)
+
+    def snapshot():
+        values = list(counts.values())
+        return dict(present=needle in counts, keys=list(counts), values=values,
+                    summary=summarize(values))
+
+    before = snapshot()
+    for key in updates:
+        counts[key] = len(counts)
+    request = dict(items=items, needle=needle, updates=updates)
+    reply = dict(input=summarize(items), before=before, after=snapshot())
+    return wire(request), wire(reply), len(items) + len(updates)
+
+
+PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib}
+
+
 def execute(cmd, data=b"", profile=False):
     out = subprocess.run(cmd, input=data, capture_output=True, timeout=120)
     if out.returncode or (out.stderr and not profile):
@@ -182,26 +252,27 @@ def test(args, directory, app, generate):
     for start in range(args.start, stop, 128):
         cases = [generate(args.seed, i) for i in range(start, min(start + 128, stop))]
         data = "".join(row + ("\n" if i % 2 else "\r\n")
-                       for i, (row, _, _) in enumerate(cases)).encode()
+                       for i, (row, _, _) in enumerate(cases, start)).encode()
         expected = "".join(row + "\n" for _, row, _ in cases).encode()
         checksum.update(expected)
         total += sum(count for _, _, count in cases)
         invalid += sum(row.startswith("$") for _, row, _ in cases)
+        replay = f"--program {app} --seed {args.seed}"
+        batch = f"{replay} --start {start} --cases {len(cases)}"
         for cmd, profile in runs:
             try:
                 actual = execute(cmd, data, profile)
             except Exception as error:
-                raise RuntimeError(f"{app} batch --seed {args.seed} --start {start} "
-                                   f"--cases {len(cases)}: {error}") from error
+                raise RuntimeError(f"batch {batch}: {error}") from error
             if actual != expected:
                 lines = actual.split(b"\n")
                 for i, (row, wanted, _) in enumerate(cases):
                     if i >= len(lines) or lines[i] != wanted.encode():
                         got = lines[i] if i < len(lines) else b"missing"
                         raise AssertionError(
-                            f"{cmd}: --seed {args.seed} --start {start+i} --cases 1\n"
+                            f"{cmd}: {replay} --start {start+i} --cases 1\n"
                             f"input {row!r}\nexpected {wanted!r}\nfound {got!r}")
-                raise AssertionError(f"{cmd} unexpected output length in batch {start}")
+                raise AssertionError(f"{cmd} unexpected output length in batch {batch}")
     return {"cases": args.cases, "operations": total, "expectedDecodeErrors": invalid,
             "executionsPerCase": len(runs), "stdoutSha256": checksum.hexdigest()}
 
@@ -209,6 +280,7 @@ def test(args, directory, app, generate):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", type=Path, required=True)
+    parser.add_argument("--program", choices=PROGRAMS, help="run just one program")
     parser.add_argument("--seed", type=int, default=1729)
     parser.add_argument("--start", type=int, default=0)
     parser.add_argument("--cases", type=int, default=512)
@@ -217,7 +289,7 @@ def main():
         parser.error("start must be non-negative and cases must be positive")
     with tempfile.TemporaryDirectory() as tmp:
         results = {name: test(args, Path(tmp), name, gen)
-                   for name, gen in [("ledger", ledger), ("wire", codec), ("ordering", ordering)]}
+                   for name, gen in PROGRAMS.items() if args.program in (None, name)}
     print(json.dumps({"seed": args.seed, "start": args.start, "results": results}, indent=2))
 
 

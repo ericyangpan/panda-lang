@@ -158,13 +158,21 @@ The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs mu
 
 ## Differential execution
 
-[Generated inputs](../../tools/fuzz-programs.py) run through three fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.pnd) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot. A separate Python model computes the expected complete output, including the path of each decoding error.
+[Generated inputs](../../tools/fuzz-programs.py) run through four fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.pnd) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot.
+
+The [standard library test](../../benchmarks/fuzz/stdlib.pnd) counts integer frequencies and checks the insertion order of map keys and values before and after replacements and growth. For the input and both value snapshots, it checks membership, occurrence counts, the first matching index, ordering, extrema, sums and products. The Python model checks each arithmetic step against the signed 64-bit range, including cases where cancellation or a later zero would hide an earlier overflow.
+
+Python computes the complete expected output for each program, including the path of each decoding error.
 
 ```sh
 python3 tools/fuzz-programs.py --panda target/release/panda --seed 70439 --cases 8192
 ```
 
-Each case runs in a native executable, the Node Wasm host and the embedded host with last-use optimization both on and off. The embedded memory reports must account for all allocations, pool hits, copied bytes and in-place writes by site, with no remaining live storage. The script checks 128 cases per batch. Use `--start N --cases 1` to isolate a case or keep the batch size to reproduce interactions between inputs. Use the same Python version for exact replay.
+Each case runs in a native executable, the Node Wasm host and the embedded host with last-use optimization both on and off. The embedded memory reports must account for all allocations, pool hits, copied bytes and in-place writes by site, with no remaining live storage. The script checks 128 cases per batch. Use `--start N --cases 1` to isolate a case or keep the batch size to reproduce interactions between inputs. Use the same Python version and seed for exact replay. The optional `--program` flag selects one program.
+
+```sh
+python3 tools/fuzz-programs.py --panda target/release/panda --program stdlib --seed 70439 --start 3 --cases 1
+```
 
 ## Multi-package projects
 

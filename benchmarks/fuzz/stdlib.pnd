@@ -1,0 +1,78 @@
+use std.collections
+use std.json
+use std.math
+use std.text
+
+type Request
+  pub init
+  pub items: Array[Int]
+  pub needle: Int
+  pub updates: Array[Int]
+
+extend type Request as json.Decodable
+  derive
+
+type Summary
+  pub ordered: Bool
+  pub found: Bool
+  pub count: Int
+  pub index: Option[Int]
+  pub sum: Option[Int]
+  pub product: Option[Int]
+  pub minimum: Option[Int]
+  pub maximum: Option[Int]
+
+extend Summary as json.Encodable
+  derive
+
+type Snapshot
+  pub present: Bool
+  pub keys: Array[Int]
+  pub values: Array[Int]
+  pub summary: Summary
+
+extend Snapshot as json.Encodable
+  derive
+
+type Report
+  pub input: Summary
+  pub before: Snapshot
+  pub after: Snapshot
+
+extend Report as json.Encodable
+  derive
+
+fn checked(_ result: Result[Int, Overflow]) -> Option[Int]
+  match result
+    Ok(value) -> Some(value)
+    Err(_) -> None
+
+fn summarize(_ items: Array[Int], _ needle: Int) -> Summary
+  let ordered = collections.sorted?(items)
+  let found = items.contains?(needle)
+  let count = items.count(needle)
+  let index = items.index_of(needle)
+  let sum = checked(math.sum(items))
+  let product = checked(math.product(items))
+  Summary(ordered: ordered, found: found, count: count, index: index, sum: sum, product: product, minimum: math.minimum(items), maximum: math.maximum(items))
+
+fn snapshot(_ table: Map[Int, Int], _ needle: Int) -> Snapshot
+  let values = table.values()
+  Snapshot(present: table.contains?(needle), keys: table.keys(), values: values, summary: summarize(values, needle))
+
+fn evaluate(_ request: Request) -> Report
+  mut counts = collections.frequencies(request.items)
+  let before = snapshot(counts, request.needle)
+  for key in request.updates
+    let size = counts.length()
+    counts.set!(key, size)
+  let after = snapshot(counts, request.needle)
+  Report(input: summarize(request.items, request.needle), before: before, after: after)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))
