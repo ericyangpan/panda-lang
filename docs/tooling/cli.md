@@ -119,6 +119,10 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--profile` | Collect runtime measurements. |
 | `--allow-read <path>` | Grant one exact file spelling for `run`. |
 | `--allow-create <path>` | Grant creation of a new file at one exact spelling for `run`. Existing files are protected. |
+| `--allow-env <name>` | Grant access to one environment variable. |
+| `--allow-list <path>` | Grant one directory listing. |
+| `--allow-clock` | Grant wall-clock reading. |
+| `--allow-http <url>` | Grant GET for one exact [HTTP or HTTPS URL](../language/programs.md#host-backed-standard-modules). |
 | `--mock-network <response>` | Supply a local response for `run` without opening a connection. |
 | `-o` | Select an output path. |
 | `--help` | Show usage for the selected command. |

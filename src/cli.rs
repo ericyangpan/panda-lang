@@ -44,7 +44,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--mock-network <response>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
+            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
@@ -212,6 +212,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--allow-read"
                     | "--allow-create"
                     | "--input"
+                    | "--allow-http"
                     | "--mock-network"
                     | "--profile"
                     | "--path"
@@ -379,8 +380,14 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 allow_clock: flags.remove("--allow-clock"),
                 allow_read: values.remove("--allow-read").map(text).transpose()?,
                 allow_create: values.remove("--allow-create").map(text).transpose()?,
+                allow_http: values.remove("--allow-http").map(text).transpose()?,
                 mock_network: values.remove("--mock-network").map(text).transpose()?,
             };
+            if !grants.valid_network() {
+                return Err(
+                    "expected one HTTP(S) URL without credentials or a mock response".into(),
+                );
+            }
             if !grants.valid_arguments() {
                 return Err("program arguments exceed the host limit".into());
             }

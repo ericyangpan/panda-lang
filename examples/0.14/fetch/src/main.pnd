@@ -1,0 +1,19 @@
+use std.env
+use std.json
+use std.net
+
+type Status
+  pub init
+  pub message: String
+
+extend type Status as json.Decodable
+  derive
+
+fn main()
+  fails Bounds, net.NetworkError, json.DecodeError
+  uses Arguments, Console, Network
+
+  let url = try (do env.args()).first().require(Bounds)
+  let body = try do net.request(url)
+  let status = try json.decode[Status](body)
+  do print(status.message)

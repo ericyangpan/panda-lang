@@ -18,6 +18,7 @@ pub struct Grants {
     pub allow_read: Option<String>,
     pub allow_create: Option<String>,
     pub mock_network: Option<String>,
+    pub allow_http: Option<String>,
     pub arguments: Vec<String>,
     pub allow_env: Option<String>,
     pub allow_list: Option<String>,
@@ -58,7 +59,20 @@ impl Grants {
         read_text(file)
     }
 
-    pub(crate) fn network(&self, _request: &str) -> Option<String> {
+    pub fn valid_network(&self) -> bool {
+        self.allow_http
+            .as_deref()
+            .is_none_or(|url| self.mock_network.is_none() && crate::transport::valid_url(url))
+    }
+
+    pub(crate) fn network(&self, request: &str) -> Option<String> {
+        if let Some(granted) = &self.allow_http {
+            return if self.mock_network.is_none() && request == granted {
+                crate::transport::get(request)
+            } else {
+                None
+            };
+        }
         self.mock_network
             .as_ref()
             .filter(|s| s.len() <= INPUT_LIMIT)

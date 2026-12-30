@@ -285,6 +285,9 @@ fn run<R: Read, W: Write>(
     sites: &mut [Value],
     generation: Option<generate::Generation>,
 ) -> Result<BTreeMap<String, u64>, Error> {
+    if !grants.valid_network() {
+        return Err(Error::new("invalid network grant"));
+    }
     if !grants.valid_arguments() {
         return Err(Error::new("program arguments exceed the host limit"));
     }

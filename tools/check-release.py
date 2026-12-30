@@ -90,6 +90,11 @@ PROGRAMS = {
              failure="std.json.DecodeError at $[0].amount"),
         Case(failure="orders.UsageError.TooManyArguments", grants=("--", "a", "b", "c")),
     ],
+    "0.14/fetch": [
+        Case("online\n", grants=("--mock-network", '{"message":"online"}', "--", "http://example.test/status")),
+        Case(failure="std.net.NetworkError", grants=("--", "http://example.test/status")),
+        Case(failure="Bounds"),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),

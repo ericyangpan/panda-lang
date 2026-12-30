@@ -33,6 +33,12 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
     }
     let mut out = include_str!("native/runtime.rs").to_owned();
     out.push_str(include_str!("input.rs"));
+    writeln!(
+        out,
+        "\nmod transport {{\n{}\n}}",
+        include_str!("transport.rs")
+    )
+    .unwrap();
     out.push_str(include_str!("native/grants.rs"));
     writeln!(out, "\nmod numbers {{\n{}\n}}", include_str!("numbers.rs")).unwrap();
     writeln!(out, "\nmod decimal {{\n{}\n}}", include_str!("decimal.rs")).unwrap();

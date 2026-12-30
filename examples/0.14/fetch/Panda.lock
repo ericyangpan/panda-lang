@@ -1,0 +1,7 @@
+format = 1
+root = "fetch"
+
+[[package]]
+name = "fetch"
+version = "0.1.0"
+dependencies = []

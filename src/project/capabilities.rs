@@ -149,7 +149,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         Item {
             uses: vec!["Network"],
             fails: vec!["std.net.NetworkError"],
-            constraints: vec!["mock response"],
+            constraints: vec!["GET --allow-http <exact URL> or --mock-network <response>"],
             ..item(
                 "std.net.request",
                 "function",

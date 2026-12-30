@@ -35,7 +35,7 @@ The output is `{"host":"local","port":8080,"enabled":true}`. Running from the pa
 
 [CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pndi` interface and `.pndo` object. The native compiler binaries and zlib support vary by host.
 
-The Windows checks require a real directory junction. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response only.
+The Windows checks require a real directory junction. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response or one exact HTTP(S) URL. Live GET requires system `curl`.
 
 ## Conformance index
 

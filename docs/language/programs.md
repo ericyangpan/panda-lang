@@ -67,7 +67,15 @@ The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable
 
 `--allow-create artifact.bin` authorizes one exact output spelling in an existing, trusted directory. `fs.create` accepts a read-only `View[Byte]` of at most 16 MiB. Pass `text.bytes()` to preserve the complete UTF-8 encoding. The host stages and flushes a sibling file before publishing with a hard link. Existing entries, including symlinks, fail unchanged. Concurrent creators have at most one winner. A missing grant or directory, unsupported link operation or I/O failure returns `FileError`. Creation grants no read access. The [generator](../compiler/module-interfaces.md#bounded-source-generation) has no creation grant. A later failure in the program cannot roll back an external file creation.
 
-`--mock-network receipt` supplies the same local response to every request for that invocation. The host has no live transport. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
+`--allow-http <url>` grants `net.request(url)` an HTTP or HTTPS GET for one exact URL. Use an ASCII URL up to 8 KiB without credentials, fragments, spaces or backslashes. Query strings are part of the grant. The host invokes the system `curl` (`/usr/bin/curl` on macOS and Linux, `System32/curl.exe` on Windows) with no inherited proxy, user configuration, cookies, redirects or glob expansion. The connection limit is four seconds and the transfer limit is ten seconds. Only 2xx responses with a UTF-8 body of at most 16 MiB succeed. Other responses, missing transport and missing permission produce `net.NetworkError`. The grant covers the URL, including host name resolution. Use trusted endpoints. Keep secrets out of command lines.
+
+The [status application](../../examples/0.14/fetch/src/main.pnd) accepts its URL as an argument. For a service at `http://127.0.0.1:8080/status` returning `{"message":"online"}` use the following command.
+
+```sh
+panda run examples/0.14/fetch --allow-http http://127.0.0.1:8080/status -- http://127.0.0.1:8080/status
+```
+
+`--mock-network receipt` supplies the same local response to every request for that invocation. Choose one of `--allow-http` and `--mock-network`. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
 
 ## JSON
 

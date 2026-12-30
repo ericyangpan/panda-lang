@@ -1,10 +1,11 @@
 // Independent host. Run with node tools/run-wasm.mjs path/to/program.wasm
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import {
   closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, openSync,
   readSync, unlinkSync, writeFileSync,
 } from "node:fs";
-import { dirname, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { isUtf8 } from "node:buffer";
 import { decimalText, floatText, math } from "./decimal.mjs";
 import { codec, errorClass } from "./json.mjs";
@@ -44,7 +45,7 @@ function readText(fd) {
 }
 
 function usage() {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--mock-network <response>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--allow-http <url> | --mock-network <response>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
   process.exit(2);
 }
 
@@ -63,9 +64,36 @@ for (let i = 3; i < process.argv.length; i += 2) {
     i--;
     continue;
   }
-  if (!["--allow-read", "--allow-create", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
+  if (!["--allow-read", "--allow-create", "--allow-http", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
       !value || value.startsWith("-")) usage();
   grants.set(key, value);
+}
+
+const http = grants.get("--allow-http");
+if (http && (grants.has("--mock-network") || !validUrl(http))) usage();
+
+function validUrl(url) {
+  const match = /^https?:\/\/([^/?]+)/.exec(url);
+  return match && !/[@%]/.test(match[1]) && url.length <= 8192 &&
+    !/[\\#]/.test(url) && !/[^\x21-\x7e]/.test(url);
+}
+
+function networkGrant(requested) {
+  const response = grants.get("--mock-network");
+  if (response) return Buffer.byteLength(response) <= inputLimit ? Buffer.from(response) : null;
+  if (!http || requested !== http) return null;
+  const windows = process.platform === "win32";
+  const curl = windows ? join(process.env.SystemRoot, "System32", "curl.exe") : "/usr/bin/curl";
+  const result = spawnSync(curl, [
+    "--disable", "--silent", "--globoff", "--path-as-is", "--proto", "=http,https",
+    "--noproxy", "*", "--connect-timeout", "4", "--max-time", "10",
+    "--max-filesize", String(inputLimit), "--write-out", "\n%{http_code}", "--url", requested
+  ], { env: windows ? {SystemRoot: process.env.SystemRoot} : {}, maxBuffer: inputLimit+4,
+       timeout: 12000, windowsHide: true });
+  const data = result.stdout;
+  if (result.error || result.status !== 0 || data.length < 4 || data.length > inputLimit + 4 ||
+      !/^\n2[0-9]{2}$/.test(data.subarray(-4).toString("latin1")) || !isUtf8(data)) return null;
+  return data.subarray(0,-4);
 }
 
 function readFileGrant(requested) {
@@ -157,9 +185,7 @@ const instance = await WebAssembly.instantiate(module, {
       return pending?.length ?? -1;
     },
     network_request(offset, length) {
-      text(offset, length);
-      const response = grants.get("--mock-network");
-      pending = response && Buffer.byteLength(response) <= inputLimit ? Buffer.from(response) : null;
+      pending = networkGrant(text(offset, length));
       return pending?.length ?? -1;
     },
     print(value) {

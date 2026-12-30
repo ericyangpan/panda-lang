@@ -1268,3 +1268,106 @@ fn stable_sort_composes_with_user_ordering_json_and_shared_rows() {
     let invalid = source.replace("collections.sorted(rows)", "collections.unique(rows)");
     assert!(check(&invalid).unwrap_err().message.contains("map key"));
 }
+
+#[test]
+fn http_grants_match_one_url_and_never_follow_redirects() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::{TcpListener, TcpStream},
+        time::Duration,
+    };
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut paths = vec![];
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut lines = BufReader::new(&stream).lines();
+            let Some(first) = lines.next() else {
+                break;
+            };
+            let request = first.unwrap();
+            for line in lines {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let path = request
+                .strip_prefix("GET ")
+                .unwrap()
+                .split_once(' ')
+                .unwrap()
+                .0;
+            paths.push(path.to_owned());
+            let response:&[u8]=match path{
+                "/a?q=1" => "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\n🐼!\r\n0\r\n\r\n".as_bytes(),
+                "/redirect"=>b"HTTP/1.1 302 Found\r\nLocation: /forbidden\r\nContent-Length: 0\r\n\r\n",
+                "/error"=>b"HTTP/1.1 500 Server Error\r\nContent-Length: 6\r\n\r\nsecret",
+                "/binary"=>b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n\xFF",
+                "/large"=>b"HTTP/1.1 200 OK\r\nContent-Length: 16777217\r\n\r\n",
+                _=>b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+            };
+            stream.write_all(response).unwrap();
+        }
+        paths
+    });
+    let program = Program::new(
+        r#"use std.net
+use std.env
+
+fn main()
+  fails Bounds, net.NetworkError
+  uses Arguments, Console, Network
+
+  let url = try (do env.args()).first().require(Bounds)
+  do print(try do net.request(url))
+"#,
+    );
+    let denied = Some("main failed: std.net.NetworkError");
+    let url = format!("http://{addr}/a?q=1");
+    program.granted(&["--", &url], "", denied);
+    program.granted(
+        &["--allow-http", &url, "--", &format!("{url}1")],
+        "",
+        denied,
+    );
+    program.granted(
+        &["--mock-network", "offline", "--", &url],
+        "offline\n",
+        None,
+    );
+    program.granted(&["--allow-http", &url, "--", &url], "🐼!\n", None);
+    for path in ["redirect", "binary", "large", "error"] {
+        let other = format!("http://{addr}/{path}");
+        program.granted(&["--allow-http", &other, "--", &other], "", denied);
+    }
+    drop(TcpStream::connect(addr).unwrap());
+    let paths = server.join().unwrap();
+    for path in ["/a?q=1", "/redirect", "/binary", "/large", "/error"] {
+        assert_eq!(paths.iter().filter(|s| *s == path).count(), 3);
+    }
+    assert_eq!(paths.len(), 15);
+    for input in [
+        "file:///tmp/a",
+        "http://person@example.org",
+        "https://host/name#fragment",
+        "http://127.0.0.1/\nfoo",
+        "http://",
+    ] {
+        let grants = panda_lang::Grants {
+            allow_http: Some(input.into()),
+            ..Default::default()
+        };
+        assert!(!grants.valid_network());
+    }
+    let conflict = Command::new(env!("CARGO_BIN_EXE_panda"))
+        .arg("run")
+        .arg(&program.source)
+        .args(["--mock-network", "offline", "--allow-http", &url])
+        .output()
+        .unwrap();
+    assert_eq!(conflict.status.code(), Some(2));
+}
