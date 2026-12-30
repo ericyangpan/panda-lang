@@ -120,7 +120,7 @@ Run `python3 tools/check-release.py` after a release build. It compares two copi
 
 After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.
 
-On each filesystem, separate CLI processes build three outputs and run `pkg lock` concurrently with missing, stale and current lockfiles. Additional volumes run the shared Rust tests for names, paths, interrupted copies, concurrent builds and rollback. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
+On each filesystem, separate CLI processes build three outputs and run `pkg lock` concurrently with missing, stale and current lockfiles. The [concurrency tests](src/project/install/timing.rs) switch directory links and replace files at controlled points during validation. Additional volumes run the shared Rust tests for names, paths, generation, interrupted copies and rollback. Cross-volume tests put the project and lockfile on one filesystem and the dependency and output on another, then reverse the roles. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm
