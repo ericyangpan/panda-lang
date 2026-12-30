@@ -241,10 +241,7 @@ impl Application<'_> {
                 .with(json!({"constraint":"mapKey","requested":item})));
         }
         if let Some(method) = library::array_search(self.decl)
-            && !matches!(
-                args[0],
-                Int | Float | Decimal | Bool | Text | Domain { .. } | Enum(_) | Parameter(_)
-            )
+            && !args[0].supports_array_search()
         {
             let item = checker.types.label(args[0]);
             return Err(site

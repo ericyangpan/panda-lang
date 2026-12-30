@@ -224,6 +224,45 @@ impl Checker<'_, '_> {
         ))
     }
 
+    pub(super) fn builtin_site(&self, ty: Type, name: &Name, value: &Expr) -> Option<BuiltinSite> {
+        let (caller, sites) = self.sites.as_ref()?;
+        sites.builtins.as_ref()?;
+        if self.library
+            || self
+                .types
+                .source
+                .generated_from
+                .is_some_and(|first| *caller >= first)
+        {
+            return None;
+        }
+        let owner = match ty {
+            Record(id) if self.types.maps.contains_key(&id) => "Map",
+            Choice(id) if self.types.choices[&id].template == crate::records::OPTION => "Option",
+            Text => "String",
+            Graphemes => "String.Graphemes",
+            Scalars => "String.Scalars",
+            _ if ty.exclusive() => "Buffer",
+            _ if ty.view() => "View",
+            _ if ty.array_element(&self.types.elements).is_some() => "Array",
+            _ => return None,
+        };
+        let place = matches!(value.kind, Kind::Get(_));
+        let writable = matches!(value.kind, Kind::Get(p) if p.immutable.is_none()
+            && self.scopes.values().any(|l| l.slot == p.slot && l.mutable))
+            && self.writable(value, name.span).is_ok();
+        Some(BuiltinSite {
+            name: name.clone(),
+            owner,
+            writable,
+            place,
+            packed: ty.byte_storage(),
+            searchable: ty
+                .array_element(&self.types.elements)
+                .is_some_and(Type::supports_array_search),
+        })
+    }
+
     pub(super) fn collection_method(
         &mut self,
         ty: Type,

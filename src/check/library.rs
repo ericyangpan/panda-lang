@@ -17,7 +17,7 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
     }
 }
 
-const ARRAY_SEARCH: &[&str] = &["contains?", "index_of", "count"];
+pub(super) const ARRAY_SEARCH: &[&str] = &["contains?", "index_of", "count"];
 
 pub(super) fn array_search(f: &ast::Function) -> Option<&str> {
     f.name

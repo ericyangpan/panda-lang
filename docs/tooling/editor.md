@@ -13,6 +13,8 @@ Associate `.pnd` files with the `panda` language ID. Set the server command to `
 
 A file under `src/` uses the enclosing `Panda.toml` and all open source revisions in that package. Other files use the script rules. The compiler analyzes snapshots in memory. It does not run an application, generator or test, refresh the lockfile or write source. A diagnostic carries the original [structured report item](agent-interface.md#json-schemas) in `data`, including UTF-8 byte offsets. Its LSP `range` uses UTF-16 code units.
 
-Navigation covers indexed declarations, not local variables or arbitrary expression types. Invalid syntax can prevent indexing. Requests are serialized and analysis is recomputed for the current snapshot. Messages are limited to 8 KiB of headers and a 32 MiB body. Use `shutdown` followed by `exit` for an orderly stop.
+For collection, text and option methods the checker identifies the receiver in the current buffer. Typing `counts.` after `let counts = Map[String, Int]()` offers `keys` and `values`. A writable binding also offers `set!`. Completion shows names only. Hover shows signatures from [the capability catalog](agent-interface.md), including the byte-specific forms of `get` and `set!`. References distinguish `String.contains?`, `Array.contains?`, `Map.contains?` and user declarations. Built-in methods have no application definition location.
+
+Navigation covers indexed declarations and built-in calls. Local variable navigation and general expression inspection are unavailable. Invalid syntax can prevent indexing. Requests are serialized and analysis is recomputed for the current snapshot. Messages are limited to 8 KiB of headers and a 32 MiB body. Use `shutdown` followed by `exit` for an orderly stop.
 
 The [protocol tests](../../tests/projects/editor.rs) exercise the installed command shape, cross-file overlays, Unicode edits and read-only behavior.

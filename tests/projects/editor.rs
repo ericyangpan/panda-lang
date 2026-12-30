@@ -283,3 +283,173 @@ fn collections_hover_and_completion_share_the_standard_contracts() {
     }
     assert!(!completions.iter().any(|c| c["label"] == "ordered?"));
 }
+
+#[test]
+fn method_locations_and_contracts_follow_the_resolved_receiver() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("queries.pnd"));
+    let text = r#"type Bag
+  n: Int
+
+extend Bag
+  fn contains?(_ n: Int) => @n == n
+
+fn main()
+  fails Bounds
+
+  let names = ["a", "b"]
+  let counts = Map[String, Int]()
+  discard "🐼".contains?("a")
+  discard names.contains?("a")
+  discard counts.contains?("a")
+  discard counts.values().contains?(1)
+  discard Bag(n: 3).contains?(3)
+  discard try names.get(0).require(Bounds)
+  discard "a".graphemes().count()
+  discard names.count("a")
+"#;
+    let pos = |id, method, line: usize, token: &str| {
+        let row = text.lines().nth(line).unwrap();
+        let column = row[..row.find(token).unwrap()].encode_utf16().count();
+        ask(id, method, &uri, line, column + 1)
+    };
+    let answers = session(vec![
+        open(&uri, text),
+        pos(1, "hover", 11, "contains?"),
+        pos(2, "hover", 12, "contains?"),
+        pos(3, "hover", 13, "contains?"),
+        pos(4, "hover", 14, "values"),
+        pos(5, "hover", 14, "contains?"),
+        pos(6, "hover", 15, "contains?"),
+        pos(7, "hover", 16, "require"),
+        pos(8, "hover", 17, "count"),
+        pos(9, "hover", 18, "count"),
+        pos(10, "references", 12, "contains?"),
+        pos(11, "references", 13, "contains?"),
+        pos(12, "definition", 12, "contains?"),
+        pos(13, "definition", 15, "contains?"),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    for (id, prefix) in [
+        (1, "String.contains?(_ pattern: String)"),
+        (
+            2,
+            "Array[T].contains?(_ value: T) -> Bool forbids HeapAlloc",
+        ),
+        (3, "Map[K, V].contains?(_ key: K) -> Bool forbids HeapAlloc"),
+        (4, "Map[K, V].values() -> Array[V]"),
+        (5, "Array[T].contains?"),
+        (7, "Option[T].require(_ error: E) -> T fails E"),
+        (8, "String.Graphemes.count() -> Int"),
+        (9, "Array[T].count(_ value: T) -> Int"),
+    ] {
+        let hover = result(&answers, id);
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .is_some_and(|s| s.starts_with(prefix)),
+            "{id}: {hover}"
+        );
+    }
+    let unicode_column = "  discard \"🐼\".".encode_utf16().count();
+    let range = &result(&answers, 1)["range"];
+    assert_eq!(range["start"]["character"], unicode_column);
+    assert_eq!(
+        range["end"]["character"],
+        unicode_column + "contains?".len()
+    );
+    let lines = |id| {
+        result(&answers, id)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["range"]["start"]["line"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines(10), [12, 14]);
+    assert_eq!(lines(11), [13]);
+    assert!(result(&answers, 12).is_null());
+    assert_eq!(result(&answers, 13)["range"]["start"]["line"], 4);
+    assert!(
+        result(&answers, 6)["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("Bag.contains?")
+    );
+}
+
+#[test]
+fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer() {
+    let temp = Temp::new();
+    let path = temp.0.join("scratch.pnd");
+    let uri = file_uri(&path);
+    let mut messages = vec![];
+    for (id, binding, expr) in [
+        (1, "let data = [1]", "data."),
+        (2, "mut data = [1]", "data."),
+        (3, "let data = Map[String, Int]()", "data.val"),
+        (4, "let data = Map[String, Int]()", "data.keys().ind"),
+        (5, "let data = [1]", "data.get(0).re"),
+        (6, "mut data = Buffer[Byte](2, 0)", "data."),
+        (7, "let data = [Row(n: 7)]", "data."),
+        (8, "let data = [1]", "data.reversed()."),
+        (9, "let data = \"🐼\"", "data.bytes()."),
+        (10, "let data = [1]", "data.con"),
+    ] {
+        let line = format!("  discard {expr}");
+        let source = format!("type Row\n  n: Int\n\nfn main()\n  {binding}\n{line}\n");
+        if id == 1 {
+            messages.push(open(&uri, &source));
+        } else {
+            messages.push(json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":id},"contentChanges":[{"text":source}]}}));
+        }
+        messages.push(ask(id, "completion", &uri, 5, line.encode_utf16().count()));
+    }
+    messages.push(ask(11, "hover", &uri, 5, 16));
+    let answers = session(messages);
+    let labels = |id| {
+        result(&answers, id)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| {
+                assert_eq!(v["kind"], 2);
+                assert!(v.get("insertText").is_none() && v.get("textEdit").is_none());
+                v["label"].as_str().unwrap()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(labels(1).contains(&"view"));
+    assert!(labels(1).iter().all(|name| !name.ends_with('!')));
+    assert!(labels(2).contains(&"append!"));
+    assert_eq!(labels(3), ["values"]);
+    assert_eq!(labels(4), ["index_of"]);
+    assert_eq!(labels(5), ["require"]);
+    assert!(labels(6).contains(&"set!") && !labels(6).contains(&"fill!"));
+    assert!(labels(7).contains(&"get") && !labels(7).contains(&"contains?"));
+    assert!(labels(8).contains(&"count") && !labels(8).contains(&"view"));
+    assert_eq!(labels(9), ["get", "length", "view"]);
+    assert_eq!(labels(10), ["contains?"]);
+    for (id, member, signature) in [
+        (
+            6,
+            "set!",
+            "Buffer[Byte].set!(_ index: Int, _ value: Int) -> Unit fails Bounds",
+        ),
+        (9, "get", "View[Byte].get(_ index: Int) -> Option[Int]"),
+        (9, "view", "View[Byte].view() -> View[Byte]"),
+    ] {
+        let item = result(&answers, id)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["label"] == member)
+            .unwrap();
+        assert!(
+            item["detail"].as_str().unwrap().starts_with(signature),
+            "{item}"
+        );
+    }
+    assert!(result(&answers, 11).is_null());
+    assert!(!path.exists());
+}

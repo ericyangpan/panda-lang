@@ -10,6 +10,19 @@ pub(super) struct Form {
     pub constraints: &'static [&'static str],
 }
 
+impl Form {
+    pub(super) fn display(&self) -> String {
+        let mut s = self.signature.to_owned();
+        if !self.fails.is_empty() {
+            s += &format!(" fails {}", self.fails.join(", "));
+        }
+        if !self.constraints.is_empty() {
+            s += &format!("  [{}]", self.constraints.join(", "));
+        }
+        s
+    }
+}
+
 fn method(name: &'static str, signature: &'static str) -> Item {
     let (owner, _) = name.rsplit_once('.').unwrap();
     let receiver = match owner {

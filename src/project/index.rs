@@ -147,6 +147,7 @@ pub(super) struct Index<'a> {
     pub project: &'a Project,
     pub symbols: BTreeMap<String, Symbol>,
     pub incoming: BTreeMap<String, Vec<Reference>>,
+    pub builtins: Vec<check::BuiltinSite>,
     pub problem: Option<Problem>,
     pub additional: Vec<Problem>,
     pub unused_modules: Vec<Name>,
@@ -533,7 +534,11 @@ impl Project {
     /// Partial indexes expose declaration and free-call references during
     /// migrations. They never enter the build, execution or edit paths.
     pub(super) fn index(&self, partial: bool, memory: bool) -> Result<Index<'_>> {
-        Ok(self.analyze(partial, memory, None)?.0)
+        Ok(self.analyze(partial, memory, None, false)?.0)
+    }
+
+    pub(super) fn editor_index(&self) -> Result<Index<'_>> {
+        Ok(self.analyze(true, false, None, true)?.0)
     }
 
     // The lint rules and test runner consume the same successful resolution.
@@ -542,7 +547,7 @@ impl Project {
         &self,
         markers: Option<&mut Vec<Span>>,
     ) -> Result<(Index<'_>, Checked)> {
-        let (index, checked) = self.analyze(false, false, markers)?;
+        let (index, checked) = self.analyze(false, false, markers, false)?;
         Ok((
             index,
             checked.expect("strict analysis returns a checked program"),
@@ -554,6 +559,7 @@ impl Project {
         partial: bool,
         memory: bool,
         markers: Option<&mut Vec<Span>>,
+        editor: bool,
     ) -> Result<(Index<'_>, Option<Checked>)> {
         let mut refs = vec![];
         let mut problem = None;
@@ -575,7 +581,10 @@ impl Project {
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
         let mut authority = super::authority::Graph::default();
-        let mut sites = vec![];
+        let mut sites = check::MethodSites {
+            builtins: editor.then(Vec::new),
+            ..Default::default()
+        };
         let mut extra = vec![];
         let recover = partial && problem.is_none();
         let checked = check::index(
@@ -586,7 +595,7 @@ impl Project {
         )
         .and_then(|p| self.validate(&linked, p, true, recover.then_some(&mut extra)));
         let ids: Vec<_> = linked.module.functions.iter().map(check::key).collect();
-        for site in sites {
+        for site in sites.declarations {
             refs.push(Reference {
                 from: ids[site.caller].clone(),
                 to: ids[site.target].clone(),
@@ -691,11 +700,15 @@ impl Project {
             }
             incoming.entry(r.to.clone()).or_default().push(r);
         }
+        let mut builtins = sites.builtins.unwrap_or_default();
+        builtins.sort_by_key(|s| s.name.span.start);
+        builtins.dedup_by_key(|s| s.name.span);
         let mut index = Index {
             documentation,
             project: self,
             symbols,
             incoming,
+            builtins,
             problem,
             additional: extra.into_iter().map(|e| self.problem(e)).collect(),
             unused_modules: linked.unused_modules,

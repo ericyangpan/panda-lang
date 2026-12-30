@@ -146,6 +146,37 @@ pub(crate) struct MethodSite {
     pub span: Span,
 }
 
+// A receiver can be known while the member name or arguments are incomplete.
+// Only editor queries need this additional information.
+pub(crate) struct BuiltinSite {
+    pub name: Name,
+    pub owner: &'static str,
+    writable: bool,
+    place: bool,
+    pub packed: bool,
+    searchable: bool,
+}
+
+impl BuiltinSite {
+    pub fn permits(&self, name: &str) -> bool {
+        match name {
+            "fill!" if self.packed => false,
+            "view" if matches!(self.owner, "Array" | "Buffer") => self.place,
+            name if name.ends_with('!') => self.writable,
+            name if self.owner == "Array" && library::ARRAY_SEARCH.contains(&name) => {
+                self.searchable
+            }
+            _ => true,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct MethodSites {
+    pub declarations: Vec<MethodSite>,
+    pub builtins: Option<Vec<BuiltinSite>>,
+}
+
 pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
     crate::stack::run(module.deep, || lower_inner(module, None, None, None))
 }
@@ -155,7 +186,7 @@ pub(crate) fn lower(module: &ast::Module) -> Result<ir::Module> {
 // program never reaches either code generator.
 pub(crate) fn index(
     module: &ast::Module,
-    sites: &mut Vec<MethodSite>,
+    sites: &mut MethodSites,
     markers: Option<&mut Vec<Span>>,
     extra: Option<&mut Vec<crate::Diagnostic>>,
 ) -> Result<ir::Module> {
@@ -169,7 +200,7 @@ pub(crate) const MAX_DIAGNOSTICS: usize = 32;
 fn lower_inner(
     module: &ast::Module,
     mut redundant: Option<&mut Vec<Span>>,
-    mut sites: Option<&mut Vec<MethodSite>>,
+    mut sites: Option<&mut MethodSites>,
     mut extra: Option<&mut Vec<crate::Diagnostic>>,
 ) -> Result<ir::Module> {
     let linked = library::link(module)?;
@@ -743,7 +774,7 @@ struct Checker<'a, 'm> {
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
-    sites: Option<(usize, &'a mut Vec<MethodSite>)>,
+    sites: Option<(usize, &'a mut MethodSites)>,
     types: &'a mut Types<'m>,
     signatures: &'a Signatures,
     fails: Vec<usize>,
@@ -769,7 +800,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         effects: Effects,
         lifted: &'a mut closure::Lifted,
         redundant: Option<&'a mut Vec<Span>>,
-        sites: Option<(usize, &'a mut Vec<MethodSite>)>,
+        sites: Option<(usize, &'a mut MethodSites)>,
     ) -> Self {
         Self {
             substitutions: HashMap::new(),
@@ -1451,7 +1482,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 && let Some(sig) = self.signatures.get(&key)
                 && let Target::Function(target) = sig.target
             {
-                sites.push(MethodSite {
+                sites.declarations.push(MethodSite {
                     caller: *caller,
                     target: self
                         .lifted
@@ -1475,6 +1506,11 @@ impl<'a, 'm> Checker<'a, 'm> {
             let Some(mut value) = receiver.take() else {
                 return Ok(key);
             };
+            if let Some(info) = self.builtin_site(ty, name, &value)
+                && let Some(sites) = self.sites.as_mut().and_then(|(_, s)| s.builtins.as_mut())
+            {
+                sites.push(info);
+            }
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
             } else if ty.view() {

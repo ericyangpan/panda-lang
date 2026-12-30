@@ -504,6 +504,21 @@ impl Type {
         }
     }
 
+    // A generic use is checked again for each specialization.
+    pub(crate) fn supports_array_search(self) -> bool {
+        matches!(
+            self,
+            Type::Int
+                | Type::Float
+                | Type::Decimal
+                | Type::Bool
+                | Type::Text
+                | Type::Domain { .. }
+                | Type::Enum(_)
+                | Type::Parameter(_)
+        )
+    }
+
     pub(crate) fn map_key(self) -> bool {
         matches!(
             self,

@@ -53,7 +53,7 @@ fn lane(t: Lane) -> &'static str {
     }
 }
 impl Item {
-    pub fn display(&self) -> String {
+    fn primary(&self) -> String {
         let mut s = self.signature.clone();
         for (k, set) in [
             ("fails", &self.fails),
@@ -67,16 +67,40 @@ impl Item {
         if !self.constraints.is_empty() {
             s += &format!("  [{}]", self.constraints.join(", "));
         }
+        s
+    }
+
+    pub fn display(&self) -> String {
+        let mut s = self.primary();
         for form in &self.additional_forms {
-            s += &format!("\n    {}  {}", form.receiver, form.signature);
-            if !form.fails.is_empty() {
-                s += &format!(" fails {}", form.fails.join(", "));
-            }
-            if !form.constraints.is_empty() {
-                s += &format!("  [{}]", form.constraints.join(", "));
-            }
+            s += &format!("\n    {}  {}", form.receiver, form.display());
         }
         s
+    }
+
+    pub fn method_display(&self, packed: bool) -> String {
+        let receiver = self.receiver.expect("instance method");
+        if packed
+            && let Some(bytes) = self
+                .additional_forms
+                .iter()
+                .find(|form| form.receiver.ends_with("[Byte]"))
+        {
+            return format!("{}.{}", bytes.receiver, bytes.display());
+        }
+        let mut s = format!("{receiver}.{}", self.primary());
+        for form in self
+            .additional_forms
+            .iter()
+            .filter(|form| form.receiver == receiver)
+        {
+            s += &format!("\n{receiver}.{}", form.display());
+        }
+        if packed {
+            s.replace("[T]", "[Byte]")
+        } else {
+            s
+        }
     }
 }
 

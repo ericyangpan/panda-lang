@@ -2,10 +2,60 @@
 //! identifiers only, never arguments, effects, or field shorthand.
 use super::*;
 use crate::ast::Visibility;
+use crate::check::BuiltinSite;
 use crate::project::{
-    capabilities::CATALOG,
+    capabilities::{CATALOG, Item},
     index::{Contract, Index},
 };
+
+// Complete only the in-memory parse for the request. An unfinished member
+// still needs a call node so the checker can resolve the whole receiver.
+fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usize> {
+    let source = project
+        .sources
+        .iter_mut()
+        .find(|s| normalize(&s.path) == path)?;
+    let text = &mut source.text;
+    let member = |c: char| unicode_ident::is_xid_continue(c) || matches!(c, '!' | '?');
+    let before = text[..offset].trim_end_matches(member);
+    if !before.ends_with('.')
+        || before.ends_with("..")
+        || before.rsplit('\n').next()?.trim_start().starts_with("use ")
+    {
+        return None;
+    }
+    let start = before.len();
+    let suffix = text[offset..].trim_start_matches(member);
+    let end = text.len() - suffix.len();
+    let insertion = match (start == end, suffix.starts_with(['(', '['])) {
+        (true, true) => "member",
+        (true, false) => "member()",
+        (false, false) => "()",
+        (false, true) => "",
+    };
+    if !insertion.is_empty() {
+        text.insert_str(end, insertion);
+        project.rebase();
+    }
+    Some(start)
+}
+
+fn methods(site: &BuiltinSite) -> impl Iterator<Item = (&'static str, &'static Item)> {
+    CATALOG.iter().filter_map(move |item| {
+        item.receiver?;
+        let (owner, name) = item.name.rsplit_once('.')?;
+        (owner == site.owner).then_some((name, item))
+    })
+}
+
+fn builtin_completion(site: &BuiltinSite, prefix: &str) -> Value {
+    Value::Array(
+        methods(site)
+            .filter(|(name, _)| name.starts_with(prefix) && site.permits(name))
+            .map(|(name, item)| json!({"label":name,"kind":2,"detail":item.method_display(site.packed)}))
+            .collect(),
+    )
+}
 
 fn kind(c: &Contract) -> u8 {
     match c {
@@ -163,12 +213,28 @@ impl Session {
         } else {
             byte(&doc.text, &params["position"])?
         };
-        let snapshot = self.snapshot(&path).ok();
+        let mut snapshot = self.snapshot(&path).ok();
+        let member = if method == "textDocument/completion" {
+            snapshot
+                .as_mut()
+                .and_then(|p| member_start(p, &path, offset))
+        } else {
+            None
+        };
         let analysis = snapshot.as_ref().and_then(|p| {
             let file = p.sources.iter().find(|s| normalize(&s.path) == path)?;
-            Some((p.index(true, false).ok()?, file))
+            Some((p.editor_index().ok()?, file))
         });
         if method == "textDocument/completion" {
+            if let Some(start) = member
+                && let Some((index, file)) = &analysis
+                && let Some(site) = index
+                    .builtins
+                    .iter()
+                    .find(|site| site.name.span.start == file.base + start)
+            {
+                return Some(builtin_completion(site, &doc.text[start..offset]));
+            }
             return Some(completion(
                 &doc.text,
                 offset,
@@ -183,6 +249,26 @@ impl Session {
             let items:Vec<_>=index.symbols.iter().filter(|(id,s)|!id.starts_with("std.") && project.locate(s.span).0.base==source.base)
                 .map(|(id,s)|json!({"name":id,"kind":kind(&s.contract),"location":self.location(project,s.span)})).collect();
             return Some(Value::Array(items));
+        }
+        if let Some(site) = index.builtins.iter().find(|site| {
+            (site.name.span.start..=site.name.span.end).contains(&(source.base + offset))
+        }) && let Some((_, item)) = methods(site).find(|(name, _)| *name == site.name.text)
+        {
+            return Some(match method {
+                "textDocument/definition" => Value::Null,
+                "textDocument/references" => Value::Array(
+                    index
+                        .builtins
+                        .iter()
+                        .filter(|s| s.owner == site.owner && s.name.text == site.name.text)
+                        .map(|s| self.location(project, s.name.span))
+                        .collect(),
+                ),
+                _ => {
+                    json!({"contents":{"kind":"plaintext","value":item.method_display(site.packed)},
+                    "range":range(&doc.text,project.locate(site.name.span).1)})
+                }
+            });
         }
         let Some((id, span)) = at(&index, source.base + offset) else {
             return Some(Value::Null);
