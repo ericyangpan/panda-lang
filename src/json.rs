@@ -11,6 +11,7 @@ pub const KEEP_INPUT: i64 = 1;
 pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_ITEMS: usize = 65_536;
 const DEPTH: usize = 64;
+const HEX: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
@@ -247,7 +248,6 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
         spare -= extra;
         out.push_str(&s[start..i]);
         if escape.is_empty() {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
             out.push_str("\\u00");
             out.push(char::from(HEX[usize::from(byte >> 4)]));
             out.push(char::from(HEX[usize::from(byte & 15)]));
@@ -409,15 +409,30 @@ impl<'a> Parser<'a> {
         Ok(if negative { -value } else { value })
     }
     fn code(&mut self) -> Parse<u32> {
+        // A JSON Unicode escape has exactly four ASCII hex digits. Check
+        // the entire code unit before advancing past any part of it.
+        const DIGITS: [u8; 256] = {
+            let mut values = [u8::MAX; 256];
+            let mut i = 0;
+            while i < HEX.len() {
+                values[HEX[i] as usize] = i as u8;
+                values[HEX[i].to_ascii_uppercase() as usize] = i as u8;
+                i += 1;
+            }
+            values
+        };
+        let digits = self.source.as_bytes()[self.pos..]
+            .first_chunk::<4>()
+            .ok_or_else(wrong)?;
         let mut value = 0;
-        for _ in 0..4 {
-            let digit = self
-                .peek()
-                .and_then(|b| char::from(b).to_digit(16))
-                .ok_or_else(wrong)?;
-            self.pos += 1;
-            value = value * 16 + digit;
+        for &byte in digits {
+            let digit = DIGITS[usize::from(byte)];
+            if digit == u8::MAX {
+                return Err(wrong());
+            }
+            value = value * 16 + u32::from(digit);
         }
+        self.pos += 4;
         Ok(value)
     }
     #[inline(always)]
@@ -469,6 +484,9 @@ impl<'a> Parser<'a> {
                 }
                 _ => return Err(wrong()),
             });
+            if self.peek() == Some(b'\\') {
+                continue;
+            }
             value.push_str(self.string_run());
             if self.take(b'"') {
                 return Ok(value);
@@ -1114,6 +1132,31 @@ mod tests {
                 data[i] = b'x';
             }
         }
+    }
+
+    #[test]
+    fn unicode_escape_units_accept_exactly_four_hex_digits() {
+        for code in 0..=u16::MAX {
+            for digits in [format!("{code:04x}"), format!("{code:04X}")] {
+                assert_eq!(Parser::new(&digits).code().unwrap(), u32::from(code));
+            }
+        }
+        for bad in ["", "f", "00", "abc", "g000", "0G00", "00_0", "000 ", "🐼"] {
+            assert!(Parser::new(bad).code().is_err(), "{bad:?}");
+        }
+        for wire in [
+            r#""\uD800""#,
+            r#""\uDC00""#,
+            r#""\ud800\ud800""#,
+            r#""\u0000\u00FF\udfff""#,
+        ] {
+            assert!(Parser::new(wire).string().is_err(), "{wire}");
+        }
+        let pairs = r#""\uD800\uDC00\uDBff\udfFF\u0000\\\t""#;
+        assert_eq!(
+            Parser::new(pairs).string().unwrap(),
+            "\u{10000}\u{10ffff}\0\\\t"
+        );
     }
 
     #[test]
