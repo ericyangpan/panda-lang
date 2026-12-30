@@ -33,7 +33,9 @@ The output is `{"host":"local","port":8080,"enabled":true}`. Running from the pa
 | Native zlib | macOS or Linux, C11 `cc`, `zlib.h`, system zlib 1.2.9 through 1.x | The [adapter](compiler/module-interfaces.md#native-zlib) is rejected on Wasm and Windows. No implicit substitution. |
 | `panda pkg generate` | Locked project, explicit generator input, bounded embedded Wasm | The [generation profile](compiler/module-interfaces.md#bounded-source-generation) restricts imports, input, execution and output. Builds do not run generators. |
 
-[CI](../.github/workflows/ci.yml) targets macOS, Linux and Windows. The platform checks include a real directory junction on Windows. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response only.
+[CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pndi` interface and `.pndo` object. The native compiler binaries and zlib support vary by host.
+
+The Windows checks require a real directory junction. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response only.
 
 ## Conformance index
 

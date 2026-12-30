@@ -11,6 +11,10 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    outputs:
+      linux: ${{ steps.portable.outputs.linux }}
+      macos: ${{ steps.portable.outputs.darwin }}
+      windows: ${{ steps.portable.outputs.win32 }}
     strategy:
       fail-fast: false
       matrix:
@@ -47,11 +51,51 @@ jobs:
         run: cargo install --path target/seed-source --locked --root target/seed --target-dir target/seed-build
       - name: Compare locked applications, library objects and upgrades
         run: |
-          python target/seed-source/tools/check-release.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --reference target/seed/bin/panda${{ runner.os == 'Windows' && '.exe' || '' }} --json
+          python target/seed-source/tools/check-release.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --reference target/seed/bin/panda${{ runner.os == 'Windows' && '.exe' || '' }} --json > target/corpus.json
+      - name: Collect portable build results
+        id: portable
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+
+          report = json.loads(Path("target/corpus.json").read_bytes())
+          print(json.dumps(report, indent=2, sort_keys=True))
+          fields = ("compiler", "hostRuns", "wasmSha256", "packageSha256")
+          portable = {key: report[key] for key in fields}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              print(report["platform"] + "=" + json.dumps(portable), file=out)
       - name: Check numeric boundaries
         run: python tools/check-numbers.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 4096 --seed 9
       - name: Check storage costs
         run: node tools/memory-workloads.mjs target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} 16384
+
+  compare:
+    name: Compare portable outputs across hosts
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare compiler versions, run counts, Wasm and library digests
+        env:
+          LINUX: ${{ needs.test.outputs.linux }}
+          MACOS: ${{ needs.test.outputs.macos }}
+          WINDOWS: ${{ needs.test.outputs.windows }}
+        shell: python
+        run: |
+          import difflib, json, os
+
+          def report(host):
+              if not os.environ[host]:
+                  raise SystemExit(f"Missing portable results for {host}")
+              return json.dumps(json.loads(os.environ[host]), indent=2, sort_keys=True).splitlines()
+
+          linux = report("LINUX")
+          for host in ("MACOS", "WINDOWS"):
+              other = report(host)
+              if linux != other:
+                  diff = difflib.unified_diff(linux, other, "LINUX", host, lineterm="")
+                  raise SystemExit("\n".join(diff))
+          print("Portable builds agree across Linux, macOS and Windows.")
 
   minimum-rust:
     name: Minimum Rust toolchain
