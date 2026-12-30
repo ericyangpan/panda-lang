@@ -1658,9 +1658,14 @@ impl<'a, 'm> Checker<'a, 'm> {
         {
             return Ok(Expr::new(site, Never, Kind::Unreachable));
         }
-        let key = if receiver.is_none()
-            && let Some(Record(id)) = self.types.named(&name.text)
-        {
+        // A bundled helper call cannot name an application constructor.
+        let constructor =
+            if receiver.is_none() && (!self.library || library::intrinsic(&name.text).is_none()) {
+                self.types.named(&name.text)
+            } else {
+                None
+            };
+        let key = if let Some(Record(id)) = constructor {
             let key = self
                 .types
                 .record_args
@@ -1671,9 +1676,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.call_key(receiver, name, args, site, &mut values)?
         };
         let type_args = type_args.as_slice();
-        if receiver.is_none()
-            && let Some(ty @ Domain { .. }) = self.types.named(name.text.as_str())
-        {
+        if let Some(ty @ Domain { .. }) = constructor {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "domain construction is pure"));
             }

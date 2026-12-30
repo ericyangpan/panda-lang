@@ -317,3 +317,30 @@ fn host_text_rejects_invalid_lengths_before_copy() {
         }
     }
 }
+
+#[test]
+fn bundled_helpers_are_independent_of_application_constructors_and_functions() {
+    let source = r#"use std.collections
+
+type advance = Int
+
+type at
+  value: Int
+
+type unique = Int
+
+fn merge(_ value: Int) -> Int => value
+
+fn main()
+  uses Console
+
+  do print(advance(8) == advance(8))
+  do print(at(value: 9).value)
+  do print(merge(10))
+  do print(unique(11) == unique(12))
+  do print(collections.unique([3, 3]).length())
+  for value in collections.sorted([3, 1, 2])
+    do print(value)
+"#;
+    assert_eq!(run(source), "true\n9\n10\nfalse\n1\n1\n2\n3\n");
+}
