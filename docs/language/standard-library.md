@@ -89,6 +89,14 @@ For a [`Map[K, V]`](../../sdk/std/map.pnd), `keys()` returns an `Array[K]` and `
 
 All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) time and shares the selected array. A subsequent write to the table or to a snapshot can detach the modified array. Iterating `for key in table` visits the same keys without creating a separate snapshot.
 
+## Updating maps
+
+For a mutable `Map[K, V]`, `table.get_or_insert!(key, value)` returns the stored `V`. If the key is missing, it inserts and returns the supplied value. A hit leaves the table unchanged, including when the stored value is `None`. Both arguments are evaluated before the call, even on a hit.
+
+`table.merge!(other)` accepts another `Map[K, V]` and returns `Unit`. Values from `other` replace values for matching keys without moving them. New keys follow in the order they appear in `other`. Merging `{"a":3,"c":4}` into `{"b":1,"a":2}` gives `{"b":1,"a":3,"c":4}` in JSON. An empty source or a self-merge leaves the contents unchanged.
+
+Both methods take positional arguments, preserve existing snapshots and can allocate. Neither declares effects or failures.
+
 ## Removing map entries
 
 On a mutable `Map[K, V]`, `table.remove!(key)` returns the previous value as `Option[V]`. A missing key returns `None` without writing to the table. Removing a key whose stored value is `None` returns `Some(None)`. The call takes one positional key and has no declared failure.

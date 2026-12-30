@@ -624,15 +624,16 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             let (verb, params) = call.split_once('(').unwrap();
             assert_eq!(verb, member);
             let args = params
-                .split(", ")
-                .map(|param| match param {
+                .split(", _ ")
+                .map(|param| match param.trim_start_matches("_ ") {
                     "" => "",
                     "start..end" => "0..1",
-                    "_ values: Array[T]" | "_ prefix: Array[T]" | "_ suffix: Array[T]" => "[2]",
-                    "_ error: E" => "Bounds",
-                    "_ pattern: String" => "\"a\"",
-                    "_ index: Int" | "_ first: Int" | "_ second: Int" | "_ key: K" => "0",
-                    "_ value: T" | "_ value: V" | "_ value: Int" => "1",
+                    "values: Array[T]" | "prefix: Array[T]" | "suffix: Array[T]" => "[2]",
+                    "error: E" => "Bounds",
+                    "pattern: String" => "\"a\"",
+                    "index: Int" | "first: Int" | "second: Int" | "key: K" => "0",
+                    "value: T" | "value: V" | "value: Int" => "1",
+                    "other: Map[K, V]" => "table",
                     other => panic!("missing test argument for {other}"),
                 })
                 .collect::<Vec<_>>()
@@ -653,7 +654,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                     format!("let probe_{count}: Int = {expression}.count()")
                 }
                 ty => {
-                    let ty = if ty == "T" {
+                    let ty = if matches!(ty, "T" | "V") {
                         "Int".to_string()
                     } else {
                         ty.replace("[T]", "[Int]")
@@ -667,7 +668,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 52);
+    assert_eq!(count, 54);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
@@ -700,6 +701,8 @@ fn main()
   mut table = Map[String, Int]()
   table.set!("x", 1)
   drop_key(mut table)
+  discard table.get_or_insert!("x", 2)
+  table.merge!(table)
 "#;
     fs::write(app.join("src/main.pnd"), source).unwrap();
     let report = json_output(&app, &["inspect", "drop_key", "--memory", "--json"], 0);
@@ -709,9 +712,23 @@ fn main()
     let run = panda(&app, &["run", "--profile", "memory"], 0);
     let profile = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &profile);
-    let site = profile["sites"]
-        .as_array()
-        .unwrap()
+    let sites = profile["sites"].as_array().unwrap();
+    let main = json_output(&app, &["inspect", "main", "--json"], 0);
+    for name in ["get_or_insert!", "merge!"] {
+        assert!(
+            main["builtinCalls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|call| call["name"] == format!("Map.{name}"))
+        );
+        let site = sites.iter().find(|site| site["operation"] == name).unwrap();
+        assert_eq!(
+            site["location"]["startByte"],
+            source.find(&format!("table.{name}")).unwrap()
+        );
+    }
+    let site = sites
         .iter()
         .find(|site| site["operation"] == "remove!")
         .unwrap();

@@ -20,6 +20,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "intersection" => Some("intersection"),
         "difference" => Some("difference"),
         "frequencies" | "increment!" => Some("frequencies"),
+        "get_or_insert!" => Some("get_or_insert!"),
+        "merge!" => Some("merge!"),
         "set!" | "reindex!" | "insert_at!" | "insert_or_find!" => Some("set!"),
         "close_gap!" | "shift_indices!" => Some("remove!"),
         _ => None,

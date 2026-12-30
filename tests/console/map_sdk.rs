@@ -322,6 +322,174 @@ missing
 }
 
 #[test]
+fn map_updates_match_ordered_batches_across_collisions_and_growth() {
+    use std::fmt::Write;
+    let program = Program::new(
+        r#"use std.json
+
+fn main()
+  fails InputError, Bounds, json.DecodeError, Overflow
+  uses Console
+
+  let batches = try json.decode[Array[Array[Int]]](try do read_stdin())
+  mut table = Map[Int, Int]()
+  for batch in batches
+    mut incoming = Map[Int, Int]()
+    mut position = 0
+    for key in batch
+      do print(incoming.get_or_insert!(key, position))
+      try position += 1
+    table.merge!(incoming)
+    do print(table.length())
+    for key in table
+      do print(key)
+      do print(try table.get(key).require(Bounds))
+"#,
+    );
+    // 49, 61 and 66 share home slot 15 before the first growth.
+    let batches = vec![
+        vec![],
+        vec![49, 0, 61, 49, 17, 66],
+        vec![61, 35, 66, 0, 3, 35, 49, 13],
+        (0..180).map(|i| i * 19 % 73).collect(),
+        vec![i64::MAX, 49, i64::MIN, i64::MAX, -2, 0],
+        vec![],
+    ];
+    let mut expected = String::new();
+    let mut table: Vec<(i64, usize)> = vec![];
+    for batch in &batches {
+        for &key in batch {
+            let first = batch.iter().position(|&k| k == key).unwrap();
+            writeln!(expected, "{first}").unwrap();
+            if let Some(row) = table.iter_mut().find(|entry| entry.0 == key) {
+                row.1 = first;
+            } else {
+                table.push((key, first));
+            }
+        }
+        writeln!(expected, "{}", table.len()).unwrap();
+        for (key, value) in &table {
+            writeln!(expected, "{key}\n{value}").unwrap();
+        }
+    }
+    program.verify(&serde_json::to_vec(&batches).unwrap(), &expected, None);
+}
+
+#[test]
+fn map_updates_evaluate_defaults_preserve_nested_snapshots_and_roll_back() {
+    let source = r#"use std.json
+
+fn fallback(mut _ log: Array[Int]) -> Option[Array[String]]
+  log.append!(1)
+  Some(["default"])
+
+fn rollback[K, V](mut _ table: Map[K, V], _ other: Map[K, V], _ key: K, _ value: V)
+  fails Bounds
+
+  table.merge!(other)
+  discard table.get_or_insert!(key, value)
+  fail Bounds
+
+fn main()
+  fails InputError, Bounds, json.EncodeError
+  uses Console
+
+  let key = try do read_stdin()
+  mut table = Map[String, Option[Array[String]]]()
+  table.set!("empty", None)
+  table.set!("keep", Some(["old"]))
+  mut log: Array[Int] = []
+  match table.get_or_insert!("empty", fallback(mut log))
+    None -> do print("stored none")
+    Some(_) -> fail Bounds
+  mut first = try table.get_or_insert!(key, fallback(mut log)).require(Bounds)
+  try first.set!(0, "outside")
+  do print(log.length())
+  mut other = Map[String, Option[Array[String]]]()
+  other.set!("z", Some(["tail"]))
+  other.set!("keep", Some([key]))
+  other.set!("x", None)
+  let saved = table
+  match rollback(mut table, other, "extra", None)
+    Ok(_) -> fail Bounds
+    Err(_) -> do print(try json.encode(table))
+  table.merge!(other)
+  mut changed = try table.get_or_insert!("keep", None).require(Bounds)
+  try changed.set!(0, "edited")
+  table.set!("keep", Some(changed))
+  table.merge!(table)
+  do print(try json.encode(saved))
+  do print(try json.encode(other))
+  do print(try json.encode(table))
+"#;
+    let expected = r#"stored none
+2
+{"empty":null,"keep":["old"],"🐼":["default"]}
+{"empty":null,"keep":["old"],"🐼":["default"]}
+{"z":["tail"],"keep":["🐼"],"x":null}
+{"empty":null,"keep":["edited"],"🐼":["default"],"z":["tail"],"x":null}
+"#;
+    let input = "🐼".as_bytes();
+    Program::new(source).verify(input, expected, None);
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "updates.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
+fn map_hits_and_empty_merges_never_detach_shared_columns() {
+    let source = r#"fn main()
+  uses Console
+
+  mut table = Map[Int, Int]()
+  mut other = Map[Int, Int]()
+  table.merge!(other)
+  other.set!(49, 1)
+  other.set!(61, 2)
+  table.merge!(other)
+  do print(table.get_or_insert!(61, 9))
+  table.merge!(table)
+  do print(table.get_or_insert!(49, 3))
+  do print(other.length())
+  do print(table.length())
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "merge.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"2\n1\n2\n2\n");
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        let updates = sites
+            .iter()
+            .filter(|s| s["operation"] == "merge!" || s["operation"] == "get_or_insert!")
+            .collect::<Vec<_>>();
+        assert_eq!(updates.len(), 5);
+        for site in updates {
+            let blocks = site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap();
+            if site["location"]["startByte"] == source.find("table.merge!(table)").unwrap() {
+                // A self-merge can detach the values, never the keys or hash index.
+                assert!(blocks <= 1);
+                assert!(site["copiedBytes"].as_u64().unwrap() <= 16);
+            } else {
+                assert_eq!(blocks, 0);
+                assert_eq!(site["copiedBytes"], 0);
+                assert_eq!(site["inPlaceWrites"], 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
     for (expr, reason) in [
         ("table.contains?(1)", "expected String"),
@@ -337,6 +505,21 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.increment!(\"a\")", "unknown method"),
         ("table.close_gap!(1)", "unknown method"),
         ("table.shift_indices!(1)", "unknown method"),
+        ("table.get_or_insert!(1, 2)", "expected String"),
+        ("table.get_or_insert!(\"a\", \"b\")", "expected Int"),
+        ("table.get_or_insert!(key: \"a\", 1)", "positional"),
+        ("table.get_or_insert!(\"a\")", "expects 2 argument"),
+        (
+            "try table.get_or_insert!(\"a\", 1)",
+            "requires a fallible expression",
+        ),
+        ("table.merge!(Map[Int, Int]())", "expected Map[String, Int]"),
+        (
+            "table.merge!(Map[String, Bool]())",
+            "expected Map[String, Int]",
+        ),
+        ("table.merge!(other: table)", "positional"),
+        ("table.merge!()", "expects 1 argument"),
         ("table.remove!(1)", "expected String"),
         ("table.remove!(key: \"a\")", "positional"),
         ("table.remove!()", "expects 1 argument"),
@@ -348,7 +531,9 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         let issue = check(&source).unwrap_err();
         assert!(issue.message.contains(reason), "{expr}: {issue:?}");
     }
-    let error = check("fn main()\n  let table = Map[Int, Int]()\n  discard table.remove!(1)\n")
-        .unwrap_err();
-    assert!(error.message.contains("immutable"), "{error:?}");
+    for call in ["remove!(1)", "get_or_insert!(1, 2)", "merge!(table)"] {
+        let source = format!("fn main()\n  let table = Map[Int, Int]()\n  discard table.{call}\n");
+        let error = check(&source).unwrap_err();
+        assert!(error.message.contains("immutable"), "{error:?}");
+    }
 }

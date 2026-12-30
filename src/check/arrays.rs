@@ -288,6 +288,8 @@ impl Checker<'_, '_> {
                         | "set!"
                         | "replace!"
                         | "remove!"
+                        | "get_or_insert!"
+                        | "merge!"
                 )
             {
                 return Ok(None);

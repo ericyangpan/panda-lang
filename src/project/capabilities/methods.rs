@@ -164,6 +164,11 @@ pub(super) fn add(out: &mut Vec<Item>) {
             "replace!(_ key: K, _ value: V) -> Option[V]",
         ),
         method("Map.remove!", "remove!(_ key: K) -> Option[V]"),
+        method(
+            "Map.get_or_insert!",
+            "get_or_insert!(_ key: K, _ value: V) -> V",
+        ),
+        method("Map.merge!", "merge!(_ other: Map[K, V]) -> Unit"),
         Item {
             fails: vec!["E"],
             constraints: vec!["E is the error type or error set of the argument"],

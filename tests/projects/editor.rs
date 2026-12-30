@@ -456,6 +456,8 @@ fn map_removal_has_its_own_contract_and_references() {
   discard try items.remove!(0)
   discard table.remove!("a")
   discard table.remove!("b")
+  discard table.get_or_insert!("a", 1)
+  table.merge!(table)
 "#;
     let column = "  discard table.rem".len();
     let read_only = file_uri(&temp.0.join("immutable.pnd"));
@@ -465,12 +467,32 @@ fn map_removal_has_its_own_contract_and_references() {
         ask(1, "hover", &uri, 6, column),
         ask(2, "references", &uri, 6, column),
         ask(3, "completion", &uri, 6, column),
+        ask(5, "hover", &uri, 8, column),
+        ask(6, "hover", &uri, 9, "  table.mer".len()),
+        ask(7, "completion", &uri, 9, "  table.".len()),
         open(&read_only, partial),
         ask(4, "completion", &read_only, 2, column),
     ]);
     assert_eq!(messages[1]["params"]["diagnostics"], json!([]));
     let signature = "Map[K, V].remove!(_ key: K) -> Option[V]";
     assert_eq!(result(&messages, 1)["contents"]["value"], signature);
+    for (id, label, contract) in [
+        (
+            5,
+            "get_or_insert!",
+            "Map[K, V].get_or_insert!(_ key: K, _ value: V) -> V",
+        ),
+        (6, "merge!", "Map[K, V].merge!(_ other: Map[K, V]) -> Unit"),
+    ] {
+        assert_eq!(result(&messages, id)["contents"]["value"], contract);
+        assert!(
+            result(&messages, 7)
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["label"] == label && item["detail"] == contract)
+        );
+    }
     let lines = result(&messages, 2)
         .as_array()
         .unwrap()

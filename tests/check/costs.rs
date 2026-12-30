@@ -104,6 +104,18 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Map.replace!",
         ),
         (
+            "discard data.get_or_insert!(1, 2)",
+            "data.get_or_insert!",
+            "array copy-on-write",
+            "Map.get_or_insert!",
+        ),
+        (
+            "data.merge!(data)",
+            "data.merge!",
+            "array copy-on-write",
+            "Map.merge!",
+        ),
+        (
             "discard data.remove!(1)",
             "data.remove!",
             "array copy-on-write",

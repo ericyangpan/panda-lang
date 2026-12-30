@@ -206,3 +206,27 @@ fn increment[K](mut _ table: Map[K, Int], _ key: K)
 
 fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
   discard table.replace!(key, value)
+
+## Return the stored value without writing on a hit, including a stored None.
+fn get_or_insert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> V
+  match table.insert_or_find!(key, value)
+    None -> value
+    Some(index) ->
+      match table.values.get(index)
+        Some(existing) -> existing
+        None -> invariant_failed()
+
+## Read aligned rows directly. Replacing an existing key keeps its position.
+fn merge[K, V](mut _ table: Map[K, V], _ other: Map[K, V])
+  if other.length() > 0
+    if table.length() == 0
+      table = take other
+    else
+      mut index = 0
+      for key in other.keys.view()
+        match other.values.get(index)
+          Some(value) -> table.set!(key, value)
+          None -> invariant_failed()
+        match index + 1
+          Ok(next) -> index = next
+          Err(_) -> invariant_failed()
