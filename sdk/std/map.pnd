@@ -33,6 +33,26 @@ fn get[K, V](_ table: Map[K, V], _ key: K) -> Option[V]
     Some(index) -> table.values.get(index)
     None -> invariant_failed()
 
+## Membership depends on the slot, even when the stored value is None.
+fn contains?[K, V](_ table: Map[K, V], _ key: K)
+  forbids HeapAlloc
+
+  let slot = table.probe(key)
+  match table.slots.get(slot)
+    Some(index) -> index >= 0
+    None -> invariant_failed()
+
+## The two snapshots share the table's insertion order.
+fn keys[K, V](_ table: Map[K, V]) -> Array[K]
+  forbids HeapAlloc
+
+  table.keys
+
+fn values[K, V](_ table: Map[K, V]) -> Array[V]
+  forbids HeapAlloc
+
+  table.values
+
 fn reindex[K, V](mut _ table: Map[K, V])
   let capacity = match table.slots.length() * 2
     Ok(size) -> size

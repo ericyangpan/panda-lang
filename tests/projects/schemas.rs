@@ -656,7 +656,9 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                     let ty = if ty == "T" {
                         "Int".to_string()
                     } else {
-                        ty.replace("[T]", "[Int]").replace("[V]", "[Int]")
+                        ty.replace("[T]", "[Int]")
+                            .replace("[V]", "[Int]")
+                            .replace("[K]", "[Int]")
                     };
                     format!("let probe_{count}: {ty} = {expression}")
                 }
@@ -665,7 +667,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 40);
+    assert_eq!(count, 43);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [

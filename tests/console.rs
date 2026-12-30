@@ -8,6 +8,8 @@ use std::{
 
 #[path = "console/array_sdk.rs"]
 mod array_sdk;
+#[path = "console/map_sdk.rs"]
+mod map_sdk;
 #[path = "console/math_sdk.rs"]
 mod math_sdk;
 

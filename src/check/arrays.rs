@@ -237,7 +237,10 @@ impl Checker<'_, '_> {
             && self.types.maps.contains_key(&id)
         {
             if !self.library
-                && !matches!(name.text.as_str(), "length" | "get" | "set!" | "replace!")
+                && !matches!(
+                    name.text.as_str(),
+                    "length" | "get" | "contains?" | "keys" | "values" | "set!" | "replace!"
+                )
             {
                 return Ok(None);
             }

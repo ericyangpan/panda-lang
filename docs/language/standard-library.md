@@ -48,6 +48,14 @@ The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UT
 
 All three methods read the array in order and permit `forbids HeapAlloc`. The first two stop at the first match. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
 
+## Map snapshots
+
+Use `table.contains?(key)` to ask whether a key is present. A key associated with `None` is present. Use `table.get(key)` to read the value with one lookup.
+
+For a [`Map[K, V]`](../../sdk/std/map.pnd), `keys()` returns an `Array[K]` and `values()` returns an `Array[V]`. Both follow first insertion order. For a table that receives `"b"`, `"a"` and then a replacement for `"b"`, the first key remains `"b"` and the first value is its replacement. Take both snapshots before modifying the table to keep their positions aligned.
+
+All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) time and shares the selected array. A subsequent write to the table or to a snapshot can detach the modified array. Iterating `for key in table` visits the same keys without creating a separate snapshot.
+
 ## Ordering and deduplication
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.

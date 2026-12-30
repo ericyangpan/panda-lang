@@ -102,6 +102,20 @@ pub(super) fn add(out: &mut Vec<Item>) {
             ..method("Array.replace!", "replace!(_ index: Int, _ value: T) -> T")
         },
         method("Map.get", "get(_ key: K) -> Option[V]"),
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..method("Map.contains?", "contains?(_ key: K) -> Bool")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec!["O(1)", "first insertion order"],
+            ..method("Map.keys", "keys() -> Array[K]")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec!["O(1)", "first insertion order"],
+            ..method("Map.values", "values() -> Array[V]")
+        },
         method("Map.set!", "set!(_ key: K, _ value: V) -> Unit"),
         method(
             "Map.replace!",

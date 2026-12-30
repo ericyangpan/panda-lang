@@ -65,7 +65,7 @@ Use methods for collection and text access. Reject subscript reads, assignments 
 | Value | Iteration | Access |
 | --- | --- | --- |
 | `Array[T]` | Elements in order | `get(i)`, `first()`, `last()`, [`contains?(value)`, `index_of(value)`, `count(value)`](standard-library.md#searching-arrays), checked `set!(i, value)` and `replace!(i, value)`, `append!(value)`, `append_all!(items)`, `reversed()`, `fill!(value)`, `view()` and checked `view(start..end)` |
-| `Map[K, V]` | Keys in first insertion order | `get(key)`, `set!(key, value)`, `replace!(key, value)`. Replacing a value keeps the original position. |
+| `Map[K, V]` | Keys in first insertion order | `get(key)`, [`contains?(key)`, `keys()`, `values()`](standard-library.md#map-snapshots), `set!(key, value)`, `replace!(key, value)`. Replacing a value keeps the original position. |
 | `Buffer[T]` | Elements in order | `get(i)`, checked `set!(i, value)`, `fill!(value)`, `view()` and checked `view(start..end)` |
 | `View[T]` | Elements in order | `get(i)`, `view()` and checked `view(start..end)` |
 
