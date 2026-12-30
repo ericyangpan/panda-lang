@@ -1,0 +1,53 @@
+type Kind
+  Word
+  Number
+  Quoted
+  Symbol
+  Indent
+  Dedent
+  Newline
+  Eof
+  BadIndent
+  TooDeep
+  TooManyTokens
+  IncompleteEscape
+  UnknownEscape
+  ControlCharacter
+  UnterminatedString
+  Tab
+  MissingExponent
+  Invisible
+  Unexpected
+
+# Spans index the original UTF-8 bytes, including the quotes of a literal.
+type Token
+  kind: Kind
+  start: Int
+  end: Int
+
+type Scan
+  Complete(_ tokens: Array[Token])
+  Rejected(_ problem: Token)
+
+extend Token
+  fn label() -> String
+    match @kind
+      Word -> "word"
+      Number -> "number"
+      Quoted -> "quoted"
+      Symbol -> "symbol"
+      Indent -> "indent"
+      Dedent -> "dedent"
+      Newline -> "newline"
+      Eof -> "eof"
+      BadIndent -> "bad_indent"
+      TooDeep -> "too_deep"
+      TooManyTokens -> "too_many_tokens"
+      IncompleteEscape -> "incomplete_escape"
+      UnknownEscape -> "unknown_escape"
+      ControlCharacter -> "control_character"
+      UnterminatedString -> "unterminated_string"
+      Tab -> "tab"
+      MissingExponent -> "missing_exponent"
+      Invisible -> "invisible"
+      Unexpected -> "unexpected"

@@ -1,0 +1,32 @@
+use std.json
+
+type SourceError
+  InvalidSource
+
+type Event
+  pub kind: String
+  pub start: Int
+  pub end: Int
+
+extend Event as json.Encodable
+  derive
+
+fn emit(_ token: Token)
+  fails json.EncodeError
+  uses Console
+
+  let event = Event(kind: token.label(), start: token.start, end: token.end)
+  do print(try json.encode(event))
+
+fn main()
+  fails InputError, ScanError, SourceError, json.EncodeError
+  uses Console
+
+  let source = try do read_stdin()
+  match try lex(source.bytes())
+    Complete(tokens) ->
+      for token in tokens
+        try do emit(token)
+    Rejected(problem) ->
+      try do emit(problem)
+      fail InvalidSource

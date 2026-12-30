@@ -1,0 +1,63 @@
+# -1 is distinct from every source byte, including NUL.
+fn peek(_ bytes: View[Byte], _ cursor: Int, _ end: Int) -> Int
+  if cursor >= end
+    -1
+  else
+    match bytes.get(cursor)
+      None -> -1
+      Some(value) -> value
+
+fn digits(_ bytes: View[Byte], _ start: Int, _ end: Int) -> Int
+  fails Overflow
+
+  mut cursor = start
+  while digit?(peek(bytes, cursor, end))
+    try cursor += 1
+  cursor
+
+fn number(_ bytes: View[Byte], from start: Int, to end: Int) -> Token
+  fails Overflow
+
+  mut cursor = try digits(bytes, start, end)
+  if peek(bytes, cursor, end) == 46 and digit?(peek(bytes, try (cursor + 1), end))
+    cursor = try digits(bytes, try (cursor + 1), end)
+  let exponent = peek(bytes, cursor, end)
+  mut kind = Number
+  if exponent == 101 or exponent == 69
+    try cursor += 1
+    let sign = peek(bytes, cursor, end)
+    if sign == 43 or sign == 45
+      try cursor += 1
+    let next = try digits(bytes, cursor, end)
+    if next == cursor
+      kind = MissingExponent
+    cursor = next
+  if kind == Number and peek(bytes, cursor, end) == 100
+    try cursor += 1
+  Token(kind: kind, start: start, end: cursor)
+
+fn escape?(_ byte: Int)
+  byte == 34 or byte == 92 or byte == 110 or byte == 116 or byte == 114 or byte == 48
+
+fn quoted(_ bytes: View[Byte], from start: Int, to end: Int) -> Token
+  fails Bounds, Overflow
+
+  mut cursor = try (start + 1)
+  loop
+    if cursor == end
+      break Token(kind: UnterminatedString, start: start, end: end)
+    let byte = try bytes.get(cursor).require(Bounds)
+    let next = try (cursor + 1)
+    if byte == 34
+      break Token(kind: Quoted, start: start, end: next)
+    if byte < 32 or byte == 127
+      break Token(kind: ControlCharacter, start: cursor, end: next)
+    if byte == 92
+      if next == end
+        break Token(kind: IncompleteEscape, start: cursor, end: end)
+      let code = try bytes.get(next).require(Bounds)
+      if escape?(code) == false
+        break Token(kind: UnknownEscape, start: cursor, end: try (next + width(code)))
+      cursor = try (next + 1)
+    else
+      cursor = next

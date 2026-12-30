@@ -121,6 +121,19 @@ PROGRAMS = {
         Case(failure="tail.UsageError.TooManyArguments", grants=("--", "1", "2")),
         Case(stdin=b"kept\n\xff", failure="InputError", grants=("--", "1")),
     ],
+    "0.18/frontend": [
+        Case('{"kind":"word","start":0,"end":4}\n'
+             '{"kind":"newline","start":4,"end":4}\n'
+             '{"kind":"indent","start":6,"end":8}\n'
+             '{"kind":"quoted","start":8,"end":17}\n'
+             '{"kind":"newline","start":17,"end":17}\n'
+             '{"kind":"dedent","start":24,"end":24}\n'
+             '{"kind":"eof","start":24,"end":24}\n',
+             '名?\r\n  "熊猫#"  # ok\n'.encode()),
+        Case('{"kind":"missing_exponent","start":0,"end":3}\n', b"1E+x",
+             failure="frontend.SourceError.InvalidSource"),
+        Case(stdin=b"\xff", failure="InputError"),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),

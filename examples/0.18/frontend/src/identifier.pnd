@@ -1,0 +1,84 @@
+errors ScanError = Bounds, Overflow, DivisionByZero
+
+# Source is already UTF-8. Only non-ASCII names need scalar values.
+fn width(_ lead: Int) -> Int
+  if lead < 128
+    1
+  else
+    if lead < 224
+      2
+    else
+      if lead < 240
+        3
+      else
+        4
+
+fn scalar(_ bytes: View[Byte], at start: Int) -> Int
+  fails ScanError
+
+  let lead = try bytes.get(start).require(Bounds)
+  let size = width(lead)
+  let modulus = if size == 2
+    32
+  else
+    if size == 3
+      16
+    else
+      8
+  mut code = try (lead % modulus)
+  mut cursor = try (start + 1)
+  let end = try (start + size)
+  while cursor < end
+    let byte = try bytes.get(cursor).require(Bounds)
+    code = try (try (code * 64) + try (byte % 64))
+    try cursor += 1
+  code
+
+# 0 = neither, 1 = continue only, 2 = start or continue.
+# Add 4 for Default_Ignorable_Code_Point, independently of XID membership.
+fn flags(_ ranges: View[Int], _ code: Int) -> Int
+  fails ScanError
+
+  mut low = 0
+  mut high = ranges.length()
+  loop
+    let middle = try (try (low + high) // 2)
+    let entry = try ranges.get(middle).require(Bounds)
+    if middle == low
+      break try (entry % 8)
+    if try (entry // 8) > code
+      high = middle
+    else
+      low = middle
+
+fn letter?(_ byte: Int)
+  byte == 95 or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+
+fn digit?(_ byte: Int)
+  byte >= 48 and byte <= 57
+
+fn word(_ bytes: View[Byte], _ ranges: View[Int], from start: Int, to end: Int) -> Token
+  fails ScanError
+
+  mut cursor = start
+  loop
+    if cursor == end
+      break Token(kind: Word, start: start, end: cursor)
+    let lead = try bytes.get(cursor).require(Bounds)
+    let next = try (cursor + width(lead))
+    if lead < 128
+      if letter?(lead) or digit?(lead)
+        cursor = next
+        continue
+      if lead == 33 or lead == 63
+        cursor = next
+      break Token(kind: Word, start: start, end: cursor)
+    let category = try flags(ranges, try scalar(bytes, at: cursor))
+    let xid = try (category % 4)
+    if cursor > start and xid == 0
+      break Token(kind: Word, start: start, end: cursor)
+    if category >= 4
+      break Token(kind: Invisible, start: cursor, end: next)
+    if cursor == start and xid < 2
+      break Token(kind: Unexpected, start: start, end: next)
+    cursor = next

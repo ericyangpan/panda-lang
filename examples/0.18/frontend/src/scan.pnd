@@ -1,0 +1,126 @@
+fn symbol?(_ byte: Int)
+  let punctuation = byte == 36 or byte == 37 or (byte >= 40 and byte <= 47) or byte == 58
+  let comparison = byte >= 60 and byte <= 62
+  punctuation or comparison or byte == 64 or byte == 91 or byte == 93 or byte == 124
+
+fn pair?(_ a: Int, _ b: Int)
+  # .. and //, then ->, => and |>, then *=, +=, -=, <=, == and >=.
+  let repeated = a == b and (a == 46 or a == 47)
+  let arrow = b == 62 and (a == 45 or a == 61 or a == 124)
+  let assign = b == 61 and (a == 42 or a == 43 or a == 45 or (a >= 60 and a <= 62))
+  repeated or arrow or assign
+
+fn token_at(_ bytes: View[Byte], _ ranges: View[Int], from start: Int, to end: Int) -> Token
+  fails ScanError
+
+  let byte = try bytes.get(start).require(Bounds)
+  loop
+    if letter?(byte) or byte >= 128
+      break try word(bytes, ranges, from: start, to: end)
+    if digit?(byte)
+      break try number(bytes, from: start, to: end)
+    if byte == 34
+      break try quoted(bytes, from: start, to: end)
+    mut next = try (start + 1)
+    if byte == 9
+      break Token(kind: Tab, start: start, end: next)
+    if symbol?(byte) == false
+      break Token(kind: Unexpected, start: start, end: next)
+    if pair?(byte, peek(bytes, next, end))
+      try next += 1
+      if byte == 46 and peek(bytes, next, end) == 61
+        try next += 1
+    break Token(kind: Symbol, start: start, end: next)
+
+fn scan_line(_ bytes: View[Byte], _ ranges: View[Int], from first: Int, to end: Int) -> Scan
+  fails ScanError
+
+  # Bound rollback storage to this line, independent of the file size.
+  mut items: Array[Token] = []
+  mut cursor = first
+  mut last = first
+  mut count = 0
+  loop
+    let byte = peek(bytes, cursor, end)
+    if byte == -1 or byte == 35
+      items.append!(Token(kind: Newline, start: last, end: last))
+      break Complete(items)
+    if byte == 32
+      try cursor += 1
+      continue
+    if count == 256
+      break Rejected(Token(kind: TooManyTokens, start: cursor, end: try (cursor + width(byte))))
+    let token = try token_at(bytes, ranges, from: cursor, to: end)
+    let tag = token.kind
+    if tag == Word or tag == Number or tag == Quoted or tag == Symbol
+      items.append!(token)
+      try count += 1
+      cursor = token.end
+      last = cursor
+    else
+      break Rejected(token)
+
+fn lex(_ bytes: View[Byte]) -> Scan
+  fails ScanError
+
+  let ranges = identifier_ranges()
+  mut items: Array[Token] = []
+  mut levels = Array(66, 0)
+  mut depth = 0
+  mut offset = 0
+  let size = bytes.length()
+  loop
+    if offset == size
+      while depth > 0
+        items.append!(Token(kind: Dedent, start: size, end: size))
+        try depth -= 1
+      items.append!(Token(kind: Eof, start: size, end: size))
+      break Complete(items)
+
+    let base = offset
+    while offset < size and peek(bytes, offset, size) == 32
+      try offset += 1
+    let first = offset
+    while offset < size
+      if peek(bytes, offset, size) == 10
+        break
+      try offset += 1
+    mut end = offset
+    if offset < size
+      try offset += 1
+      if end > first and peek(bytes, try (end - 1), end) == 13
+        try end -= 1
+    if first == end or peek(bytes, first, end) == 35
+      continue
+    while peek(bytes, try (end - 1), end) == 32
+      try end -= 1
+
+    let indent = try (first - base)
+    let top = try levels.get(depth).require(Bounds)
+    if indent > top
+      if depth == 65
+        break Rejected(Token(kind: TooDeep, start: base, end: first))
+      try depth += 1
+      try levels.set!(depth, indent)
+      items.append!(Token(kind: Indent, start: base, end: first))
+    else
+      while indent < try levels.get(depth).require(Bounds)
+        try depth -= 1
+        items.append!(Token(kind: Dedent, start: base, end: first))
+      if (indent == try levels.get(depth).require(Bounds)) == false
+        break Rejected(Token(kind: BadIndent, start: base, end: first))
+    match try scan_line(bytes, ranges.view(), from: first, to: end)
+      Rejected(problem) -> break Rejected(problem)
+      Complete(line) -> items.append_all!(line)
+
+fn test_layout_after_quoted_comment()
+  match lex("  \"#\" # ignored\r\n".bytes())
+    Ok(Complete(tokens)) ->
+      assert(tokens.length() == 5)
+      match tokens.get(2)
+        Some(token) ->
+          assert(token.kind == Newline)
+          assert(token.start == 5)
+        None -> assert(false)
+    Ok(Rejected(_)) -> assert(false)
+    Err(_) -> assert(false)
