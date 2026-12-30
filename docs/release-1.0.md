@@ -98,7 +98,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.19
+### Development coverage through 0.20
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -127,6 +127,9 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | [Collection algorithms](language/standard-library.md#ordering-and-deduplication) | First-seen counts and ordered comparisons work across packages. Integer folds propagate the first overflow. | [`frequencies_and_ordering`](../tests/console/collections_sdk.rs), [`deduplication_reuses`](../tests/console/collections_sdk.rs), [`ordered_reductions`](../tests/console/math_sdk.rs) |
 | [Text and numbers](language/programs.md) | Text transfers enforce UTF-8 output limits. JSON numbers round at binary64 boundaries and accept exact zeros with large exponents. Boolean output evaluates its argument once. | [`text_transfer_limits`](../tests/console/text_sdk.rs), [`host_text_rejects`](../tests/wasm.rs), [`a_distant_nonzero_digit`](../src/json.rs), [`boolean_output_evaluates`](../tests/console.rs) |
 | [Built-in methods](tooling/editor.md) | Inspection and editor queries use the receiver type to locate the built-in contract. | [`inspect_exposes_checked`](../tests/projects/schemas.rs), [`collections_hover`](../tests/projects/editor.rs) |
+| [Array edits](language/standard-library.md#inserting-and-removing-array-elements) | Insertion accepts the end position. Indexed edits preserve order and check bounds before writing. An empty pop returns `None`. | [`popping_unique_rows`](../tests/storage.rs), [`trim_last_requires`](../tests/pil.rs) |
+| [Map deletion](language/standard-library.md#removing-map-entries) | Removing a key preserves iteration order and lookups through collisions. A missing key leaves storage shared. | [`map_remove_matches`](../tests/console/map_sdk.rs), [`map_remove_detaches`](../tests/storage.rs) |
+| [Project resolution](tooling/editor.md) | Each resolution sees new entries. Unsaved edits to files with the same name in different packages stay distinct. | [`package_layout_shares`](../src/project/tests.rs), [`open_dependency_overlays`](../tests/projects/editor.rs) |
 | [Value composition](language/types.md) | Loop exits inherit contextual types. Unsupported result storage identifies the innermost container. | [`loop_exit_hints`](../tests/console.rs), [`result_storage_names`](../tests/check.rs) |
 
 ## Compatibility
