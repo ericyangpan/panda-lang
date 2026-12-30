@@ -45,7 +45,7 @@ function readText(fd) {
 }
 
 function usage() {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--allow-http <url> | --mock-network <response>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
   process.exit(2);
 }
 
@@ -64,7 +64,7 @@ for (let i = 3; i < process.argv.length; i += 2) {
     i--;
     continue;
   }
-  if (!["--allow-read", "--allow-create", "--allow-http", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
+  if (!["--allow-read", "--allow-create", "--allow-native", "--allow-http", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
       !value || value.startsWith("-")) usage();
   grants.set(key, value);
 }

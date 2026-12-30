@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "package": "meter",
+  "version": "0.1.0",
+  "abi": "c-values-1",
+  "operations": [
+    {"name": "smaller", "symbol": "meter_min", "mode": "direct", "parameters": [{"label": "_", "type": "Int"}, {"label": "than", "type": "Int"}], "returns": "Int"},
+    {"name": "echo", "symbol": "meter_echo", "mode": "status", "parameters": [{"label": "_", "type": "String"}, {"label": "mode", "type": "Int"}], "returns": "String"},
+    {"name": "number", "symbol": "meter_value", "mode": "status", "parameters": [], "returns": "Int"},
+    {"name": "confirm", "symbol": "meter_confirm", "mode": "status", "parameters": [], "returns": "Unit"}
+  ]
+}

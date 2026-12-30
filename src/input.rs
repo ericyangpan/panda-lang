@@ -19,6 +19,7 @@ pub struct Grants {
     pub allow_create: Option<String>,
     pub mock_network: Option<String>,
     pub allow_http: Option<String>,
+    pub allow_native: Option<String>,
     pub arguments: Vec<String>,
     pub allow_env: Option<String>,
     pub allow_list: Option<String>,

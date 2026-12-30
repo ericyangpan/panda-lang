@@ -89,3 +89,87 @@ pub fn get(url: &str) -> Option<String> {
     data.truncate(end);
     String::from_utf8(data).ok()
 }
+
+/// Only the host chooses an executable. No search path, shell, loader options
+/// or command-line data from Panda code cross this boundary.
+pub fn native(
+    grant: Option<&str>,
+    identity: &str,
+    name: &str,
+    values: &[String],
+) -> Option<String> {
+    use std::{
+        io::Write,
+        path::Path,
+        thread,
+        time::{Duration, Instant},
+    };
+    let path = Path::new(grant?);
+    if !path.symlink_metadata().ok()?.is_file()
+        || identity.len() != 64
+        || !identity.bytes().all(|b| b.is_ascii_hexdigit())
+        || name.is_empty()
+        || name.len() > 64
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        || values.len() > 16
+    {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    #[cfg(windows)]
+    if !path.extension()?.eq_ignore_ascii_case("exe") {
+        return None;
+    }
+    let mut command = Command::new(path);
+    command.env_clear();
+    #[cfg(windows)]
+    command.env("SystemRoot", std::env::var_os("SystemRoot")?);
+    let mut child = command
+        .args(["--panda-call", identity, name])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut input = child.stdin.take()?;
+    let output = child.stdout.take()?;
+    let header = format!("PANDA1 {identity} {name}\n");
+    let max = INPUT_LIMIT + header.len();
+    let limit = Instant::now() + Duration::from_secs(10);
+    thread::scope(|scope| {
+        let writer = scope.spawn(move || -> std::io::Result<()> {
+            for value in values {
+                input.write_all(&(value.len() as u32).to_le_bytes())?;
+                input.write_all(value.as_bytes())?;
+            }
+            Ok(())
+        });
+        let reader = scope.spawn(move || {
+            let mut response = Vec::new();
+            output
+                .take(max as u64 + 1)
+                .read_to_end(&mut response)
+                .ok()?;
+            (response.len() <= max).then_some(response)
+        });
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(_)) => return None,
+                Ok(None) if Instant::now() < limit => thread::sleep(Duration::from_millis(1)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+        writer.join().ok()?.ok()?;
+        let mut reply = reader.join().ok()??;
+        if !reply.starts_with(header.as_bytes()) {
+            return None;
+        }
+        reply.drain(..header.len());
+        String::from_utf8(reply).ok()
+    })
+}

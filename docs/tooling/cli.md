@@ -123,6 +123,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--allow-list <path>` | Grant one directory listing. |
 | `--allow-clock` | Grant wall-clock reading. |
 | `--allow-http <url>` | Grant GET for one exact [HTTP or HTTPS URL](../language/programs.md#host-backed-standard-modules). |
+| `--allow-native <adapter>` | Grant a [C value adapter](../compiler/foreign-bindings.md) by exact executable path. |
 | `--mock-network <response>` | Supply a local response for `run` without opening a connection. |
 | `-o` | Select an output path. |
 | `--help` | Show usage for the selected command. |

@@ -22,6 +22,7 @@ pub use query::{Answer, Query};
 mod manifest;
 mod names;
 mod pack;
+pub use pack::bind;
 mod paths;
 use names::has_source_extension;
 mod test;

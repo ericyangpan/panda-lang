@@ -44,7 +44,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
+            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
@@ -65,11 +65,15 @@ fn help(command: &str) -> Result<(), String> {
        panda pkg remove <name>
        panda pkg lock [<directory>]
        panda pkg pack [<directory>] -o <new-directory>
+       panda pkg bind <plan.pndo> -o <new-directory>
        panda pkg generate [<directory>] --input <filename> [--json]"
         }
         "pkg add" => "pkg add <name> --path <relative-path> [--version <requirement>]",
         "pkg remove" => "pkg remove <name>",
         "pkg lock" => "pkg lock [<directory>]",
+        "pkg bind" => {
+            "pkg bind <plan.pndo> -o <new-directory>\nValidate a C binding and emit the package and adapter source."
+        }
         "pkg pack" => {
             "pkg pack [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a portable interface and implementation pair."
         }
@@ -104,6 +108,9 @@ pub enum Action {
     },
     Remove,
     Lock,
+    Bind {
+        output: PathBuf,
+    },
     Pack {
         output: PathBuf,
     },
@@ -169,7 +176,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             }
             Some(sub) => command = format!("pkg {}", text(sub)?),
             None if requested_help => {}
-            None => return Err("expected pkg add, remove, lock, pack or generate".into()),
+            None => return Err("expected pkg add, remove, lock, pack, bind or generate".into()),
         }
     }
     if requested_help && command != "help" {
@@ -212,6 +219,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--allow-read"
                     | "--allow-create"
                     | "--input"
+                    | "--allow-native"
                     | "--allow-http"
                     | "--mock-network"
                     | "--profile"
@@ -255,6 +263,12 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         },
         "pkg remove" => Action::Remove,
         "pkg lock" => Action::Lock,
+        "pkg bind" => Action::Bind {
+            output: values
+                .remove("-o")
+                .ok_or("missing -o <new-directory>")?
+                .into(),
+        },
         "pkg pack" => Action::Pack {
             output: values
                 .remove("-o")
@@ -380,6 +394,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 allow_clock: flags.remove("--allow-clock"),
                 allow_read: values.remove("--allow-read").map(text).transpose()?,
                 allow_create: values.remove("--allow-create").map(text).transpose()?,
+                allow_native: values.remove("--allow-native").map(text).transpose()?,
                 allow_http: values.remove("--allow-http").map(text).transpose()?,
                 mock_network: values.remove("--mock-network").map(text).transpose()?,
             };
@@ -419,6 +434,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         Action::Lsp | Action::Capabilities(_) | Action::Init { .. } | Action::Verify => {
             input.unwrap_or_else(|| PathBuf::from("."))
         }
+        Action::Bind { .. } => input.ok_or("missing binding plan")?,
         Action::Add { .. } | Action::Remove => input.ok_or("missing package name")?,
         _ => match input {
             Some(path) => path,

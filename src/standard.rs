@@ -7,6 +7,7 @@ pub const TEXT_ERROR: i32 = 12;
 pub const ENV_ERROR: i32 = 13;
 pub const CLOCK_ERROR: i32 = 14;
 pub const PATH_ERROR: i32 = 15;
+pub const NATIVE_ERROR: i32 = 16;
 const FILE_ERROR: i32 = 8;
 const LIMIT: usize = 65_535;
 
@@ -77,6 +78,8 @@ standard! {
     Parent => "std.path.parent", [Text], Text, None, None;
     Extension => "std.path.extension", [Text], Text, None, None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
+    NativeInt => "std.ffi.int", [Text, Text, Strings], Int, Some(NATIVE_ERROR), Some("Native");
+    NativeText => "std.ffi.string", [Text, Text, Strings], Text, Some(NATIVE_ERROR), Some("Native");
     Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
 }
 
@@ -88,7 +91,8 @@ impl Op {
     }
 
     pub fn allocates(self) -> bool {
-        matches!(self.contract().output, Lane::Text | Lane::Strings) || self == Self::FileSize
+        matches!(self.contract().output, Lane::Text | Lane::Strings)
+            || matches!(self, Self::FileSize | Self::NativeInt)
     }
 }
 
@@ -247,6 +251,23 @@ pub fn invoke(
     let trimmed = || x.trim_end_matches(['/', '\\']);
     let basename = || trimmed().rsplit(['/', '\\']).next().unwrap_or_default();
     Ok(match op {
+        NativeInt | NativeText => {
+            if items.bytes > INPUT_LIMIT {
+                return Err(NATIVE_ERROR);
+            }
+            let response =
+                crate::transport::native(grants.allow_native.as_deref(), x, y, &items.values)
+                    .ok_or(NATIVE_ERROR)?;
+            if op == NativeInt {
+                let value = response.parse::<i64>().map_err(|_| NATIVE_ERROR)?;
+                if value.to_string() != response {
+                    return Err(NATIVE_ERROR);
+                }
+                number(value)
+            } else {
+                text(response)
+            }
+        }
         Args => Out::strings(grants.arguments.clone()),
         Env => {
             if grants.allow_env.as_deref() != Some(x) || x.is_empty() || x.contains(['=', '\0']) {

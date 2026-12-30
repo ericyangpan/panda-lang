@@ -200,3 +200,147 @@ fn native_zlib_roundtrip_and_failure_isolation() {
     assert_eq!(out.stdout, expected.as_bytes());
     assert!(out.stderr.is_empty());
 }
+
+const METER: &str = include_str!("../fixtures/meter.pndo");
+const METER_MAIN: &str = r#"use meter
+
+fn main()
+  fails NativeError
+  uses Console, Native
+
+  do print(try do meter.smaller(Int.min, than: 42))
+  do print(try do meter.number())
+  try do meter.confirm()
+  for mode in [0, 1, 2, 3, 4, 0]
+    match do meter.echo("熊🐼\0end", mode: mode)
+      Ok(text) -> do print(text)
+      Err(_) -> do print("failed")
+"#;
+
+fn bind_meter(temp: &Temp) -> PathBuf {
+    let app = temp.package("client", false);
+    fs::write(temp.0.join("meter.pndo"), METER).unwrap();
+    panda(&temp.0, &["pkg", "bind", "meter.pndo", "-o", "meter"], 0);
+    fs::write(app.join("src/main.pnd"), METER_MAIN).unwrap();
+    panda(&app, &["pkg", "add", "meter", "--path", "../meter"], 0);
+    app
+}
+
+#[test]
+fn c_binding_checks_visibility_permissions_labels_and_evidence() {
+    let temp = Temp::new();
+    let app = bind_meter(&temp);
+    let api = temp.0.join("meter/Panda.pndi");
+    let before = fs::read(&api).unwrap();
+    let adapter = temp.0.join("meter/adapter.c");
+    let source = fs::read_to_string(&adapter).unwrap();
+    assert!(source.contains("extern int64_t meter_min(int64_t, int64_t);"));
+    panda(&temp.0, &["pkg", "bind", "meter.pndo", "-o", "meter"], 1);
+    assert_eq!(fs::read(&api).unwrap(), before);
+    let report = json_output(&app, &["inspect", "main", "--json", "--locked"], 0);
+    let host = &report["hostRequirements"];
+    assert_eq!(host["effects"], json!(["Console", "Native"]));
+    assert_eq!(host["foreignBindings"].as_array().unwrap().len(), 4);
+    assert_eq!(host["foreignBindings"][0]["symbol"], "meter_confirm");
+    let main = app.join("src/main.pnd");
+    for (from, to, code) in [
+        ("uses Console, Native", "uses Console", "E0501"),
+        ("try do meter.number()", "try meter.number()", "E0502"),
+        ("than: 42", "42", "E0307"),
+        (
+            "uses Console, Native",
+            "uses Console, Native\n  forbids HeapAlloc",
+            "E0806",
+        ),
+    ] {
+        fs::write(&main, METER_MAIN.replace(from, to)).unwrap();
+        let report = json_output(&app, &["check", "--locked", "--json"], 1);
+        assert_eq!(report["diagnostics"][0]["code"], code, "{report}");
+    }
+    fs::write(&main, METER_MAIN).unwrap();
+    let mut forged: Value = serde_json::from_slice(&before).unwrap();
+    forged["symbols"]["meter.smaller"]["contract"]["effects"] = json!([]);
+    fs::write(&api, serde_json::to_vec(&forged).unwrap()).unwrap();
+    let error = panda(&app, &["check"], 1);
+    assert!(String::from_utf8_lossy(&error.stderr).contains("does not match"));
+}
+
+#[test]
+fn binding_plan_never_selects_implementation_code_or_linker_flags() {
+    let temp = Temp::new();
+    for plan in [
+        METER.replace("meter_min", "meter_min();"),
+        METER.replace("meter_min", "meter_echo"),
+        METER.replace("smaller", "main"),
+        METER.replace("c-values-1", "other"),
+        METER.replace("\"format\": 1", r#""format": 1, "flags": ["-o", "out"]"#),
+        METER.replace("\"format\": 1", r#""format": 1, "executable": "adapter""#),
+        METER.replace("\"mode\": \"direct\"", r#""mode": "direct", "effects": []"#),
+        METER.replace("\"type\": \"Int\"", r#""type": "Pointer""#),
+        METER.replace("\"label\": \"than\"", r#""label": "take""#),
+        METER.replace("\"returns\": \"Int\"", r#""returns": "String""#),
+    ] {
+        fs::write(temp.0.join("bad.pndo"), plan).unwrap();
+        panda(&temp.0, &["pkg", "bind", "bad.pndo", "-o", "out"], 1);
+        assert!(!temp.0.join("out").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn c_value_adapter_isolates_failures_in_all_hosts() {
+    let temp = Temp::new();
+    let app = bind_meter(&temp);
+    let build = |folder: &str, name: &str| {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meter.c");
+        let out = Command::new("cc")
+            .current_dir(&temp.0)
+            .args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"])
+            .arg(format!("{folder}/adapter.c"))
+            .arg(&fixture)
+            .args(["-o", name])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    build("meter", "approved");
+    fs::write(temp.0.join("other.pndo"), METER.replace("0.1.0", "0.1.1")).unwrap();
+    panda(&temp.0, &["pkg", "bind", "other.pndo", "-o", "other"], 0);
+    build("other", "wrong");
+    // Inputs to a consumer build are exactly the validated interface and plan.
+    fs::remove_file(temp.0.join("meter/adapter.c")).unwrap();
+    panda(&app, &["build", "--locked", "-o", "client.wasm"], 0);
+    panda(
+        &app,
+        &["build", "--locked", "--target", "native", "-o", "client"],
+        0,
+    );
+    let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
+    embedded.args(["run", ".", "--locked"]);
+    let mut node = Command::new("node");
+    node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
+        .arg("client.wasm");
+    for command in [embedded, node, Command::new(app.join("client"))] {
+        for grant in [None, Some("../wrong"), Some("../approved")] {
+            let mut run = Command::new(command.get_program());
+            run.current_dir(&app).args(command.get_args());
+            if let Some(file) = grant {
+                run.args(["--allow-native", file]);
+            }
+            let out = run.output().unwrap();
+            if grant == Some("../approved") {
+                assert!(out.status.success(), "{out:?}");
+                assert_eq!(out.stdout,"-9223372036854775808\n9223372036854775807\n熊🐼\0end\nfailed\nfailed\nfailed\nfailed\n熊🐼\0end\n".as_bytes());
+                assert!(out.stderr.is_empty());
+            } else {
+                assert_eq!(out.status.code(), Some(1), "{out:?}");
+                assert!(out.stdout.is_empty());
+                assert!(String::from_utf8_lossy(&out.stderr).contains("main failed: NativeError"));
+            }
+        }
+    }
+}

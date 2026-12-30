@@ -220,6 +220,7 @@ fn perform(request: Request) -> Result<bool> {
                 print_line(result.text)?;
             }
         }
+        Action::Bind { output } => project::bind(&input, &output)?,
         Action::Pack { output } => Project::open(&input, Lock::Locked)?.pack(&output)?,
         Action::Lock => {
             Project::open(&input, Lock::Update)?;

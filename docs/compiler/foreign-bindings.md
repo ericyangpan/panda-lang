@@ -1,0 +1,34 @@
+# Value bindings for C libraries
+
+`panda pkg bind` checks a declarative [binding plan](../../tests/fixtures/meter.pndo) and writes a new directory containing `Panda.pndi`, `Panda.pndo` and `adapter.c`. The first two files form a dependency. A consumer can check and build that dependency without C source, headers or native libraries. Use a trusted C toolchain to link the adapter separately. An implementation exported from Rust or another language must expose exactly the same C ABI.
+
+```sh
+mkdir -p target
+panda pkg bind tests/fixtures/meter.pndo -o target/meter
+cc -std=c11 -O2 target/meter/adapter.c tests/fixtures/meter.c -o target/meter-adapter
+```
+
+In a neighboring application use `panda pkg add meter --path ../meter`, import `meter`, declare `uses Native` and handle `NativeError`. For example `try do meter.smaller(7, than: 4)` returns `4`. Supply `--allow-native ../meter-adapter` to the host when running the application. Standard library functions, checks, package installation and builds never load an adapter from a dependency. Host grants and package versions are independent.
+
+## Plan and ABI
+
+Use format `1`, a package name, a semantic version, ABI `c-values-1` and an `operations` array. Each operation has a Panda `name`, a C `symbol`, a `mode`, ordered `parameters` with external `label` and `type`, and a `returns` type. A label of `_` is positional. The plan supports 1 to 128 distinct operations with up to 16 inputs each. The CLI accepts plans up to 1 MiB. Paths, flags, implementation source, effect overrides and allocation guarantees have no place in a plan.
+
+| Panda shape | C ABI |
+| --- | --- |
+| `Int` input | `int64_t` |
+| `String` input | `const uint8_t *` followed by `size_t` for its exact UTF-8 byte count. An interior zero is data. The view lasts only for the call. |
+| `direct`, `Int` result | Return `int64_t` directly. |
+| `status`, `Int` result | Return `int` and append an `int64_t *` output parameter. |
+| `status`, `String` result | Return `int` and append `uint8_t *`, `size_t` capacity and `size_t *` written count. Write into the supplied buffer only. |
+| `status`, `Unit` result | Return `int` with no extra output. |
+
+A status of zero means success. The implementation must initialize all result values on success, respect capacity and keep no pointers. The adapter owns storage. Compile against the actual library declarations or a reviewed [C shim](../../tests/fixtures/meter.c). A generated prototype alone cannot verify an external binary. Arithmetic, resource release and library-specific error handling inside native code remain the adapter author's responsibility.
+
+## Execution and authority
+
+Each call starts one explicitly selected executable, sends bounded length-prefixed values on standard input and reads a framed response on standard output. Pass a path to an ordinary executable in a trusted directory. The three hosts support one such grant per run. An untrusted package cannot select a command, an extra library or linker flags. The wrapper exposes the `Native` requirement, is fallible and cannot satisfy `forbids HeapAlloc`. `panda inspect main --json` reports the reachable operation, C symbol, ABI and exact plan SHA-256 under `hostRequirements.foreignBindings`. The loader regenerates the wrapper and checks the public interface and host effects. Both ends check the same plan identity. Changing even the plan's whitespace requires a matching adapter and package.
+
+The input and output limits are 16 MiB each. Missing permission, a plan mismatch, nonzero status, a failed process, timeout, excess size, invalid UTF-8 and malformed integer output yield `NativeError`. Private output becomes visible only on success. The child process has a ten-second time limit. Native code runs under the host user's operating-system permissions. The protocol checks compatibility. It cannot authenticate a hostile binary, revoke its filesystem or network access or roll back external effects. Review the executable and any libraries it loads before granting it. Reserve standard output for the protocol.
+
+Process isolation keeps native pointers outside Panda memory. Batch work to amortize process startup. For a separately audited, in-process adapter see [native zlib](module-interfaces.md#native-zlib). The [integration suite](../../tests/projects/ffi.rs) exercises both approaches.

@@ -40,6 +40,7 @@ struct Node {
     span: Span,
     implementation: bool,
     binding: Option<ir::Binding>,
+    foreign: Option<super::pack::Foreign>,
     calls: Vec<(usize, Span)>,
     hosts: Vec<(&'static str, &'static str, Span)>,
     declared: Effects,
@@ -66,6 +67,7 @@ pub(super) struct Report {
     pub effects: Effects,
     paths: BTreeMap<Path, Vec<Span>>,
     native: BTreeSet<&'static str>,
+    foreign: BTreeSet<super::pack::Foreign>,
 }
 
 impl Report {
@@ -97,6 +99,9 @@ impl Report {
             })
             .collect();
         let mut data = json!({"effects":self.effects,"paths":paths});
+        if !self.foreign.is_empty() {
+            data["foreignBindings"] = json!(self.foreign);
+        }
         if !self.native.is_empty() {
             data["nativeLibraries"] = json!([{
                 "name":"zlib","target":"native","platforms":["macos","linux"],
@@ -110,6 +115,12 @@ impl Report {
         self.paths
             .keys()
             .map(|p| format!("  {} ({})  {}", p.effect, p.source, p.via.join(" -> ")))
+            .chain(self.foreign.iter().map(|f| {
+                format!(
+                    "  {}  {}  {}  {}",
+                    f.operation, f.symbol, f.abi, f.plan_sha256
+                )
+            }))
             .chain((!self.native.is_empty()).then(|| {
                 format!(
                     "  native zlib >=1.2.9, <2 (macOS, Linux)  {}",
@@ -120,11 +131,13 @@ impl Report {
 
     /// Line numbers, byte offsets and file moves have no effect on authority.
     pub fn differs(&self, other: &Self) -> bool {
-        self.native != other.native || self.paths.keys().ne(other.paths.keys())
+        self.native != other.native
+            || self.foreign != other.foreign
+            || self.paths.keys().ne(other.paths.keys())
     }
 
     pub fn has_native(&self) -> bool {
-        !self.native.is_empty()
+        !self.native.is_empty() || !self.foreign.is_empty()
     }
 }
 
@@ -137,6 +150,7 @@ struct Visit {
 
 impl Graph {
     pub fn collect(
+        project: &Project,
         source: &ast::Module,
         program: &mut ir::Module,
         symbols: &BTreeMap<String, Symbol>,
@@ -150,7 +164,16 @@ impl Graph {
             if program.entry == Some(i) {
                 g.entry = Some(name.clone());
             }
+            let foreign = f.and_then(|f| {
+                project
+                    .locate(f.name.span)
+                    .0
+                    .bundle
+                    .as_ref()?
+                    .foreign(&name)
+            });
             let mut node = Node {
+                foreign,
                 name,
                 span,
                 implementation: f.is_some_and(|f| f.implementation.is_some()),
@@ -211,7 +234,7 @@ impl Graph {
                     }
                 }
             }
-            g.has_native_binding |= node.binding.is_some();
+            g.has_native_binding |= node.binding.is_some() || node.foreign.is_some();
             g.nodes.push(node);
         }
         g
@@ -246,6 +269,9 @@ impl Graph {
             cursor += 1;
             let visit = &queue[i];
             let node = &self.nodes[visit.node];
+            if let Some(bridge) = &node.foreign {
+                report.foreign.insert(bridge.clone());
+            }
             if let Some(binding) = node.binding {
                 report.native.extend(["zlibVersion", "zlibCompileFlags"]);
                 match binding {

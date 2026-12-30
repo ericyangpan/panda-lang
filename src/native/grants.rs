@@ -6,7 +6,7 @@ fn grants() -> &'static Grants {
 
 fn configure() {
     fn usage() -> ! {
-        eprintln!("Usage: <program> [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [-- <arguments>...]");
+        eprintln!("Usage: <program> [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [-- <arguments>...]");
         std::process::exit(2)
     }
     let mut grants = Grants::default();
@@ -26,6 +26,7 @@ fn configure() {
             Some("--allow-list") => &mut grants.allow_list,
             Some("--allow-read") => &mut grants.allow_read,
             Some("--allow-create") => &mut grants.allow_create,
+            Some("--allow-native") => &mut grants.allow_native,
             Some("--allow-http") => &mut grants.allow_http,
             Some("--mock-network") => &mut grants.mock_network,
             _ => usage(),

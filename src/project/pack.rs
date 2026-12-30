@@ -1,5 +1,7 @@
 //! Portable library packaging. Only the public view belongs in lookup and
 //! documentation. The companion object supplies layouts and checked code.
+mod bridge;
+pub use bridge::bind;
 mod encode;
 mod link;
 mod pil;
@@ -74,7 +76,7 @@ fn digest(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Interface {
     format: u32,
@@ -119,6 +121,7 @@ struct Object {
 #[derive(Debug)]
 enum Payload {
     Portable(Object),
+    Bridge(bridge::Plan),
     Zlib,
 }
 
@@ -237,7 +240,7 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     if view.format != FORMAT {
         return Err(fail("unsupported module interface format"));
     }
-    if view.target != "native" && view.target != TARGET {
+    if view.target != "native" && view.target != TARGET && view.target != bridge::TARGET {
         return Err(fail("incompatible library target"));
     }
     if view.target == TARGET && view.abi != ABI {
@@ -259,6 +262,12 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     let object = if view.target == "native" {
         sdk::verify(&view, body).map_err(|e| Problem::input(&binary, e))?;
         Payload::Zlib
+    } else if view.target == bridge::TARGET {
+        let plan = bridge::Plan::parse(body).map_err(|e| Problem::input(&binary, e))?;
+        if plan.interface(body) != view {
+            return Err(fail("foreign interface does not match its binding plan"));
+        }
+        Payload::Bridge(plan)
     } else {
         let object: Object = serde_json::from_str(body).map_err(|e| Problem::input(&binary, e))?;
         if object.contract_sha256 != view.contracts() {
@@ -286,7 +295,7 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     });
     let modules = match &bundle.object {
         Payload::Portable(o) => o.modules.as_slice(),
-        Payload::Zlib => &[String::new()],
+        Payload::Zlib | Payload::Bridge(_) => &[String::new()],
     };
     let sources = modules
         .iter()
@@ -332,7 +341,23 @@ pub(super) fn read(dir: &Path, api: &str, body: &str) -> Result<Loaded> {
     })
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Foreign {
+    pub operation: String,
+    pub symbol: String,
+    pub abi: String,
+    pub plan_sha256: String,
+}
+
 impl Bundle {
+    pub(super) fn foreign(&self, name: &str) -> Option<Foreign> {
+        let Payload::Bridge(plan) = &self.object else {
+            return None;
+        };
+        plan.description(&self.view, name.rsplit('.').next()?)
+    }
+
     pub(super) fn document(&self, key: &str) -> super::docs::Documentation {
         let Some(public) = self.view.symbols.get(key) else {
             return Default::default();

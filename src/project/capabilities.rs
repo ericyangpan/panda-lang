@@ -182,6 +182,10 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
     }
     for &op in OPS {
         let c = op.contract();
+        // Only a checked binding package can construct an FFI operation.
+        if c.name.starts_with("std.ffi.") {
+            continue;
+        }
         let args = c
             .inputs
             .iter()

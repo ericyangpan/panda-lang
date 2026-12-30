@@ -103,8 +103,12 @@ impl Bundle {
                 end: file.base + span.end,
             })
         };
-        let super::Payload::Portable(object) = &self.object else {
-            return super::sdk::unit(public_span);
+        let object = match &self.object {
+            super::Payload::Zlib => return super::sdk::unit(public_span),
+            super::Payload::Bridge(plan) => {
+                return plan.unit(&self.view.implementation_sha256, public_span);
+            }
+            super::Payload::Portable(object) => object,
         };
         let code = &object.code;
         let mut cx = Relocate {

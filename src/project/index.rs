@@ -596,7 +596,7 @@ impl Project {
                     }
                 }
                 authority =
-                    super::authority::Graph::collect(&linked.module, &mut program, &symbols);
+                    super::authority::Graph::collect(self, &linked.module, &mut program, &symbols);
                 let managed = |ty: ir::Type| match ty {
                     ir::Type::Record(id) | ir::Type::Choice(id) => {
                         program.records[id].scalars.iter().any(|t| t.managed())

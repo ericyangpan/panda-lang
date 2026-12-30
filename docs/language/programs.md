@@ -28,10 +28,10 @@ The prelude is fixed for every package and script. It supplies the following nam
 | Values | `Unit`, `Bool`, `true`, `false`, `String`, `Int`, `Float`, `Decimal`, `Int.min` and `Int.max` |
 | Numbers | [Conversions](numeric-conversions.md) via `Int(…)`, `Float(…)` and `Decimal(…)`. Explicit rounding uses `HalfEven`. [Decimal division](arithmetic.md) supports `divide(…, scale: …, rounding: HalfEven)`. |
 | Absence and errors | `Option`, `Some`, `None`, `require` on an option, `Result`, `Ok`, `Err` and `Invalid[T]` for a refinement |
-| Failure identities | `Bounds`, `InputError`, `Overflow`, `DivisionByZero`, `InexactDivision`, `PrecisionLoss`, `NonFinite` |
+| Failure identities | `Bounds`, `InputError`, `Overflow`, `DivisionByZero`, `InexactDivision`, `PrecisionLoss`, `NonFinite`, `NativeError` |
 | Storage | `Array`, `Map`, `Buffer`, `View` and the byte element marker `Byte`. The [collection table](types.md#collections-and-text) gives the supported combinations. The [storage guide](../compiler/ownership.md) covers integer initialization, `fill!` and explicit transfer. |
 | Text | `contains?`, `bytes`, `scalars`, `graphemes` and `words`. See [counting and iteration](types.md#collections-and-text). |
-| Contracts | `Console`, `FileSystem.Read`, `FileSystem.Write`, `Network`, `Clock`, `Arguments`, `Environment` and the cost `HeapAlloc`. |
+| Contracts | `Console`, `FileSystem.Read`, `FileSystem.Write`, `Network`, `Clock`, `Arguments`, `Environment`, `Native` and the cost `HeapAlloc`. |
 | Console | `do print(value)` prints one `Int`, `Float`, `Decimal` or `String` and a newline. `do read_stdin()` returns a UTF-8 `String` or fails with `InputError`. Both require `uses Console`. |
 | Tests | [`assert(condition)`](../tooling/testing.md) is available in test contexts. It records an assertion and reports a broken assumption separately from `fails`. |
 

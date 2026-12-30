@@ -37,6 +37,7 @@ pub(crate) const BUILTIN_ERRORS: &[(&str, i32)] = &[
     ("std.env.EnvError", crate::standard::ENV_ERROR),
     ("std.time.ClockError", crate::standard::CLOCK_ERROR),
     ("std.path.PathError", crate::standard::PATH_ERROR),
+    ("NativeError", crate::standard::NATIVE_ERROR),
 ];
 
 pub(crate) fn builtin_error(name: &str) -> bool {

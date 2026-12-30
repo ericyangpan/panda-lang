@@ -1,5 +1,6 @@
 // Independent Wasm adapter for the named standard library imports.
-import { lstatSync, opendirSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { lstatSync, opendirSync, realpathSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
 import { decimalText, floatText } from "./decimal.mjs";
 
@@ -84,7 +85,41 @@ export function standard(text, memory, grants, args) {
     pending = Buffer.from(s);
     return number(pending.length);
   };
+  const native = (digest, name, integer) => {
+    const file = grants.get("--allow-native");
+    const windows = process.platform === "win32";
+    try {
+      if (!file || !lstatSync(file).isFile() || (windows && !file.toLowerCase().endsWith(".exe")) ||
+          !/^[0-9a-f]{64}$/.test(digest) || !/^[A-Za-z0-9_]{1,64}$/.test(name) ||
+          parts.length > 16 || size > limit) return fail(16);
+      const payload = Buffer.alloc(size + 4 * parts.length);
+      let p = 0;
+      for (const s of parts) {
+        p = payload.writeUInt32LE(Buffer.byteLength(s), p);
+        p += payload.write(s, p);
+      }
+      const header = Buffer.from("PANDA1 " + digest + " " + name + "\n");
+      const result = spawnSync(realpathSync(file), ["--panda-call",digest,name], {
+        env: windows ? {SystemRoot: process.env.SystemRoot} : {}, windowsHide: true,
+        timeout: 10000, killSignal: "SIGKILL", maxBuffer: limit + header.length, input: payload
+      });
+      if (result.error || result.status !== 0 || result.stdout.length > limit + header.length ||
+          !result.stdout.subarray(0, header.length).equals(header) || !isUtf8(result.stdout)) return fail(16);
+      const output = result.stdout.toString("utf8", header.length);
+      if (!integer) return output;
+      if (output.length > 20 || !/^-?[0-9]+$/.test(output)) return fail(16);
+      const value = BigInt(output);
+      return String(value) === output && BigInt.asIntN(64, value) === value ? number(value) : fail(16);
+    } catch {
+      return fail(16);
+    } finally {
+      parts = [];
+      size = 0;
+    }
+  };
   const functions = {
+    "std.ffi.int": (x,y) => native(x,y,true),
+    "std.ffi.string": (x,y) => native(x,y,false),
     "std.env.args": () => args,
     "std.env.value": x => {
       if (x !== grants.get("--allow-env") || !x || /[\x00=]/.test(x) || !Object.hasOwn(process.env, x)) return fail(envError);

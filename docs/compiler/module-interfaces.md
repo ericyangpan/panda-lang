@@ -70,6 +70,10 @@ The [archive tests](../../tests/projects/archives.rs) delete the producer before
 
 A declaration cannot certify its own native implementation. Verify the resolved binding identity and version, ABI, effect and failure contract against an independently trusted source. Reject unresolved symbols, incompatible artifacts, absent evidence for a claimed guarantee and unknown effects treated as pure. A package cannot authorize itself by choosing a name or setting a metadata flag.
 
+### General C bindings
+
+[Value bindings](foreign-bindings.md) use a generated adapter and a separate process for each call. `panda pkg bind` creates an ordinary checked dependency. `uses Native` declares the requirement and `--allow-native` selects the trusted host executable.
+
 ### Native zlib
 
 The [SDK package](../../sdk/zlib/Panda.pndi) exposes two functions. Add it with `panda pkg add zlib --path ../adapter` after copying the `sdk/zlib` directory next to the project as `adapter`. Commit the resulting lock with the manifest. A checkout already includes a [locked example](../../examples/0.9/compression/src/main.pnd).
