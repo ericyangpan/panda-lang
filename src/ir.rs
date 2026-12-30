@@ -60,6 +60,9 @@ pub struct Module {
     /// Variant boundaries as field ordinals, including a final sentinel.
     pub(crate) variants: std::collections::BTreeMap<usize, Vec<usize>>,
     pub unicode: bool,
+    /// Only grapheme views require the full boundary machine.
+    #[serde(skip)]
+    pub(crate) graphemes: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
     /// Shared element layouts for arrays, exclusive buffers and read-only views.

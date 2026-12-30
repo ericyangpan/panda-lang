@@ -11,6 +11,7 @@ use std::rc::Rc;
 enum Text {
     Literal(&'static str),
     Owned(Rc<String>),
+    Fragment(Rc<str>),
 }
 
 impl Text {
@@ -18,6 +19,7 @@ impl Text {
         match self {
             Self::Literal(text) => text,
             Self::Owned(text) => text,
+            Self::Fragment(text) => text,
         }
     }
 }

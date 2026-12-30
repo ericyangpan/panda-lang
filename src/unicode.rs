@@ -7,7 +7,7 @@ use icu_properties::{
 use std::{collections::BTreeSet, sync::OnceLock};
 
 pub(crate) struct Tables {
-    /// Range start in the high 24 bits. Low byte: whitespace flag and class.
+    /// Range start in the high 24 bits and grapheme class in the low byte.
     pub ranges: Vec<u32>,
     pub classes: usize,
     /// A transition encodes (next state << 1) | break before this scalar.
@@ -88,20 +88,44 @@ fn intern<T: PartialEq>(list: &mut Vec<T>, item: T) -> u8 {
     n as u8
 }
 
+/// One index per 32 scalars through the last White_Space character.
+/// Equal bit masks share the same entry. Indices beyond the table are clear.
+pub(crate) struct Spaces {
+    pub indices: Vec<u8>,
+    pub masks: Vec<u32>,
+}
+
+pub(crate) fn spaces() -> &'static Spaces {
+    static DATA: OnceLock<Spaces> = OnceLock::new();
+    DATA.get_or_init(|| {
+        let mut chunks = vec![];
+        for range in CodePointSetData::new::<WhiteSpace>().iter_ranges() {
+            chunks.resize(1 + (*range.end() >> 5) as usize, 0u32);
+            for cp in range {
+                chunks[(cp >> 5) as usize] |= 1 << (cp & 31);
+            }
+        }
+        let mut masks = vec![];
+        let indices = chunks
+            .into_iter()
+            .map(|bits| intern(&mut masks, bits))
+            .collect();
+        Spaces { indices, masks }
+    })
+}
+
 pub(crate) fn tables() -> &'static Tables {
     static DATA: OnceLock<Tables> = OnceLock::new();
     DATA.get_or_init(|| {
         let g = CodePointMapData::<G>::new();
         let i = CodePointMapData::<I>::new();
         let e = CodePointSetData::new::<ExtendedPictographic>();
-        let whitespace = CodePointSetData::new::<WhiteSpace>();
         let mut starts = BTreeSet::new();
         for range in g
             .iter_ranges()
             .map(|r| r.range)
             .chain(i.iter_ranges().map(|r| r.range))
             .chain(e.iter_ranges())
-            .chain(whitespace.iter_ranges())
         {
             starts.insert(*range.start());
             if *range.end() < 0x10ffff {
@@ -117,8 +141,7 @@ pub(crate) fn tables() -> &'static Tables {
                 pictographic: e.contains32(start),
             };
             let id = intern(&mut classes, class);
-            let code = id | (u8::from(whitespace.contains32(start)) << 7);
-            ranges.push((start << 8) | u32::from(code));
+            ranges.push((start << 8) | u32::from(id));
         }
         let mut states = vec![State::default()];
         let mut edges = vec![];
@@ -144,6 +167,34 @@ mod tests {
     use unicode_segmentation::UnicodeSegmentation;
 
     #[test]
+    fn pil_checks_the_required_unicode_tables() {
+        for expr in [
+            "s.words().length()",
+            "s.scalars().count()",
+            "s.graphemes().count()",
+        ] {
+            let mut m = crate::check(&format!("fn size(_ s: String) -> Int => {expr}")).unwrap();
+            assert!(m.unicode);
+            assert_eq!(m.graphemes, expr.contains("graphemes"));
+            m.graphemes = !m.graphemes;
+            assert_eq!(crate::pil::validate(&m).unwrap_err().code.0, "E0703");
+        }
+    }
+
+    #[test]
+    fn whitespace_table_matches_every_unicode_scalar() {
+        let table = spaces();
+        let property = CodePointSetData::new::<WhiteSpace>();
+        for cp in 0..=0x10ffff {
+            let actual = table
+                .indices
+                .get((cp >> 5) as usize)
+                .is_some_and(|&index| table.masks[usize::from(index)] & (1 << (cp & 31)) != 0);
+            assert_eq!(actual, property.contains32(cp), "U+{cp:04X}");
+        }
+    }
+
+    #[test]
     fn generated_grapheme_boundaries_match_independent_segmenter() {
         let table = tables();
         let alphabet: Vec<_> = "a中🐼🏻🇨🇳🇦\r\n\0\u{600}कष्ि\u{200d}\u{301}각가각 "
@@ -162,8 +213,7 @@ mod tests {
             for (at, c) in s.char_indices() {
                 let i = table.ranges.partition_point(|w| *w >> 8 <= c as u32) - 1;
                 let prop = table.ranges[i] as u8;
-                assert_eq!(c.is_whitespace(), prop & 128 != 0);
-                let edge = table.edges[state * table.classes + usize::from(prop & 127)];
+                let edge = table.edges[state * table.classes + usize::from(prop)];
                 if edge & 1 != 0 {
                     actual.push(at);
                 }

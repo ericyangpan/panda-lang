@@ -8,15 +8,40 @@ const BYTE: MemArg = MemArg {
 
 #[derive(Clone, Copy)]
 pub(in crate::wasm) struct Layout {
+    indices: u64,
+    limit: i32,
+    masks: u64,
+    pub(super) graphemes: Option<Graphemes>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Graphemes {
     ranges: i32,
     n: i32,
     edges: i32,
     classes: i32,
 }
 
-pub(in crate::wasm) fn layout(data: &mut Vec<u8>) -> Layout {
-    let t = crate::unicode::tables();
+pub(in crate::wasm) fn layout(data: &mut Vec<u8>, graphemes: bool) -> Layout {
     data.extend(static_header(0));
+    let spaces = crate::unicode::spaces();
+    let masks = data.len() as u64;
+    for mask in &spaces.masks {
+        data.extend(mask.to_le_bytes());
+    }
+    let indices = data.len() as u64;
+    data.extend_from_slice(&spaces.indices);
+    data.resize(data.len().next_multiple_of(8), 0);
+    Layout {
+        masks,
+        indices,
+        limit: (spaces.indices.len() * 32) as i32,
+        graphemes: graphemes.then(|| boundaries(data)),
+    }
+}
+
+fn boundaries(data: &mut Vec<u8>) -> Graphemes {
+    let t = crate::unicode::tables();
     let ranges = data.len() as i32;
     for w in &t.ranges {
         data.extend(w.to_le_bytes())
@@ -24,7 +49,7 @@ pub(in crate::wasm) fn layout(data: &mut Vec<u8>) -> Layout {
     let edges = data.len() as i32;
     data.extend_from_slice(&t.edges);
     data.resize(data.len().next_multiple_of(8), 0);
-    Layout {
+    Graphemes {
         ranges,
         n: t.ranges.len() as i32,
         edges,
@@ -74,7 +99,7 @@ pub(super) fn decode() -> Function {
     f
 }
 
-pub(super) fn category(t: Layout) -> Function {
+pub(super) fn category(t: Graphemes) -> Function {
     let mut f = Function::new([(3, I32)]);
     let mut w = f.instructions();
     let (lo, hi, mid) = (1, 2, 3);
@@ -121,10 +146,14 @@ pub(super) fn category(t: Layout) -> Function {
 
 impl Storage {
     // (start, end, graphemes) -> first boundary strictly after start
-    pub(super) fn next_segment(self, t: Layout) -> Function {
+    pub(super) fn next_segment(self, t: Option<Graphemes>) -> Function {
         let mut f = Function::new([(3, I32)]);
         let (state, next, edge) = (3, 4, 5);
         let mut w = f.instructions();
+        let Some(t) = t else {
+            w.local_get(0).call(self.id(Op::Decode)).drop().end();
+            return f;
+        };
         w.local_get(2).i32_eqz().if_(Empty);
         w.local_get(0)
             .call(self.id(Op::Decode))
@@ -136,12 +165,7 @@ impl Storage {
         w.local_get(0)
             .call(self.id(Op::Decode))
             .call(self.id(Op::Category));
-        w.i32_const(127)
-            .i32_and()
-            .local_get(state)
-            .i32_const(t.classes)
-            .i32_mul()
-            .i32_add();
+        w.local_get(state).i32_const(t.classes).i32_mul().i32_add();
         w.i32_load8_u(MemArg {
             align: 0,
             ..field(t.edges as u64)
@@ -208,9 +232,9 @@ impl Storage {
 
     // With no destination only count runs. The materializing pass writes to
     // exactly that many slots and preserves both spelling and source order.
-    pub(super) fn split(self) -> Function {
-        let mut f = Function::new([(6, I32)]);
-        let (ptr, end, count, start, next, space) = (2, 3, 4, 5, 6, 7);
+    pub(super) fn split(self, layout: Layout) -> Function {
+        let mut f = Function::new([(7, I32)]);
+        let (ptr, end, count, start, next, space, cp) = (2, 3, 4, 5, 6, 7, 8);
         let mut w = f.instructions();
         w.local_get(0).i32_const(HEADER).i32_add().local_tee(ptr);
         w.local_get(0).i32_load(COUNT).i32_add().local_set(end);
@@ -220,11 +244,34 @@ impl Storage {
         w.else_()
             .local_get(ptr)
             .call(self.id(Op::Decode))
-            .call(self.id(Op::Category));
-        w.i32_const(128)
+            .local_set(cp)
+            .local_set(next);
+        // Wasm i32 shifts use the low five bits of the shift count.
+        w.local_get(cp)
+            .i32_const(layout.limit)
+            .i32_lt_u()
+            .if_(wasm_encoder::BlockType::Result(I32));
+        w.local_get(cp)
+            .i32_const(5)
+            .i32_shr_u()
+            .i32_load8_u(MemArg {
+                offset: layout.indices,
+                ..BYTE
+            })
+            .i32_const(2)
+            .i32_shl()
+            .i32_load(MemArg {
+                align: 2,
+                ..field(layout.masks)
+            })
+            .local_get(cp)
+            .i32_shr_u()
+            .i32_const(1)
             .i32_and()
+            .else_()
+            .i32_const(0)
+            .end()
             .local_set(space)
-            .local_set(next)
             .end();
         w.local_get(space).if_(Empty);
         w.local_get(start).if_(Empty);

@@ -79,6 +79,50 @@ impl Program {
 }
 
 #[test]
+fn word_and_scalar_scans_preserve_whitespace_boundaries_without_grapheme_tables() {
+    let source = r#"fn main()
+  fails InputError
+  uses Console
+
+  let text = try do read_stdin()
+  do print(text.scalars().count())
+  for scalar in text.scalars()
+    do print(scalar)
+  let words = text.words()
+  do print(words.length())
+  for word in words
+    do print(word)"#;
+    let program = Program::new(source);
+    let cluster = compile(&source.replace(".scalars()", ".graphemes()")).unwrap();
+    assert!(cluster.len() > fs::metadata(&program.wasm).unwrap().len() as usize);
+    let mut input = String::new();
+    for separator in char::MIN..=char::MAX {
+        if separator.is_whitespace() {
+            input.extend([
+                char::from_u32(separator as u32 - 1).unwrap(),
+                separator,
+                separator,
+                char::from_u32(separator as u32 + 1).unwrap(),
+                '🐼',
+            ]);
+        }
+    }
+    input.push_str("\u{1f}\u{180e}e\u{301}\u{200b}\u{301f}\u{3020}\u{feff}\u{10ffff}");
+    for sample in ["", "\t\u{a0}\n", &input] {
+        use std::fmt::Write;
+        let mut expected = format!("{}\n", sample.chars().count());
+        for c in sample.chars() {
+            writeln!(expected, "{c}").unwrap();
+        }
+        writeln!(expected, "{}", sample.split_whitespace().count()).unwrap();
+        for word in sample.split_whitespace() {
+            writeln!(expected, "{word}").unwrap();
+        }
+        program.verify(sample.as_bytes(), &expected, None);
+    }
+}
+
+#[test]
 fn log_checker_acceptance_matrix() {
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/0.5/log_check");
     let program = Program::build(tempfile::tempdir().unwrap(), package);

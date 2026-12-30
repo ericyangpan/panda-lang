@@ -583,9 +583,11 @@ fn lower_inner(
     let mut native_calls = BTreeMap::new();
     let mut hosts = std::collections::BTreeSet::new();
     let mut unicode = false;
+    let mut graphemes = false;
     for f in &mut functions {
         for e in &mut f.body {
             e.visit_mut(&mut |expr| {
+                graphemes |= expr.ty == Value(Graphemes);
                 unicode |= matches!(expr.ty, Value(Scalars | Graphemes))
                     || matches!(
                         expr.kind,
@@ -646,6 +648,7 @@ fn lower_inner(
             .collect(),
         native_calls,
         unicode,
+        graphemes,
         specializations,
         hosts,
         records: types.records,

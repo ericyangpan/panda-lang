@@ -63,12 +63,12 @@ pub(super) enum Op {
     PrepareWrite,
     GrowArray,
     Decode,
-    Category,
     NextSegment,
     CountSegments,
     CopyText,
     Split,
     Words,
+    Category,
 }
 
 #[derive(Clone, Copy)]
@@ -244,12 +244,11 @@ impl Storage {
         add(Op::GrowArray, &[I32, I32, I64], &[I32], self.grow_array());
         if let Some(layout) = self.unicode {
             add(Op::Decode, &[I32], &[I32, I32], segments::decode());
-            add(Op::Category, &[I32], &[I32], segments::category(layout));
             add(
                 Op::NextSegment,
                 &[I32, I32, I32],
                 &[I32],
-                self.next_segment(layout),
+                self.next_segment(layout.graphemes),
             );
             add(
                 Op::CountSegments,
@@ -258,8 +257,11 @@ impl Storage {
                 self.count_segments(),
             );
             add(Op::CopyText, &[I32, I32], &[I32], self.copy_text());
-            add(Op::Split, &[I32, I32], &[I32], self.split());
+            add(Op::Split, &[I32, I32], &[I32], self.split(layout));
             add(Op::Words, &[I32], &[I32], self.words());
+            if let Some(g) = layout.graphemes {
+                add(Op::Category, &[I32], &[I32], segments::category(g));
+            }
         }
     }
 

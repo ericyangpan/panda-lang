@@ -99,6 +99,7 @@ impl Check<'_> {
             if matches!(t,Value(t) if !self.valid(t)) {
                 return Err(self.error(at, "unresolved expression type"));
             }
+            facts.graphemes |= t == Value(Graphemes);
             facts.unicode |= matches!(t, Value(Scalars | Graphemes));
             let mut nested = |child| work.push((child, exit));
             let valid = match &e.kind {

@@ -277,7 +277,7 @@ fn module(
     let storage = Storage {
         unicode: program
             .unicode
-            .then(|| storage::segments::layout(&mut data)),
+            .then(|| storage::segments::layout(&mut data, program.graphemes)),
         test_assert,
         base: after_functions,
         imports: imports.len(),

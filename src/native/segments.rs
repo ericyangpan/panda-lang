@@ -4,19 +4,6 @@ fn category(c: char) -> u8 {
     RANGES[index] as u8
 }
 
-fn copy_text(s: &str) -> Text {
-    Text::Owned(Rc::new(s.to_owned()))
-}
-
-fn words(s: &str) -> Data<Text> {
-    Data::from(
-        s.split(|c: char| category(c) & 128 != 0)
-            .filter(|w| !w.is_empty())
-            .map(copy_text)
-            .collect(),
-    )
-}
-
 fn segments(mut s: &str, graphemes: bool) -> impl Iterator<Item = &str> {
     std::iter::from_fn(move || {
         let mut state = 0;
@@ -26,7 +13,7 @@ fn segments(mut s: &str, graphemes: bool) -> impl Iterator<Item = &str> {
                 end = c.len_utf8();
                 break;
             }
-            let edge = EDGES[state * CLASSES + usize::from(category(c) & 127)];
+            let edge = EDGES[state * CLASSES + usize::from(category(c))];
             if edge & 1 != 0 {
                 break;
             }

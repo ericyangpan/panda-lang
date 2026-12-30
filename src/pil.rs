@@ -43,7 +43,10 @@ pub(crate) fn verify(module: &Module, pass: &'static str) -> Result<()> {
     for (id, f) in module.functions.iter().enumerate() {
         check.function(id, f, &mut facts)?;
     }
-    if facts.hosts != module.hosts || facts.unicode != module.unicode {
+    if facts.hosts != module.hosts
+        || facts.unicode != module.unicode
+        || facts.graphemes != module.graphemes
+    {
         return Err(check.error(
             ZERO,
             "runtime requirements disagree with the instruction stream",
@@ -60,6 +63,7 @@ pub(crate) fn verify(module: &Module, pass: &'static str) -> Result<()> {
 struct Facts {
     hosts: BTreeSet<Host>,
     unicode: bool,
+    graphemes: bool,
     calls: Vec<Vec<(usize, Span)>>,
     allocations: BTreeMap<usize, Span>,
 }

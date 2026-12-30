@@ -70,14 +70,26 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
         );
     }
     if module.unicode {
-        let table = crate::unicode::tables();
+        let spaces = crate::unicode::spaces();
         writeln!(
             out,
-            "const RANGES:&[u32]=&{:?};const EDGES:&[u8]=&{:?};const CLASSES:usize={};",
-            table.ranges, table.edges, table.classes
+            "const SPACE_INDICES:&[u8]=&{:?};const SPACE_MASKS:&[u32]=&{:?};",
+            spaces.indices, spaces.masks
         )
         .unwrap();
-        out.push_str(include_str!("native/segments.rs"));
+        out.push_str(include_str!("native/words.rs"));
+        if module.graphemes {
+            let table = crate::unicode::tables();
+            writeln!(
+                out,
+                "const RANGES:&[u32]=&{:?};const EDGES:&[u8]=&{:?};const CLASSES:usize={};",
+                table.ranges, table.edges, table.classes
+            )
+            .unwrap();
+            out.push_str(include_str!("native/segments.rs"));
+        } else {
+            out.push_str("fn segments(s:&str,_:bool)->impl Iterator<Item=&str>{s.char_indices().map(move |(i,c)|&s[i..i+c.len_utf8()])}\n");
+        }
     }
     writeln!(out, "\nconst BOUNDS:i32={BOUNDS_TAG};").unwrap();
     for (id, r) in module.records.iter().enumerate() {
