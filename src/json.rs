@@ -390,7 +390,11 @@ impl<'a> Parser<'a> {
             self.ws();
         }
     }
-    fn array(&mut self, depth: usize, mut item: impl FnMut(&str) -> Parse<()>) -> Parse<()> {
+    fn array(
+        &mut self,
+        depth: usize,
+        mut item: impl FnMut(Range<usize>) -> Parse<()>,
+    ) -> Parse<()> {
         self.ws();
         if self.take(b']') {
             return Ok(());
@@ -399,7 +403,7 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.pos;
             self.value(depth + 1)
-                .and_then(|_| item(&self.source[start..self.pos]))
+                .and_then(|_| item(start..self.pos))
                 .map_err(|suffix| format!("[{i}]{suffix}"))?;
             self.ws();
             if self.take(b']') {
@@ -411,6 +415,18 @@ impl<'a> Parser<'a> {
             self.ws();
             i += 1;
         }
+    }
+    fn array_document(mut self, item: impl FnMut(Range<usize>) -> Parse<()>) -> Parse<()> {
+        self.ws();
+        if self.source.len() > LIMIT || !self.take(b'[') {
+            return Err(wrong());
+        }
+        self.items = 1;
+        self.array(0, item)?;
+        self.ws();
+        (self.pos == self.source.len())
+            .then_some(())
+            .ok_or_else(wrong)
     }
     fn value(&mut self, depth: usize) -> Parse<Option<Object>> {
         self.items += 1;
@@ -448,13 +464,20 @@ impl<'a> Parser<'a> {
     }
 }
 
+// Index only the top-level container. Exact input equality is required to
+// reuse offsets across host calls, even for two strings of the same length.
+enum Cached {
+    Object(String, Object),
+    Array(String, Vec<Range<usize>>),
+}
+
 /// Canonical positive tags identify the error type. Negative handles keep
 /// immutable path identities alive while a Result is stored or propagated.
 #[derive(Default)]
 pub struct State {
     paths: Vec<String>,
     indices: BTreeMap<String, i32>,
-    cached: Option<(String, Object)>,
+    cached: Option<Cached>,
     pub pending: Option<String>,
     // Array imports exchange values, never guest pointers to container layouts.
     decoded: std::collections::VecDeque<Reply>,
@@ -522,11 +545,29 @@ impl State {
         }
     }
     fn object(&mut self, source: &str) -> Parse<&Object> {
-        if self.cached.as_ref().is_none_or(|(s, _)| s != source) {
+        if !matches!(&self.cached, Some(Cached::Object(s, _)) if s == source) {
             let object = Parser::new(source).document()?.ok_or_else(wrong)?;
-            self.cached = Some((source.to_owned(), object));
+            self.cached = Some(Cached::Object(source.to_owned(), object));
         }
-        Ok(&self.cached.as_ref().unwrap().1)
+        match &self.cached {
+            Some(Cached::Object(_, obj)) => Ok(obj),
+            _ => unreachable!(),
+        }
+    }
+    fn validate(&mut self, source: &str) -> Parse<()> {
+        let mut parser = Parser::new(source);
+        parser.ws();
+        if parser.peek() == Some(b'[') {
+            let mut ranges = Vec::new();
+            parser.array_document(|range| {
+                ranges.push(range);
+                Ok(())
+            })?;
+            self.cached = Some(Cached::Array(source.to_owned(), ranges));
+        } else if let Some(obj) = parser.document()? {
+            self.cached = Some(Cached::Object(source.to_owned(), obj));
+        }
+        Ok(())
     }
     pub fn invoke(&mut self, op: Op, lo: i64, hi: i64, x: &str, y: &str) -> Reply {
         match self.operation(op, lo, hi, x, y) {
@@ -597,9 +638,10 @@ impl State {
         };
         Ok(match op {
             Validate | CheckEncoding => {
-                let parsed = Parser::new(x).document()?;
-                if let (Validate, Some(obj)) = (op, parsed) {
-                    self.cached = Some((x.to_owned(), obj));
+                if op == Validate {
+                    self.validate(x)?;
+                } else {
+                    Parser::new(x).document()?;
                 }
                 if lo == KEEP_INPUT {
                     scalar(0)
@@ -690,29 +732,32 @@ impl State {
                 scalar(self.decoded.len() as i64)
             }
             DecodeIntArray | DecodeTextArray | DecodeItems => {
-                let mut p = Parser::new(x);
-                p.ws();
-                if x.len() > LIMIT || !p.take(b'[') {
-                    return Err(wrong());
-                }
-                p.items = 1;
+                let ranges = match self.cached.take() {
+                    Some(Cached::Array(source, ranges)) if source == x => Some(ranges),
+                    _ => None,
+                };
                 let element = if op == DecodeIntArray {
                     DecodeInt
                 } else {
                     DecodeString
                 };
-                let mut decoded = std::collections::VecDeque::new();
-                p.array(0, |token| {
+                let mut decoded =
+                    std::collections::VecDeque::with_capacity(ranges.as_ref().map_or(0, Vec::len));
+                let mut decode = |range: Range<usize>| -> Parse<()> {
+                    let token = &x[range];
                     decoded.push_back(if op == DecodeItems {
                         text(token.to_owned())
                     } else {
                         self.operation(element, 0, 0, token, "")?
                     });
                     Ok(())
-                })?;
-                p.ws();
-                if p.pos != x.len() {
-                    return Err(wrong());
+                };
+                if let Some(ranges) = ranges {
+                    for (i, range) in ranges.into_iter().enumerate() {
+                        decode(range).map_err(|suffix| format!("[{i}]{suffix}"))?;
+                    }
+                } else {
+                    Parser::new(x).array_document(decode)?;
                 }
                 self.decoded = decoded;
                 scalar(self.decoded.len() as i64)
@@ -758,6 +803,39 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn array_indices_are_exact_scoped_and_preserve_token_error_paths() {
+        let mut state = State::default();
+        let wire = r#" [ 123, "🐼", [0, 2] ] "#;
+        for cached in [true, false] {
+            if cached {
+                state.validate(wire).unwrap();
+                assert!(matches!(state.cached, Some(Cached::Array(_, _))));
+            }
+            let failure = state.invoke(Op::DecodeIntArray, 0, 0, wire, "");
+            assert_eq!(state.path(failure.status), "$[1]");
+            assert!(state.cached.is_none());
+            assert!(state.next_element().is_none());
+            if cached {
+                state.validate(wire).unwrap();
+            }
+            assert_eq!(state.invoke(Op::DecodeItems, 0, 0, wire, "").lo, 3);
+            for token in ["123", r#""🐼""#, "[0, 2]"] {
+                assert_eq!(state.next_element().unwrap().text.as_deref(), Some(token));
+            }
+            assert!(state.next_element().is_none());
+        }
+        state.validate("[10,1]").unwrap();
+        assert_eq!(state.invoke(Op::DecodeIntArray, 0, 0, "[1,10]", "").lo, 2);
+        assert_eq!(state.next_element().unwrap().lo, 1);
+        assert_eq!(state.next_element().unwrap().lo, 10);
+        for bad in ["[0] 1", "[0,]", r#"[{"a":1,"a":2}]"#] {
+            let err = state.invoke(Op::Validate, KEEP_INPUT, 0, bad, "");
+            assert_eq!(class(err.status), DECODE);
+            assert!(state.cached.is_none());
+        }
+    }
+
     #[test]
     fn validation_can_return_the_original_text_without_copying_it() {
         let mut state = State::default();
