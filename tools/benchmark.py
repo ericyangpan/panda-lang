@@ -60,6 +60,17 @@ def cases(scale, iterations):
     wire = json.dumps(grouped, ensure_ascii=True, separators=(",", ":"))
     expected = json.dumps(grouped, ensure_ascii=False, separators=(",", ":")) + "\n"
     yield "jsonGroups", len(items), wire.encode(), expected.encode()
+    # Use the same typed codec with fewer, much longer strings. Separate
+    # ordinary UTF-8 from dense escapes so a speedup cannot hide a regression.
+    for scenario, text in (
+        ("jsonLongText", "Zürich / 北京 / 東京 🐼 / São Paulo " * 192),
+        ("jsonEscapes", 'A"\\\n\t\x01\x1f' * 256),
+    ):
+        rows = [{"city": text + item["city"], "count": item["count"], "live": item["live"]}
+                for item in items[::16]]
+        wire = json.dumps(rows, ensure_ascii=False).encode()
+        expected = json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + "\n"
+        yield scenario, len(rows), wire, expected.encode()
 
 
 def invoke(args, data=b"", expected=b"", *, profile=False, env=None):
@@ -147,7 +158,7 @@ def measure(args, scratch):
     order = random.Random(899)
     for name, units, data, expected in cases(args.scale, args.json_iterations):
         mode = JSON_MODES.get(name)
-        if args.json_only and not mode and name not in ("json", "jsonGroups", "startup"):
+        if args.json_only and name != "startup" and not name.startswith("json"):
             continue
         program_args = ["--", mode, str(args.json_iterations)] if mode else []
         commands = {key: [*cmd, *(program_args if key.startswith("panda") else program_args[1:])]
