@@ -139,10 +139,10 @@ function scan(source) {
 
 function exact(token) {
   const [base, exp = "0"] = token.split(/[eE]/);
-  const exponent = Number(exp);
-  if (exponent < -2147483648 || exponent > 2147483647) throw new Invalid();
   let digits = base.replace("-", "").replace(".", "").replace(/^0+/, "");
   if (!digits) return [0n, 0];
+  const exponent = Number(exp);
+  if (exponent < -2147483648 || exponent > 2147483647) throw new Invalid();
   const trailing = countZeroes(digits);
   let scale = (base.split(".")[1]?.length ?? 0) - exponent - trailing;
   digits = digits.slice(0, digits.length - trailing);

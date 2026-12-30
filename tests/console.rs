@@ -691,6 +691,11 @@ fn main()
         concat!(r#"[{"quotes":[{"symbol":"Z","units":-2,"price":0.125,"ratio":0.5,"active":true,"points":[1,2]}],"note":null}]"#, "\n"),
         None,
     );
+    program.verify(
+        br#"[{"quotes":[{"units":0e2147483648,"price":-0.0E-2147483649,"ratio":-0e2147483648}]}]"#,
+        concat!(r#"[{"quotes":[{"symbol":"Z","units":0,"price":0,"ratio":-0,"active":true,"points":[1,2]}],"note":null}]"#, "\n"),
+        None,
+    );
     let wire = r#"[{"quotes":[null,{"symbol":"🐼\n\u0000","units":-9223372036854775808,"price":1234567890123456789.125,"ratio":0.5,"active":true,"points":[]}],"note":null}]"#;
     let expected = format!("{wire}\n");
     for input in [
@@ -710,6 +715,14 @@ fn main()
     program.verify(present.as_bytes(), &format!("{present}\n"), None);
     for (input, path) in [
         (wire.replace("0.5", "1e1000"), "$[0].quotes[1].ratio"),
+        (
+            wire.replace("1234567890123456789.125", "1e-35"),
+            "$[0].quotes[1].price",
+        ),
+        (
+            wire.replace("1234567890123456789.125", "1e34"),
+            "$[0].quotes[1].price",
+        ),
         (wire.replace("true", "0"), "$[0].quotes[1].active"),
         (wire.replace(r#""note":null"#, ""), "$[0]"),
         (
@@ -927,6 +940,16 @@ fn main()
         None,
     );
     program.verify(
+        br#"[{"input":-0e2147483648,"output":{"value":9007199254740993.0}}]"#,
+        "[{\"input\":{\"value\":0},\"output\":9007199254740993}]\n",
+        None,
+    );
+    program.verify(
+        br#"[{"input":0.01e-2147483649,"output":{"value":9}}]"#,
+        "",
+        Some("main failed: std.json.DecodeError at $[0].input"),
+    );
+    program.verify(
         br#"[{"input":{"value":7},"output":{"value":9}}]"#,
         "",
         Some("main failed: std.json.DecodeError at $[0].input"),
@@ -1118,7 +1141,7 @@ fn standard_scalar_codecs_handle_decimal_exponents_and_nonfinite_output() {
     let source = r#"use std.json
 
 fn main()
-  fails json.DecodeError, json.EncodeError
+  fails InputError, json.DecodeError, json.EncodeError
   uses Console
 
   do print(try json.encode(try json.decode[Int](" 1.25e2 ")))
@@ -1126,11 +1149,18 @@ fn main()
   do print(try json.encode(try json.decode[Decimal]("9.007199254740993e15")))
   do print(try json.encode(try json.decode[Bool]("true")))
   do print(try json.encode(try json.decode[Float]("-0")))
+  do print(try json.encode(try json.decode[Array[Float]](try do read_stdin())))
   do print(try json.encode(1.0 / 0.0))
 "#;
+    // The exponents cancel the long mantissas. The last two tokens are
+    // halfway between 1 and its successor and just above that midpoint.
+    let zeros = "0".repeat(700_000);
+    let half = "1.00000000000000011102230246251565404236316680908203125";
+    let tail = "0".repeat(800);
+    let input = format!("[1{zeros}e-700000,-0.{zeros}125E+700003,{half}{tail},{half}{tail}1]");
     Program::new(source).verify(
-        b"",
-        "125\n\"🐼\"\n9007199254740993\ntrue\n-0\n",
+        input.as_bytes(),
+        "125\n\"🐼\"\n9007199254740993\ntrue\n-0\n[1,-125,1,1.0000000000000002]\n",
         Some("main failed: std.json.EncodeError at $"),
     );
 }

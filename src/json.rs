@@ -322,7 +322,19 @@ fn wrong() -> String {
 }
 
 fn decimal_token(token: &str) -> Parse<Decimal> {
-    Decimal::parse(token.trim_start_matches('-'), token.starts_with('-')).map_err(|_| wrong())
+    let digits = token.trim_start_matches('-');
+    // The JSON grammar has already been checked. Zero is exact even when
+    // the exponent itself is too large for Decimal's literal parser.
+    Decimal::parse(digits, token.starts_with('-')).or_else(|_| {
+        if digits
+            .trim_start_matches(['0', '.'])
+            .starts_with(['e', 'E'])
+        {
+            Ok(Decimal::from_int(0))
+        } else {
+            Err(wrong())
+        }
+    })
 }
 
 fn integer_token(token: &str) -> Parse<i64> {
@@ -333,8 +345,58 @@ fn integer_token(token: &str) -> Parse<i64> {
     }
 }
 
+// Every binary64 rounding midpoint has at most 768 significant decimal
+// digits. For negative powers of two its coefficient is below 2^54 * 5^1075
+// (< 10^768), and positive powers need at most 309 digits.
+const MIDPOINT_DIGITS: usize = 768;
+
+fn compact_float(token: &str) -> String {
+    // Some float parsers bound the exponent before accounting for the
+    // mantissa length. Combine them first. An exponent outside i32 cannot
+    // be cancelled by the digits of a document limited to 16 MiB.
+    let (base, exp) = token.split_once(['e', 'E']).unwrap_or((token, "0"));
+    let power = exp.parse::<i32>().unwrap_or(if exp.starts_with('-') {
+        i32::MIN
+    } else {
+        i32::MAX
+    });
+    let fraction = base.split_once('.').map_or(0, |(_, tail)| tail.len());
+    let mut exponent = i64::from(power) - fraction as i64;
+    let mut digits = base
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .skip_while(|&d| d == b'0');
+    let mut text = String::with_capacity(MIDPOINT_DIGITS + 16);
+    if base.starts_with('-') {
+        text.push('-');
+    }
+    text.extend(digits.by_ref().take(MIDPOINT_DIGITS).map(char::from));
+    if text.is_empty() || text == "-" {
+        text.push('0');
+        return text;
+    }
+    // Beyond the last possible midpoint digit, one nonzero digit preserves
+    // which side of every tie the original token lies on.
+    let mut nonzero = false;
+    for digit in digits {
+        exponent += 1;
+        nonzero |= digit != b'0';
+    }
+    if nonzero {
+        text.push('1');
+        exponent -= 1;
+    }
+    write!(text, "e{exponent}").unwrap();
+    text
+}
+
 fn float_token(token: &str) -> Parse<f64> {
-    let value = token.parse::<f64>().map_err(|_| wrong())?;
+    let value = if token.len() <= MIDPOINT_DIGITS {
+        token.parse::<f64>()
+    } else {
+        compact_float(token).parse()
+    }
+    .map_err(|_| wrong())?;
     value.is_finite().then_some(value).ok_or_else(wrong)
 }
 
@@ -1068,6 +1130,73 @@ mod tests {
                     assert_eq!(fast.pos, plain.pos, "{token}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn exact_zero_accepts_any_well_formed_exponent() {
+        let mut state = State::default();
+        for op in [Op::DecodeInt, Op::DecodeDecimal] {
+            for input in [
+                "0e2147483648",
+                "-0.00E-2147483649",
+                "0e+9999999999999999999999",
+            ] {
+                let reply = state.invoke(op, 0, 0, input, "");
+                assert_eq!((reply.status, reply.lo, reply.hi), (0, 0, 0), "{input}");
+            }
+            for input in [
+                "0e",
+                "-0.0e+",
+                "00e1",
+                "0.e4",
+                "1e2147483648",
+                "-0.01e-2147483649",
+            ] {
+                assert_eq!(state.invoke(op, 0, 0, input, "").status, DECODE, "{input}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_distant_nonzero_digit_breaks_a_768_digit_tie() {
+        // The two largest subnormals sum exactly. Divide their exact decimal
+        // sum by two in decimal so the midpoint cannot round prematurely.
+        let high = f64::from_bits(f64::MIN_POSITIVE.to_bits() - 1);
+        let low = f64::from_bits(high.to_bits() - 1);
+        let sum = format!("{:.1074}0", low + high);
+        let mut half = String::from("0.");
+        let mut carry = 0;
+        for digit in sum[2..].bytes() {
+            let n = carry * 10 + (digit - b'0');
+            half.push(char::from(b'0' + n / 2));
+            carry = n % 2;
+        }
+        assert_eq!(half.trim_start_matches(['0', '.']).len(), 768);
+        assert_eq!(float_token(&half), Ok(low));
+        half.push_str(&"0".repeat(1000));
+        half.push('1');
+        assert_eq!(float_token(&half), Ok(high));
+    }
+
+    #[test]
+    fn long_float_mantissas_keep_binary64_limits_and_signed_zero() {
+        let tail = "0".repeat(1024);
+        for (base, power, expected) in [
+            ("2.4703282292062327", "-324", Some(0.0)),
+            ("2.4703282292062328", "-324", Some(f64::from_bits(1))),
+            ("1.7976931348623157", "308", Some(f64::MAX)),
+            ("1.7976931348623159", "308", None),
+            ("-0.0", "2147483648", Some(-0.0)),
+            ("-1.0", "-2147483649", Some(-0.0)),
+            ("1.0", "2147483648", None),
+        ] {
+            let token = format!("{base}{tail}e{power}");
+            assert_eq!(
+                float_token(&token).ok().map(f64::to_bits),
+                expected.map(f64::to_bits),
+                "{base}e{power}"
+            );
         }
     }
 
