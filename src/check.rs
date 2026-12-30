@@ -147,9 +147,11 @@ pub(crate) struct MethodSite {
 }
 
 // A receiver can be known while the member name or arguments are incomplete.
-// Only editor queries need this additional information.
+// Only editor and inspection queries need this additional information.
 pub(crate) struct BuiltinSite {
     pub name: Name,
+    pub caller: String,
+    pub receiver: String,
     pub owner: &'static str,
     writable: bool,
     place: bool,

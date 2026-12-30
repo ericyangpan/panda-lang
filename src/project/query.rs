@@ -293,6 +293,17 @@ impl Index<'_> {
             .collect();
         match matches.as_slice() {
             [id] => Ok(id),
+            [] if super::capabilities::CATALOG
+                .iter()
+                .any(|item| item.name == name && item.receiver.is_some()) =>
+            {
+                Err(Problem::input(
+                    &self.project.root,
+                    format!(
+                        "'{name}' is a built-in method. Use 'panda capabilities {name}' for its contract"
+                    ),
+                ))
+            }
             [] => Err(Problem::input(
                 &self.project.root,
                 format!("unknown symbol '{name}'"),
@@ -417,7 +428,12 @@ impl Project {
     }
 
     pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
-        let index = self.index(query != Query::Memory, query == Query::Memory)?;
+        let index = match query {
+            Query::Inspect | Query::Memory => {
+                self.method_index(query != Query::Memory, query == Query::Memory)?
+            }
+            _ => self.index(true, false)?,
+        };
         if let Some((_, c)) = crate::identifier::ignorable(name) {
             return Err(Problem::input(
                 &self.root,
@@ -458,6 +474,28 @@ impl Project {
                         list(&needs.effects)
                     };
                     writeln!(out, "Required by calls  {label}").unwrap();
+                    let mut calls = vec![];
+                    let mut methods = BTreeSet::new();
+                    for site in index.builtins.iter().filter(|s| s.caller == id) {
+                        if let Some((_, item)) = super::capabilities::instance_methods(site.owner)
+                            .find(|(method, _)| *method == site.name.text)
+                        {
+                            methods.insert(item.name);
+                            calls.push(json!({
+                                "name":item.name, "receiver":site.receiver,
+                                "location":self.location(site.name.span)
+                            }));
+                        }
+                    }
+                    if !calls.is_empty() {
+                        data["builtinCalls"] = Value::Array(calls);
+                        writeln!(
+                            out,
+                            "Built-in methods  {}",
+                            methods.into_iter().collect::<Vec<_>>().join(", ")
+                        )
+                        .unwrap();
+                    }
                 }
                 if index.problem.is_none()
                     && let Some(host) = index.authority.report(id)

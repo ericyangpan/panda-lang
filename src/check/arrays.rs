@@ -253,6 +253,8 @@ impl Checker<'_, '_> {
             && self.writable(value, name.span).is_ok();
         Some(BuiltinSite {
             name: name.clone(),
+            caller: key(&self.types.source.functions[*caller]),
+            receiver: self.types.label(ty).to_owned(),
             owner,
             writable,
             place,

@@ -4,7 +4,7 @@ use super::*;
 use crate::ast::Visibility;
 use crate::check::BuiltinSite;
 use crate::project::{
-    capabilities::{CATALOG, Item},
+    capabilities::{CATALOG, instance_methods},
     index::{Contract, Index},
 };
 
@@ -40,17 +40,9 @@ fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usi
     Some(start)
 }
 
-fn methods(site: &BuiltinSite) -> impl Iterator<Item = (&'static str, &'static Item)> {
-    CATALOG.iter().filter_map(move |item| {
-        item.receiver?;
-        let (owner, name) = item.name.rsplit_once('.')?;
-        (owner == site.owner).then_some((name, item))
-    })
-}
-
 fn builtin_completion(site: &BuiltinSite, prefix: &str) -> Value {
     Value::Array(
-        methods(site)
+        instance_methods(site.owner)
             .filter(|(name, _)| name.starts_with(prefix) && site.permits(name))
             .map(|(name, item)| json!({"label":name,"kind":2,"detail":item.method_display(site.packed)}))
             .collect(),
@@ -223,7 +215,7 @@ impl Session {
         };
         let analysis = snapshot.as_ref().and_then(|p| {
             let file = p.sources.iter().find(|s| normalize(&s.path) == path)?;
-            Some((p.editor_index().ok()?, file))
+            Some((p.method_index(true, false).ok()?, file))
         });
         if method == "textDocument/completion" {
             if let Some(start) = member
@@ -252,7 +244,8 @@ impl Session {
         }
         if let Some(site) = index.builtins.iter().find(|site| {
             (site.name.span.start..=site.name.span.end).contains(&(source.base + offset))
-        }) && let Some((_, item)) = methods(site).find(|(name, _)| *name == site.name.text)
+        }) && let Some((_, item)) =
+            instance_methods(site.owner).find(|(name, _)| *name == site.name.text)
         {
             return Some(match method {
                 "textDocument/definition" => Value::Null,

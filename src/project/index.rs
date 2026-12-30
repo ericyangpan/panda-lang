@@ -537,8 +537,8 @@ impl Project {
         Ok(self.analyze(partial, memory, None, false)?.0)
     }
 
-    pub(super) fn editor_index(&self) -> Result<Index<'_>> {
-        Ok(self.analyze(true, false, None, true)?.0)
+    pub(super) fn method_index(&self, partial: bool, memory: bool) -> Result<Index<'_>> {
+        Ok(self.analyze(partial, memory, None, true)?.0)
     }
 
     // The lint rules and test runner consume the same successful resolution.
@@ -559,7 +559,7 @@ impl Project {
         partial: bool,
         memory: bool,
         markers: Option<&mut Vec<Span>>,
-        editor: bool,
+        include_builtins: bool,
     ) -> Result<(Index<'_>, Option<Checked>)> {
         let mut refs = vec![];
         let mut problem = None;
@@ -582,7 +582,7 @@ impl Project {
         let mut requirements = BTreeMap::new();
         let mut authority = super::authority::Graph::default();
         let mut sites = check::MethodSites {
-            builtins: editor.then(Vec::new),
+            builtins: include_builtins.then(Vec::new),
             ..Default::default()
         };
         let mut extra = vec![];

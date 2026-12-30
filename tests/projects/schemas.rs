@@ -795,3 +795,71 @@ fn main()
         assert!(sites.iter().any(|site| site["operation"] == op));
     }
 }
+
+#[test]
+fn inspect_exposes_checked_catalog_method_identities_by_call_site() {
+    let temp = Temp::new();
+    let app = temp.package("use_sites", false);
+    let source = r#"fn count[T](_ items: Array[T]) -> Int
+  items.length()
+
+fn main()
+  let entries = Map[String, Int]()
+  discard "🐼".contains?("x")
+  discard entries.contains?("x")
+  discard entries.keys().contains?("x")
+  discard count([1])
+"#;
+    let file = app.join("src/main.pnd");
+    fs::write(&file, source).unwrap();
+    let report = json_output(&app, &["inspect", "main", "--json"], 0);
+    let calls = report["builtinCalls"].as_array().unwrap();
+    let expected = [
+        ("String.contains?", "String"),
+        ("Map.contains?", "Map[String, Int]"),
+        ("Map.keys", "Map[String, Int]"),
+        ("Array.contains?", "Array[String]"),
+    ];
+    assert_eq!(calls.len(), expected.len(), "{report}");
+    let mut previous = 0;
+    for (call, (name, receiver)) in calls.iter().zip(expected) {
+        assert_eq!(call["name"], name);
+        assert_eq!(call["receiver"], receiver);
+        let at = &call["location"];
+        let start = at["startByte"].as_u64().unwrap() as usize;
+        let end = at["endByte"].as_u64().unwrap() as usize;
+        assert!(start > previous);
+        previous = end;
+        assert_eq!(&source[start..end], name.rsplit('.').next().unwrap());
+        let catalog = json_output(&app, &["capabilities", name, "--json"], 0);
+        assert_eq!(catalog["symbols"][0]["name"], name);
+    }
+    let memory = json_output(&app, &["inspect", "main", "--memory", "--json"], 0);
+    assert_eq!(memory["builtinCalls"], report["builtinCalls"]);
+    let generic = json_output(&app, &["inspect", "count", "--json"], 0);
+    assert_eq!(generic["builtinCalls"][0]["receiver"], "Array[T]");
+    let guidance = json_output(&app, &["inspect", "Map.keys", "--json"], 1);
+    assert!(
+        guidance["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("panda capabilities Map.keys")
+    );
+
+    let mut invalid = report.clone();
+    invalid["builtinCalls"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("receiver");
+    assert!(!SCHEMAS["inspect"].is_valid(&invalid));
+    let mut refs = json_output(&app, &["inspect", "count", "--refs", "--json"], 0);
+    assert!(refs.get("builtinCalls").is_none());
+    refs["builtinCalls"] = report["builtinCalls"].clone();
+    assert!(!SCHEMAS["inspect"].is_valid(&refs));
+    fs::write(&file, format!("{source}  discard missing\n")).unwrap();
+    let mut partial = json_output(&app, &["inspect", "main", "--json"], 0);
+    assert_eq!(partial["checked"], false);
+    assert!(partial.get("builtinCalls").is_none());
+    partial["builtinCalls"] = report["builtinCalls"].clone();
+    assert!(!SCHEMAS["inspect"].is_valid(&partial));
+}

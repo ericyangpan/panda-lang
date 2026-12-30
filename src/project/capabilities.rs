@@ -319,6 +319,16 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
     out
 });
 
+pub(super) fn instance_methods(
+    receiver: &str,
+) -> impl Iterator<Item = (&'static str, &'static Item)> {
+    CATALOG.iter().filter_map(move |item| {
+        item.receiver?;
+        let (owner, name) = item.name.rsplit_once('.')?;
+        (owner == receiver).then_some((name, item))
+    })
+}
+
 pub fn capabilities(filter: Option<&str>) -> Answer {
     let symbols: Vec<_> = CATALOG
         .iter()
