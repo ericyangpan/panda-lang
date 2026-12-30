@@ -40,7 +40,8 @@ pub(crate) fn read_line(reader: &mut impl std::io::BufRead) -> std::io::Result<O
 /// access from the process environment or the presence of a Wasm import.
 #[derive(Default, Debug)]
 pub struct Grants {
-    pub allow_read: Option<String>,
+    /// Exact ordinary-file spellings. An empty set grants no access.
+    pub allow_read: std::collections::BTreeSet<String>,
     pub allow_create: Option<String>,
     pub mock_network: Option<String>,
     pub allow_http: Option<String>,
@@ -63,10 +64,7 @@ impl Grants {
     }
 
     pub(crate) fn read_file(&self, requested: &str) -> Option<String> {
-        if self.allow_read.as_deref() != Some(requested) {
-            return None;
-        }
-        let path = self.allow_read.as_deref()?;
+        let path = self.allow_read.get(requested)?;
         let before = std::fs::symlink_metadata(path).ok()?;
         if !before.is_file() || before.len() > INPUT_LIMIT as u64 {
             return None;

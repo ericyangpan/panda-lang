@@ -128,7 +128,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--workers <count>` | Use 1 to 32 [isolated workers](../language/concurrency.md) with `batch` or `serve`. |
 | `--listen <address>` | Authorize `serve` to listen on one loopback IP and port. |
 | `--max-requests <count>` | Stop accepting connections after a positive number of requests and join the workers. |
-| `--allow-read <path>` | Grant one exact file spelling for `run`. |
+| `--allow-read <path>` | Grant one exact file spelling for `run`. Repeat for distinct paths. |
 | `--allow-create <path>` | Grant creation of a new file at one exact spelling for `run`. Existing files are protected. |
 | `--allow-env <name>` | Grant access to one environment variable. |
 | `--allow-list <path>` | Grant one directory listing. |

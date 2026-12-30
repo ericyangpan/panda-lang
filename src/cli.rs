@@ -52,7 +52,7 @@ fn help(command: &str) -> Result<(), String> {
             "batch [<file.pnd>|<directory>] [--workers <1..32>] [--locked]\nRun main once per UTF-8 input line. Publish ordered stdout if every invocation succeeds."
         }
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
+            "run [<file.pnd>|<directory>] [--allow-read <path>]... [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
         "fmt" => {
             "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
@@ -248,6 +248,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     }
     let mut flags = BTreeSet::new();
     let mut values = BTreeMap::new();
+    let mut allow_read = BTreeSet::new();
     let mut input = None;
     let mut options = true;
     let mut arguments = vec![];
@@ -297,7 +298,11 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                             format!("missing value for {key}")
                         }
                     })?;
-                values.insert(key.clone(), value).is_some()
+                if command == "run" && key == "--allow-read" {
+                    !allow_read.insert(text(value)?)
+                } else {
+                    values.insert(key.clone(), value).is_some()
+                }
             } else {
                 !flags.insert(key.clone())
             };
@@ -503,7 +508,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 allow_env: values.remove("--allow-env").map(text).transpose()?,
                 allow_list: values.remove("--allow-list").map(text).transpose()?,
                 allow_clock: flags.remove("--allow-clock"),
-                allow_read: values.remove("--allow-read").map(text).transpose()?,
+                allow_read,
                 allow_create: values.remove("--allow-create").map(text).transpose()?,
                 allow_native: values.remove("--allow-native").map(text).transpose()?,
                 http: None,

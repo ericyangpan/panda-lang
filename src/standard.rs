@@ -311,7 +311,7 @@ pub fn invoke(
         }
         Utc => text(utc(a)?),
         FileSize => {
-            if grants.allow_read.as_deref() != Some(x) {
+            if !grants.allow_read.contains(x) {
                 return Err(FILE_ERROR);
             }
             let metadata = std::fs::symlink_metadata(x).map_err(|_| FILE_ERROR)?;

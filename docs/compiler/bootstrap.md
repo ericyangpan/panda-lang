@@ -45,7 +45,7 @@ Run `cargo test --locked --lib panda_frontend`. The [seed comparisons](../../src
 | --- | --- | --- |
 | Source and diagnostics | UTF-8 byte views, `text.from_utf8`, checked offsets, Unicode identifier classification and token spans | Raw binary input for malformed source diagnostics and identifier normalization |
 | Parser and checker | Lexical analysis, integer constant expressions, dependency resolution and checked evaluation | Remaining grammar, project resolution and type checking written in Panda |
-| Project driver | Exact read and create grants for one file each, bounded generators, locked dependencies | Arguments, multiple declared inputs, directory enumeration, relocatable paths, atomic updates and diagnostic output streams |
+| Project driver | Arguments, repeatable exact file reads, directory listing, one exact create grant, bounded generators and locked dependencies | Multi-file compiler driver, relocatable paths, atomic updates and diagnostic output streams |
 | Wasm writer | Checked byte buffers, views, exclusive creation and exported constant modules | Function bodies, complete encoding and validation, and deterministic linking of the seed's own modules |
 
 The complete port must supply parsing, resolution, typing, lowering and code generation in Panda. Current compiler internals, the checked IR snapshot format and the sample front end and layout records have no public ABI guarantee.

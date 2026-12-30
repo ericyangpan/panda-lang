@@ -61,7 +61,7 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
             io::empty(),
             io::sink(),
             Grants {
-                allow_read: Some(input.to_str().unwrap().to_owned()),
+                allow_read: [input.to_str().unwrap().to_owned()].into(),
                 allow_create: Some(output.to_str().unwrap().to_owned()),
                 ..Grants::default()
             },

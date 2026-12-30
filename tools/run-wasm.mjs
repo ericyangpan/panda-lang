@@ -86,7 +86,7 @@ function readText(fd, prefix = Buffer.alloc(0)) {
 }
 
 function usage() {
-  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>] [--allow-create <path>] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
+  console.error("Usage: node tools/run-wasm.mjs <file.wasm> [--allow-read <path>]... [--allow-create <path>] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [-- <arguments>...]");
   process.exit(2);
 }
 
@@ -105,8 +105,14 @@ for (let i = 3; i < process.argv.length; i += 2) {
     i--;
     continue;
   }
-  if (!["--allow-read", "--allow-create", "--allow-native", "--allow-http", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key) ||
-      !value || value.startsWith("-")) usage();
+  if (!value || value.startsWith("-")) usage();
+  if (key === "--allow-read") {
+    const paths = grants.get(key) ?? new Set();
+    if (paths.has(value)) usage();
+    grants.set(key, paths.add(value));
+    continue;
+  }
+  if (!["--allow-create", "--allow-native", "--allow-http", "--mock-network", "--allow-list", "--allow-env"].includes(key) || grants.has(key)) usage();
   grants.set(key, value);
 }
 
@@ -137,9 +143,8 @@ function networkGrant(requested) {
   return data.subarray(0,-4);
 }
 
-function readFileGrant(requested) {
-  const path = grants.get("--allow-read");
-  if (path !== requested) return null;
+function readFileGrant(path) {
+  if (!grants.get("--allow-read")?.has(path)) return null;
   let fd;
   try {
     const before = lstatSync(path, { bigint: true });

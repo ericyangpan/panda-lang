@@ -137,7 +137,7 @@ export function standard(text, memory, grants, args) {
       return new Date(Number(n)).toISOString();
     },
     "std.fs.size": x => {
-      if (grants.get("--allow-read") !== x) return fail(file);
+      if (!grants.get("--allow-read")?.has(x)) return fail(file);
       try {
         const s = lstatSync(x, { bigint: true });
         return s.isFile() && s.size <= 9223372036854775807n ? number(s.size) : fail(file);

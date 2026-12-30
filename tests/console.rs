@@ -399,6 +399,10 @@ fn calculator_checks_every_operand_operation_and_exit_on_each_host() {
 
 impl Program {
     fn granted(&self, args: &[&str], expected: &str, error: Option<&str>) {
+        self.with_grants(args, i32::from(error.is_some()), expected, error);
+    }
+
+    fn with_grants(&self, args: &[&str], status: i32, expected: &str, error: Option<&str>) {
         let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
         embedded.arg("run").arg(&self.source);
         let mut node = Command::new("node");
@@ -410,11 +414,7 @@ impl Program {
                 .args(args)
                 .output()
                 .unwrap();
-            assert_eq!(
-                out.status.code(),
-                Some(i32::from(error.is_some())),
-                "{command:?} {out:?}"
-            );
+            assert_eq!(out.status.code(), Some(status), "{command:?} {out:?}");
             assert_eq!(out.stdout, expected.as_bytes(), "{command:?}");
             if let Some(e) = error {
                 assert!(
@@ -426,6 +426,50 @@ impl Program {
                 assert!(out.stderr.is_empty(), "{command:?} {out:?}")
             }
         }
+    }
+}
+
+#[test]
+fn repeated_read_grants_are_exact_for_reads_metadata_and_program_arguments() {
+    let program = Program::new(
+        r#"use std.fs
+
+fn main()
+  fails fs.FileError
+  uses FileSystem.Read, Console
+
+  let orders = try do fs.read("orders.txt")
+  let size = try do fs.size("价格.txt")
+  let prices = try do fs.read("价格.txt")
+  do print(orders)
+  do print(size)
+  do print(prices)
+"#,
+    );
+    for (name, value) in [("orders.txt", "A"), ("价格.txt", "🐼"), ("other", "secret")] {
+        fs::write(program.work.path().join(name), value).unwrap();
+    }
+    let read = "--allow-read";
+    for grants in [
+        [read, "orders.txt", read, "价格.txt"],
+        [read, "价格.txt", read, "orders.txt"],
+    ] {
+        program.granted(&grants, "A\n4\n🐼\n", None);
+    }
+    for args in [
+        &[read, "orders.txt", read, "./价格.txt"][..],
+        &[read, "other", read, "价格.txt"],
+        &[read, "orders.txt", "--", read, "价格.txt"],
+        &[read, "orders.txt"],
+    ] {
+        program.granted(args, "", Some("main failed: std.fs.FileError"));
+    }
+    for args in [
+        &[read, "orders.txt", read, "orders.txt"][..],
+        &[read, "orders.txt", read],
+        &[read, "orders.txt", read, "--"],
+    ] {
+        program.with_grants(args, 2, "", Some("Usage:"));
     }
 }
 
