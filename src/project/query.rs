@@ -293,21 +293,25 @@ impl Index<'_> {
             .collect();
         match matches.as_slice() {
             [id] => Ok(id),
-            [] if super::capabilities::CATALOG
-                .iter()
-                .any(|item| item.name == name && item.receiver.is_some()) =>
-            {
-                Err(Problem::input(
-                    &self.project.root,
-                    format!(
-                        "'{name}' is a built-in method. Use 'panda capabilities {name}' for its contract"
-                    ),
-                ))
+            [] => {
+                let message = match super::capabilities::CATALOG
+                    .iter()
+                    .find(|item| item.name == name)
+                {
+                    Some(item) => {
+                        let kind = if item.receiver.is_some() {
+                            "method"
+                        } else {
+                            item.kind
+                        };
+                        format!(
+                            "'{name}' is a built-in {kind}. Use 'panda capabilities {name}' for its contract"
+                        )
+                    }
+                    None => format!("unknown symbol '{name}'"),
+                };
+                Err(Problem::input(&self.project.root, message))
             }
-            [] => Err(Problem::input(
-                &self.project.root,
-                format!("unknown symbol '{name}'"),
-            )),
             _ => Err(Problem::input(
                 &self.project.root,
                 format!("ambiguous symbol '{name}', choose {}", matches.join(", ")),

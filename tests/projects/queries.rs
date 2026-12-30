@@ -28,6 +28,42 @@ fn change(app: &Path, effects_only: bool) -> Value {
 }
 
 #[test]
+fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
+    let tmp = Temp::new();
+    let app = tmp.package("example", false);
+    fs::write(
+        app.join("src/main.pnd"),
+        "use std.math\nuse std.text\nfn trim() -> Int => math.min(2, 3)\nfn main()\n  discard trim()\n  discard text.trim(\" a \")",
+    )
+    .unwrap();
+    let result = json_output(&app, &["inspect", "trim", "--json"], 0);
+    assert_eq!(result["symbol"]["name"], "example.trim");
+    for name in [
+        "std.math.min",
+        "std.text.trim",
+        "std.text.blank?",
+        "Map.keys",
+        "std.text.TextError",
+    ] {
+        let answer = json_output(&app, &["inspect", name, "--json"], 1);
+        let message = answer["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("panda capabilities {name}")),
+            "{message}"
+        );
+        let catalog = json_output(&app, &["capabilities", name, "--json"], 0);
+        assert_eq!(catalog["symbols"][0]["name"], name);
+    }
+    for name in ["std.text.trimmed", "std.math.mi", "std.text"] {
+        let answer = json_output(&app, &["inspect", name, "--json"], 1);
+        assert_eq!(
+            answer["diagnostics"][0]["message"],
+            format!("unknown symbol '{name}'")
+        );
+    }
+}
+
+#[test]
 fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

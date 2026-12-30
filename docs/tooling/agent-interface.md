@@ -48,6 +48,8 @@ Each diagnostic has one registered pair of `code` and `kind`. For example, `E030
 
 For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(_ index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods.
 
+`panda inspect` resolves project declarations first. When an exact built-in identity has no indexed declaration, the diagnostic names its catalog query. For example, use `panda capabilities std.text.trim --json` for the text operation. A misspelled identity remains an unknown symbol.
+
 `additionalForms` lists receiver specializations and alternative argument forms with their own `signature`, `fails` and `constraints`. They share the entry's `uses` and `forbids`. For example `view()` is infallible and `view(start..end)` can fail with `Bounds`. On `Buffer[Byte]` and `View[Byte]`, `get` returns `Option[Int]`. In `Option.require`, `E` denotes the error type supplied by the caller. See the [collection contracts](../language/types.md#collections-and-text).
 
 `E0100` (`syntax_error`) for a misplaced [contract clause](../language/contracts.md) includes `contractClause`, `contractViolation` and `contractOrder`. The violation is `order`, `duplicate` or `position`. The first two identify the conflicting clause in `related`. Each clause can appear once between the signature and the first statement. Combine entries with commas.
