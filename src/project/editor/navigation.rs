@@ -8,13 +8,14 @@ use crate::project::{
     index::{Contract, Index},
 };
 
+fn same_source(source: &Source, path: &Path) -> bool {
+    source.path.file_name() == path.file_name() && normalize(&source.path) == path
+}
+
 // Complete only the in-memory parse for the request. An unfinished member
 // still needs a call node so the checker can resolve the whole receiver.
 fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usize> {
-    let source = project
-        .sources
-        .iter_mut()
-        .find(|s| normalize(&s.path) == path)?;
+    let source = project.sources.iter_mut().find(|s| same_source(s, path))?;
     let text = &mut source.text;
     let member = |c: char| unicode_ident::is_xid_continue(c) || matches!(c, '!' | '?');
     let before = text[..offset].trim_end_matches(member);
@@ -214,7 +215,7 @@ impl Session {
             None
         };
         let analysis = snapshot.as_ref().and_then(|p| {
-            let file = p.sources.iter().find(|s| normalize(&s.path) == path)?;
+            let file = p.sources.iter().find(|s| same_source(s, &path))?;
             Some((p.method_index(true, false).ok()?, file))
         });
         if method == "textDocument/completion" {

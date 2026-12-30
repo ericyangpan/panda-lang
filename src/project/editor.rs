@@ -8,7 +8,7 @@ use crate::Span;
 use protocol::{byte, error, file_uri, normalize, path, range, send};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
 };
@@ -38,8 +38,19 @@ impl Session {
             ));
         };
         let mut project = Project::open(root, Lock::Read)?;
+        // Source names come from directory entries and file symlinks are
+        // forbidden. Only the ancestor path can resolve through an alias.
+        let names: BTreeSet<_> = self
+            .documents
+            .keys()
+            .filter_map(|p| p.file_name())
+            .collect();
         for source in &mut project.sources {
             if source.bundle.is_none()
+                && source
+                    .path
+                    .file_name()
+                    .is_some_and(|name| names.contains(name))
                 && let Some(doc) = self.documents.get(&normalize(&source.path))
             {
                 source.text.clone_from(&doc.text);

@@ -497,3 +497,41 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     assert!(result(&answers, 11).is_null());
     assert!(!path.exists());
 }
+
+#[test]
+fn open_dependency_overlays_disambiguate_equal_filenames_and_revert_on_close() {
+    let temp = Temp::new();
+    let app = temp.package("tracker", false);
+    let dep = temp.package("pricing", true);
+    let main = app.join("src/main.pnd");
+    let local = app.join("src/rates.pnd");
+    let foreign = dep.join("src/rates.pnd");
+    let disk = "pub fn rate() -> String => \"saved\"\n";
+    fs::write(&local, "fn local() -> String => \"disk\"\n").unwrap();
+    fs::write(&foreign, disk).unwrap();
+    edit_dependency(&app, "pricing", Some(("../pricing", "^0.1"))).unwrap();
+    let entry = file_uri(&main);
+    let other = file_uri(&foreign);
+    let helper = file_uri(&local);
+    let answers = session(vec![
+        open(&other, "pub fn rate() -> Int => 9\n"),
+        open(&helper, "fn local() -> Int => 2\n"),
+        open(
+            &entry,
+            "use pricing.rate\n\nfn main()\n  let a: Int = rate()\n  let b: Int = local()\n  discard a\n  discard b\n",
+        ),
+        ask(1, "definition", &entry, 3, 16),
+        ask(2, "definition", &entry, 4, 16),
+        ask(3, "hover", &entry, 3, 16),
+        json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":other}}}),
+        ask(4, "hover", &entry, 3, 16),
+    ]);
+    assert_eq!(result(&answers, 1)["uri"], other, "{answers:?}");
+    assert_eq!(result(&answers, 2)["uri"], helper);
+    assert!(result(&answers, 3).to_string().contains("Int"));
+    assert!(
+        result(&answers, 4).to_string().contains("String"),
+        "{answers:?}"
+    );
+    assert_eq!(fs::read_to_string(foreign).unwrap(), disk);
+}
