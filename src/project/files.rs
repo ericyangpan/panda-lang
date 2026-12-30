@@ -106,7 +106,7 @@ fn stage(
     original: Option<&Snapshot>,
 ) -> io::Result<PathBuf> {
     let path = staging.path().join(id.to_string());
-    let mut file = fs::File::create_new(&path)?;
+    let mut file = staging.create_file(&path)?;
     file.write_all(text.as_bytes())?;
     if let Some(original) = original {
         file.set_permissions(original.permissions.clone())?;
@@ -268,21 +268,6 @@ fn install_with<'a>(
         let change = &changes[i];
         let dir = batch.dirs[change.path.parent().unwrap()].guard(&batch.guards)?;
         let file = dir.publish(&tmp, change.path, change.expected())?;
-        // Some Windows hosts lose the volume serial on a moved handle.
-        // The handle caches the pre-move identity. Verify it before using
-        // the destination's metadata for the rollback snapshot.
-        #[cfg(windows)]
-        let file = {
-            let current = super::install::identity(change.path)?;
-            if current != file {
-                return Err(Problem::input(
-                    change.path,
-                    "file changed during publication",
-                ));
-            }
-            drop(file);
-            current
-        };
         let revision = Snapshot::for_text(change.path, file, change.text)?;
         batch.published.push((i, revision));
         published(i);

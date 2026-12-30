@@ -1,8 +1,12 @@
 //! Installation shared by project edits and generated artifacts. Every
 //! replacement and rollback checks the originally observed revision.
+mod entry;
 mod guard;
+#[cfg(test)]
+pub(super) mod timing;
 
 use super::{Problem, Result, paths};
+use entry::Entry;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
@@ -13,7 +17,7 @@ use std::{
     rc::Rc,
     time::SystemTime,
 };
-use tempfile::{TempDir, TempPath};
+use tempfile::TempDir;
 
 pub(super) fn identity(path: &Path) -> Result<Handle> {
     Handle::from_path(path).map_err(|e| Problem::input(path, e))
@@ -154,10 +158,26 @@ impl Snapshot {
         if !path.symlink_metadata().map_err(fail)?.is_file() {
             return Err(Problem::input(path, "expected a regular file"));
         }
-        let mut file = Handle::from_file(fs::File::open(path).map_err(fail)?).map_err(fail)?;
+        let file = Handle::from_path(path).map_err(fail)?;
+        Self::hash(file).map_err(fail)
+    }
+
+    fn hash(mut file: Handle) -> io::Result<Self> {
         let mut hash = Sha256::new();
-        io::copy(file.as_file_mut(), &mut hash).map_err(fail)?;
-        Self::capture(file, hash.finalize().into()).map_err(fail)
+        io::copy(file.as_file_mut(), &mut hash)?;
+        Self::capture(file, hash.finalize().into())
+    }
+
+    fn verify_entry(&self, entry: &Entry<'_>) -> io::Result<()> {
+        let current = Self::hash(entry.regular()?)?;
+        #[cfg(test)]
+        timing::after_hash();
+        // The leaf can be exchanged while hashing the open file. Recheck
+        // its identity and metadata through the same directory handle.
+        if current != *self || Self::capture(entry.regular()?, self.digest)? != *self {
+            return Err(io::Error::other("file changed since it was read"));
+        }
+        Ok(())
     }
 
     pub fn verify(&self, path: &Path) -> Result<()> {
@@ -175,7 +195,7 @@ pub(super) struct Guards(Rc<BTreeMap<PathBuf, DirectoryGuard>>);
 
 struct DirectoryGuard {
     access: guard::Access,
-    _file: Option<fs::File>,
+    file: Option<Handle>,
 }
 
 impl Guards {
@@ -200,14 +220,10 @@ impl Guards {
         }
         let mut held = BTreeMap::new();
         for (path, access) in requests {
-            let file = guard::acquire(&path, access).map_err(|e| Problem::input(&path, e))?;
-            held.insert(
-                path,
-                DirectoryGuard {
-                    access,
-                    _file: file,
-                },
-            );
+            let file = guard::acquire(&path, access)
+                .and_then(|file| file.map(Handle::from_file).transpose())
+                .map_err(|e| Problem::input(&path, e))?;
+            held.insert(path, DirectoryGuard { access, file });
         }
         Ok(Self(Rc::new(held)))
     }
@@ -225,12 +241,13 @@ impl Staging {
         let parent = paths::directory(parent);
         let fail = |e| Problem::input(parent, e);
         let resolved = parent.canonicalize().map_err(fail)?;
+        let parent = identity(&resolved)?;
         let dir = tempfile::Builder::new()
             .prefix(super::names::STAGING_PREFIX)
             .tempdir_in(&resolved)
             .map_err(fail)?;
         Ok(Self {
-            parent: identity(&resolved)?,
+            parent,
             original: identity(dir.path())?,
             dir,
         })
@@ -244,11 +261,18 @@ impl Staging {
         self.path().parent().unwrap()
     }
 
+    pub fn create_file(&self, path: &Path) -> io::Result<fs::File> {
+        Entry::new(&self.original, path)?.create_new()
+    }
+
     pub fn guard<'a>(&'a self, guards: &'a Guards) -> Result<Guarded<'a>> {
         let guard = guards
             .0
             .get(self.parent())
-            .filter(|guard| guard.access == guard::Access::Write)
+            .filter(|guard| {
+                guard.access == guard::Access::Write
+                    && guard.file.as_ref().is_none_or(|held| *held == self.parent)
+            })
             .ok_or_else(|| Problem::input(self.parent(), "destination directory changed"))?;
         Ok(Guarded {
             staging: self,
@@ -272,35 +296,52 @@ impl Guarded<'_> {
     }
 
     pub fn remove_created(&self, dest: &Path, installed: &Snapshot) -> Result<()> {
-        self.check_parent(dest)?;
-        installed.verify(dest)?;
-        fs::remove_file(dest).map_err(|e| Problem::input(dest, e))
+        let fail = |e| Problem::input(dest, e);
+        let entry = Entry::new(&self.staging.parent, dest).map_err(fail)?;
+        installed.verify_entry(&entry).map_err(fail)?;
+        self.check_parent(entry.path)?;
+        entry.remove_file().map_err(fail)
     }
 
     // Return the actual published handle, including on exclusive-copy volumes.
-    // A later lookup by name could identify a different writer's file.
     pub fn publish(
         &self,
         stage: &Path,
         dest: &Path,
         expected: Option<&Snapshot>,
     ) -> Result<Handle> {
-        self.check_parent(dest)?;
         let fail = |e| Problem::input(dest, e);
-        if self.staging.original != identity(self.staging.path())?
-            || stage.parent() != Some(self.staging.path())
-            || !stage.symlink_metadata().map_err(fail)?.is_file()
+        self.check_parent(dest)?;
+        if stage.parent() != Some(self.staging.path())
+            || self.staging.original != identity(self.staging.path())?
         {
-            return Err(Problem::input(dest, "staging file or directory changed"));
+            return Err(Problem::input(dest, "staging directory changed"));
         }
-        let file = Handle::from_file(fs::File::open(stage).map_err(fail)?).map_err(fail)?;
-        if let Some(original) = expected {
-            original.verify(dest)?;
-            fs::rename(stage, dest).map_err(fail)?;
-            Ok(file)
+        let from = Entry::new(&self.staging.original, stage).map_err(fail)?;
+        let to = Entry::new(&self.staging.parent, dest).map_err(fail)?;
+        let file = from.regular().map_err(fail)?;
+        let file = if let Some(original) = expected {
+            original.verify_entry(&to).map_err(fail)?;
+            self.check_parent(dest)?;
+            if from.regular().map_err(fail)? != file {
+                return Err(Problem::input(dest, "staging file changed"));
+            }
+            to.replace(&from).map_err(fail)?;
+            file
         } else {
-            create(stage, dest, file).map_err(fail)
-        }
+            create(&from, &to, file).map_err(fail)?
+        };
+        // Some Windows hosts lose the volume serial on a moved handle.
+        // Compare the cached pre-move identity before taking new metadata.
+        #[cfg(windows)]
+        let file = {
+            let current = to.regular().map_err(fail)?;
+            if current != file {
+                return Err(Problem::input(dest, "file changed during publication"));
+            }
+            current
+        };
+        Ok(file)
     }
 }
 
@@ -312,20 +353,18 @@ impl Drop for Staging {
     }
 }
 
-fn create(stage: &Path, dest: &Path, mut file: Handle) -> io::Result<Handle> {
-    // tempfile uses a no-replace move where supported, with a hard-link
-    // implementation on some Unix filesystems. Neither is required.
-    match TempPath::try_from_path(stage)?.persist_noclobber(dest) {
+fn create(stage: &Entry<'_>, dest: &Entry<'_>, mut file: Handle) -> io::Result<Handle> {
+    match dest.move_new(stage) {
         Ok(()) => Ok(file),
         Err(e)
             if matches!(
-                e.error.kind(),
+                e.kind(),
                 io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
             ) =>
         {
             copy_new(file.as_file_mut(), dest, io::copy)
         }
-        Err(e) => Err(e.error),
+        Err(e) => Err(e),
     }
 }
 
@@ -333,11 +372,11 @@ fn create(stage: &Path, dest: &Path, mut file: Handle) -> io::Result<Handle> {
 // Use the already-open staged file even if its name has since been reused.
 fn copy_new(
     source: &mut fs::File,
-    dest: &Path,
+    dest: &Entry<'_>,
     transfer: impl FnOnce(&mut fs::File, &mut fs::File) -> io::Result<u64>,
 ) -> io::Result<Handle> {
     let permissions = source.metadata()?.permissions();
-    let mut output = fs::File::create_new(dest)?;
+    let mut output = dest.create_new()?;
     let result = transfer(source, &mut output).and_then(|_| {
         if output.metadata()?.permissions() != permissions {
             output.set_permissions(permissions)?;
@@ -349,11 +388,11 @@ fn copy_new(
     let file = Handle::from_file(output)?;
     if let Err(error) = result {
         if owns_prefix(source, file, dest).unwrap_or(false) {
-            let _ = fs::remove_file(dest);
+            let _ = dest.remove_file();
         }
         return Err(error);
     }
-    if !dest.symlink_metadata()?.is_file() || Handle::from_path(dest)? != file {
+    if dest.regular()? != file {
         return Err(io::Error::other("destination changed during copy"));
     }
     Ok(file)
@@ -361,7 +400,7 @@ fn copy_new(
 
 // Reconstruct the exact prefix written through this handle on the error
 // path only. A replacement or an in-place edit belongs to the other writer.
-fn owns_prefix(source: &mut fs::File, mut file: Handle, dest: &Path) -> io::Result<bool> {
+fn owns_prefix(source: &mut fs::File, mut file: Handle, dest: &Entry<'_>) -> io::Result<bool> {
     let count = file.as_file_mut().stream_position()?;
     source.rewind()?;
     let mut digest = Sha256::new();
@@ -369,7 +408,7 @@ fn owns_prefix(source: &mut fs::File, mut file: Handle, dest: &Path) -> io::Resu
         return Ok(false);
     }
     let revision = Snapshot::capture(file, digest.finalize().into())?;
-    Ok(revision.verify(dest).is_ok())
+    Ok(revision.verify_entry(dest).is_ok())
 }
 
 #[cfg(test)]
@@ -390,10 +429,12 @@ mod tests {
         }
         let permissions = source.metadata().unwrap().permissions();
         let mut input = fs::File::open(&source).unwrap();
-        let installed = copy_new(&mut input, &dest, io::copy).unwrap();
+        let parent = identity(dir.path()).unwrap();
+        let entry = Entry::new(&parent, &dest).unwrap();
+        let installed = copy_new(&mut input, &entry, io::copy).unwrap();
         assert_eq!(installed, Handle::from_path(&dest).unwrap());
         assert_eq!(fs::metadata(&dest).unwrap().permissions(), permissions);
-        let err = copy_new(&mut input, &dest, io::copy).unwrap_err();
+        let err = copy_new(&mut input, &entry, io::copy).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(dest).unwrap(), b"new");
     }
@@ -414,7 +455,9 @@ mod tests {
         for action in ["none", "replace", "edit", "append"] {
             let path = dir.path().join(action);
             let mut input = fs::File::open(&source).unwrap();
-            let result = copy_new(&mut input, &path, |from, to| {
+            let parent = identity(dir.path()).unwrap();
+            let entry = Entry::new(&parent, &path).unwrap();
+            let result = copy_new(&mut input, &entry, |from, to| {
                 io::copy(&mut from.take(5), to)?;
                 match action {
                     "replace" => {
@@ -451,7 +494,9 @@ mod tests {
         let source = dir.path().join("source");
         fs::write(&source, "data").unwrap();
         let mut input = fs::File::open(source).unwrap();
-        let result = copy_new(&mut input, &path, |from, to| {
+        let parent = identity(dir.path()).unwrap();
+        let entry = Entry::new(&parent, &path).unwrap();
+        let result = copy_new(&mut input, &entry, |from, to| {
             let copied = io::copy(from, to)?;
             let other = dir.path().join("other");
             fs::write(&other, "new")?;
