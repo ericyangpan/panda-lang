@@ -39,13 +39,15 @@ The [Wasm writer](../../examples/0.18/frontend/src/wasm.pnd) emits global and ex
 
 Run `cargo test --locked --lib panda_frontend`. The [seed comparisons](../../src/frontend_tests.rs) cover the front end's own source, valid and malformed token ranges, constant values and diagnostic spans, and byte equality with an independent Wasm encoder. The [release corpus](../../tools/check-release.py) runs the program on all three execution hosts and instantiates its output with Node.
 
+The [file driver](../../examples/0.18/frontend/src/main.pnd) accepts an ordered list of sources in either constant mode. An empty list selects stdin. Each file has its own lexer state, EOF token and byte offsets. The files share a declaration table and a dependency graph. A file diagnostic identifies its source, and Wasm export order follows the input list and declaration order. Read grants have no effect on that order. An omitted grant or invalid declaration prevents artifact creation.
+
 ### Requirements for a full compiler port
 
 | Compiler work | Available to the component | Remaining needs |
 | --- | --- | --- |
 | Source and diagnostics | UTF-8 byte views, `text.from_utf8`, checked offsets, Unicode identifier classification and token spans | Raw binary input for malformed source diagnostics and identifier normalization |
 | Parser and checker | Lexical analysis, integer constant expressions, dependency resolution and checked evaluation | Remaining grammar, project resolution and type checking written in Panda |
-| Project driver | Arguments, repeatable exact file reads, directory listing, one exact create grant, bounded generators and locked dependencies | Multi-file compiler driver, relocatable paths, atomic updates and diagnostic output streams |
+| Project driver | Multi-file constant modules, arguments, exact file reads, directory listing, one exact create grant, bounded generators and locked dependencies | Module discovery, relocatable paths, atomic updates and diagnostic output streams |
 | Wasm writer | Checked byte buffers, views, exclusive creation and exported constant modules | Function bodies, complete encoding and validation, and deterministic linking of the seed's own modules |
 
 The complete port must supply parsing, resolution, typing, lowering and code generation in Panda. Current compiler internals, the checked IR snapshot format and the sample front end and layout records have no public ABI guarantee.

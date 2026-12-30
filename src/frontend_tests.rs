@@ -340,6 +340,54 @@ fn panda_frontend_reports_the_seed_failure_span_without_partial_output() {
 }
 
 #[test]
+fn panda_frontend_keeps_file_boundaries_and_reports_local_offsets() {
+    let wasm = Project::open(&frontend(), Lock::Locked)
+        .unwrap()
+        .compile(false, true)
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+    let first = path("first.pnd");
+    let second = path("来源 B.pnd");
+    let output = path("result.wasm");
+    // There is no newline between these two files. Each gets its own EOF.
+    fs::write(&first, "const a = b + 1").unwrap();
+    for (source, file, kind, start, end) in [
+        ("1E+x", &second, "missing_exponent", 0, 3),
+        ("# 🐼\r\nbad", &second, "expected_const", 8, 11),
+        ("const a = 1", &second, "duplicate_constant", 6, 7),
+        ("const b = a", &first, "cyclic_constant", 6, 7),
+        ("const b = 1 / 3", &second, "inexact_division", 12, 13),
+        ("const b = missing", &second, "unknown_constant", 10, 17),
+    ] {
+        fs::write(&second, source).unwrap();
+        let mut reply = Vec::new();
+        let failure = execute_with_grants(
+            &wasm,
+            b"ignored".as_slice(),
+            &mut reply,
+            Grants {
+                arguments: vec!["wasm".into(), output.clone(), first.clone(), second.clone()],
+                allow_read: [second.clone(), first.clone()].into(),
+                allow_create: Some(output.clone()),
+                ..Grants::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            failure.downcast_ref::<EntryFailure>().unwrap().0,
+            "frontend.SourceError.InvalidSource"
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&reply).unwrap(),
+            serde_json::json!({"file":file, "diagnostic":{"kind":kind, "start":start, "end":end}}),
+            "{source}"
+        );
+        assert!(!Path::new(&output).exists());
+    }
+}
+
+#[test]
 fn panda_frontend_writes_the_same_wasm_as_the_reference_encoder() {
     use wasm_encoder::{
         ConstExpr, ExportKind, ExportSection, GlobalSection, GlobalType, Module, ValType,

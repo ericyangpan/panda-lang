@@ -229,6 +229,18 @@ node -e 'const m = new WebAssembly.Module(require("node:fs").readFileSync(proces
 
 Node prints `42n`. Both [constant modes](../docs/compiler/bootstrap.md#panda-front-end) accept integer expressions and forward references. An invalid module produces a single diagnostic record and fails with `frontend.SourceError.InvalidSource`. For `const n = 10 / 3` the record is `{"kind":"inexact_division","start":13,"end":14}`.
 
+Provide source paths after `constants` or the Wasm output path to read multiple files as one constant module. The first file below uses a name defined in the second. Each input needs its own read grant.
+
+```sh
+cd examples/0.18/frontend
+work=$(mktemp -d)
+panda run . --locked --allow-read inputs/answer.pnd --allow-read inputs/base.pnd \
+  --allow-create "$work/values.wasm" -- wasm "$work/values.wasm" inputs/answer.pnd inputs/base.pnd
+node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); console.log(new WebAssembly.Instance(m).exports.answer.value)" "$work/values.wasm"
+```
+
+The export is `42n`. Use `-- constants inputs/answer.pnd inputs/base.pnd` with the same read grants to print each resolved binding with its source file.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.

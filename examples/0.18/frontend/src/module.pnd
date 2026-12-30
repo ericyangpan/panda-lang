@@ -1,4 +1,5 @@
 type Definition
+  file: Option[String]
   name: String
   site: Token
   nodes: Array[Node]
@@ -7,7 +8,7 @@ type Syntax
   Parsed(_ definitions: Array[Definition])
   Malformed(_ diagnostic: Event)
 
-fn parse_module(_ tokens: View[Token], _ bytes: View[Byte]) -> Syntax
+fn parse_module(_ tokens: View[Token], _ bytes: View[Byte], file: Option[String]) -> Syntax
   fails ParseError
 
   mut definitions: Array[Definition] = []
@@ -35,7 +36,7 @@ fn parse_module(_ tokens: View[Token], _ bytes: View[Byte]) -> Syntax
         let end = try tokens.get(parser.cursor).require(Bounds)
         if (end.kind == Newline) == false
           break Malformed(issue("expected_newline", end))
-        definitions.append!(Definition(name: name, site: site, nodes: parser.nodes))
+        definitions.append!(Definition(file: file, name: name, site: site, nodes: parser.nodes))
         cursor = try (parser.cursor + 1)
 
 fn test_forward_reference()
@@ -43,7 +44,7 @@ fn test_forward_reference()
   let bytes = source.bytes()
   match lex(bytes)
     Ok(Complete(tokens)) ->
-      match parse_module(tokens.view(), bytes)
+      match parse_module(tokens.view(), bytes, file: None)
         Ok(Parsed(definitions)) ->
           match resolve(definitions)
             Ok(Resolved(values)) ->

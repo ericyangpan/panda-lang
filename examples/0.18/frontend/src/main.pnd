@@ -35,52 +35,84 @@ fn mode(_ args: Array[String]) -> Mode
     if args.length() == 0
       break Tokens
     let command = try args.first().require(InvalidMode)
-    if args.length() == 1 and command == "constants"
+    if command == "constants"
       break Constants
-    if args.length() == 2 and command == "wasm"
-      break Wasm(try args.last().require(InvalidMode))
+    if command == "wasm"
+      break Wasm(try args.get(1).require(InvalidMode))
     fail InvalidMode
 
-fn reject(_ problem: Event)
+extend LocatedIssue as json.Encodable
+  derive
+
+type LocatedBinding
+  pub file: String
+  pub binding: Binding
+
+extend LocatedBinding as json.Encodable
+  derive
+
+fn reject(_ problem: Event, file: Option[String])
   fails SourceError, json.EncodeError
   uses Console
 
-  do print(try json.encode(problem))
+  match file
+    None -> do print(try json.encode(problem))
+    Some(_) -> do print(try json.encode(LocatedIssue(file: file, diagnostic: problem)))
   fail InvalidSource
 
-fn constants(_ tokens: View[Token], _ bytes: View[Byte], output: Option[String])
+fn read_module(_ args: Array[String], from start: Int) -> Array[Definition]
+  fails InputError, ParseError, SourceError, json.EncodeError, fs.FileError
+  uses Console, FileSystem.Read
+
+  mut definitions: Array[Definition] = []
+  mut index = start
+  loop
+    let file = args.get(index)
+    let source = match file
+      Some(path) -> try do fs.read(path)
+      None -> try do read_stdin()
+    let bytes = source.bytes()
+    match try lex(bytes)
+      Rejected(problem) -> try do reject(issue(problem.label(), problem), file: file)
+      Complete(tokens) ->
+        match try parse_module(tokens.view(), bytes, file: file)
+          Malformed(problem) -> try do reject(problem, file: file)
+          Parsed(rows) -> definitions.append_all!(rows)
+    try index += 1
+    if index >= args.length()
+      break take definitions
+
+fn constants(_ definitions: Array[Definition], output: Option[String])
   fails ParseError, SourceError, json.EncodeError, fs.FileError
   uses Console, FileSystem.Write
 
-  match try parse_module(tokens, bytes)
-    Malformed(problem) -> try do reject(problem)
-    Parsed(definitions) ->
-      match try resolve(definitions)
-        InvalidModule(problem) -> try do reject(problem)
-        Resolved(values) ->
-          match output
-            Some(path) ->
-              let data = try encode_module(definitions, values)
-              try do fs.create(path, data: data.view())
-            None ->
-              for row in definitions
-                let value = try values.get(row.name).require(Bounds)
-                let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
-                do print(try json.encode(binding))
+  match try resolve(definitions)
+    InvalidModule(problem) -> try do reject(problem.diagnostic, file: problem.file)
+    Resolved(values) ->
+      match output
+        Some(path) ->
+          let data = try encode_module(definitions, values)
+          try do fs.create(path, data: data.view())
+        None ->
+          for row in definitions
+            let value = try values.get(row.name).require(Bounds)
+            let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
+            match row.file
+              None -> do print(try json.encode(binding))
+              Some(path) -> do print(try json.encode(LocatedBinding(file: path, binding: binding)))
 
 fn main()
   fails InputError, ParseError, SourceError, json.EncodeError, fs.FileError
-  uses Console, Arguments, FileSystem.Write
+  uses Console, Arguments, FileSystem.Read, FileSystem.Write
 
-  let command = try mode(do env.args())
-  let source = try do read_stdin()
-  let bytes = source.bytes()
-  match try lex(bytes)
-    Complete(tokens) ->
-      match command
-        Tokens ->
+  let args = do env.args()
+  match try mode(args)
+    Tokens ->
+      let source = try do read_stdin()
+      match try lex(source.bytes())
+        Complete(tokens) ->
           for token in tokens
             do print(try json.encode(issue(token.label(), token)))
-        Constants -> try do constants(tokens.view(), bytes, output: None)
-        Wasm(path) -> try do constants(tokens.view(), bytes, output: Some(path))
-    Rejected(problem) -> try do reject(issue(problem.label(), problem))
+        Rejected(problem) -> try do reject(issue(problem.label(), problem), file: None)
+    Constants -> try do constants(try do read_module(args, from: 1), output: None)
+    Wasm(path) -> try do constants(try do read_module(args, from: 2), output: Some(path))

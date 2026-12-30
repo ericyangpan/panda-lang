@@ -33,6 +33,8 @@ REPORT = "42\n1\n-2\n7\n9223372036854775807\n-1\n-5\n"
 STATEMENT = "小熊猫\n0\n120\nCNY\n"
 CONFIG = '{"host":"local","port":8080,"enabled":true}\n'
 CONSTANTS = b"const answer = base * 2\nconst base = 10 + 22 // 2\n"
+PARTS = ("inputs/answer.pnd", "inputs/base.pnd")
+READ_PARTS = ("--allow-read", PARTS[1], "--allow-read", PARTS[0])
 SCRIPTS = {
     "0.1/square.pnd": "144\n",
     "0.1/countdown.pnd": "3\n2\n1\n",
@@ -149,6 +151,18 @@ PROGRAMS = {
              failure="frontend.SourceError.InvalidSource",
              grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
         Case(stdin=CONSTANTS, grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
+        Case('{"file":"inputs/answer.pnd","binding":{"name":"answer","value":42,"start":6,"end":12}}\n'
+             '{"file":"inputs/base.pnd","binding":{"name":"base","value":21,"start":6,"end":10}}\n',
+             stdin=b"\xff", grants=(*READ_PARTS, "--", "constants", *PARTS)),
+        Case('{"file":"inputs/answer.pnd","diagnostic":{"kind":"unknown_constant","start":15,"end":19}}\n',
+             failure="frontend.SourceError.InvalidSource",
+             grants=("--allow-read", PARTS[0], "--", "constants", PARTS[0])),
+        Case('{"file":"inputs/base.pnd","diagnostic":{"kind":"duplicate_constant","start":6,"end":10}}\n',
+             failure="frontend.SourceError.InvalidSource",
+             grants=(*READ_PARTS, "--allow-create", "values.wasm", "--", "wasm", "values.wasm", *PARTS, PARTS[1])),
+        Case(failure="std.fs.FileError",
+             grants=("--allow-read", PARTS[0], "--allow-create", "values.wasm", "--", "wasm", "values.wasm", *PARTS)),
+        Case(grants=(*READ_PARTS, "--allow-create", "values.wasm", "--", "wasm", "values.wasm", *PARTS)),
     ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),

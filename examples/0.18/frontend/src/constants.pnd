@@ -48,9 +48,16 @@ type Link
   user: Int
   next: Int
 
+type LocatedIssue
+  pub file: Option[String]
+  pub diagnostic: Event
+
 type Module
   Resolved(_ values: Map[String, Int])
-  InvalidModule(_ diagnostic: Event)
+  InvalidModule(_ problem: LocatedIssue)
+
+fn invalid(_ row: Definition, _ problem: Event) -> Module
+  InvalidModule(LocatedIssue(file: row.file, diagnostic: problem))
 
 # Each reference adds a link from its definition to its user. Prepending
 # in reverse source order visits ready users in declaration order.
@@ -62,7 +69,7 @@ fn resolve(_ definitions: Array[Definition]) -> Module
   mut current = 0
   for definition in definitions
     match names.replace!(definition.name, current)
-      Some(_) -> break InvalidModule(issue("duplicate_constant", definition.site))
+      Some(_) -> break invalid(definition, issue("duplicate_constant", definition.site))
       None -> try current += 1
   else
     mut pending = try Array(size, 0)
@@ -98,7 +105,7 @@ fn resolve(_ definitions: Array[Definition]) -> Module
       try cursor += 1
       let row = try definitions.get(index).require(Bounds)
       match try evaluate(row.nodes, values)
-        InvalidValue(problem) -> break InvalidModule(problem)
+        InvalidValue(problem) -> break invalid(row, problem)
         Computed(value) -> values.set!(row.name, value)
       mut link = try heads.get(index).require(Bounds)
       while link >= 0
@@ -112,6 +119,6 @@ fn resolve(_ definitions: Array[Definition]) -> Module
       for entry in definitions
         match values.get(entry.name)
           Some(_) -> continue
-          None -> break InvalidModule(issue("cyclic_constant", entry.site))
+          None -> break invalid(entry, issue("cyclic_constant", entry.site))
       else
         Resolved(values)
