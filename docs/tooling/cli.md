@@ -10,6 +10,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | --- | --- | --- |
 | Development | `init` | Initialize a package in a new or existing directory. |
 | Development | `build` | Produce a build artifact for the selected target. |
+| Development | `batch` | Run isolated input lines concurrently and return ordered output. |
 | Development | `run` | Execute the program. |
 | Quality | `fmt` | Apply canonical source layout. |
 | Quality | `lint` | Check conventions, including canonical layout. |

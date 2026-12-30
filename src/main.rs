@@ -272,6 +272,17 @@ fn perform(request: Request) -> Result<bool> {
                 destination.write(&bytes)?;
             }
         }
+        Action::Batch { workers } => {
+            let checked = Input::read(&input, policy)?.check()?;
+            let jobs = panda_lang::Batch::new(&checked).map_err(|e| Problem::input(&input, e))?;
+            let output = jobs
+                .execute(io::stdin().lock(), workers)
+                .map_err(|e| Problem::input(&input, e))?;
+            io::stdout()
+                .lock()
+                .write_all(&output)
+                .map_err(|e| Problem::input(Path::new("stdout"), e))?;
+        }
         Action::Run {
             profile,
             last_use,

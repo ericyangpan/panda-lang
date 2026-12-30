@@ -36,6 +36,9 @@ impl Generation {
 
 // Wasm fuel alone does not cover work performed by the JSON host.
 pub(super) fn charge<R, W>(state: &mut Option<Console<R, W>>, n: usize) -> Result<(), Error> {
+    if let Some(worker) = state.as_mut().and_then(|c| c.worker.as_mut()) {
+        worker.charge(n)?;
+    }
     if let Some(g) = state.as_mut().and_then(|c| c.generation.as_mut()) {
         g.charge(n)?;
     }

@@ -5,12 +5,14 @@ mod decimal;
 pub(crate) mod generate;
 mod json;
 mod standard;
+mod worker;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
 };
 use wasmi::{Caller, Engine, Error, Linker, Module, Store};
+pub use worker::Batch;
 
 /// The entry returned a declared failure. Traps and host protocol errors
 /// remain separate, even when they occur in a fallible entry.
@@ -122,6 +124,7 @@ pub(crate) struct Console<R, W> {
     pending: Option<String>,
     grants: Grants,
     generation: Option<generate::Generation>,
+    worker: Option<worker::Limits>,
 }
 
 fn console<R, W>(state: &mut Option<Console<R, W>>) -> Result<&mut Console<R, W>, Error> {
@@ -296,24 +299,46 @@ fn run<R: Read, W: Write>(
     config.consume_fuel(bounded);
     let engine = Engine::new(&config);
     let module = Module::new(&engine, bytes)?;
-    let mut store = Store::new(
+    invoke(
         &engine,
-        Some(Console {
+        &module,
+        Console {
             input,
             output,
             pending: None,
             grants,
             generation,
-        }),
-    );
+            worker: None,
+        },
+        profile,
+        sites,
+    )
+}
+
+// The compiled module can be shared. Every invocation owns a separate store,
+// resource budget, codec, pending input and standard-operation buffers.
+fn invoke<R: Read, W: Write>(
+    engine: &Engine,
+    module: &Module,
+    console: Console<R, W>,
+    profile: bool,
+    sites: &mut [Value],
+) -> Result<BTreeMap<String, u64>, Error> {
+    let bounded = console.generation.is_some();
+    let worker = console.worker.is_some();
+    let mut store = Store::new(engine, Some(console));
+    if worker {
+        store.set_fuel(worker::FUEL)?;
+        store.limiter(|state| &mut state.as_mut().unwrap().worker.as_mut().unwrap().memory);
+    }
     if bounded {
         store.set_fuel(generate::FUEL)?;
         store.limiter(|state| &mut state.as_mut().unwrap().generation.as_mut().unwrap().limits);
     }
     let codec = json::Shared::default();
-    let linker = linker(&engine, codec.clone())?;
+    let linker = linker(engine, codec.clone())?;
     let instance = linker
-        .instantiate(&mut store, &module)?
+        .instantiate(&mut store, module)?
         .ensure_no_start(&mut store)?;
     if let Ok(start) = instance.get_typed_func::<(), i32>(&store, "_start") {
         let tag = start.call(&mut store, ())?;

@@ -13,6 +13,7 @@ Usage: panda <command> [options]
 Development
   init       Initialize a package in a new or existing directory
   build      Build a WebAssembly module or native executable
+  batch      Run isolated input lines concurrently in order
   run        Execute the program
 
 Quality
@@ -43,6 +44,9 @@ fn help(command: &str) -> Result<(), String> {
             "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
         }
         "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
+        "batch" => {
+            "batch [<file.pnd>|<directory>] [--workers <1..32>] [--locked]\nRun main once per UTF-8 input line. Publish ordered stdout if every invocation succeeds."
+        }
         "run" => {
             "run [<file.pnd>|<directory>] [--allow-read <path>] [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
@@ -124,6 +128,9 @@ pub enum Action {
         native: bool,
         output: Option<PathBuf>,
     },
+    Batch {
+        workers: usize,
+    },
     Run {
         grants: panda_lang::Grants,
         profile: bool,
@@ -159,6 +166,17 @@ pub struct Request {
 fn text(s: OsString) -> Result<String, String> {
     s.into_string()
         .map_err(|_| "expected a UTF-8 option or name".into())
+}
+
+fn worker_count(arg: Option<OsString>) -> Result<usize, String> {
+    match arg {
+        None => Ok(std::thread::available_parallelism().map_or(1, |n| n.get().min(8))),
+        Some(arg) => text(arg)?
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=32).contains(n))
+            .ok_or_else(|| "expected --workers from 1 through 32".into()),
+    }
 }
 
 pub fn parse_args() -> Result<Option<Request>, String> {
@@ -213,6 +231,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let duplicate = if matches!(
                 key.as_str(),
                 "-o" | "--name"
+                    | "--workers"
                     | "--target"
                     | "--allow-env"
                     | "--allow-list"
@@ -381,6 +400,9 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 output: values.remove("-o").map(PathBuf::from),
             }
         }
+        "batch" => Action::Batch {
+            workers: worker_count(values.remove("--workers"))?,
+        },
         "run" => {
             let profile = match values.remove("--profile").as_deref() {
                 None => false,
@@ -419,6 +441,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         Action::Check
             | Action::Test(_)
             | Action::Lint
+            | Action::Batch { .. }
             | Action::Build { .. }
             | Action::Run { .. }
             | Action::Doc { .. }

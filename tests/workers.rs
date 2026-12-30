@@ -1,0 +1,114 @@
+//! A compiled module is shared across workers. Execution state never is.
+use panda_lang::{Batch, check};
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+
+fn batch(source: &str) -> Batch {
+    Batch::new(&check(source).unwrap()).unwrap()
+}
+
+const LINE: &str = r#"use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let name = try do read_stdin()
+  mut items = [name]
+  items.append!(text.upper_ascii(name))
+  do print(try text.join(items, with: ":"))
+"#;
+
+#[test]
+fn concurrent_results_and_storage_are_independent_and_ordered() {
+    let jobs = batch(LINE);
+    let mut input = String::new();
+    let mut expected = String::new();
+    for i in 0..120 {
+        let line = if i % 3 == 1 {
+            String::new()
+        } else {
+            format!("row{i}🐼{}", "q".repeat((i * 87) % 257))
+        };
+        input += &format!("{line}\r\n");
+        expected += &format!("{line}:{}\n", line.to_ascii_uppercase());
+    }
+    for workers in [1, 4, 8] {
+        assert_eq!(
+            jobs.execute(input.as_bytes(), workers).unwrap(),
+            expected.as_bytes()
+        );
+    }
+    assert!(jobs.execute(&b""[..], 3).unwrap().is_empty());
+    assert_eq!(jobs.execute(&b"x\ny"[..], 8).unwrap(), b"x:X\ny:Y\n");
+}
+
+#[test]
+fn a_failed_batch_reports_the_first_input_in_order_and_publishes_nothing() {
+    let scratch = tempfile::tempdir().unwrap();
+    let script = scratch.path().join("rows.pnd");
+    std::fs::write(
+        &script,
+        r#"use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let value = try do read_stdin()
+  do print(value)
+  do print(try text.parse_int(value))
+"#,
+    )
+    .unwrap();
+    for workers in ["1", "2", "8"] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_panda"))
+            .arg("batch")
+            .arg(&script)
+            .args(["--workers", workers])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"1\n2\nbad\n3\nbad\n")
+            .unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains("line 3: main failed: std.text.TextError"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
+fn worker_contract_and_resource_limits_fail_closed() {
+    let network = check("fn main()\n  uses Console, Network\n\n  do print(42)\n").unwrap();
+    assert!(Batch::new(&network).is_err());
+    let jobs = batch(LINE);
+    for workers in [0, 33] {
+        assert!(jobs.execute(&b"x"[..], workers).is_err());
+    }
+    assert!(jobs.execute(&b"\xff"[..], 1).is_err());
+    assert!(jobs.execute(&b"\n".repeat(65536)[..], 2).is_err());
+    assert!(jobs.execute(&b"a".repeat(1024 * 1024 + 1)[..], 1).is_err());
+    let infinite = batch("fn main()\n  uses Console\n\n  while true\n    discard 1\n");
+    let issue = infinite.execute(&b"x"[..], 1).unwrap_err();
+    assert!(issue.to_string().to_lowercase().contains("fuel"), "{issue}");
+    let output =
+        batch("fn main()\n  fails InputError\n  uses Console\n\n  do print(try do read_stdin())\n");
+    let error = output
+        .execute(&b"x".repeat(1024 * 1024)[..], 1)
+        .unwrap_err();
+    assert!(error.to_string().contains("output exceeds"), "{error}");
+    assert_eq!(output.execute(&b"again"[..], 1).unwrap(), b"again\n");
+}

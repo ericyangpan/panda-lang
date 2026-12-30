@@ -32,7 +32,8 @@ mod wasm;
 
 pub use diagnostic::{Code, Diagnostic, Span};
 pub use host::{
-    EntryFailure, MemoryTrace, execute, execute_profiled, execute_with_grants, execute_with_input,
+    Batch, EntryFailure, MemoryTrace, execute, execute_profiled, execute_with_grants,
+    execute_with_input,
 };
 pub use input::{Grants, INPUT_LIMIT};
 pub use parser::parse;

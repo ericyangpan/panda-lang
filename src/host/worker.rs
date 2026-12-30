@@ -1,0 +1,163 @@
+//! Structured entry-point concurrency. A worker shares compiled code only.
+//! No Panda value, reference or host buffer crosses an invocation boundary.
+use super::{Console, Engine, Error, Module, invoke};
+use crate::{Grants, INPUT_LIMIT, ir};
+use std::{
+    io::{self, Read, Write},
+    sync::mpsc::sync_channel,
+    thread,
+};
+use wasmi::{StoreLimits, StoreLimitsBuilder};
+
+pub(super) const FUEL: u64 = 25_000_000;
+pub(super) const MESSAGE: usize = 1024 * 1024;
+const MAX_LINES: usize = 65_535;
+
+pub(super) struct Limits {
+    pub memory: StoreLimits,
+    host_bytes: usize,
+}
+
+impl Limits {
+    fn new() -> Self {
+        Self {
+            memory: StoreLimitsBuilder::new()
+                .memories(1)
+                .memory_size(64 * 1024 * 1024)
+                .trap_on_grow_failure(true)
+                .build(),
+            host_bytes: 32 * 1024 * 1024,
+        }
+    }
+    pub fn charge(&mut self, n: usize) -> Result<(), Error> {
+        self.host_bytes = self
+            .host_bytes
+            .checked_sub(n.saturating_add(1))
+            .ok_or_else(|| Error::new("worker host byte budget exceeded"))?;
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Output(Vec<u8>);
+impl Write for Output {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > MESSAGE - self.0.len() {
+            return Err(io::Error::other("worker output exceeds 1 MiB"));
+        }
+        self.0.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(super) struct Worker {
+    engine: Engine,
+    module: Module,
+}
+impl Worker {
+    pub fn new(program: &ir::Module, effect: &str) -> Result<Self, Error> {
+        let entry = program.require_entry().map_err(|e| Error::new(e.message))?;
+        let allowed = &program.functions[entry].effects;
+        if allowed.len() != 1 || !allowed.contains(effect) {
+            return Err(Error::new(format!(
+                "worker main must declare only 'uses {effect}'"
+            )));
+        }
+        let bytes = crate::emit_checked(program, false).map_err(|e| Error::new(e.message))?;
+        let mut config = wasmi::Config::default();
+        config.consume_fuel(true);
+        let engine = Engine::new(&config);
+        let module = Module::new(&engine, &bytes[..])?;
+        Ok(Self { engine, module })
+    }
+    pub fn run(&self, input: &[u8], grants: Grants) -> Result<Vec<u8>, Error> {
+        if input.len() > MESSAGE {
+            return Err(Error::new("worker input exceeds 1 MiB"));
+        }
+        let mut output = Output::default();
+        invoke(
+            &self.engine,
+            &self.module,
+            Console {
+                input,
+                output: &mut output,
+                pending: None,
+                grants,
+                generation: None,
+                worker: Some(Limits::new()),
+            },
+            false,
+            &mut [],
+        )?;
+        Ok(output.0)
+    }
+}
+
+/// A compiled program for independent, bounded Console messages.
+pub struct Batch(Worker);
+
+impl Batch {
+    pub fn new(program: &ir::Module) -> Result<Self, Error> {
+        Worker::new(program, "Console").map(Self)
+    }
+
+    /// One invocation per line. Join every worker before returning. Output is
+    /// staged in input order, so neither timing nor partial work is observable.
+    pub fn execute(&self, input: impl Read, workers: usize) -> Result<Vec<u8>, Error> {
+        if !(1..=32).contains(&workers) {
+            return Err(Error::new("expected 1 through 32 workers"));
+        }
+        let text = crate::input::read_text(input)
+            .ok_or_else(|| Error::new("expected up to 16 MiB of UTF-8 input"))?;
+        let lines: Vec<_> = text.lines().take(MAX_LINES + 1).collect();
+        if lines.len() > MAX_LINES {
+            return Err(Error::new("batch exceeds 65535 lines"));
+        }
+        if lines.is_empty() {
+            return Ok(vec![]);
+        }
+        let workers = workers.min(lines.len());
+        let stopped = || Error::new("batch worker stopped");
+        thread::scope(|scope| {
+            let mut pool = vec![];
+            for i in 0..workers {
+                let (send, receive) = sync_channel::<&str>(1);
+                let (finish, collect) = sync_channel(1);
+                thread::Builder::new()
+                    .name(format!("panda-batch-{i}"))
+                    .spawn_scoped(scope, move || {
+                        for line in receive {
+                            let result = self
+                                .0
+                                .run(line.as_bytes(), Grants::default())
+                                .map_err(|e| e.to_string());
+                            if finish.send(result).is_err() {
+                                break;
+                            }
+                        }
+                    })
+                    .map_err(|e| Error::new(e.to_string()))?;
+                pool.push((send, collect));
+            }
+            let mut output = Vec::new();
+            for (round, group) in lines.chunks(workers).enumerate() {
+                for ((send, _), line) in pool.iter().zip(group) {
+                    send.send(line).map_err(|_| stopped())?;
+                }
+                for (index, (_, receive)) in pool.iter().take(group.len()).enumerate() {
+                    let completed = receive.recv().map_err(|_| stopped())?.map_err(|e| {
+                        Error::new(format!("line {}: {e}", round * workers + index + 1))
+                    })?;
+                    if completed.len() > INPUT_LIMIT - output.len() {
+                        return Err(Error::new("batch output exceeds 16 MiB"));
+                    }
+                    output.extend(completed);
+                }
+            }
+            Ok(output)
+        })
+    }
+}
