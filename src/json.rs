@@ -168,27 +168,56 @@ fn key_path(key: &str) -> String {
     {
         return format!(".{key}");
     }
-    format!("[{}]", quote(key))
+    format!("[{}]", quote(key).expect("bounded JSON path key"))
 }
 
-fn quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\0'..='\u{1f}' => write!(out, "\\u{:04x}", ch as u32).unwrap(),
-            c => out.push(c),
-        }
+fn quote(s: &str) -> Parse<String> {
+    if s.len() > LIMIT - 2 {
+        return Err(wrong());
     }
+    let mut out = String::with_capacity(s.len() + 2);
+    quote_into(&mut out, s, LIMIT)
+        .then_some(out)
+        .ok_or_else(wrong)
+}
+
+// Only ASCII bytes need escaping, so each span ends at a UTF-8 boundary.
+// Reject expansion past the wire budget before allocating the oversized
+// fragment. A failed destination is discarded by the caller.
+fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
+    let Some(mut spare) = limit.checked_sub(out.len() + s.len() + 2) else {
+        return false;
+    };
+    let mut start = 0;
     out.push('"');
-    out
+    for (i, byte) in s.bytes().enumerate() {
+        let escape = match byte {
+            b'\\' => "\\\\",
+            b'"' => "\\\"",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            8 => "\\b",
+            12 => "\\f",
+            0..=31 => "",
+            _ => continue,
+        };
+        let extra = if escape.is_empty() { 5 } else { 1 };
+        if spare < extra {
+            return false;
+        }
+        spare -= extra;
+        out.push_str(&s[start..i]);
+        if escape.is_empty() {
+            write!(out, "\\u{byte:04x}").unwrap();
+        } else {
+            out.push_str(escape);
+        }
+        start = i + 1;
+    }
+    out.push_str(&s[start..]);
+    out.push('"');
+    true
 }
 
 // Keep source ranges for unescaped keys. The cache owns the exact input
@@ -595,25 +624,29 @@ impl State {
             return;
         }
         let encoded = &mut self.encoded;
-        if self.count > 0 {
-            encoded.push(',');
-        }
+        // Reserve the first byte for the delimiter before writing fragments.
+        // The final operation tells us whether these are entries or items.
+        encoded.push(if self.count == 0 { '[' } else { ',' });
         self.count += 1;
-        if self.count >= MAX_ITEMS || text.is_some_and(|s| s.len() > LIMIT) {
+        if self.count >= MAX_ITEMS {
             self.exceeded = true;
             return;
         }
         if let Some(s) = text {
-            // Text lanes carry either a String or a validated wire fragment.
             if n == 1 {
+                if s.len() > (LIMIT - 1).saturating_sub(encoded.len()) {
+                    self.exceeded = true;
+                    return;
+                }
                 encoded.push_str(s);
-            } else {
-                encoded.push_str(&quote(s));
+            } else if !quote_into(encoded, s, LIMIT - 1) {
+                self.exceeded = true;
+                return;
             }
         } else {
             write!(encoded, "{n}").unwrap();
         }
-        self.exceeded = encoded.len() > LIMIT - 2;
+        self.exceeded = encoded.len() > LIMIT - 1;
     }
 
     fn operation(&mut self, op: Op, lo: i64, hi: i64, x: &str, y: &str) -> Parse<Reply> {
@@ -763,16 +796,21 @@ impl State {
                 scalar(self.decoded.len() as i64)
             }
             EncodeIntArray | EncodeTextArray | EncodeItems | EncodeEntries => {
-                let encoded = std::mem::take(&mut self.encoded);
+                let mut encoded = std::mem::take(&mut self.encoded);
                 let count = std::mem::take(&mut self.count);
                 if std::mem::take(&mut self.exceeded) || lo != count as i64 {
                     return Err(wrong());
                 }
-                text(if op == EncodeEntries {
-                    format!("{{{encoded}}}")
+                if count == 0 {
+                    encoded.push('[');
+                }
+                if op == EncodeEntries {
+                    encoded.replace_range(..1, "{");
+                    encoded.push('}');
                 } else {
-                    format!("[{encoded}]")
-                })
+                    encoded.push(']');
+                }
+                text(encoded)
             }
             EncodeInt => text(lo.to_string()),
             EncodeFloat => {
@@ -784,7 +822,7 @@ impl State {
             }
             EncodeDecimal => text(Decimal::unpack(lo, hi).ok_or_else(wrong)?.to_string()),
             EncodeBool => text((lo != 0).to_string()),
-            EncodeString => text(quote(x)),
+            EncodeString => text(quote(x)?),
             DecodePath | EncodePath => text(self.path(lo as i32)),
             DecodeIndex | EncodeIndex => {
                 let kind = if op == DecodeIndex { DECODE } else { ENCODE };
@@ -864,7 +902,7 @@ mod tests {
                 "{{{}}}",
                 keys.iter()
                     .enumerate()
-                    .map(|(i, key)| format!("{}:{i}", quote(key)))
+                    .map(|(i, key)| format!("{}:{i}", quote(key).unwrap()))
                     .collect::<Vec<_>>()
                     .join(",")
             );
@@ -917,6 +955,36 @@ mod tests {
                 "{input}"
             );
         }
+    }
+
+    #[test]
+    fn string_escaping_counts_utf8_and_respects_remaining_wire_space() {
+        let mut sample = String::from("🐼\"é\\");
+        sample.extend((0..=31).map(char::from));
+        sample.push_str("字幕");
+        let expected = serde_json::to_string(&sample).unwrap();
+        for prefix in ["", "[", r#"["hello","#] {
+            let size = prefix.len() + expected.len();
+            let mut exact = prefix.to_owned();
+            assert!(quote_into(&mut exact, &sample, size));
+            assert_eq!(exact, format!("{prefix}{expected}"));
+            let mut short = prefix.to_owned();
+            assert!(!quote_into(&mut short, &sample, size - 1));
+            assert!(short.len() < size);
+        }
+        let mut state = State::default();
+        for (op, empty) in [(Op::EncodeEntries, "{}"), (Op::EncodeTextArray, "[]")] {
+            assert_eq!(state.invoke(op, 0, 0, "", "").text.as_deref(), Some(empty));
+        }
+        state.push_element(1, Some(r#""a":1"#));
+        state.push_element(1, Some(r#""b":true"#));
+        assert_eq!(
+            state
+                .invoke(Op::EncodeEntries, 2, 0, "", "")
+                .text
+                .as_deref(),
+            Some(r#"{"a":1,"b":true}"#)
+        );
     }
 
     #[test]

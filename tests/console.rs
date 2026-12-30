@@ -770,6 +770,31 @@ fn derived_decode_uses_folded_defaults_and_checks_inline_domains() {
 }
 
 #[test]
+fn json_escape_expansion_checks_the_final_array_delimiters_on_all_hosts() {
+    let p = Program::new(
+        r#"use std.json
+
+fn main()
+  fails InputError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  match json.encode([input])
+    Ok(wire) -> do print(wire.bytes().length())
+    Err(problem) -> do print(problem.path())
+  do print(try json.encode(["again"]))
+"#,
+    );
+    // A zero byte requires six bytes in the wire string. Brackets and
+    // quotes account for the remaining four bytes of the 16 MiB limit.
+    let mut input = vec![0; (INPUT_LIMIT - 4) / 6];
+    assert_eq!(input.len() * 6 + 4, INPUT_LIMIT);
+    p.verify(&input, &format!("{INPUT_LIMIT}\n[\"again\"]\n"), None);
+    input.push(b'x');
+    p.verify(&input, "$\n[\"again\"]\n", None);
+}
+
+#[test]
 fn json_arrays_preserve_item_values_and_report_indexed_paths() {
     let source = r#"use std.json
 

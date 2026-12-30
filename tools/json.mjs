@@ -7,6 +7,22 @@ const limit = 16 * 1024 * 1024;
 const number = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const whitespace = /[ \n\r\t]*/y;
 
+// Avoid materializing up to six output bytes per control character if
+// the encoded string cannot fit. Short strings need no preliminary scan.
+function quoted(value, budget) {
+  if (value.length * 6 + 2 > budget) {
+    let remaining = budget - Buffer.byteLength(value) - 2;
+    if (remaining < 0) return null;
+    for (let i = 0; i < value.length; i++) {
+      const c = value.charCodeAt(i);
+      if (c === 34 || c === 92) remaining--;
+      else if (c < 32) remaining -= c === 8 || c === 9 || c === 10 || c === 12 || c === 13 ? 1 : 5;
+      if (remaining < 0) return null;
+    }
+  }
+  return JSON.stringify(value);
+}
+
 class Invalid {
   constructor(path = "") { this.path = path; }
 }
@@ -216,7 +232,11 @@ export function codec(text, memory) {
         if (!Number.isFinite(bits.getFloat64(0))) throw new Invalid();
         return string(floatText(bits.getFloat64(0)));
       case 14: return string(decimalText(lo, hi));
-      case 15: return string(JSON.stringify(x));
+      case 15: {
+        const token = quoted(x, limit);
+        if (token === null) throw new Invalid();
+        return string(token);
+      }
       case 16: case 17: return scalar(tag(op === 16 ? decode : encode, keyPath(x) + suffix(Number(lo))));
       case 18: case 19: return string("$" + suffix(Number(lo)));
       case 20: case 21: case 24: {
@@ -271,9 +291,14 @@ export function codec(text, memory) {
         size = limit + 1;
         return;
       }
-      const token = len === -1 ? String(n) : n === 1n ? text(ptr, len) : JSON.stringify(text(ptr, len));
-      size += Buffer.byteLength(token) + (encoded.length ? 1 : 0);
-      encoded.push(token);
+      if (encoded.length) size++;
+      const token = len === -1 ? String(n) : n === 1n ? text(ptr, len) : quoted(text(ptr, len), limit - size);
+      if (token === null) {
+        size = limit + 1;
+        return;
+      }
+      size += Buffer.byteLength(token);
+      if (size <= limit) encoded.push(token);
     },
     copy(offset, length) {
       if (pending?.length !== length) throw new Error("No matching JSON output");
