@@ -146,6 +146,8 @@ panda build examples/0.3/views.pnd --target native -o target/views
 
 Node.js is needed for the independent host and the full test suite. Native compression tests on macOS and Linux require a C11 compiler named `cc`, headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
 
+The [performance and reliability guide](docs/compiler/performance.md) covers comparisons with Rust, Go and TypeScript, repeatable compiler mutations, random JSON and rollback cases, and large dependency graphs.
+
 Run `python3 tools/check-release.py` after a release build. It compares two copies of the examples, checks the [0.4 upgrade](docs/language/core-scope.md#upgrade-fixture), removes library source before linking consumers and checks the output and failures of the three hosts. Pass `--reference /path/to/another/panda --json` for a separately built compiler and a digest report. The check uses Python 3.9 or newer and modifies only temporary copies.
 
 After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.

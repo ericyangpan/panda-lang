@@ -45,3 +45,15 @@ python3 tools/fuzz-programs.py --panda target/release/panda --seed 70439 --cases
 ```
 
 Each case runs in a native executable, the Node Wasm host and the embedded host with last-use optimization both on and off. The embedded memory reports must account for all allocations, pool hits, copied bytes and in-place writes by site, with no remaining live storage. The script checks 128 cases per batch. Use `--start N --cases 1` to isolate a case or keep the batch size to reproduce interactions between inputs. Use the same Python version for exact replay.
+
+## Multi-package projects
+
+[The workspace check](../../tools/check-workspace.py) generates an application with a shared generic library and a grid of packages. Every lane calls the previous level and its neighbor. A package uses sibling files, a private function, a package-visible module, public record methods and a shared array implementation. The application encodes the final readings as JSON.
+
+```sh
+python3 tools/check-workspace.py --panda target/release/panda --width 24 --levels 10
+```
+
+This configuration has 242 packages and 967 source files. It checks every host against a separate arithmetic model, counts shared packages once in the lock and traces transitive callers through the entry point. A body edit invalidates the lock. A signature edit must produce bounded diagnostics and a partial API diff that reaches `main`. Failed builds preserve both the previous Wasm file and the lock. A copy exported with `pkg pack --source` must rebuild byte-identical Wasm and a working native executable after the original workspace moves away.
+
+The default is 50 packages. CI exercises 14 packages on each OS and 50 under a limit of 256 open file descriptors on Linux. The output is staged privately and published as a single directory. While publishing, Panda retains shared directory locks for inputs on supported filesystems. Larger graphs may need a higher per-process file descriptor limit. The report includes per-command wall times in milliseconds and output checksums.
