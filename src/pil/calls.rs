@@ -59,7 +59,9 @@ impl Check<'_> {
         }
         let mutates = matches!(
             target,
-            Target::Collection(Collection::Insert | Collection::Fill | Collection::Write)
+            Target::Collection(
+                Collection::Append | Collection::Insert | Collection::Fill | Collection::Write
+            )
         );
         if mutates {
             if writes.len() != 1 || args.first().is_none_or(|a| !matches_write(a, writes[0])) {
@@ -316,6 +318,11 @@ impl Check<'_> {
         let bounds = |ok| self.numeric_result(t, ok, &[crate::records::BOUNDS_TAG]);
         match op {
             Elements(_) => unreachable!(),
+            Append => {
+                src.array_element(&self.module.elements).is_some()
+                    && signature(rest, &[element, Int])
+                    && t == Value(Unit)
+            }
             New | NewBytes => {
                 signature(args, &[Int, Int])
                     && matches!(first.kind, Kind::Int(0..=16777216))

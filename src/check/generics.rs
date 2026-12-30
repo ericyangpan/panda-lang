@@ -85,6 +85,16 @@ impl Application<'_> {
         }
     }
 
+    pub(super) fn receiver(&mut self, checker: &Checker<'_, '_>, ty: Type, at: Span) -> Result<()> {
+        checker.infer_arguments(
+            &self.decl.generics,
+            &self.decl.params[0].ty,
+            ty,
+            &mut self.sub,
+            at,
+        )
+    }
+
     pub(super) fn argument(
         &mut self,
         checker: &mut Checker<'_, '_>,

@@ -262,7 +262,7 @@ fn module(
     for &(index, name) in tests {
         exports.export(name, ExportKind::Func, first_user + index as u32);
     }
-    for f in &program.functions {
+    for (index, f) in program.functions.iter().enumerate() {
         let params: Vec<_> = f.locals[..f.params.len()]
             .iter()
             .copied()
@@ -284,7 +284,9 @@ fn module(
             program,
             &mut data,
             storage,
-            sites.as_deref_mut(),
+            sites
+                .as_deref_mut()
+                .filter(|_| !program.library.contains_key(&index)),
         ));
     }
     if profile && data.is_empty() {
@@ -607,16 +609,7 @@ impl Body<'_> {
                     .i32_const(HEADER)
                     .i32_add()
                     .local_set(ptr);
-                self.w.local_get(handle).i32_load(
-                    if matches!(
-                        array.ty,
-                        Ty::Value(Type::Array(_) | Type::Map { .. } | Type::BufferByte)
-                    ) {
-                        storage::COUNT
-                    } else {
-                        LOAD
-                    },
-                );
+                self.w.local_get(handle).i32_load(storage::COUNT);
                 if matches!(array.kind, Kind::Borrow(_)) {
                     None
                 } else {

@@ -10,6 +10,27 @@ fn rejected(source: &str, reason: &str) {
 }
 
 #[test]
+fn library_growth_is_checked_before_storage_optimizations() {
+    rejected(
+        "fn update(mut _ items: Array[Int])\n  forbids HeapAlloc\n  items.append!(4)",
+        "HeapAlloc",
+    );
+    rejected(
+        "fn main()\n  mut data = [1]\n  data.append!(false)",
+        "expected Int",
+    );
+    rejected(
+        "fn main()\n  let data = [1]\n  data.append!(2)",
+        "immutable",
+    );
+    rejected(
+        "fn main()\n  mut data = [1]\n  data.write_next!(2, -1)",
+        "unknown method",
+    );
+    check("fn one[T](_ a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.first()").unwrap();
+}
+
+#[test]
 fn arrays_enforce_their_element_and_ownership_contracts() {
     rejected(
         "fn bad(_ values: Array[View[Int]]) => ()",

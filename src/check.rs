@@ -8,6 +8,7 @@ pub(crate) mod costs;
 mod domains;
 mod generics;
 pub(crate) mod interfaces;
+mod library;
 mod numeric;
 mod patterns;
 mod test_access;
@@ -330,6 +331,8 @@ fn lower_inner(
     mut redundant: Option<&mut Vec<Span>>,
     mut sites: Option<&mut Vec<MethodSite>>,
 ) -> Result<ir::Module> {
+    let linked = library::link(module)?;
+    let module = linked.as_ref();
     let mut types = Types::collect(module)?;
     associated::collect(&mut types)?;
     let mut signatures = Signatures::new();
@@ -494,7 +497,9 @@ fn lower_inner(
         }
         let mut sub = HashMap::new();
         for p in &f.generics {
-            if types.named(&p.text).is_some() || types.variants.contains_key(&p.text) {
+            if !f.name.text.starts_with("$std.")
+                && (types.named(&p.text).is_some() || types.variants.contains_key(&p.text))
+            {
                 return Err(p
                     .span
                     .issue(Code::DUPLICATE, "type parameter shadows a declaration"));
@@ -647,9 +652,15 @@ fn lower_inner(
     bounds::verify_calls(module, &mut functions, &lifted.witnesses)?;
     test_access::check(module, &mut functions, &specializations)?;
     costs::check(module, &mut functions, &specializations)?;
+    let mut library = BTreeMap::new();
     for (i, body) in functions.iter_mut().enumerate() {
         let decl = specializations.get(&i).copied().unwrap_or(i);
         if let Some(f) = module.functions.get(decl) {
+            if f.name.text.starts_with("$std.")
+                && let Some(op) = library::operation(&f.name.text)
+            {
+                library.insert(i, op);
+            }
             body.no_alloc = !f.forbids.is_empty();
             body.published = module.visibility(f.name.span) != ast::Visibility::Private;
         }
@@ -712,6 +723,7 @@ fn lower_inner(
         deep: module.deep,
         parameters: types.parameters,
         elements: types.elements,
+        library,
         domains: types
             .domains
             .into_iter()
@@ -799,6 +811,7 @@ struct Local {
 struct Checker<'a, 'm> {
     substitutions: generics::Substitution,
     specializing: bool,
+    library: bool,
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
@@ -833,6 +846,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         Self {
             substitutions: HashMap::new(),
             specializing: false,
+            library: false,
             lifted,
             closures: BTreeMap::new(),
             redundant,
@@ -856,6 +870,7 @@ impl<'a, 'm> Checker<'a, 'm> {
     }
 
     fn function(mut self, f: &ast::Function, sig: &Signature) -> Result<ir::Function> {
+        self.library = f.name.text.starts_with("$std.");
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
@@ -938,7 +953,9 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .span
                 .issue(Code::BORROW, "borrowed views are immutable"));
         }
-        if let Some((original, _)) = self.types.constants.get(&name.text) {
+        if !self.library
+            && let Some((original, _)) = self.types.constants.get(&name.text)
+        {
             return Err(name
                 .span
                 .issue(Code::DUPLICATE, "binding shadows a constant")
@@ -1653,6 +1670,18 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
         let mut generic = self.application(sig, type_args, site)?;
+        if array_sig.is_some()
+            && let Some(app) = &mut generic
+            && let Value(receiver) = values[0].ty
+        {
+            if !type_args.is_empty() {
+                return Err(site.issue(
+                    Code::ARITY,
+                    "array methods infer their types from the receiver",
+                ));
+            }
+            app.receiver(self, receiver, site)?;
+        }
         if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
             self.call_effects(sig, &key, name, site, marker, chain_end)?;
             return self.construct(id, sig, site, name, args);
@@ -1759,7 +1788,14 @@ impl<'a, 'm> Checker<'a, 'm> {
                         "a byte buffer initializer must be an integer from 0 through 255",
                     ));
                 }
-                Collection::Write | Collection::Fill | Collection::Insert => {
+                Collection::Length if matches!(values[0].kind, Kind::Get(p) if !p.ty.view()) => {
+                    // No later operand can mutate the source of a length read.
+                    let Kind::Get(p) = values[0].kind else {
+                        unreachable!()
+                    };
+                    values[0].kind = Kind::Borrow(p);
+                }
+                Collection::Write | Collection::Fill | Collection::Insert | Collection::Append => {
                     // These helpers replace the caller's handle directly.
                     let (place, _) = self.active_writes[before];
                     values[0].kind = Kind::Borrow(place);
@@ -1786,7 +1822,9 @@ impl<'a, 'm> Checker<'a, 'm> {
 
     fn binding(&mut self, name: &Name) -> Result<Expr> {
         let span = name.span;
-        if let Some((_, value)) = self.types.constants.get(&name.text) {
+        if !self.library
+            && let Some((_, value)) = self.types.constants.get(&name.text)
+        {
             return Ok(value.literal(span));
         }
         if let Some(&(id, tag)) = self.types.variants.get(&name.text) {

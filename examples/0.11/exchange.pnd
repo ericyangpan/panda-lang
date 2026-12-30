@@ -1,0 +1,14 @@
+fn main()
+  fails Bounds
+  uses Console
+
+  mut row = Array[Int]()
+  row.append!(1)
+  row.append!(2)
+  mut grid = [row]
+  mut middle = try grid.replace!(0, [])
+  middle.append!(3)
+  try grid.set!(0, middle)
+  let result = try grid.get(0).require(Bounds)
+  for value in result
+    do print(value)

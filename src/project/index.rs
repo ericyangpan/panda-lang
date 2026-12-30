@@ -618,7 +618,7 @@ impl Project {
                                     needs.calls.push(json!({"name":name,"effects":effects,"location":self.location(e.span)}));
                                 }
                             }
-                            if memory && let Some(op) = storage_op(e, &managed) {
+                            if memory && let Some(op) = storage_op(e, &managed, &program.library) {
                                 *counts.entry(op).or_insert(0usize) += 1;
                                 sites
                                     .push(json!({"operation":op,"location":self.location(e.span)}));
@@ -687,10 +687,18 @@ impl Project {
     }
 }
 
-fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'static str> {
+fn storage_op(
+    e: &ir::Expr,
+    managed: &impl Fn(ir::Type) -> bool,
+    library: &BTreeMap<usize, &str>,
+) -> Option<&'static str> {
     use ir::{Collection as C, Kind as K, Target};
     Some(match &e.kind {
         K::Array(_) => "literal",
+        K::Call {
+            target: Target::Function(i),
+            ..
+        } if library.contains_key(i) => "possibleCopy",
         K::Call {
             target: Target::Json(_) | Target::Host(ir::Host::CreateFile),
             ..
@@ -715,7 +723,7 @@ fn storage_op(e: &ir::Expr, managed: &impl Fn(ir::Type) -> bool) -> Option<&'sta
             C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
                 "exclusiveWrite"
             }
-            C::Write | C::Insert => "possibleCopy",
+            C::Append | C::Write | C::Insert => "possibleCopy",
             C::Fill => "possibleAllocation",
             _ => return None,
         },

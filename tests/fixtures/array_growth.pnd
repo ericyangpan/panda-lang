@@ -1,0 +1,33 @@
+fn collect[T](_ x: T) -> Array[T]
+  mut items = Array[T]()
+  items.append!(x)
+  items.append_all!(items)
+  items
+
+fn main()
+  fails Overflow, Bounds
+  uses Console
+
+  mut data: Array[Int] = []
+  mut i = 0
+  while i < 1000
+    data.append!(i)
+    try i += 1
+  let before = data
+  data.append!(1000)
+  do print(try before.last().require(Bounds))
+  do print(try data.reversed().first().require(Bounds))
+  do print(data.length())
+  let row = collect("abc")
+  mut matrix = collect(row)
+  matrix.append!(collect("right"))
+  for line in matrix
+    for word in line
+      do print(word)
+  mut ns = [2, 3]
+  ns.append!(7)
+  ns.fill!(5)
+  do print(ns.length())
+  do print(ns.view().length())
+  for n in ns
+    do print(n)

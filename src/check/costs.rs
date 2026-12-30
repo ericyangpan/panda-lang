@@ -45,6 +45,7 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             New | NewBytes | MapNew => Some("collection construction"),
             Words => Some("String.words"),
             Insert => Some("map insertion or copy-on-write"),
+            Append => Some("array growth or copy-on-write"),
             Thaw => Some("array conversion to exclusive storage"),
             Fill | Write if !writes[0].ty.exclusive() => Some("array copy-on-write"),
             Count | Length | Read | Lookup | View | Slice | Freeze | Fill | Write => None,

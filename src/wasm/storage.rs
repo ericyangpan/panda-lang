@@ -35,6 +35,7 @@ pub(super) fn static_header(len: usize) -> [u8; HEADER as usize] {
     let mut bytes = [0; HEADER as usize];
     bytes[..4].copy_from_slice(&(len as u32).to_le_bytes());
     bytes[4..8].copy_from_slice(&(-1i32).to_le_bytes());
+    bytes[12..].copy_from_slice(&(len as u32).to_le_bytes());
     bytes
 }
 
@@ -62,6 +63,7 @@ pub(super) enum Op {
     WriteByte,
     SliceBytes,
     PrepareWrite,
+    GrowArray,
     Decode,
     Category,
     NextSegment,
@@ -232,6 +234,7 @@ impl Storage {
             &[I32, I32],
             self.prepare_write(),
         );
+        add(Op::GrowArray, &[I32, I32, I64], &[I32], self.grow_array());
         if let Some(layout) = self.unicode {
             add(Op::Decode, &[I32], &[I32, I32], segments::decode());
             add(Op::Category, &[I32], &[I32], segments::category(layout));
@@ -511,6 +514,7 @@ impl Storage {
             .local_tee(2)
             .call(self.id(Op::Alloc))
             .local_set(3);
+        w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
         w.local_get(1).if_(Empty);
         w.local_get(3)
             .i32_const(HEADER)
@@ -519,7 +523,6 @@ impl Storage {
             .i32_const(HEADER)
             .i32_add();
         w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
-        w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
         w.local_get(3)
             .local_get(0)
             .i32_load(STRIDE)
@@ -530,6 +533,93 @@ impl Storage {
             .local_get(0)
             .call(self.id(Op::Release))
             .local_get(3)
+            .end();
+        f
+    }
+
+    // Inputs are the old handle, words per row and a reserve target from
+    // the Panda policy. Growth and detachment share a single allocation.
+    fn grow_array(self) -> Function {
+        let mut f = Function::new([(4, I32)]);
+        let mut w = f.instructions();
+        let (count, words, capacity, new) = (3, 4, 5, 6);
+        w.local_get(0)
+            .i32_load(COUNT)
+            .local_tee(count)
+            .local_get(1)
+            .i32_mul()
+            .local_set(words);
+        w.local_get(0)
+            .i32_load(LEN)
+            .local_tee(capacity)
+            .local_get(words)
+            .i32_gt_u()
+            .if_(Empty);
+        w.local_get(0)
+            .i32_load(REFS)
+            .i32_const(1)
+            .i32_eq()
+            .if_(Empty);
+        self.count(&mut w, InPlace, 1);
+        w.local_get(0).return_().end();
+        w.else_();
+        // No truncation or wrap is allowed before the bounds check.
+        w.local_get(2)
+            .local_get(count)
+            .i64_extend_i32_u()
+            .i64_le_s()
+            .local_get(2)
+            .i64_const(((u32::MAX - HEADER as u32) / 8) as i64)
+            .local_get(1)
+            .i64_extend_i32_u()
+            .i64_div_u()
+            .i64_gt_u()
+            .i32_or()
+            .if_(Empty)
+            .unreachable()
+            .end();
+        w.local_get(2)
+            .i32_wrap_i64()
+            .local_get(1)
+            .i32_mul()
+            .local_set(capacity);
+        w.end();
+        w.local_get(capacity)
+            .call(self.id(Op::Alloc))
+            .local_tee(new)
+            .local_get(count)
+            .i32_store(COUNT);
+        w.local_get(new)
+            .local_get(0)
+            .i32_load(STRIDE)
+            .i32_store(STRIDE);
+        w.local_get(new)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_get(0)
+            .i32_const(HEADER)
+            .i32_add()
+            .local_get(words)
+            .i32_const(8)
+            .i32_mul()
+            .memory_copy(0, 0);
+        self.bytes(&mut w, CopiedBytes, words, 8);
+        // Transfer initialized children from a unique block. A snapshot
+        // instead requires its own references to those same children.
+        w.local_get(0)
+            .i32_load(REFS)
+            .i32_const(1)
+            .i32_eq()
+            .if_(Empty);
+        w.local_get(0).i32_const(0).i32_store(COUNT);
+        w.else_()
+            .local_get(new)
+            .i32_const(1)
+            .call(self.id(Op::Children))
+            .end();
+        w.local_get(0)
+            .call(self.id(Op::Release))
+            .local_get(new)
             .end();
         f
     }
@@ -606,11 +696,16 @@ impl Storage {
     }
 
     fn new_array(self) -> Function {
-        let mut f = Function::new([]);
+        let mut f = Function::new([(1, I32)]);
         f.instructions()
             .local_get(0)
             .i32_wrap_i64()
             .call(self.id(Op::Alloc))
+            .local_tee(2)
+            .local_get(0)
+            .i32_wrap_i64()
+            .i32_store(COUNT)
+            .local_get(2)
             .local_get(1)
             .call(self.id(Op::Fill))
             .end();
@@ -623,7 +718,7 @@ impl Storage {
         w.block(Empty).loop_(Empty);
         w.local_get(2)
             .local_get(0)
-            .i32_load(LEN)
+            .i32_load(COUNT)
             .i32_ge_u()
             .br_if(1);
         w.local_get(0).local_get(2).i32_const(8).i32_mul().i32_add();
@@ -701,7 +796,7 @@ impl Storage {
         let mut w = f.instructions();
         w.local_get(1)
             .local_get(0)
-            .i32_load(LEN)
+            .i32_load(COUNT)
             .i64_extend_i32_u()
             .i64_ge_u()
             .if_(Empty);

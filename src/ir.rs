@@ -45,6 +45,9 @@ pub struct Module {
     /// One handle per array, including recursive records through indirection.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<Type>,
+    /// Charge standard library storage operations to their public call sites.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) library: std::collections::BTreeMap<usize, &'static str>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
@@ -209,6 +212,7 @@ pub enum Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Collection {
     Elements(Type),
+    Append,
     NewBytes,
     Count,
     Words,

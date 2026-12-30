@@ -117,6 +117,45 @@ impl Body<'_> {
         self.w.local_get(root);
     }
 
+    pub(super) fn append(&mut self, span: Span, args: &[Expr], place: Place, item: Type) {
+        let row = Row::new(self.program, item);
+        let temps = row.temps(self);
+        let root = self.range(place).start;
+        let ptr = self.temp(I32);
+        let index = self.temp(I32);
+        self.expr(&args[1]);
+        let pending = self.pending.len();
+        for (&slot, lane) in temps.iter().zip(&row.lanes).rev() {
+            self.w.local_set(slot);
+            if lane.managed {
+                self.pending.push(slot);
+            }
+        }
+        self.w.local_get(root).i32_const(row.words);
+        self.expr(&args[2]);
+        self.pending.truncate(pending);
+        self.storage_call(span, "append!", HeapOp::GrowArray);
+        self.w
+            .local_tee(root)
+            .local_get(root)
+            .i32_load(storage::COUNT)
+            .local_tee(index)
+            .i32_const(row.words * 8)
+            .i32_mul()
+            .i32_add()
+            .local_set(ptr);
+        for &slot in &temps {
+            self.w.local_get(slot);
+        }
+        row.write(self, ptr, HEADER as u64, &temps, false);
+        self.w
+            .local_get(root)
+            .local_get(index)
+            .i32_const(1)
+            .i32_add()
+            .i32_store(storage::COUNT);
+    }
+
     pub(super) fn bind_item(&mut self, slot: usize, item: Type, ptr: u32) {
         Row::new(self.program, item).load(self, ptr, 0);
         self.store(Place::new(slot, 0, item));

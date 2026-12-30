@@ -568,6 +568,18 @@ impl<'a> Body<'a> {
                     values[1]
                 )
             }
+            Collection::Append => {
+                let place = self.place(writes[0]);
+                let append = if vector {
+                    format!("append_row(&mut {place},value,reserve)")
+                } else {
+                    format!("{place}.append(value,reserve)")
+                };
+                format!(
+                    "{{let value={};let reserve={};{append}}}",
+                    values[1], values[2]
+                )
+            }
             Collection::Length if vector => format!("(({data}).len() as i64)"),
             Collection::Read if vector => {
                 let Ty::Value(Type::Choice(id)) = ty else {

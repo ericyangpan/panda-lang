@@ -212,8 +212,15 @@ impl Body<'_> {
                 return;
             }
             Target::Function(i) => {
-                self.w
-                    .call(self.storage.imports + ARITHMETIC.len() as u32 + i as u32);
+                let id = self.storage.imports + ARITHMETIC.len() as u32 + i as u32;
+                if let Some(sites) = &mut self.sites
+                    && let Some(&op) = self.program.library.get(&i)
+                {
+                    storage::measured_call(&mut self.w, sites.len(), id);
+                    sites.push((span, op));
+                } else {
+                    self.w.call(id);
+                }
                 !writes.is_empty() && self.program.functions[i].fails
             }
             Target::Collection(_) => unreachable!(),
@@ -264,17 +271,20 @@ impl Body<'_> {
             self.elements(span, item, args);
             return;
         }
+        if op == Collection::Append {
+            let Ty::Value(element) = args[1].ty else {
+                unreachable!()
+            };
+            self.append(span, args, writes[0], element);
+            return;
+        }
         if let Ty::Value(Type::Array(id)) = args[0].ty {
             self.array_operation(span, op, args, writes, self.program.elements[id]);
             return;
         }
         let view = matches!(args[0].ty,Ty::Value(t) if t.view());
         let bytes = matches!(args[0].ty,Ty::Value(t) if t.byte_storage()||t==Type::Text);
-        let length = if bytes || matches!(args[0].ty, Ty::Value(Type::Map { .. })) {
-            storage::COUNT
-        } else {
-            storage::ELEMENT
-        };
+        let length = storage::COUNT;
         let read = if bytes {
             HeapOp::ReadByte
         } else {
@@ -282,7 +292,7 @@ impl Body<'_> {
         };
         self.expr(&args[0]);
         match op {
-            Collection::Elements(_) | Collection::MapNew => unreachable!(),
+            Collection::Append | Collection::Elements(_) | Collection::MapNew => unreachable!(),
             Collection::Insert => {
                 self.expr(&args[1]);
                 let key = self.temp(I32);

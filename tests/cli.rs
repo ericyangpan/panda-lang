@@ -1417,6 +1417,15 @@ fn main()
 }
 
 #[test]
+fn growing_arrays_keep_their_initialized_range_on_every_host() {
+    all_targets(
+        include_str!("fixtures/array_growth.pnd"),
+        "999\n1000\n1001\nabc\nabc\nabc\nabc\nright\nright\n3\n3\n5\n5\n5\n",
+    );
+    all_targets(include_str!("../examples/0.11/exchange.pnd"), "1\n2\n3\n");
+}
+
+#[test]
 fn generic_arrays_support_records_nested_collections_and_enums_on_all_hosts() {
     all_targets(
         include_str!("../examples/0.11/orders.pnd"),

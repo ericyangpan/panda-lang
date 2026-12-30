@@ -58,6 +58,17 @@ impl Data {
         }
     }
 
+    fn append(&mut self, value: i64, reserve: i64) {
+        if let Some(vec) = Rc::get_mut(&mut self.0) {
+            push_row(vec.get_mut(), value, reserve);
+        } else {
+            let mut next = Vec::with_capacity(reserve as usize);
+            next.extend_from_slice(&self.0.borrow());
+            next.push(value);
+            *self = Self::from(next);
+        }
+    }
+
     fn fill(&mut self, value: i64, exclusive: bool) {
         if exclusive || Rc::strong_count(&self.0) == 1 {
             self.0.borrow_mut().fill(value);
@@ -101,6 +112,24 @@ impl Window {
     fn read(&self, index: i64) -> Option<i64> {
         let i = usize::try_from(index).ok()?;
         (i < self.count).then(|| self.source.0.borrow()[self.offset + i])
+    }
+}
+
+fn push_row<T>(values: &mut Vec<T>, value: T, reserve: i64) {
+    if values.len() == values.capacity() {
+        values.reserve_exact((reserve as usize).saturating_sub(values.len()));
+    }
+    values.push(value);
+}
+
+fn append_row<T: Clone>(data: &mut Rc<Vec<T>>, value: T, reserve: i64) {
+    if let Some(vec) = Rc::get_mut(data) {
+        push_row(vec, value, reserve);
+    } else {
+        let mut next = Vec::with_capacity(reserve as usize);
+        next.extend_from_slice(data);
+        next.push(value);
+        *data = Rc::new(next);
     }
 }
 

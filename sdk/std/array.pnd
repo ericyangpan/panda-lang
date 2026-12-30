@@ -1,0 +1,44 @@
+## Append one element. The reserve target matters only when the row does not fit.
+fn append[T](mut _ items: Array[T], _ value: T)
+  let used = items.length()
+  let room = if used < 4
+    4
+  else
+    match used * 2
+      Ok(doubled) -> doubled
+      Err(_) -> Int.max
+  items.write_next!(value, room)
+
+## Iterate the original value even when both arguments name the same array.
+fn append_all[T](mut _ items: Array[T], _ values: Array[T])
+  for value in values
+    items.append!(value)
+
+fn first[T](_ items: Array[T]) -> Option[T]
+  items.get(0)
+
+## The old value can become unique immediately after a successful exchange.
+fn replace[T](mut _ items: Array[T], _ index: Int, _ value: T) -> T
+  fails Bounds
+
+  let old = try items.get(index).require(Bounds)
+  try items.set!(index, value)
+  old
+
+fn last[T](_ items: Array[T]) -> Option[T]
+  match items.length() - 1
+    Ok(index) -> items.get(index)
+    Err(_) -> None
+
+fn reversed[T](_ items: Array[T]) -> Array[T]
+  mut result: Array[T] = []
+  mut cursor = items.length()
+  while cursor > 0
+    match cursor - 1
+      Ok(index) ->
+        cursor = index
+        match items.get(index)
+          Some(value) -> result.append!(value)
+          None -> break
+      Err(_) -> break
+  result

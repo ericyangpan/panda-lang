@@ -598,6 +598,35 @@ fn closure_captures_keep_snapshots_alive_and_leave_unrelated_loans_untouched() {
 }
 
 #[test]
+fn growth_moves_initialized_rows_and_detaches_snapshots_in_one_pass() {
+    let source = "fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut outer: Array[Array[Int]] = []
+  mut i = 0
+  while i < 256
+    outer.append!(Array(1, i))
+    try i += 1
+  let snapshot = outer
+  outer.append!(Array(1, 256))
+  do print((try snapshot.last().require(Bounds)).length())
+  do print(outer.length())";
+    for enabled in [false, true] {
+        let m = measure_with(source, "1\n257\n", enabled);
+        // 4 + 8 + ... + 256 outer handles. The last append must grow
+        // and detach together. None of the inner arrays is copied.
+        assert_eq!(m["copiedBytes"], (512 - 4) * 8);
+    }
+    let m = measured(include_str!("../examples/0.11/exchange.pnd"), "1\n2\n3\n");
+    assert_eq!(m["copiedBytes"], 0);
+    measured(
+        include_str!("fixtures/array_growth.pnd"),
+        "999\n1000\n1001\nabc\nabc\nabc\nabc\nright\nright\n3\n3\n5\n5\n5\n",
+    );
+}
+
+#[test]
 fn compound_array_rows_own_exactly_their_initialized_fields() {
     for enabled in [true, false] {
         let m = measure_with(

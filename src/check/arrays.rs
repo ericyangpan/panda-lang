@@ -11,6 +11,12 @@ impl Checker<'_, '_> {
         let input = (ty, Input);
         let index = (Int, Input);
         let (op, params, success, checked) = match name.text.as_str() {
+            "write_next!" if self.library => (
+                Collection::Append,
+                vec![(ty, Mut), (element, Input), index],
+                Unit,
+                false,
+            ),
             "length" => (Collection::Length, vec![input], Int, false),
             "get" => {
                 let read =
@@ -24,7 +30,12 @@ impl Checker<'_, '_> {
                 Unit,
                 true,
             ),
-            _ => return Ok(None),
+            _ => {
+                return Ok(self
+                    .signatures
+                    .get(&format!("$std.array.{}", name.text))
+                    .cloned());
+            }
         };
         let failures = checked.then_some(crate::records::BOUNDS_SET);
         let sig = Signature {

@@ -147,7 +147,7 @@ impl Body<'_> {
         let (root, count) = (self.temp(I32), self.temp(I32));
         self.w
             .local_tee(root)
-            .i32_load(storage::ELEMENT)
+            .i32_load(storage::COUNT)
             .local_tee(count)
             .i64_extend_i32_u()
             .local_set(lo);
@@ -187,15 +187,15 @@ impl Body<'_> {
             .i32_wrap_i64()
             .local_tee(count);
         self.storage_call(span, "json", HeapOp::Alloc);
-        self.w.local_set(root);
+        self.w
+            .local_tee(root)
+            .local_get(count)
+            .i32_store(storage::COUNT);
         if lane == Lane::TextArray {
             self.w
                 .local_get(root)
                 .i32_const(8)
-                .i32_store(storage::STRIDE)
-                .local_get(root)
-                .local_get(count)
-                .i32_store(storage::COUNT);
+                .i32_store(storage::STRIDE);
         }
         let i = self.json_slots(root, count);
         self.w.call(id + 2);
