@@ -870,3 +870,31 @@ fn hard_links_to_project_inputs_block_lock_refreshes_across_commands() {
         panda(&app, &["check"], 0);
     }
 }
+
+#[test]
+fn a_reserved_package_root_has_the_same_role_from_inside_and_outside() {
+    for slot in [
+        "src",
+        "src/child.pnd",
+        "target",
+        "target/wasm",
+        "target/standalone/native",
+    ] {
+        let temp = Temp::new();
+        let outer = temp.package("outer", false);
+        let inner = temp.package("inner", false);
+        let root = outer.join(slot);
+        if slot == "src" {
+            fs::rename(&root, outer.join("original")).unwrap();
+        }
+        fs::create_dir_all(root.parent().unwrap()).unwrap();
+        fs::rename(inner, &root).unwrap();
+        let before = snapshot(&root);
+        panda(&outer, &["check", slot], 1);
+        panda(&root, &["check", "."], 1);
+        panda(&root.join("src"), &["check", ".."], 1);
+        panda(&root, &["pkg", "lock"], 1);
+        panda(&root, &["build"], 1);
+        assert_eq!(before, snapshot(&root), "{slot}");
+    }
+}

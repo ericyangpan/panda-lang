@@ -113,6 +113,36 @@ def check_roles(panda, app):
     panda(app, "verify")
 
 
+def check_physical_roles(panda, mount):
+    # A junction or symlink outside the project can hide the reserved leaf.
+    panda(mount, "init", "outer")
+    panda(mount, "init", "inner")
+    panda(mount, "init", "consumer")
+    outer = mount / "outer"
+    consumer = mount / "consumer"
+    inner = mount / "inner"
+    alias = mount / "via"
+    before = [(consumer / name).read_bytes() for name in ("Panda.toml", "Panda.lock")]
+    for slot in ("src/child.pnd", "src/target", "target/wasm", "target/standalone/native", "src"):
+        root = outer / slot
+        if slot == "src":
+            root.rename(outer / "old")
+        root.parent.mkdir(exist_ok=True, parents=True)
+        inner.rename(root)
+        with linked_directory(alias, root):
+            panda(mount, "check", "via", expect=1)
+            panda(root, "check", ".", expect=1)
+            panda(root / "src", "build", "..", expect=1)
+            panda(consumer, "pkg", "add", "inner", "--path", "../via", expect=1)
+            assert [(consumer / name).read_bytes() for name in ("Panda.toml", "Panda.lock")] == before
+            assert not (root / "target").exists()
+        root.rename(inner)
+    with linked_directory(alias, inner):
+        panda(mount, "check", "via")
+        panda(consumer, "pkg", "add", "inner", "--path", "../via")
+        panda(consumer, "check", "--locked")
+
+
 def check_spelling(panda, mount, decomposes):
     name = "Café"
     panda(mount, "init", name, "--name", "cafe")
@@ -222,6 +252,7 @@ def exercise(compiler, root, mount, filesystem):
     panda(app, "fmt")
     assert main.read_bytes() == b"fn main()\n  uses Console\n\n  do print(42)\n"
     check_roles(panda, app)
+    check_physical_roles(panda, mount)
     panda(app, "build")
     wasm = app / "target/wasm/气象站.wasm"
     original = wasm.read_bytes()
@@ -271,7 +302,8 @@ def volume_cases(compiler, root, mount, filesystem):
     cases = [
         "names::", "paths::", "publication::", "project::files::tests",
         "project::install::", "project::manifest::", "project::tests::revisions_are_checked",
-        "project::tests::batch_name_checks",
+        "project::tests::batch_name_checks", "project::generate::",
+        "archives::hard_links_to_precompiled_inputs",
     ]
     print(f"{filesystem} unavailable fixtures: {', '.join(skip) or 'none'}", flush=True)
     subprocess.run(

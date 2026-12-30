@@ -245,8 +245,7 @@ impl Project {
         stack: &mut Vec<String>,
         inputs: &mut Inputs,
     ) -> Result<usize> {
-        let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
-        super::layout::check_layout(path)?;
+        let dir = super::layout::package_directory(path)?;
         inputs.directories.insert(path.to_owned());
         let manifest_path = path.join(names::MANIFEST);
         if let Some((dependency, requirement)) = expected {

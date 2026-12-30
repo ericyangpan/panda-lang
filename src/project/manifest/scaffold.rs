@@ -95,10 +95,7 @@ struct InitialTree {
 impl InitialTree {
     fn read(root: &Path, name: &str) -> Result<Self> {
         let mut inputs = Inputs::new(root)?;
-        let resolved = root.canonicalize().map_err(|e| Problem::input(root, e))?;
-        layout::check_destination(root)?;
-        layout::check_destination(&resolved)?;
-        layout::check_layout(root)?;
+        layout::package_directory(root)?;
         for file in names::PROJECT_FILES {
             let path = root.join(file);
             if paths::entry(&path)?.is_some() {

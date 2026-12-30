@@ -6,7 +6,7 @@ use super::{
 use std::{
     fs,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 enum Role {
@@ -134,7 +134,14 @@ pub(super) fn check_destination(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn check_layout(root: &Path) -> Result<()> {
+// The named path can include a link, or omit the final component entirely
+// when starting in the package or using '..'. Check the physical slot too.
+pub(super) fn package_directory(root: &Path) -> Result<PathBuf> {
+    let dir = root.canonicalize().map_err(|e| Problem::input(root, e))?;
+    check_destination(root)?;
+    if dir != root {
+        check_destination(&dir)?;
+    }
     for file in names::PROJECT_FILES {
         let path = root.join(file);
         if paths::layout_entry(&path)?.is_some_and(|ty| !ty.is_file()) {
@@ -144,7 +151,8 @@ pub(super) fn check_layout(root: &Path) -> Result<()> {
     if real_directory(&root.join("src"))? {
         super::artifact::ROOT.check_tree(&root.join("src"))?;
     }
-    super::artifact::ROOT.check_tree(root)
+    super::artifact::ROOT.check_tree(root)?;
+    Ok(dir)
 }
 
 // AppleDouble stores metadata for files on volumes without native support.
