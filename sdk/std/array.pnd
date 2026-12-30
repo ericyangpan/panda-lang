@@ -39,6 +39,39 @@ fn last[T](_ items: Array[T]) -> Option[T]
     Ok(index) -> items.get(index)
     Err(_) -> None
 
+fn contains?[T](_ items: Array[T], _ value: T)
+  forbids HeapAlloc
+
+  for item in items.view()
+    if item == value
+      break true
+  else
+    false
+
+fn index_of[T](_ items: Array[T], _ value: T) -> Option[Int]
+  forbids HeapAlloc
+
+  mut index = 0
+  for item in items.view()
+    if item == value
+      break Some(index)
+    match index + 1
+      Ok(next) -> index = next
+      Err(_) -> invariant_failed()
+  else
+    None
+
+fn count[T](_ items: Array[T], _ value: T) -> Int
+  forbids HeapAlloc
+
+  mut total = 0
+  for item in items.view()
+    if item == value
+      match total + 1
+        Ok(next) -> total = next
+        Err(_) -> invariant_failed()
+  total
+
 fn reversed[T](_ items: Array[T]) -> Array[T]
   mut result: Array[T] = []
   let size = items.length()

@@ -739,6 +739,7 @@ struct Checker<'a, 'm> {
     substitutions: generics::Substitution,
     specializing: bool,
     library: bool,
+    opaque_equality: Option<Type>,
     lifted: &'a mut closure::Lifted,
     closures: BTreeMap<usize, std::sync::Arc<closure::Closure>>,
     redundant: Option<&'a mut Vec<Span>>,
@@ -774,6 +775,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             substitutions: HashMap::new(),
             specializing: false,
             library: false,
+            opaque_equality: None,
             lifted,
             closures: BTreeMap::new(),
             redundant,
@@ -803,6 +805,13 @@ impl<'a, 'm> Checker<'a, 'm> {
         diagnostics: Option<&mut Vec<crate::Diagnostic>>,
     ) -> Result<ir::Function> {
         self.library = library::bundled(f);
+        // Only the search parameter has a checked equality constraint.
+        // Specializations with a concrete element use ordinary equality.
+        if library::array_search(f).is_some()
+            && let ty @ Parameter(_) = sig.params[1].0
+        {
+            self.opaque_equality = Some(ty);
+        }
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
@@ -2036,7 +2045,8 @@ impl<'a, 'm> Checker<'a, 'm> {
         let mut left = self.base_value(left);
         let right = self.base_value(right);
         if op == Op::Equal
-            && let Value(ty @ (Text | Enum(_))) = left.ty
+            && let Value(ty) = left.ty
+            && (matches!(ty, Text | Enum(_)) || self.opaque_equality == Some(ty))
         {
             if right.ty != Value(ty) {
                 return Err(self.mismatch(right.span, ty, right.ty));

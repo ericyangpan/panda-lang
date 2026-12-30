@@ -16,6 +16,15 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
     }
 }
 
+const ARRAY_SEARCH: &[&str] = &["contains?", "index_of", "count"];
+
+pub(super) fn array_search(f: &ast::Function) -> Option<&str> {
+    f.name
+        .text
+        .strip_prefix("$std.array.")
+        .filter(|name| ARRAY_SEARCH.contains(name))
+}
+
 fn map_type(ty: &ast::Type) -> Option<Span> {
     match ty {
         ast::Type::Applied(n, _) if n.text == "Map" => Some(n.span),
@@ -54,10 +63,16 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     ..
                 } => {
                     if receiver.is_some()
-                        && matches!(
-                            name.text.as_str(),
-                            "append!" | "append_all!" | "first" | "last" | "reversed" | "replace!"
-                        )
+                        && (ARRAY_SEARCH.contains(&name.text.as_str())
+                            || matches!(
+                                name.text.as_str(),
+                                "append!"
+                                    | "append_all!"
+                                    | "first"
+                                    | "last"
+                                    | "reversed"
+                                    | "replace!"
+                            ))
                     {
                         arrays.entry(name.text.clone()).or_insert(expr.span);
                     }

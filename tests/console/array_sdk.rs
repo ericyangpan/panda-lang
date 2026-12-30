@@ -1,0 +1,244 @@
+//! Array searches use ordinary equality through generic source packages.
+use super::{Code, Program, check, fs, trace};
+use panda_lang::project::{capabilities, create, edit_dependency};
+use serde_json::json;
+use std::fmt::Write;
+
+#[test]
+fn search_specializes_across_packages_and_hosts() {
+    let work = tempfile::tempdir().unwrap();
+    let app = work.path().join("app");
+    let lib = work.path().join("search");
+    create(&app, false).unwrap();
+    create(&lib, true).unwrap();
+    fs::write(
+        lib.join("src/query.pnd"),
+        r#"pub type Matches
+  pub found: Bool
+  pub position: Option[Int]
+  pub total: Int
+
+pub fn query[T](_ items: Array[T], _ needle: T) -> Matches
+  forbids HeapAlloc
+
+  Matches(found: items.contains?(needle), position: items.index_of(needle), total: items.count(needle))
+"#,
+    )
+    .unwrap();
+    edit_dependency(&app, "search", Some(("../search", "*"))).unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        r#"use search.query
+use std.text
+
+type Status
+  Open
+  Closed
+
+type Id = Int
+type Label = String
+alias Pixel = Int[0..=255]
+
+fn report[T](_ items: Array[T], _ needle: T)
+  uses Console
+
+  let hits = query(items, needle)
+  if hits.found
+    do print(1)
+  else
+    do print(0)
+  match hits.position
+    Some(index) -> do print(index)
+    None -> do print(-1)
+  do print(hits.total)
+
+fn rewrite(mut _ items: Array[String]) -> String
+  items.fill!("new")
+  "old"
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  mut items = ["old", "old", "other"]
+  do print(items.count(rewrite(mut items)))
+  if items.contains?("new") and "older".contains?("old")
+    do print("old".scalars().count())
+  do report(Array[String](), "")
+  do report(["", "x", ""], "")
+  do report([Int.min, 0, Int.max, Int.max], Int.max)
+  do report([1.25, -0.0, 0.0], 0.0)
+  do report([0.1d, 0.01d, 0.10d], 0.10d)
+  do report([false, true, false], false)
+  do report([Closed, Open, Open], Open)
+  do report([Id(8), Id(7)], Id(7))
+  do report([Label("a"), Label("b")], Label("b"))
+  let pixels: Array[Pixel] = [0, 255, 255]
+  do report(pixels, 255)
+  for row in try text.lines(try do read_stdin())
+    let words = row.words()
+    for needle in ["a", "aa", "🐼", "é", "é", "a\0b", ""]
+      do report(words, needle)
+"#,
+    )
+    .unwrap();
+    let program = Program::build(work, app);
+    let mut expected = String::from("2\n3\n");
+    let mut expect = |index: i64, count: usize| {
+        writeln!(expected, "{}\n{index}\n{count}", u8::from(index >= 0)).unwrap();
+    };
+    // First index and count for each fixed example.
+    for (index, count) in [
+        (-1, 0),
+        (0, 2),
+        (2, 2),
+        (1, 2),
+        (0, 2),
+        (0, 2),
+        (1, 2),
+        (1, 1),
+        (1, 1),
+        (1, 2),
+    ] {
+        expect(index, count);
+    }
+    // Every sequence of up to four tokens, plus exact UTF-8 edge cases.
+    let alphabet = ["a", "aa", "🐼"];
+    let mut input = String::from("e\u{301} é a\0b 🐼 A 熊🐼 👩‍💻 a\n");
+    for len in 0..=4 {
+        for mut n in 0..alphabet.len().pow(len) {
+            for _ in 0..len {
+                input.push_str(alphabet[n % alphabet.len()]);
+                input.push(' ');
+                n /= alphabet.len();
+            }
+            input.push('\n');
+        }
+    }
+    for row in input.lines() {
+        for needle in ["a", "aa", "🐼", "é", "e\u{301}", "a\0b", ""] {
+            let index = row.split_whitespace().position(|word| word == needle);
+            let count = row
+                .split_whitespace()
+                .filter(|&word| word == needle)
+                .count();
+            expect(index.map_or(-1, |i| i as i64), count);
+        }
+    }
+    program.verify(input.as_bytes(), &expected, None);
+}
+
+#[test]
+fn searches_preserve_borrowed_snapshots_without_allocating() {
+    let source = r#"fn main()
+  fails Bounds, InputError
+  uses Console
+
+  let needle = try do read_stdin()
+  let items = Array(1024, needle)
+  let before = items.view()
+  if items.contains?(needle)
+    do print(try items.index_of(needle).require(Bounds))
+  do print(items.count(needle))
+  do print(items.count("absent"))
+  do print(try before.get(1023).require(Bounds))
+"#;
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "search.pnd", last_use)
+            .unwrap()
+            .execute_with_input("🐼".as_bytes(), &mut output)
+            .unwrap();
+        assert_eq!(output, "0\n1024\n0\n🐼\n".as_bytes());
+        let memory = &report["memory"];
+        assert_eq!(memory["allocations"], 2, "{report}");
+        for metric in ["copiedBytes", "liveBlocks", "liveBytes"] {
+            assert_eq!(memory[metric], 0, "{report}");
+        }
+    }
+}
+
+#[test]
+fn integer_scans_borrow_the_array_without_retaining_it() {
+    let source = "fn main()
+  fails Bounds
+  uses Console
+
+  let items = Array(1024, 2)
+  if items.contains?(2)
+    do print(try items.index_of(2).require(Bounds))
+  do print(items.count(2))
+  do print(items.length())";
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "search.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"0\n1024\n1024\n");
+        let memory = &report["memory"];
+        assert_eq!(memory["allocations"], 1, "{report}");
+        assert_eq!(memory["retains"], 0, "{report}");
+        assert_eq!(memory["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
+fn unsupported_equality_reports_the_call_without_widening_user_generics() {
+    for (expression, element) in [
+        ("[[1]].contains?([1])", "Array[Int]"),
+        ("[Some(1)].index_of(None)", "Option[Int]"),
+        ("[Row(x: 1)].count(Row(x: 1))", "Row"),
+        ("occurrences([Row(x: 1)], Row(x: 1))", "Row"),
+    ] {
+        let source = format!(
+            "type Row\n  x: Int\n\nfn occurrences[T](_ items: Array[T], _ value: T) -> Int\n  items.count(value)\n\nfn main()\n  discard {expression}\n"
+        );
+        let err = check(&source).unwrap_err();
+        let issue = err.json("search.pnd");
+        assert_eq!(err.code, Code::TYPE, "{issue}");
+        assert_eq!(issue["constraint"], "equality", "{issue}");
+        assert_eq!(issue["requested"], element, "{issue}");
+        assert!(source[err.span.start..err.span.end].contains('.'));
+        assert!(!issue.to_string().contains("$std"), "{issue}");
+    }
+    let err = check("fn equal?[T](_ a: T, _ b: T) => a == b\n").unwrap_err();
+    assert_eq!(err.code, Code::TYPE);
+}
+
+#[test]
+fn searches_infer_the_receiver_and_require_one_positional_read() {
+    for (call, code) in [
+        ("items.count()", Code::ARITY),
+        ("items.index_of(1, 2)", Code::ARITY),
+        ("items.index_of[Int](1)", Code::ARITY),
+        ("items.contains?(value: 1)", Code::LABEL),
+        ("items.count(\"abc\")", Code::TYPE),
+        ("items.contains?(mut value)", Code::MUTATION),
+        ("items.count(take value)", Code::TAKE),
+        ("do items.count(1)", Code::PURE),
+        ("items.view().count(1)", Code::UNKNOWN),
+        ("Buffer(1, 1).index_of(1)", Code::UNKNOWN),
+    ] {
+        let source = format!("fn main()\n  let items = [1]\n  mut value = 1\n  discard {call}\n");
+        let err = check(&source).unwrap_err();
+        assert_eq!(err.code, code, "{call}: {err:?}");
+    }
+    for (method, result) in [
+        ("contains?", "Bool"),
+        ("index_of", "Option[Int]"),
+        ("count", "Int"),
+    ] {
+        let response = capabilities(Some(&format!("Array.{method}")));
+        let item = &response.json["symbols"][0];
+        assert_eq!(item["receiver"], "Array[T]");
+        assert_eq!(
+            item["signature"],
+            format!("{method}(_ value: T) -> {result}")
+        );
+        assert_eq!(item["constraints"], json!(["T supports =="]));
+        assert_eq!(item["uses"], json!([]));
+        assert_eq!(item["fails"], json!([]));
+        assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+    }
+}

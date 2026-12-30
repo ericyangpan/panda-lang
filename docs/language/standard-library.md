@@ -36,6 +36,18 @@ Import `std.io`. Each `try do io.read_line()` returns `Some(line)` up to LF, CRL
 
 The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UTF-8, an oversized line or a read error fails with `InputError`. The host consumes an invalid or oversized line through its terminator or EOF before reporting it. The next read starts at the next line. `do read_stdin()` shares this cursor and applies its 16 MiB limit to the remaining stream. A program can keep a returned string across either kind of read.
 
+## Searching arrays
+
+[Array search methods](../../sdk/std/array.pnd) compare whole elements with `==`. Pass one positional value of the array's element type. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
+
+| Call on `let items = ["tea", "pear", "pear"]` | Result | No match or empty array |
+| --- | --- | --- |
+| `items.contains?("pear")` | `true` | `false` |
+| `items.index_of("pear")` | `Some(1)`, the first zero-based index | `None` |
+| `items.count("pear")` | `2`, the number of matching elements | `0` |
+
+All three methods read the array in order and permit `forbids HeapAlloc`. The first two stop at the first match. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
+
 ## Ordering and deduplication
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.

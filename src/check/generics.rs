@@ -237,6 +237,20 @@ impl Application<'_> {
                 )
                 .with(json!({"constraint":"mapKey","requested":item})));
         }
+        if let Some(method) = library::array_search(self.decl)
+            && !matches!(
+                args[0],
+                Int | Float | Decimal | Bool | Text | Domain { .. } | Enum(_) | Parameter(_)
+            )
+        {
+            let item = checker.types.label(args[0]);
+            return Err(site
+                .issue(
+                    Code::TYPE,
+                    format!("Array.{method} requires elements that support '==', found '{item}'"),
+                )
+                .with(json!({"constraint":"equality","requested":item})));
+        }
         let key = (self.index, args);
         if let Some(existing) = checker.lifted.instantiated.get(&key) {
             return Ok(existing.clone());

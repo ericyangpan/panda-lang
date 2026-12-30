@@ -49,6 +49,17 @@ pub(super) fn add(out: &mut Vec<Item>) {
         }
         out.push(read);
     }
+    for (name, signature) in [
+        ("Array.contains?", "contains?(_ value: T) -> Bool"),
+        ("Array.index_of", "index_of(_ value: T) -> Option[Int]"),
+        ("Array.count", "count(_ value: T) -> Int"),
+    ] {
+        out.push(Item {
+            constraints: vec!["T supports =="],
+            forbids: vec!["HeapAlloc"],
+            ..method(name, signature)
+        });
+    }
     for name in ["Array.view", "Buffer.view", "View.view"] {
         let mut view = method(name, "view() -> View[T]");
         view.additional_forms.push(Form {
