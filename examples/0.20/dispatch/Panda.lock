@@ -1,0 +1,7 @@
+format = 1
+root = "dispatch"
+
+[[package]]
+name = "dispatch"
+version = "0.1.0"
+dependencies = []

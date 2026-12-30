@@ -1,0 +1,121 @@
+use std.json
+
+type Request
+  pub init
+  pub id: String
+  pub index: Int
+
+extend type Request as json.Decodable
+  derive
+
+type Batch
+  pub init
+  pub waiting: Map[String, String]
+  pub requests: Array[Request]
+  pub undo: Int
+
+extend type Batch as json.Decodable
+  derive
+
+type Job
+  pub id: String
+  pub recipient: String
+
+extend Job as json.Encodable
+  derive
+
+type Rejection
+  pub id: String
+  pub index: Int
+  pub reason: String
+
+extend Rejection as json.Encodable
+  derive
+
+type Plan
+  pub schedule: Array[Job]
+  pub waiting: Map[String, String]
+  pub rejected: Array[Rejection]
+
+extend Plan as json.Encodable
+  derive
+
+type BookingError
+  NotWaiting
+
+type BatchError
+  NegativeUndo
+
+fn book(mut _ waiting: Map[String, String], mut _ schedule: Array[Job], _ request: Request)
+  fails BookingError, Bounds
+
+  let recipient = try waiting.remove!(request.id).require(NotWaiting)
+  let job = Job(id: request.id, recipient: recipient)
+  try schedule.insert!(request.index, job)
+
+fn arrange(_ batch: Batch) -> Plan
+  fails BatchError, Bounds, Overflow
+
+  if batch.undo < 0
+    fail NegativeUndo
+  mut waiting = batch.waiting
+  mut schedule: Array[Job] = []
+  mut rejected: Array[Rejection] = []
+  mut history: Array[Int] = []
+  for request in batch.requests
+    match book(mut waiting, mut schedule, request)
+      Ok(_) -> history.append!(request.index)
+      Err(NotWaiting) -> rejected.append!(Rejection(id: request.id, index: request.index, reason: "not waiting"))
+      Err(Bounds) -> rejected.append!(Rejection(id: request.id, index: request.index, reason: "index out of range"))
+
+  # Undoing later insertions first restores each earlier job's original index.
+  mut remaining = batch.undo
+  while remaining > 0
+    match history.pop!()
+      None -> break
+      Some(index) ->
+        let job = try schedule.remove!(index)
+        waiting.set!(job.id, job.recipient)
+        try remaining -= 1
+  Plan(schedule: schedule, waiting: waiting, rejected: rejected)
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError, BatchError, Bounds, Overflow
+  uses Console
+
+  let batch = try json.decode[Batch](try do read_stdin())
+  do print(try json.encode(try arrange(batch)))
+
+fn test_undo_skips_rejections()
+  mut waiting = Map[String, String]()
+  waiting.set!("A", "Market")
+  waiting.set!("B", "Café")
+  let first = Request(id: "A", index: 0)
+  let second = Request(id: "B", index: 0)
+  let duplicate = Request(id: "A", index: 1)
+  match arrange(Batch(waiting: waiting, requests: [first, second, duplicate], undo: 1))
+    Ok(plan) ->
+      assert(plan.rejected.length() == 1)
+      assert(plan.schedule.length() == 1)
+      assert(plan.waiting.contains?("B"))
+    Err(_) -> assert(false)
+
+fn test_booking_index(index: Int)
+  mut waiting = Map[String, String]()
+  waiting.set!("B", "Café")
+  mut schedule = [Job(id: "A", recipient: "Market")]
+  match book(mut waiting, mut schedule, Request(id: "B", index: index))
+    Ok(_) ->
+      assert(index == 0 or index == 1)
+      assert(waiting.length() == 0)
+      assert(schedule.length() == 2)
+      match schedule.get(index)
+        Some(job) -> assert(job.id == "B")
+        None -> assert(false)
+    Err(Bounds) ->
+      assert(index < 0 or index > 1)
+      assert(schedule.length() == 1)
+      match waiting.get("B")
+        Some(recipient) -> assert(recipient == "Café")
+        None -> assert(false)
+    Err(NotWaiting) -> assert(false)

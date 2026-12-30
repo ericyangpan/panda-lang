@@ -181,6 +181,31 @@ PROGRAMS = {
         Case(stdin=b"{}", failure="std.json.DecodeError at $"),
         Case(stdin=b"\xff", failure="InputError"),
     ],
+    "0.20/dispatch": [
+        Case('{"schedule":[{"id":"C","recipient":"Café"},{"id":"A","recipient":"书店"}],'
+             '"waiting":{"B":"Market","D":"花店"},"rejected":['
+             '{"id":"B","index":2,"reason":"index out of range"},'
+             '{"id":"A","index":1,"reason":"not waiting"}]}\n',
+             (ROOT / "examples/0.20/dispatch/requests.json").read_bytes()),
+        Case('{"schedule":[],"waiting":{},"rejected":[]}\n',
+             b'{"waiting":{},"requests":[],"undo":0}'),
+        Case('{"schedule":[{"id":"A","recipient":"Shop"},{"id":"B","recipient":"Bank"}],'
+             '"waiting":{},"rejected":[{"id":"B","index":-1,"reason":"index out of range"},'
+             '{"id":"X","index":99,"reason":"not waiting"}]}\n',
+             b'{"waiting":{"A":"Shop","B":"Bank"},"requests":[{"id":"A","index":0},'
+             b'{"id":"B","index":-1},{"id":"B","index":1},{"id":"X","index":99}],"undo":0}'),
+        Case('{"schedule":[{"id":"A","recipient":"A"},{"id":"B","recipient":"B"}],'
+             '"waiting":{"X":"X","D":"D","C":"C"},"rejected":[{"id":"A","index":0,"reason":"not waiting"}]}\n',
+             b'{"waiting":{"A":"A","B":"B","C":"C","D":"D","X":"X"},"requests":['
+             b'{"id":"A","index":0},{"id":"B","index":1},{"id":"C","index":0},'
+             b'{"id":"D","index":1},{"id":"A","index":0}],"undo":2}'),
+        Case('{"schedule":[],"waiting":{"B":"B","A":"A"},"rejected":[]}\n',
+             b'{"waiting":{"A":"A","B":"B"},"requests":[{"id":"A","index":0},'
+             b'{"id":"B","index":0}],"undo":9223372036854775807}'),
+        Case(stdin=b'{"waiting":{},"requests":[],"undo":-1}', failure="dispatch.BatchError.NegativeUndo"),
+        Case(stdin=b'{"waiting":{},"requests":[{"id":"A","index":"0"}],"undo":0}',
+             failure="std.json.DecodeError at $.requests[0].index"),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),

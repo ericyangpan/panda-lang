@@ -258,6 +258,23 @@ The [six scans](0.19/stock_report/scans.json) produce one line.
 
 An empty array gives `total` zero and `maximum` null. The property test checks the sum against the number of scans and each quantity against a separate linear count.
 
+## 0.20 Dispatch
+
+The [dispatch planner](0.20/dispatch/src/main.pnd) reads a JSON batch from standard input. `waiting` maps delivery IDs to recipients. Each entry in `requests` gives an `id` and a zero-based insertion `index`. An index equal to the current schedule length appends a delivery.
+
+```sh
+panda verify examples/0.20/dispatch
+panda run examples/0.20/dispatch --locked < examples/0.20/dispatch/requests.json
+```
+
+In the [sample batch](0.20/dispatch/requests.json), B requests index 2 when the schedule has only one delivery. The failed insertion rolls back the removal of B from the waiting list. A second request for A fails because A is already scheduled. Undoing the last booking returns D to the end of the waiting list.
+
+```json
+{"schedule":[{"id":"C","recipient":"Café"},{"id":"A","recipient":"书店"}],"waiting":{"B":"Market","D":"花店"},"rejected":[{"id":"B","index":2,"reason":"index out of range"},{"id":"A","index":1,"reason":"not waiting"}]}
+```
+
+The planner checks the ID before the index. Rejections stay in request order. Only successful bookings add an index to the undo stack. `undo` reverses up to that many bookings, newest first, and stops when the stack is empty. A negative count fails with `dispatch.BatchError.NegativeUndo`.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.

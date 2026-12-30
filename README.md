@@ -72,6 +72,8 @@ panda verify examples/0.19/stock_report
 panda run examples/0.19/stock_report --locked < examples/0.19/stock_report/scans.json
 ```
 
+The [dispatch planner](examples/README.md#020-dispatch) inserts deliveries into a route, restores the waiting list after an invalid insertion and undoes successful bookings in reverse order.
+
 The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md) and [cross-language measurements](docs/compiler/performance.md#cross-language-measurements) for typed arrays, string-keyed maps and individual codec operations.
 
 ```sh

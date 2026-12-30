@@ -1,0 +1,11 @@
+{
+  "waiting": {"A": "书店", "B": "Market", "C": "Café", "D": "花店"},
+  "requests": [
+    {"id": "A", "index": 0},
+    {"id": "B", "index": 2},
+    {"id": "C", "index": 0},
+    {"id": "A", "index": 1},
+    {"id": "D", "index": 1}
+  ],
+  "undo": 1
+}
