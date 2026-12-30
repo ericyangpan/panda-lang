@@ -283,8 +283,132 @@ def mutations(seed, index):
     return wire(edits, index % 2 == 0), wire(outcomes), len(edits)
 
 
+# Unicode White_Space excludes U+001C..U+001F, unlike Python's str.isspace().
+WHITE_SPACE = ("\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004"
+               "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000")
+TEXT_LIMIT = 16 * 1024 * 1024
+TEXT_UNITS = list(WHITE_SPACE) + [
+    "\x00", "\x1c", "\x1d", "\x1e", "\x1f", "\x7f", "\x80", "\u07ff", "\u0800",
+    "\ud7ff", "\ue000", "\uffff", "\U00010000", "\U0010ffff", "\ufeff", "\u200b",
+    "a", "A", "Zz", "ß", "İ", "K", "é", "e\u0301", "\u0301", "東京", "🐼", "\r\n",
+    "$&", "\"\\",
+]
+TEXT_EDGES = [
+    ("", "", HIGH), ("", "🐼", -1), (WHITE_SPACE, "\u0085", 0),
+    ("\x1c\x1d\x1e\x1f", "\x1d", 1), ("\0\x7f", "\0", 2), ("\x80", "", LOW),
+    ("\u0085\ufeff\u200b\u3000", "\ufeff", 3), ("🐼", "\ufeff", TEXT_LIMIT // 4 + 1),
+    ("aaaaa", "aa", HIGH), ("🐼🐼🐼", "🐼🐼", 2), ("ée\u0301é", "é", 2),
+    ("\n\r\nA\r\r\nB\rC\n\n", "\r\n", 1),
+]
+
+
+def text(seed, index):
+    rng = random.Random(f"text/{seed}/{index}")
+    if index < len(TEXT_EDGES):
+        value, pattern, times = TEXT_EDGES[index]
+    else:
+        unit = rng.choice(TEXT_UNITS)
+        value = "".join(rng.choices(TEXT_UNITS, k=rng.randrange(16)))
+        if index % 4 == 0:
+            value = unit * rng.randint(1, 9)
+            pattern = unit * rng.randint(1, 4)
+        elif index % 4 == 1:
+            value = rng.choice(WHITE_SPACE) + value + rng.choice(WHITE_SPACE)
+            pattern = rng.choice([unit, "", value])
+        else:
+            start = rng.randrange(len(value) + 1)
+            pattern = value[start:start + rng.randint(1, 4)] if index % 4 == 2 else unit
+        # Large counts only produce an empty result or a checked failure.
+        oversized = TEXT_LIMIT // max(1, len(value.encode())) + 1
+        times = rng.choice([LOW, -1, 0, 1, 2, 3, 5, oversized, HIGH])
+    replacement = rng.choice(["", "$&", rng.choice(TEXT_UNITS)])
+    request = dict(value=value, pattern=pattern, replacement=replacement, times=times)
+
+    # Only LF and CRLF delimit lines. A final delimiter adds no extra line.
+    lines = value.replace("\r\n", "\n").split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    raw = value.encode()
+    forms = dict(blank=all(c in WHITE_SPACE for c in value), ascii=value.isascii(),
+                 trimmed=value.strip(WHITE_SPACE), trim_start=value.lstrip(WHITE_SPACE),
+                 trim_end=value.rstrip(WHITE_SPACE), lower=raw.lower().decode(),
+                 upper=raw.upper().decode(), lines=lines)
+    repeated = value * times if times >= 0 and len(raw) * times <= TEXT_LIMIT else None
+    reply = dict(forms=forms, starts=value.startswith(pattern), ends=value.endswith(pattern),
+                 order=(value > pattern) - (value < pattern),
+                 count=value.count(pattern) if pattern else None,
+                 pieces=value.split(pattern) if pattern else None,
+                 replaced=value.replace(pattern, replacement) if pattern else None,
+                 repeated=repeated)
+    return wire(request, index % 2 == 0), wire(reply), len(forms) + len(reply) - 1
+
+
+def sets(seed, index):
+    rng = random.Random(f"sets/{seed}/{index}")
+    sizes = [1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65]
+    pool = rng.sample(STRINGS, rng.randint(1, len(STRINGS)))
+    left = rng.choices(pool, k=rng.choice(sizes))
+    right = rng.choices(pool, k=rng.choice(sizes))
+    category = index % 16
+    if category == 0:
+        left, right = [], []
+    elif category == 1:
+        left = []
+    elif category == 2:
+        right = []
+    elif category == 3:
+        left = ["é", "", "🦊", "é", "a\0b", ""]
+        right = ["e\u0301", "🦊", "", "e\u0301"]
+    elif category == 4:
+        left = [pool[0]] * len(left)
+        right = [pool[0]] * len(right)
+    elif category == 5:
+        right = left
+    elif category == 6:
+        right = left[:rng.randint(1, len(left))]
+    elif category == 7:
+        right = left[rng.randrange(len(left)):]
+    elif category == 8:
+        right = left[:-1] + ["missing"]
+    elif category == 9:
+        right = left + [rng.choice(pool)]
+    elif category == 10:
+        left = rng.sample(CLUSTER, len(CLUSTER))
+        right = left[::-2] * 2
+    elif category == 11:
+        keys = [f"東京{i}" for i in rng.sample(range(1000), 65)]
+        left, right = keys[:40] * 2, keys[25:][::-1]
+    elif category == 12:
+        # A normalizing comparison would report both a prefix and a suffix.
+        left, right = ["é"], ["e\u0301"]
+    elif category == 13:
+        # Union and difference may share the original singleton's storage.
+        left, right = [rng.choice(pool)], []
+
+    joined = left + right
+    needle = rng.choice(joined) if joined and rng.randrange(2) else rng.choice(STRINGS)
+
+    def snapshot(items):
+        last = max((i for i, item in enumerate(items) if item == needle), default=None)
+        return dict(items=items, starts=items[:len(right)] == right,
+                    ends=not right or items[-len(right):] == right, last=last)
+
+    distinct = dict.fromkeys(left)
+    other = set(right)
+    edited = left.copy()
+    if edited:
+        edited[0] = needle
+    edited.extend(right)
+    request = dict(left=left, right=right, needle=needle)
+    reply = dict(before=snapshot(left), union=list(dict.fromkeys(joined)),
+                 intersection=[key for key in distinct if key in other],
+                 difference=[key for key in distinct if key not in other],
+                 after=snapshot(edited), counts=Counter(edited))
+    return wire(request, index % 2 == 0), wire(reply), len(joined)
+
+
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
-            "mutations": mutations}
+            "mutations": mutations, "text": text, "sets": sets}
 
 
 def execute(cmd, data=b"", profile=False):

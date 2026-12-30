@@ -1,0 +1,60 @@
+use std.collections
+use std.json
+use std.text
+
+type Request
+  pub init
+  pub left: Array[String]
+  pub right: Array[String]
+  pub needle: String
+
+extend type Request as json.Decodable
+  derive
+
+type Snapshot
+  pub items: Array[String]
+  pub starts: Bool
+  pub ends: Bool
+  pub last: Option[Int]
+
+extend Snapshot as json.Encodable
+  derive
+
+type Report
+  pub before: Snapshot
+  pub union: Array[String]
+  pub intersection: Array[String]
+  pub difference: Array[String]
+  pub after: Snapshot
+  pub counts: Map[String, Int]
+
+extend Report as json.Encodable
+  derive
+
+fn snapshot(_ items: Array[String], _ part: Array[String], _ needle: String) -> Snapshot
+  let starts = items.starts_with?(part)
+  let ends = items.ends_with?(part)
+  Snapshot(items: items, starts: starts, ends: ends, last: items.last_index_of(needle))
+
+fn evaluate(_ request: Request) -> Report
+  fails Bounds
+
+  mut left = request.left
+  let right = request.right
+  let before = snapshot(left, right, request.needle)
+  let union = collections.union(left, right)
+  let intersection = collections.intersection(left, right)
+  let difference = collections.difference(left, right)
+  if left.length() > 0
+    try left.set!(0, request.needle)
+  left.append_all!(right)
+  let after = snapshot(left, right, request.needle)
+  Report(before: before, union: union, intersection: intersection, difference: difference, after: after, counts: collections.frequencies(left))
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(try evaluate(request)))

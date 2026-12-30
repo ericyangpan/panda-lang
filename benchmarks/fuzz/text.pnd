@@ -1,0 +1,77 @@
+use std.json
+use std.text
+
+type Request
+  pub init
+  pub value: String
+  pub pattern: String
+  pub replacement: String
+  pub times: Int
+
+extend type Request as json.Decodable
+  derive
+
+type Forms
+  pub blank: Bool
+  pub ascii: Bool
+  pub trimmed: String
+  pub trim_start: String
+  pub trim_end: String
+  pub lower: String
+  pub upper: String
+  pub lines: Array[String]
+
+extend Forms as json.Encodable
+  derive
+
+type Report
+  pub forms: Forms
+  pub starts: Bool
+  pub ends: Bool
+  pub order: Int
+  pub count: Option[Int]
+  pub pieces: Option[Array[String]]
+  pub replaced: Option[String]
+  pub repeated: Option[String]
+
+extend Report as json.Encodable
+  derive
+
+fn checked[T](_ result: Result[T, text.TextError]) -> Option[T]
+  match result
+    Ok(value) -> Some(value)
+    Err(_) -> None
+
+fn forms(_ value: String) -> Forms
+  fails text.TextError
+
+  let blank = text.blank?(value)
+  let ascii = text.ascii?(value)
+  let trimmed = text.trim(value)
+  let start = text.trim_start(value)
+  let end = text.trim_end(value)
+  let lower = text.lower_ascii(value)
+  let upper = text.upper_ascii(value)
+  Forms(blank: blank, ascii: ascii, trimmed: trimmed, trim_start: start, trim_end: end, lower: lower, upper: upper, lines: try text.lines(value))
+
+fn evaluate(_ request: Request) -> Report
+  fails text.TextError
+
+  let value = request.value
+  let pattern = request.pattern
+  let starts = text.starts_with?(value, pattern)
+  let ends = text.ends_with?(value, pattern)
+  let order = text.compare(value, pattern)
+  let count = checked(text.count(value, pattern))
+  let pieces = checked(text.split(value, by: pattern))
+  let replaced = checked(text.replace(value, pattern, with: request.replacement))
+  let repeated = checked(text.repeat(value, times: request.times))
+  Report(forms: try forms(value), starts: starts, ends: ends, order: order, count: count, pieces: pieces, replaced: replaced, repeated: repeated)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(try evaluate(request)))

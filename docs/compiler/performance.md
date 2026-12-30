@@ -158,11 +158,15 @@ The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs mu
 
 ## Differential execution
 
-[Generated inputs](../../tools/fuzz-programs.py) run through five fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.pnd) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot.
+[Generated inputs](../../tools/fuzz-programs.py) run through fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.pnd) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.pnd) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.pnd) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot.
 
 The [standard library test](../../benchmarks/fuzz/stdlib.pnd) counts integer frequencies and checks the insertion order of map keys and values before and after replacements and growth. For the input and both value snapshots, it checks membership, occurrence counts, the first matching index, ordering, extrema, sums and products. The Python model checks each arithmetic step against the signed 64-bit range, including cases where cancellation or a later zero would hide an earlier overflow.
 
 The [collection edits test](../../benchmarks/fuzz/mutations.pnd) pairs map replacement or removal with array insertion, indexed removal or a pop. It checks the returned values and retains snapshots until the sequence ends. An invalid index or a cancelled edit rolls back both collections. Every fourth case also removes and reinserts a key in a cluster of colliding keys, drains both collections and reuses them.
+
+The [text test](../../benchmarks/fuzz/text.pnd) checks blank and ASCII predicates, trimming at either or both ends, ASCII case conversion, line splitting, prefix and suffix matches, ordering and repetition. It also counts, splits and replaces nonoverlapping literal matches. The Python model uses Unicode `White_Space` explicitly and measures the 16 MiB repetition limit in UTF-8 bytes. An empty pattern yields JSON `null` for `count`, `split` and `replace`. A negative count or oversized result yields `null` for `repeat`.
+
+The [set operations test](../../benchmarks/fuzz/sets.pnd) checks first-occurrence order for union, intersection and difference on string arrays. Inputs include empty arrays, repeated and colliding keys, and composed and decomposed spellings of the same character. The program retains the original left array, replaces its first element when present and appends the right array. It checks both snapshots for the right array as a prefix and suffix and for the last index of a selected string. Python also checks the edited array's frequencies in insertion order.
 
 Python computes the complete expected output for each program, including the path of each decoding error.
 
@@ -175,6 +179,8 @@ Each case runs in a native executable, the Node Wasm host and the embedded host 
 ```sh
 python3 tools/fuzz-programs.py --panda target/release/panda --program stdlib --seed 70439 --start 3 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program mutations --seed 70439 --start 0 --cases 1
+python3 tools/fuzz-programs.py --panda target/release/panda --program text --seed 70439 --cases 1024
+python3 tools/fuzz-programs.py --panda target/release/panda --program sets --seed 70439 --start 3 --cases 1
 ```
 
 ## Multi-package projects
