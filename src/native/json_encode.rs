@@ -94,10 +94,43 @@ impl WireEncode for super::Text {
 impl WireEncode for i64 {
     const HINT: usize = 4;
     fn emit(&self, w: &mut Writer, _: usize) -> Option<()> {
-        if LIMIT - w.output.len() < 20 {
-            return w.literal(&self.to_string());
+        const PAIRS: [[u8; 2]; 100] = {
+            let mut pairs = [[0; 2]; 100];
+            let mut i = 0;
+            while i < 100 {
+                pairs[i] = [b'0' + i as u8 / 10, b'0' + i as u8 % 10];
+                i += 1;
+            }
+            pairs
+        };
+
+        // The sign and magnitude of i64::MIN fit in 20 bytes. Write four
+        // digits per step, retaining zero padding only in trailing groups.
+        let mut digits = [0; 20];
+        let mut start = digits.len();
+        let mut n = self.unsigned_abs();
+        while n >= 10_000 {
+            let group = (n % 10_000) as usize;
+            n /= 10_000;
+            start -= 4;
+            digits[start..start + 2].copy_from_slice(&PAIRS[group / 100]);
+            digits[start + 2..start + 4].copy_from_slice(&PAIRS[group % 100]);
         }
-        write!(w.output, "{self}").ok()
+        if n >= 100 {
+            start -= 2;
+            digits[start..start + 2].copy_from_slice(&PAIRS[(n % 100) as usize]);
+            n /= 100;
+        }
+        start -= 2;
+        digits[start..start + 2].copy_from_slice(&PAIRS[n as usize]);
+        if n < 10 {
+            start += 1;
+        }
+        if *self < 0 {
+            start -= 1;
+            digits[start] = b'-';
+        }
+        w.literal(std::str::from_utf8(&digits[start..]).ok()?)
     }
 }
 

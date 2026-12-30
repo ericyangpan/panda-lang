@@ -129,3 +129,44 @@ $[…][1].tags[1]
         assert_eq!(report["memory"]["liveBytes"], 0);
     }
 }
+
+#[test]
+fn json_integer_widths_and_signs_count_toward_the_wire_limit() {
+    // Leave 19 bytes for the integer and the closing brace. An 18-digit
+    // value fits, Int.max fills the remaining space, and Int.min needs more.
+    let padding = super::INPUT_LIMIT - r#"{"pad":"","n":}"#.len() - 18;
+    let source = format!(
+        r#"use std.json
+use std.text
+
+type Row
+  pub pad: String
+  pub n: Int
+
+extend Row as json.Encodable
+  derive
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let pad = try text.repeat("x", times: {padding})
+  for n in [999999999999999999, Int.max, Int.min]
+    match json.encode(Row(pad: pad, n: n))
+      Ok(wire) -> do print(wire.bytes().length())
+      Err(problem) -> do print(problem.path())
+  let values = try json.decode[Array[Int]](try do read_stdin())
+  do print(try json.encode(values))
+"#
+    );
+    let mut values = vec![i64::MIN, 0, i64::MAX];
+    for exponent in 0..=18 {
+        let power = 10_i64.pow(exponent);
+        for n in [power - 1, power, power + 1] {
+            values.extend([n, -n]);
+        }
+    }
+    let wire = serde_json::to_string(&values).unwrap();
+    let expected = format!("{}\n$\n$\n{wire}\n", super::INPUT_LIMIT);
+    Program::new(&source).verify(wire.as_bytes(), &expected, None);
+}
