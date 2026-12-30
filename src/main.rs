@@ -228,6 +228,14 @@ fn perform(request: Request) -> Result<bool> {
             project::edit_dependency(Path::new("."), package()?, Some((&path, &version)))?
         }
         Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
+        Action::Capabilities(query) => {
+            let answer = project::capabilities(query.as_deref());
+            if json {
+                print_line(answer.json)?;
+            } else {
+                print_line(answer.text)?;
+            }
+        }
         Action::Check => {
             let errors = project::diagnostics(&input, policy)?;
             if json {

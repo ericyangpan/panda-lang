@@ -1,5 +1,7 @@
 //! Local packages, reproducible resolution and multi-file source locations.
 mod authority;
+mod capabilities;
+pub use capabilities::capabilities;
 mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};

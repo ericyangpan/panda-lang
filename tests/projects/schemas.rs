@@ -78,6 +78,11 @@ fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
                 item["causeCode"] = json!("E0100");
                 item["causeKind"] = json!("syntax_error");
             }
+            "E0704" => {
+                item["feature"] = json!("Buffer");
+                item["requested"] = json!("Float");
+                item["supported"] = json!(["Int", "Byte"]);
+            }
             "E0703" => item["pass"] = json!("ownership"),
             "E0806" | "E0807" => {
                 item["restriction"] = json!("HeapAlloc");
@@ -509,4 +514,64 @@ fn schemas_reject_invalid_versions_states_and_payloads() {
     let mut edit = json_output(&app, &["fmt", "--dry-run", "--json"], 0);
     edit["edits"][0]["replacements"][0]["startByte"] = json!(-1);
     assert!(!SCHEMAS["edit"].is_valid(&edit));
+}
+
+#[test]
+fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
+    let temp = Temp::new();
+    let report = json_output(&temp.0, &["capabilities", "--json"], 0);
+    assert_eq!(report["compiler"], env!("CARGO_PKG_VERSION"));
+    let symbols = report["symbols"].as_array().unwrap();
+    assert!(
+        symbols
+            .windows(2)
+            .all(|w| w[0]["name"].as_str() < w[1]["name"].as_str())
+    );
+    let std: Vec<_> = symbols
+        .iter()
+        .filter_map(|s| s["name"].as_str().filter(|n| n.starts_with("std.")))
+        .collect();
+    let mut documented = vec![];
+    for line in include_str!("../../docs/language/programs.md")
+        .split("### Importable modules")
+        .nth(1)
+        .unwrap()
+        .split("### Host-backed")
+        .next()
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("| `std."))
+    {
+        let parts: Vec<_> = line.split('`').skip(1).step_by(2).collect();
+        documented.extend(parts[1..].iter().map(|m| format!("{}.{m}", parts[0])));
+    }
+    documented.sort();
+    assert_eq!(std, documented);
+    let result = json_output(&temp.0, &["capabilities", "std.fs.read", "--json"], 0);
+    assert_eq!(result["symbols"][0]["uses"], json!(["FileSystem.Read"]));
+    assert_eq!(result["symbols"][0]["fails"], json!(["std.fs.FileError"]));
+    assert_eq!(
+        json_output(&temp.0, &["capabilities", "std.f", "--json"], 0)["symbols"],
+        json!([])
+    );
+    for (container, code) in [
+        ("Buffer", "fn main()\n  let b = Buffer[String](2, 0)\n"),
+        (
+            "View",
+            "fn show(_ a: View[String])\n  discard a\n\nfn main()\n  discard 1\n",
+        ),
+        (
+            "Buffer",
+            "fn main()\n  let b: Buffer[String] = Buffer(1, 1)\n",
+        ),
+    ] {
+        fs::write(temp.0.join("input.pnd"), code).unwrap();
+        let issue = &json_output(&temp.0, &["check", "input.pnd", "--json"], 1)["diagnostics"][0];
+        assert_eq!(issue["kind"], "unsupported_feature", "{issue}");
+        assert_eq!(issue["feature"], container);
+        assert_eq!(issue["requested"], "String");
+        let supported = &json_output(&temp.0, &["capabilities", container, "--json"], 0)["symbols"]
+            [0]["constraints"];
+        assert_eq!(&issue["supported"], supported);
+    }
 }

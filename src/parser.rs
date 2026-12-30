@@ -655,6 +655,11 @@ impl<'s> Parser<'s> {
                     Type::ViewByte
                 });
             }
+            if let Word(other) = self.peek()
+                && other != "Int"
+            {
+                return Err(self.current().span.unsupported_element(name, other));
+            }
             self.expect(Word("Int"))?;
             self.expect(Symbol("]"))?;
             return Ok(match name {
@@ -683,9 +688,10 @@ impl<'s> Parser<'s> {
                 });
             }
             other => {
-                return Err(self.current().span.error(format!(
-                    "expected Int, String, Bool, Unit or Array[Int], found {other}"
-                )));
+                return Err(self
+                    .current()
+                    .span
+                    .error(format!("expected a type, found {other}")));
             }
         };
         self.pos += 1;

@@ -43,6 +43,7 @@ diagnostic_codes! {
     BACKEND => ("E0701", "invalid_module"),
     LIMIT => ("E0702", "target_limit"),
     PIL => ("E0703", "invalid_pil"),
+    UNSUPPORTED => ("E0704", "unsupported_feature"),
     MOVE => ("E0801", "use_after_move"),
     BORROW => ("E0802", "borrow_conflict"),
     ESCAPE => ("E0803", "invalid_escape"),
@@ -67,7 +68,16 @@ pub struct Span {
     pub end: usize,
 }
 
+pub(crate) const BUFFER_ELEMENTS: &[&str] = &["Int", "Byte"];
+
 impl Span {
+    pub(crate) fn unsupported_element(self, container: &str, element: &str) -> Diagnostic {
+        self.issue(Code::UNSUPPORTED, format!(
+            "{container} does not support '{element}' elements in this compiler profile (supported: {})",
+            BUFFER_ELEMENTS.join(", ")
+        )).with(json!({"feature":container, "requested":element, "supported": BUFFER_ELEMENTS}))
+    }
+
     pub(crate) fn through(self, last: Span) -> Span {
         Span {
             start: self.start,

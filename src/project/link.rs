@@ -114,35 +114,16 @@ mod examples;
 fn standard() -> BTreeMap<String, Symbols> {
     use Declaration::*;
     let mut table = BTreeMap::<String, Symbols>::new();
-    for (path, kind) in [
-        ("std.collections.Ordered", Type),
-        ("std.collections.sorted", Function),
-        ("std.collections.unique", Function),
-        ("std.math.min", Function),
-        ("std.math.max", Function),
-        ("std.math.abs", Function),
-        ("std.fs.read", Function),
-        ("std.fs.create", Function),
-        ("std.fs.FileError", Type),
-        ("std.net.request", Function),
-        ("std.net.NetworkError", Type),
-        ("std.json.encode", Function),
-        ("std.json.decode", Function),
-        ("std.json.Encodable", Type),
-        ("std.json.Decodable", Type),
-        ("std.json.EncodeError", Type),
-        ("std.json.DecodeError", Type),
-        ("std.text.TextError", Type),
-        ("std.env.EnvError", Type),
-        ("std.time.ClockError", Type),
-        ("std.path.PathError", Type),
-    ]
-    .into_iter()
-    .chain(
-        crate::standard::OPS
-            .iter()
-            .map(|op| (op.contract().name, Function)),
-    ) {
+    for item in super::capabilities::CATALOG
+        .iter()
+        .filter(|i| i.name.starts_with("std."))
+    {
+        let path = item.name;
+        let kind = if item.kind == "function" {
+            Function
+        } else {
+            Type
+        };
         let (owner, local) = path.rsplit_once('.').unwrap();
         table.entry(owner.to_owned()).or_default().insert(
             local.to_string(),

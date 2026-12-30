@@ -17,6 +17,7 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 | `fmt --json`, `fix --json` | [edit](../../schemas/v1/edit.schema.json) | Applied or proposed replacements |
 | `test --json` | [test](../../schemas/v1/test.schema.json) | Test results or diagnostics |
 | `verify --json` | [verify](../../schemas/v1/verify.schema.json) | Locked stage outcomes, diagnostics and tests |
+| `capabilities --json` | [capabilities](../../schemas/v1/capabilities.schema.json) | Standard imports, principal prelude contracts and compiler limits |
 | `inspect --json` | [inspect](../../schemas/v1/inspect.schema.json) | Symbol and selected analysis |
 | `diff --json` | [diff](../../schemas/v1/diff.schema.json) | Public contract changes |
 | `doc --json` | [doc](../../schemas/v1/doc.schema.json) | Public API of the root package |
@@ -40,6 +41,10 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 ## Structured diagnostics
 
 Each diagnostic has one registered pair of `code` and `kind`. For example, `E0301` always means `type_mismatch` and `E0903` always means `unused_import`. The [diagnostic schema](../../schemas/v1/diagnostic.schema.json) rejects unknown codes, unknown kinds and mismatched pairs. The compiler exposes the same catalog through `Code::ALL`. Tools can branch on either identifier independently of the wording of `message`.
+
+`panda capabilities [name] --json` works outside a project. Match an exact identity (`Buffer` or `std.fs.read`) or a whole namespace (`std.text`). An empty `symbols` list means no match in this catalog. The import resolver uses the same standard names. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays the call labels. Positional parameter names are illustrative. `limits` gives the maximum collection length, input byte count and diagnostic count. The catalog lists all standard imports, selected prelude items and built-in effects. Runtime grants, local declarations and arbitrary methods require separate checks.
+
+`E0704` (`unsupported_feature`) reports a compiler profile restriction with a `feature` query key, the `requested` element and `supported` choices. For example `Buffer[String]` identifies `Buffer` with supported elements `Int` and `Byte`. Preserve the application's data model when deciding whether to change representation.
 
 `E0703` (`invalid_pil`) identifies an internal compiler defect. The `pass` field identifies the failing [PIL boundary](../compiler/pil.md#verification). Retain the minimal input, compiler version and diagnostic together. Source edits, expanded grants and retrying with a different target cannot establish the validity of a failed transformation.
 

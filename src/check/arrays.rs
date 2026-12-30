@@ -42,7 +42,11 @@ impl Checker<'_, '_> {
             let ty = match type_args {
                 [] | [ast::Type::Int] => BufferInt,
                 [ast::Type::Byte(_)] => BufferByte,
-                _ => return Err(site.issue(Code::TYPE, "expected Buffer[Int] or Buffer[Byte]")),
+                [t] => {
+                    let requested = self.types.substitute(t, &self.substitutions)?;
+                    return Err(site.unsupported_element("Buffer", self.types.label(requested)));
+                }
+                _ => return Err(site.issue(Code::ARITY, "Buffer requires one element type")),
             };
             let value = self.expect(&args[1].value, Int)?;
             if ty == BufferByte {

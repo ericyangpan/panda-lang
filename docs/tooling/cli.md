@@ -19,10 +19,11 @@ Each command has one responsibility. Options select a view, an output format or 
 | Quality | `verify` | Run the locked project checks and tests together. |
 | Project | `pkg` | Manage dependencies, the lockfile, precompiled libraries and generated source. |
 | Project | `doc` | Generate public API documentation for a package. |
+| Analysis | `capabilities` | Query compiler limits and supported contracts without opening a project. |
 | Analysis | `inspect` | Examine one symbol in a project. |
 | Analysis | `diff` | Compare public contracts across two versions of a project. |
 
-The 13 commands above form the top-level command set. Help groups them by task. Command-specific help lists the accepted inputs and options.
+Help groups the top-level commands by task. Command-specific help lists the accepted inputs and options.
 
 Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.pnd` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.pnd` in the package root.
 

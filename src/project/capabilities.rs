@@ -1,0 +1,239 @@
+//! Compiler profile shared by import resolution, the CLI and editor clients.
+use super::Answer;
+use crate::{
+    ir,
+    records::BUILTIN_ERRORS,
+    standard::{Lane, OPS},
+};
+use serde::Serialize;
+use serde_json::json;
+use std::sync::LazyLock;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Item {
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub signature: String,
+    pub uses: Vec<&'static str>,
+    pub fails: Vec<&'static str>,
+    pub forbids: Vec<&'static str>,
+    pub constraints: Vec<&'static str>,
+}
+
+fn item(name: &'static str, kind: &'static str, signature: impl Into<String>) -> Item {
+    Item {
+        name,
+        kind,
+        signature: signature.into(),
+        uses: vec![],
+        fails: vec![],
+        forbids: vec![],
+        constraints: vec![],
+    }
+}
+fn lane(t: Lane) -> &'static str {
+    match t {
+        Lane::Text => "String",
+        Lane::Strings => "Array[String]",
+        Lane::Int => "Int",
+        Lane::Float => "Float",
+        Lane::Decimal => "Decimal",
+        Lane::Bool => "Bool",
+    }
+}
+impl Item {
+    pub fn display(&self) -> String {
+        let mut s = self.signature.clone();
+        for (k, set) in [
+            ("fails", &self.fails),
+            ("uses", &self.uses),
+            ("forbids", &self.forbids),
+        ] {
+            if !set.is_empty() {
+                s += &format!(" {k} {}", set.join(", "));
+            }
+        }
+        if !self.constraints.is_empty() {
+            s += &format!("  [{}]", self.constraints.join(", "));
+        }
+        s
+    }
+}
+
+pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
+    let mut out = vec![
+        Item {
+            constraints: vec!["T is a storable value", "copy on write"],
+            ..item("Array", "type", "Array[T]")
+        },
+        Item {
+            constraints: vec![
+                "K is Int, String, Bool, a scalar domain or a payload-free enum",
+                "V is a storable value",
+                "insertion order",
+            ],
+            ..item("Map", "type", "Map[K, V]")
+        },
+        Item {
+            constraints: crate::diagnostic::BUFFER_ELEMENTS.to_vec(),
+            ..item("Buffer", "type", "Buffer[T]")
+        },
+        Item {
+            constraints: crate::diagnostic::BUFFER_ELEMENTS.to_vec(),
+            ..item("View", "type", "View[T]")
+        },
+        item("Option", "type", "Option[T]"),
+        item("Result", "type", "Result[T, E]"),
+        item("std.collections.Ordered", "type", "interface type Ordered"),
+        item("std.json.Encodable", "type", "interface Encodable"),
+        item("std.json.Decodable", "type", "interface type Decodable"),
+        item(
+            "std.collections.sorted",
+            "function",
+            "sorted[T: Ordered](_ items: Array[T]) -> Array[T]",
+        ),
+        Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
+                "std.collections.unique",
+                "function",
+                "unique[T](_ items: Array[T]) -> Array[T]",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.min",
+                "function",
+                "min(_ left: Int, _ right: Int) -> Int",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.max",
+                "function",
+                "max(_ left: Int, _ right: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item("std.math.abs", "function", "abs(_ value: Int) -> Int")
+        },
+        Item {
+            uses: vec!["Console"],
+            constraints: vec!["T is Int, Float, Decimal or String"],
+            ..item("print", "function", "print[T](_ value: T) -> Unit")
+        },
+        Item {
+            uses: vec!["Console"],
+            fails: vec!["InputError"],
+            ..item("read_stdin", "function", "read_stdin() -> String")
+        },
+        Item {
+            uses: vec!["FileSystem.Read"],
+            fails: vec!["std.fs.FileError"],
+            ..item("std.fs.read", "function", "read(_ path: String) -> String")
+        },
+        Item {
+            uses: vec!["FileSystem.Write"],
+            fails: vec!["std.fs.FileError"],
+            ..item(
+                "std.fs.create",
+                "function",
+                "create(_ path: String, data: View[Byte]) -> Unit",
+            )
+        },
+        Item {
+            uses: vec!["Network"],
+            fails: vec!["std.net.NetworkError"],
+            constraints: vec!["mock response"],
+            ..item(
+                "std.net.request",
+                "function",
+                "request(_ key: String) -> String",
+            )
+        },
+        Item {
+            fails: vec!["std.json.DecodeError"],
+            ..item(
+                "std.json.decode",
+                "function",
+                "decode[T: Decodable](_ text: String) -> T",
+            )
+        },
+        Item {
+            fails: vec!["std.json.EncodeError"],
+            ..item(
+                "std.json.encode",
+                "function",
+                "encode[T: Encodable](_ value: T) -> String",
+            )
+        },
+        item("HeapAlloc", "cost", "HeapAlloc"),
+    ];
+    for &(name, _) in BUILTIN_ERRORS {
+        out.push(item(name, "type", name.rsplit('.').next().unwrap()));
+    }
+    for name in crate::effects::CAPABILITIES {
+        out.push(item(name, "effect", *name));
+    }
+    for &op in OPS {
+        let c = op.contract();
+        let args = c
+            .inputs
+            .iter()
+            .enumerate()
+            .map(|(i, &(ty, label))| {
+                let name = label
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("_ arg{}", i + 1));
+                format!("{name}: {}", lane(ty))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let short = c.name.rsplit('.').next().unwrap();
+        let fails = c
+            .failure
+            .map(|tag| BUILTIN_ERRORS.iter().find(|&&(_, n)| n == tag).unwrap().0);
+        out.push(Item {
+            uses: c.effect.into_iter().collect(),
+            fails: fails.into_iter().collect(),
+            ..item(
+                c.name,
+                "function",
+                format!("{short}({args}) -> {}", lane(c.output)),
+            )
+        });
+    }
+    out.sort_by_key(|i| i.name);
+    out
+});
+
+pub fn capabilities(filter: Option<&str>) -> Answer {
+    let symbols: Vec<_> = CATALOG
+        .iter()
+        .filter(|i| {
+            filter.is_none_or(|q| {
+                i.name == q
+                    || i.name
+                        .strip_prefix(q)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            })
+        })
+        .collect();
+    let compiler = env!("CARGO_PKG_VERSION");
+    let mut text = format!("Panda {compiler}   wasm, native");
+    for i in &symbols {
+        text += &format!("\n{}  {}", i.name, i.display());
+    }
+    if symbols.is_empty() {
+        text += "\nNo matching compiler capabilities.";
+    }
+    let json = json!({"version":1,"ok":true,"compiler":compiler,
+        "targets":["wasm","native"], "filter":filter, "symbols":symbols,
+        "limits":{"collectionLength":ir::MAX_LENGTH,"diagnostics":crate::check::MAX_DIAGNOSTICS, "inputBytes":crate::INPUT_LIMIT}});
+    Answer { text, json }
+}
