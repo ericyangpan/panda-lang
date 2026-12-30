@@ -249,3 +249,37 @@ fn math_reductions_offer_their_checked_signatures() {
         assert_eq!(offered.iter().filter(|v| v["label"] == name).count(), 1);
     }
 }
+
+#[test]
+fn collections_hover_and_completion_share_the_standard_contracts() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("collections.pnd"));
+    let source = "use std.collections\nfn main()\n  discard collections.sorted?([1])\n  discard collections.frequencies([2])\n";
+    let column = "  discard collections.".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 2, column + 2),
+        ask(2, "hover", &uri, 3, column + 2),
+        ask(3, "completion", &uri, 3, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let completions = result(&answers, 3).as_array().unwrap();
+    for (id, name, detail) in [
+        (
+            1,
+            "sorted?",
+            "sorted?[T: Ordered](_ items: Array[T]) -> Bool",
+        ),
+        (
+            2,
+            "frequencies",
+            "frequencies[T](_ items: Array[T]) -> Map[T, Int]  [T is a Map key]",
+        ),
+    ] {
+        let hover = &result(&answers, id)["contents"]["value"];
+        assert_eq!(hover, detail);
+        let item = completions.iter().find(|c| c["label"] == name).unwrap();
+        assert_eq!(item["detail"], detail);
+    }
+    assert!(!completions.iter().any(|c| c["label"] == "ordered?"));
+}

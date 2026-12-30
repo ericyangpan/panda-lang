@@ -228,12 +228,15 @@ impl Application<'_> {
             .collect::<Result<Vec<_>>>()?;
         bind_owner(checker.types, self.decl, &mut self.sub, site)?;
         associated::project(checker.types, self.decl, &mut self.sub, site)?;
-        if self.decl.name.text == "std.collections.unique" && !args[0].map_key() {
+        if let Some(op @ ("unique" | "frequencies")) =
+            self.decl.name.text.strip_prefix("std.collections.")
+            && !args[0].map_key()
+        {
             let item = checker.types.label(args[0]);
             return Err(site
                 .issue(
                     Code::TYPE,
-                    format!("collections.unique requires a map key, found '{item}'"),
+                    format!("collections.{op} requires a map key, found '{item}'"),
                 )
                 .with(json!({"constraint":"mapKey","requested":item})));
         }

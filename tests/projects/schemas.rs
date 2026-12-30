@@ -745,3 +745,53 @@ fn contract_clause_diagnostics_distinguish_order_duplicates_and_body_positions()
         }
     }
 }
+
+#[test]
+fn collections_catalog_inspection_and_memory_sites_match_sdk_calls() {
+    let temp = Temp::new();
+    let app = temp.package("stats", false);
+    let source = r#"use std.collections
+
+fn main()
+  let rows = [3, 3, 2]
+  discard collections.sorted?(rows)
+  discard collections.frequencies(rows)
+  discard collections.sorted(rows)
+  discard collections.unique(rows)
+"#;
+    fs::write(app.join("src/main.pnd"), source).unwrap();
+    for (name, returns, constraints) in [
+        ("std.collections.sorted?", "Bool", json!([])),
+        (
+            "std.collections.frequencies",
+            "Map[T, Int]",
+            json!(["T is a Map key"]),
+        ),
+    ] {
+        let catalog = json_output(&app, &["capabilities", name, "--json"], 0);
+        let item = &catalog["symbols"][0];
+        assert_eq!(item["name"], name);
+        assert_eq!(item["constraints"], constraints);
+        for key in ["fails", "uses", "forbids"] {
+            assert_eq!(item[key], json!([]));
+        }
+        let inspect = json_output(&app, &["inspect", name, "--json"], 0);
+        let contract = &inspect["symbol"]["contract"];
+        assert_eq!(contract["returns"], returns);
+        assert_eq!(contract["parameters"][0]["type"], "Array[T]");
+        assert_eq!(contract["typeParameters"], json!(["T"]));
+        if name.ends_with('?') {
+            assert_eq!(contract["bounds"]["T"], "std.collections.Ordered");
+        }
+        assert_eq!(inspect["bodyRequirements"]["effects"], json!([]));
+        let callers = json_output(&app, &["inspect", name, "--callers", "--json"], 0);
+        assert_eq!(callers["references"][0]["from"], "stats.main");
+    }
+    let run = panda(&app, &["run", "--profile", "memory"], 0);
+    let profile = serde_json::from_slice(&run.stderr).unwrap();
+    validate("memory-profile", &profile);
+    let sites = profile["sites"].as_array().unwrap();
+    for op in ["sorted", "unique", "frequencies"] {
+        assert!(sites.iter().any(|site| site["operation"] == op));
+    }
+}

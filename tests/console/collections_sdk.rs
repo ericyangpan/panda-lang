@@ -1,0 +1,340 @@
+use super::{Program, check, trace};
+use panda_lang::Code;
+use std::fmt::Write;
+
+#[test]
+fn frequencies_and_ordering_match_independent_models_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.collections
+  Ordered
+  frequencies
+  sorted?
+use std.json
+
+fn count[T](_ items: Array[T]) -> Map[T, Int]
+  frequencies(items)
+
+fn ascending?[T: Ordered](_ items: Array[T])
+  sorted?(items)
+
+fn main()
+  fails InputError, json.DecodeError, Bounds
+  uses Console
+
+  let batches = try json.decode[Array[Array[Int]]](try do read_stdin())
+  for items in batches
+    let counts = count(items)
+    do print(counts.length())
+    for item in counts
+      do print(item)
+      do print(try counts.get(item).require(Bounds))
+    if ascending?(items)
+      do print("yes")
+    else
+      do print("no")
+"#,
+    );
+    // Exhaust the short inputs including every possible tie and inversion.
+    let mut cases = vec![];
+    for size in 0..=5 {
+        for mut i in 0..3usize.pow(size) {
+            let mut items = vec![];
+            for _ in 0..size {
+                items.push([i64::MIN, 0, i64::MAX][i % 3]);
+                i /= 3;
+            }
+            cases.push(items);
+        }
+    }
+    cases.push(vec![-7; 4096]);
+    cases.push((0..1024).map(|i| i % 257 * 4096).collect());
+    let mut expected = String::new();
+    for items in &cases {
+        let mut keys = vec![];
+        for key in items {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        writeln!(expected, "{}", keys.len()).unwrap();
+        for key in keys {
+            let count = items.iter().filter(|&x| x == key).count();
+            writeln!(expected, "{key}\n{count}").unwrap();
+        }
+        expected.push_str(if items.is_sorted() { "yes\n" } else { "no\n" });
+    }
+    program.verify(&serde_json::to_vec(&cases).unwrap(), &expected, None);
+}
+
+#[test]
+fn generic_keys_and_orderings_preserve_snapshots_and_exact_text() {
+    let source = r#"use std.collections
+use std.json
+
+type Id = String
+
+type State
+  On
+  Off
+
+type Entry
+  rank: Int
+  name: String
+
+extend type Entry as collections.Ordered
+  fn before?(_ left: Entry, _ right: Entry)
+    left.rank > right.rank
+
+fn ordered?[T: collections.Ordered](_ items: Array[T])
+  collections.sorted?(items)
+
+fn multiplicity[T](_ items: Array[T], _ key: T) -> Int
+  match collections.frequencies(items).get(key)
+    Some(n) -> n
+    None -> 0
+
+fn main()
+  fails Bounds, json.EncodeError
+  uses Console
+
+  let names = ["🐼", "é", "é", "", "🐼", "a\0", "é"]
+  mut counts = collections.frequencies(names)
+  let snapshot = counts
+  counts.set!("🐼", 12)
+  do print(try json.encode(snapshot))
+  do print(try counts.get("🐼").require(Bounds))
+  do print(try json.encode(names))
+  do print(multiplicity([On, On, Off], On))
+  do print(multiplicity([true, false, false], false))
+  do print(multiplicity([Id("a"), Id("b"), Id("a")], Id("a")))
+  do print(multiplicity[Int]([], 7))
+  let first = Entry(rank: 2, name: "b")
+  let tie = Entry(rank: 2, name: "a")
+  let last = Entry(rank: 1, name: "c")
+  for result in [ordered?([first, tie, last]), ordered?([last, first]), ordered?([1d, 1.0d, 1.1d]), ordered?(["🐼", "a"]), collections.sorted?[Int]([])]
+    do print(try json.encode(result))
+"#;
+    let expected = r#"{"🐼":2,"é":2,"é":1,"":1,"a\u0000":1}
+12
+["🐼","é","é","","🐼","a\u0000","é"]
+2
+2
+2
+0
+true
+false
+true
+false
+true
+"#;
+    Program::new(source).verify(b"", expected, None);
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "collections.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
+fn unsupported_map_keys_report_the_public_call_after_specialization() {
+    for (items, ty) in [
+        ("[1.5]", "Float"),
+        ("[1d]", "Decimal"),
+        ("[[1], [2]]", "Array[Int]"),
+        ("[Some(4)]", "Option[Int]"),
+        ("[Map[Int, Bool]()]", "Map[Int, Bool]"),
+        ("[Entry(id: 1)]", "Entry"),
+        ("[Tagged(1)]", "Tag"),
+    ] {
+        for op in ["frequencies", "unique"] {
+            let source = format!(
+                r#"use std.collections
+
+type Entry
+  id: Int
+
+type Tag
+  Tagged(_ value: Int)
+
+fn distinct[T](_ items: Array[T]) -> Int
+  collections.{op}(items).length()
+
+fn main()
+  discard distinct({items})
+"#
+            );
+            let error = check(&source).unwrap_err();
+            assert_eq!(error.code, Code::TYPE, "{items}: {error:?}");
+            assert_eq!(
+                &source[error.span.start..error.span.end],
+                format!("collections.{op}")
+            );
+            let data = error.json("key.pnd");
+            assert_eq!(data["requested"], ty);
+            assert_eq!(data["constraint"], "mapKey");
+            assert_eq!(data["enclosingFunction"]["name"], "distinct");
+        }
+    }
+}
+
+#[test]
+fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
+    for (expr, code, at) in [
+        (
+            "collections.sorted?[Bool]([true])",
+            Code::TYPE,
+            "collections.sorted?",
+        ),
+        (
+            "collections.frequencies([1d])",
+            Code::TYPE,
+            "collections.frequencies",
+        ),
+        (
+            "collections.frequencies[Int, Int]([1])",
+            Code::ARITY,
+            "collections.frequencies",
+        ),
+        ("collections.sorted?(items: [1])", Code::LABEL, "items"),
+        ("try collections.frequencies([1])", Code::PROPAGATION, "try"),
+        ("do collections.sorted?([1])", Code::PURE, "do"),
+        (
+            "collections.frequencies([1]).get(\"x\")",
+            Code::TYPE,
+            "\"x\"",
+        ),
+        (
+            "collections.sorted?(numbers.view())",
+            Code::TYPE,
+            "numbers.view",
+        ),
+    ] {
+        let source =
+            format!("use std.collections\nfn main()\n  let numbers = [1]\n  discard {expr}");
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.code, code, "{expr}: {error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], at, "{expr}");
+    }
+    let source = "use std.collections\nfn bad?[T](_ items: Array[T])\n  collections.sorted?(items)";
+    let error = check(source).unwrap_err();
+    assert!(error.message.contains("std.collections.Ordered"));
+    assert_eq!(&source[error.span.start..error.span.end], "items");
+    for name in ["sorted?", "frequencies"] {
+        let source = format!("fn main()\n  discard {name}([1])");
+        assert_eq!(check(&source).unwrap_err().code, Code::UNKNOWN);
+    }
+}
+
+#[test]
+fn allocation_checks_and_profiles_include_only_reached_comparisons() {
+    let source = r#"use std.collections
+
+type Entry
+  rank: Int
+
+extend type Entry as collections.Ordered
+  fn before?(_ left: Entry, _ right: Entry)
+    let scratch = Array(1, left.rank)
+    scratch.length() == 1 and left.rank < right.rank
+
+fn ordered?(_ rows: Array[Entry])
+  collections.sorted?(rows)
+
+fn ascending?(_ items: Array[Int])
+  forbids HeapAlloc
+
+  collections.sorted?(items)
+
+fn main()
+  let entries = [Entry(rank: 1), Entry(rank: 2), Entry(rank: 1), Entry(rank: 0)]
+  discard ordered?(entries)
+  discard ascending?([0, 0, 3])
+  discard collections.frequencies([1, 2, 3, 1])
+"#;
+    for last_use in [true, false] {
+        let report = trace(source, "collections.pnd", last_use)
+            .unwrap()
+            .execute(std::io::sink())
+            .unwrap();
+        let sites = report["sites"].as_array().unwrap();
+        for (op, calls, label) in [
+            ("frequencies", 1, "collections.frequencies"),
+            ("new", 2, "Array(1, left.rank)"),
+        ] {
+            let site = sites.iter().find(|s| s["operation"] == op).unwrap();
+            assert_eq!(site["executions"], calls, "{sites:?}");
+            assert_eq!(site["location"]["startByte"], source.find(label).unwrap());
+        }
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+    }
+    let with_cost = source.replace("Array[Entry])\n", "Array[Entry])\n  forbids HeapAlloc\n\n");
+    let error = check(&with_cost).unwrap_err();
+    assert_eq!(error.code, Code::ALLOCATION);
+    assert_eq!(&with_cost[error.span.start..error.span.end], "Array");
+    let error = check("use std.collections\nfn count(_ items: Array[Int])\n  forbids HeapAlloc\n\n  discard collections.frequencies(items)").unwrap_err();
+    assert_eq!(error.code, Code::ALLOCATION);
+    assert_eq!(
+        error.json("cost.pnd")["callPath"][1],
+        "std.collections.frequencies"
+    );
+}
+
+#[test]
+fn dependency_generics_resolve_the_callers_ordering_and_key_type_on_all_hosts() {
+    use panda_lang::project::{create, edit_dependency};
+    use std::fs;
+
+    let work = tempfile::tempdir().unwrap();
+    let lib = work.path().join("reports");
+    let app = work.path().join("consumer");
+    create(&lib, true).unwrap();
+    create(&app, false).unwrap();
+    fs::write(
+        lib.join("src/summary.pnd"),
+        r#"use std.collections
+  Ordered
+  frequencies
+  sorted?
+
+pub fn tally[T](_ items: Array[T]) -> Map[T, Int]
+  frequencies(items)
+
+pub fn ordered?[T: Ordered](_ items: Array[T])
+  sorted?(items)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/main.pnd"),
+        r#"use reports
+use std.collections.Ordered
+
+type Rank
+  number: Int
+
+extend type Rank as Ordered
+  fn before?(_ left: Rank, _ right: Rank)
+    left.number > right.number
+
+type Id = Int
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let counts = reports.tally([Id(5), Id(1), Id(5)])
+  do print(try counts.get(Id(5)).require(Bounds))
+  let rows = [Rank(number: 9), Rank(number: 3), Rank(number: 3)]
+  if reports.ordered?(rows) and reports.ordered?(rows.reversed()) == false
+    do print("descending")
+"#,
+    )
+    .unwrap();
+    edit_dependency(&app, "reports", Some(("../reports", "*"))).unwrap();
+    Program::build(work, app).verify(b"", "2\ndescending\n", None);
+}

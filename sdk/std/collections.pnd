@@ -57,6 +57,10 @@ fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
         Err(_) -> invariant_failed()
       cursor = advance(cursor, 1, end)
 
+## Accept equal neighbors and stop at the first inversion.
+fn sorted?[T: Ordered](_ items: Array[T])
+  ordered?(items.view())
+
 ## Bottom-up stable merge. Equal elements from the left run come first.
 fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
   if ordered?(items.view())
@@ -76,6 +80,7 @@ fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
       output = take previous
       width = advance(width, width, size)
     Array(take current)
+
 ## Keep the first occurrence of each key in input order.
 fn unique[T](_ items: Array[T]) -> Array[T]
   mut seen = Map[T, Bool]()
@@ -85,3 +90,17 @@ fn unique[T](_ items: Array[T]) -> Array[T]
       Some(_) -> ()
       None -> result.append!(item)
   take result
+
+## Count keys in first occurrence order.
+fn frequencies[T](_ items: Array[T]) -> Map[T, Int]
+  mut counts = Map[T, Int]()
+  for item in items.view()
+    let count = match counts.get(item)
+      None -> 1
+      Some(previous) ->
+        # A count cannot exceed the input length, which fits in Int.
+        match previous + 1
+          Ok(next) -> next
+          Err(_) -> invariant_failed()
+    counts.set!(item, count)
+  take counts

@@ -60,9 +60,13 @@ All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) 
 
 [`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
 
-The implementation checks adjacent elements through a read-only `View[T]`. Ordered input returns in O(n) time without allocating merge storage. Other input uses a stable O(n log n) merge with two fixed-size buffers. The current buffer can reuse the input allocation when unique. A retained input snapshot can require a separate copy. The buffers exchange roles after each pass, then the final `Array(take current)` transfers the sorted storage. These costs exclude the user comparator.
+`collections.sorted?(items)` returns `Bool` using the same ordering. It returns true for empty and single-element arrays. A tie is allowed. The check stops at the first adjacent pair for which `T.before?(next, current)` is true. It reads a `View[T]` and needs no merge storage. A user comparator can allocate.
 
-`collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). Both operations leave the original array unchanged. See the [record example](../../tests/fixtures/sorted.pnd).
+`collections.sorted` uses the same check. Ordered input returns in O(n) time without allocating merge storage. Other input uses a stable O(n log n) merge with two fixed-size buffers. The current buffer can reuse the input allocation when unique. A retained input snapshot can require a separate copy. The buffers exchange roles after each pass, then the final `Array(take current)` transfers the sorted storage. These costs exclude the user comparator.
+
+`collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). `collections.frequencies(items)` accepts the same keys and returns a `Map[T, Int]` in first occurrence order. For example, `collections.frequencies(["b", "a", "b"])` yields `"b"` with count 2, then `"a"` with count 1. Empty input yields an empty map. Counting takes one pass and stores one entry per distinct key. Each count is bounded by the array length.
+
+All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.pnd).
 
 ## Pure operations
 
