@@ -1,0 +1,7 @@
+format = 1
+root = "stock_report"
+
+[[package]]
+name = "stock_report"
+version = "0.1.0"
+dependencies = []

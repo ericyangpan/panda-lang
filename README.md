@@ -65,6 +65,13 @@ printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/fr
 
 ## Processing JSON
 
+The [stock report](examples/README.md#019-stock-report) counts product codes in a JSON array. Its unit and property tests check empty input, scan order and the total number of items.
+
+```sh
+panda verify examples/0.19/stock_report
+panda run examples/0.19/stock_report --locked < examples/0.19/stock_report/scans.json
+```
+
 The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md) and [cross-language measurements](docs/compiler/performance.md#cross-language-measurements) for typed arrays, string-keyed maps and individual codec operations.
 
 ```sh

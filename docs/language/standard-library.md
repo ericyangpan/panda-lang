@@ -66,7 +66,7 @@ All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) 
 
 `collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). `collections.frequencies(items)` accepts the same keys and returns a `Map[T, Int]` in first occurrence order. For example, `collections.frequencies(["b", "a", "b"])` yields `"b"` with count 2, then `"a"` with count 1. Empty input yields an empty map. Counting takes one pass and stores one entry per distinct key. Each count is bounded by the array length.
 
-All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.pnd).
+All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.pnd) and the [stock report](../../examples/0.19/stock_report/src/main.pnd).
 
 ## Pure operations
 

@@ -1,0 +1,52 @@
+use std.collections
+use std.json
+use std.math
+use std.text
+
+type StockReport
+  pub quantities: Map[String, Int]
+  pub total: Int
+  pub maximum: Option[Int]
+
+extend StockReport as json.Encodable
+  derive
+
+fn summarize(scans: Array[String]) -> StockReport
+  let quantities = collections.frequencies(scans)
+  let maximum = math.maximum(quantities.values())
+  StockReport(quantities: quantities, total: scans.length(), maximum: maximum)
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let scans = try json.decode[Array[String]](try do read_stdin())
+  do print(try json.encode(summarize(scans: scans)))
+
+fn test_empty_delivery()
+  let report = summarize(scans: [])
+  assert(report.quantities.length() == 0)
+  match report.maximum
+    None -> assert(report.total == 0)
+    Some(_) -> assert(false)
+
+fn test_first_scan_order()
+  let report = summarize(scans: ["B-2", "茶", "B-2", "A-1", "茶", "B-2"])
+  match json.encode(report)
+    Ok(output) -> assert(output == "{\"quantities\":{\"B-2\":3,\"茶\":2,\"A-1\":1},\"total\":6,\"maximum\":3}")
+    Err(_) -> assert(false)
+
+fn test_count_conservation(batch: Int)
+  let labels = text.from_int(batch)
+  mut scans: Array[String] = []
+  for label in labels.scalars()
+    scans.append!(label)
+  let report = summarize(scans: scans)
+  assert(report.total == scans.length())
+  match math.sum(report.quantities.values())
+    Ok(total) -> assert(total == report.total)
+    Err(_) -> assert(false)
+  for sku in report.quantities
+    match report.quantities.get(sku)
+      Some(quantity) -> assert(quantity == scans.count(sku))
+      None -> assert(false)

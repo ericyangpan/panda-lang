@@ -241,6 +241,23 @@ node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.arg
 
 The export is `42n`. Use `-- constants inputs/answer.pnd inputs/base.pnd` with the same read grants to print each resolved binding with its source file.
 
+## 0.19 Stock report
+
+The [stock report](0.19/stock_report/src/main.pnd) reads a JSON array of product codes from standard input. `collections.frequencies` counts each code once per scan. `math.maximum(quantities.values())` finds the largest count without copying the values. The report preserves the order in which products were first scanned.
+
+```sh
+panda verify examples/0.19/stock_report
+panda run examples/0.19/stock_report --locked < examples/0.19/stock_report/scans.json
+```
+
+The [six scans](0.19/stock_report/scans.json) produce one line.
+
+```json
+{"quantities":{"B-2":3,"茶":2,"A-1":1},"total":6,"maximum":3}
+```
+
+An empty array gives `total` zero and `maximum` null. The property test checks the sum against the number of scans and each quantity against a separate linear count.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
