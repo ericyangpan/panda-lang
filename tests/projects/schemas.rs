@@ -667,11 +667,12 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 43);
+    assert_eq!(count, 46);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
         "Array.write_next!",
+        "Array.trim_last!",
         "Map.reindex!",
         "View.set!",
         "String.length",
@@ -804,11 +805,17 @@ fn inspect_exposes_checked_catalog_method_identities_by_call_site() {
   items.length()
 
 fn main()
+  fails Bounds
+
   let entries = Map[String, Int]()
   discard "🐼".contains?("x")
   discard entries.contains?("x")
   discard entries.keys().contains?("x")
   discard count([1])
+  mut items = [1]
+  try items.insert!(0, 2)
+  discard try items.remove!(0)
+  discard items.pop!()
 "#;
     let file = app.join("src/main.pnd");
     fs::write(&file, source).unwrap();
@@ -819,6 +826,9 @@ fn main()
         ("Map.contains?", "Map[String, Int]"),
         ("Map.keys", "Map[String, Int]"),
         ("Array.contains?", "Array[String]"),
+        ("Array.insert!", "Array[Int]"),
+        ("Array.remove!", "Array[Int]"),
+        ("Array.pop!", "Array[Int]"),
     ];
     assert_eq!(calls.len(), expected.len(), "{report}");
     let mut previous = 0;
@@ -836,6 +846,18 @@ fn main()
     }
     let memory = json_output(&app, &["inspect", "main", "--memory", "--json"], 0);
     assert_eq!(memory["builtinCalls"], report["builtinCalls"]);
+    let run = panda(&app, &["run", "--profile", "memory"], 0);
+    let profile = serde_json::from_slice(&run.stderr).unwrap();
+    validate("memory-profile", &profile);
+    for operation in ["insert!", "remove!", "pop!"] {
+        let sites = profile["sites"].as_array().unwrap();
+        let site = sites.iter().find(|s| s["operation"] == operation).unwrap();
+        assert_eq!(site["executions"], 1);
+        let at = &site["location"];
+        let start = at["startByte"].as_u64().unwrap() as usize;
+        let end = at["endByte"].as_u64().unwrap() as usize;
+        assert_eq!(&source[start..end], format!("items.{operation}"));
+    }
     let generic = json_output(&app, &["inspect", "count", "--json"], 0);
     assert_eq!(generic["builtinCalls"][0]["receiver"], "Array[T]");
     let guidance = json_output(&app, &["inspect", "Map.keys", "--json"], 1);

@@ -349,3 +349,47 @@ fn reads_cannot_borrow_across_an_index_that_can_change_the_array() {
     args[0].kind = Kind::Borrow(receiver);
     reject(&m, "invalid Collection");
 }
+
+#[test]
+fn trim_last_requires_a_checked_sdk_write_to_the_borrowed_array() {
+    use panda_lang::ir::{Collection, Target};
+
+    let mut user = check("fn main()\n  mut rows = [1]\n  rows.fill!(9)").unwrap();
+    let Kind::Call { target, args, .. } = &mut user.functions[0].body[1].kind else {
+        panic!("expected fill")
+    };
+    // A matching signature alone must not grant access to the storage helper.
+    *target = Target::Collection(Collection::TrimLast);
+    args.truncate(1);
+    reject(&user, "invalid Collection(TrimLast)");
+
+    let source = "fn main()\n  mut rows = [1]\n  discard rows.pop!()";
+    for mutation in ["write", "borrow", "arity", "result"] {
+        let mut module = check(source).unwrap();
+        let trim = module
+            .functions
+            .iter_mut()
+            .flat_map(|f| &mut f.body)
+            .find(|e| {
+                matches!(
+                    e.kind,
+                    Kind::Call {
+                        target: Target::Collection(Collection::TrimLast),
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let Kind::Call { args, writes, .. } = &mut trim.kind else {
+            unreachable!()
+        };
+        match mutation {
+            "write" => writes.clear(),
+            "borrow" => args[0].kind = Kind::Get(writes[0]),
+            "arity" => args.clear(),
+            "result" => trim.ty = Ty::Value(Type::Int),
+            _ => unreachable!(),
+        }
+        reject(&module, "invalid Collection(TrimLast)");
+    }
+}

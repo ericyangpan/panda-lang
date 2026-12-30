@@ -211,6 +211,49 @@ impl Body<'_> {
         self.w.local_get(root);
     }
 
+    pub(super) fn trim_last(&mut self, span: Span, place: Place) {
+        let item = place.ty.array_element(&self.program.elements).unwrap();
+        let row = Row::new(self.program, item);
+        let root = self.range(place).start;
+        let count = self.temp(I32);
+        // An empty array stays shared. Otherwise detach once, preserving
+        // the initialized prefix and any aliases of its managed children.
+        self.w
+            .local_get(root)
+            .i32_load(storage::COUNT)
+            .local_tee(count)
+            .if_(BlockType::Empty)
+            .local_get(root)
+            .i32_const(row.words);
+        self.storage_call(span, "pop!", HeapOp::Unique);
+        self.w
+            .local_tee(root)
+            .local_get(count)
+            .i32_const(1)
+            .i32_sub()
+            .local_tee(count)
+            .i32_store(storage::COUNT);
+        // Spare capacity has no owners. Release every handle in the removed
+        // row now, before a later append can initialize that slot again.
+        if row.descriptor != 0 {
+            let ptr = self.temp(I32);
+            self.w
+                .local_get(root)
+                .local_get(count)
+                .i32_const(row.words * 8)
+                .i32_mul()
+                .i32_add()
+                .local_set(ptr);
+            for lane in row.lanes.iter().filter(|lane| lane.managed) {
+                self.w
+                    .local_get(ptr)
+                    .i32_load(storage::field(HEADER as u64 + lane.offset));
+                self.heap(HeapOp::Release);
+            }
+        }
+        self.w.end();
+    }
+
     pub(super) fn append(&mut self, span: Span, args: &[Expr], place: Place, item: Type) {
         let row = Row::new(self.program, item);
         let temps = row.temps(self);

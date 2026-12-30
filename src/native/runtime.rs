@@ -68,6 +68,12 @@ impl<T: Clone> Data<T> {
         }
     }
 
+    fn trim_last(&mut self) {
+        if !self.0.borrow().is_empty() {
+            Rc::make_mut(&mut self.0).get_mut().pop();
+        }
+    }
+
     fn append(&mut self, value: T, reserve: i64) {
         if let Some(vec) = Rc::get_mut(&mut self.0) {
             push_row(vec.get_mut(), value, reserve);

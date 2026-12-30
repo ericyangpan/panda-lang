@@ -1857,7 +1857,10 @@ impl<'a, 'm> Checker<'a, 'm> {
                     };
                     values[0].kind = Kind::Borrow(p);
                 }
-                Collection::Write | Collection::Fill | Collection::Append => {
+                Collection::Write
+                | Collection::Fill
+                | Collection::Append
+                | Collection::TrimLast => {
                     // These helpers replace the caller's handle directly.
                     let (place, _) = self.active_writes[before];
                     values[0].kind = Kind::Borrow(place);

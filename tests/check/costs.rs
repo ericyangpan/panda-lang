@@ -50,6 +50,24 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Array.append_all!",
         ),
         (
+            "discard items.pop!()",
+            "items.pop!",
+            "array copy-on-write",
+            "Array.pop!",
+        ),
+        (
+            "discard try items.remove!(0)",
+            "items.remove!",
+            "array copy-on-write",
+            "Array.remove!",
+        ),
+        (
+            "try items.insert!(0, 2)",
+            "items.insert!",
+            "array copy-on-write",
+            "Array.insert!",
+        ),
+        (
             "discard try items.replace!(0, 2)",
             "items.replace!",
             "array copy-on-write",

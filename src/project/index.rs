@@ -783,7 +783,7 @@ fn storage_op(
             C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
                 "exclusiveWrite"
             }
-            C::Append | C::Write => "possibleCopy",
+            C::Append | C::TrimLast | C::Write => "possibleCopy",
             C::Fill => "possibleAllocation",
             _ => return None,
         },

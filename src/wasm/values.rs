@@ -319,6 +319,10 @@ impl Body<'_> {
             self.release_local(source);
             return;
         }
+        if op == Collection::TrimLast {
+            self.trim_last(span, writes[0]);
+            return;
+        }
         if op == Collection::Append {
             let Ty::Value(element) = args[1].ty else {
                 unreachable!()
@@ -344,7 +348,7 @@ impl Body<'_> {
         };
         self.expr(&args[0]);
         match op {
-            Collection::Append | Collection::Elements(_) => unreachable!(),
+            Collection::Append | Collection::TrimLast | Collection::Elements(_) => unreachable!(),
             Collection::KeyEqual | Collection::KeyHash => {
                 let text = matches!(
                     args[0].ty,

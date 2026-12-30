@@ -8,6 +8,9 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "append!" => Some("append!"),
         "append_all!" => Some("append_all!"),
         "replace!" => Some("replace!"),
+        "pop!" => Some("pop!"),
+        "remove!" => Some("remove!"),
+        "insert!" => Some("insert!"),
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
         "unique" => Some("unique"),
@@ -69,6 +72,9 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                                 name.text.as_str(),
                                 "append!"
                                     | "append_all!"
+                                    | "pop!"
+                                    | "remove!"
+                                    | "insert!"
                                     | "first"
                                     | "last"
                                     | "reversed"
@@ -118,7 +124,10 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             result.to_mut().functions.push(f);
         }
     }
-    if let Some(&at) = arrays.get("append_all!") {
+    if let Some(&at) = arrays.get("pop!") {
+        arrays.entry("last".into()).or_insert(at);
+    }
+    if let Some(&at) = arrays.get("append_all!").or_else(|| arrays.get("insert!")) {
         arrays.entry("append!".into()).or_insert(at);
     }
     if let Some(&at) = arrays.values().next() {

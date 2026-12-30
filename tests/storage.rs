@@ -680,6 +680,99 @@ fn bulk_append_and_reversal_copy_only_observed_prefixes() {
 }
 
 #[test]
+fn popping_unique_rows_reuses_capacity_and_empty_pop_does_not_detach() {
+    let source = "fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut rows = Array(4096, 7)
+  mut total = 0
+  while rows.length() > 0
+    try total += try rows.pop!().require(Bounds)
+  do print(total)
+  try rows.insert!(0, 9)
+  do print(try rows.remove!(0))
+  let saved = rows
+  discard rows.pop!()
+  do print(saved.length())
+  do print(rows.length())";
+    for last_use in [false, true] {
+        let m = measure_with(source, "28672\n9\n0\n0\n", last_use);
+        assert_eq!(m["allocations"], 1);
+        assert_eq!(m["poolHits"], 0);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 4096 + 2);
+    }
+}
+
+#[test]
+fn failed_array_edits_do_not_detach_or_write_shared_storage() {
+    let source = "fn early(mut _ rows: Array[Int])
+  fails Bounds
+
+  try rows.insert!(0, try rows.get(10).require(Bounds))
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut rows = Array(3, 7)
+  let held = rows
+  for index in [Int.min, -1, 4, Int.max]
+    match rows.insert!(index, 9)
+      Ok(_) -> do print(-1)
+      Err(_) -> ()
+    match rows.remove!(index)
+      Ok(_) -> do print(-2)
+      Err(_) -> ()
+  match rows.remove!(rows.length())
+    Ok(_) -> do print(-3)
+    Err(_) -> ()
+  match early(mut rows)
+    Ok(_) -> do print(-4)
+    Err(_) -> ()
+  do print(held.length())
+  do print(rows.length())";
+    for last_use in [false, true] {
+        let m = measure_with(source, "3\n3\n", last_use);
+        assert_eq!(m["allocations"], 1);
+        assert_eq!(m["poolHits"], 0);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 0);
+    }
+}
+
+#[test]
+fn popped_rows_release_each_child_before_the_slot_is_reused() {
+    let source = "type Row
+  mut left: Array[Int]
+  next: Option[Array[Int]]
+  right: Array[Int]
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut rows = Array[Row](capacity: 1)
+  mut i = 0
+  while i < 1024
+    rows.append!(Row(left: Array(32, i), next: Some(Array(16, i)), right: Array(8, i)))
+    mut old = try rows.pop!().require(Bounds)
+    try old.left.set!(0, 7)
+    try i += 1
+  do print(i)";
+    for last_use in [false, true] {
+        let m = measure_with(source, "1024\n", last_use);
+        // Only the one-row reserve and the previous and current children
+        // need storage. A write to the popped child must stay in place.
+        assert!(m["allocations"] <= 7, "{m:?}");
+        assert!(m["peakLiveBytes"] <= 8 * (4 + 2 * (32 + 16 + 8)), "{m:?}");
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 3 * 1024);
+    }
+}
+
+#[test]
 fn compact_detach_preserves_the_logical_length_on_fill_set_and_thaw() {
     for enabled in [true, false] {
         for action in [

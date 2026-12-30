@@ -1,4 +1,4 @@
-//! Array searches use ordinary equality through generic source packages.
+//! Array methods use ordinary generic Panda code and the shared storage model.
 use super::{Code, Program, check, fs, trace};
 use panda_lang::project::{capabilities, create, edit_dependency};
 use serde_json::json;
@@ -240,5 +240,86 @@ fn searches_infer_the_receiver_and_require_one_positional_read() {
         assert_eq!(item["uses"], json!([]));
         assert_eq!(item["fails"], json!([]));
         assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+    }
+}
+
+#[test]
+fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
+    let source = include_str!("../fixtures/array_edits.pnd");
+    let expected = concat!(
+        "pear\n-1\n0.5\nplum\n4\n2\n",
+        "2\ntea\n8\n1.25\ntea\n8\n1.25\n0\n",
+        "tea\n8\n1.25\npear\n-1\n0.5\nplum\n4\n2\n",
+        "present\n9\nempty\n1\n0\n",
+    );
+    Program::new(source).verify(b"", expected, None);
+    for last_use in [false, true] {
+        let mut output = Vec::new();
+        let report = trace(source, "edits.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        let memory = &report["memory"];
+        // The saved order, the rollback input and the iterator retain 3,
+        // 2 and 2 five-word rows. The tree retains one single-word row.
+        assert_eq!(memory["copiedBytes"], ((3 + 2 + 2) * 5 + 1) * 8, "{report}");
+        assert_eq!(memory["liveBlocks"], 0, "{report}");
+        assert_eq!(memory["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
+fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
+    for (call, code) in [
+        ("discard items.pop!(1)", Code::ARITY),
+        ("discard items.pop![Int]()", Code::ARITY),
+        ("discard try items.remove!()", Code::ARITY),
+        ("try items.insert!(0)", Code::ARITY),
+        ("discard try items.remove!(index: 0)", Code::LABEL),
+        ("try items.insert!(index: 0, 1)", Code::LABEL),
+        ("try items.insert!(0, value: 1)", Code::LABEL),
+        ("discard try items.remove!(false)", Code::TYPE),
+        ("try items.insert!(0, true)", Code::TYPE),
+        ("try items.insert!(0, mut other)", Code::MUTATION),
+        ("try items.insert!(0, take other)", Code::TAKE),
+        ("discard items.remove!(0)", Code::UNHANDLED),
+        ("items.insert!(0, 1)", Code::UNHANDLED),
+        ("discard try items.pop!()", Code::PROPAGATION),
+        ("items.trim_last!()", Code::UNKNOWN),
+        ("discard [1].pop!()", Code::MUTATION),
+        (
+            "try items.insert!(0, try items.pop!().require(Bounds))",
+            Code::MUTATION,
+        ),
+        (
+            "discard try items.remove!(try items.remove!(0))",
+            Code::MUTATION,
+        ),
+        ("mut bytes: Array[Byte] = []", Code::TYPE),
+        (
+            "mut bytes = Buffer[Byte](1, 0)\n  try bytes.insert!(0, 1)",
+            Code::UNKNOWN,
+        ),
+    ] {
+        let source =
+            format!("fn main()\n  fails Bounds\n\n  mut items = [1]\n  mut other = 2\n  {call}\n");
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.code, code, "{source} {error:?}");
+        assert!(!error.message.contains("$std"), "{error:?}");
+    }
+    for call in [
+        "discard items.pop!()",
+        "discard try items.remove!(0)",
+        "try items.insert!(1, 2)",
+    ] {
+        let body = format!("fn main()\n  fails Bounds\n\n  let items = [1]\n  {call}\n");
+        assert_eq!(check(&body).unwrap_err().code, Code::MUTATION);
+        let borrowed = body.replace(
+            "let items = [1]",
+            "mut items = [1]\n  let view = items.view()",
+        );
+        let source = format!("{borrowed}  discard view.length()\n");
+        assert_eq!(check(&source).unwrap_err().code, Code::BORROW, "{source}");
     }
 }

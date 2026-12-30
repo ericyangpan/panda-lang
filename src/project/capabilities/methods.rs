@@ -107,6 +107,20 @@ pub(super) fn add(out: &mut Vec<Item>) {
             "Array.append_all!",
             "append_all!(_ values: Array[T]) -> Unit",
         ),
+        Item {
+            constraints: vec!["returns None for an empty array"],
+            ..method("Array.pop!", "pop!() -> Option[T]")
+        },
+        Item {
+            fails: vec!["Bounds"],
+            constraints: vec!["0 <= index < length()"],
+            ..method("Array.remove!", "remove!(_ index: Int) -> T")
+        },
+        Item {
+            fails: vec!["Bounds"],
+            constraints: vec!["0 <= index <= length()"],
+            ..method("Array.insert!", "insert!(_ index: Int, _ value: T) -> Unit")
+        },
         method("Array.first", "first() -> Option[T]"),
         method("Array.last", "last() -> Option[T]"),
         method("Array.reversed", "reversed() -> Array[T]"),

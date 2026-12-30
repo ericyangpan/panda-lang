@@ -39,6 +39,56 @@ fn last[T](_ items: Array[T]) -> Option[T]
     Ok(index) -> items.get(index)
     Err(_) -> None
 
+## No rows move when removing the last element.
+fn pop[T](mut _ items: Array[T]) -> Option[T]
+  let old = items.last()
+  items.trim_last!()
+  old
+
+## Check the original index before any write. Move the suffix to the left.
+fn remove[T](mut _ items: Array[T], _ index: Int) -> T
+  fails Bounds
+
+  let old = try items.get(index).require(Bounds)
+  mut cursor = index
+  loop
+    let next = match cursor + 1
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+    match items.get(next)
+      Some(value) ->
+        match items.set!(cursor, value)
+          Ok(_) -> ()
+          Err(_) -> invariant_failed()
+      None -> break
+    cursor = next
+  items.trim_last!()
+  old
+
+## Grow before shifting so detaching a snapshot and reserving space coincide.
+fn insert[T](mut _ items: Array[T], _ index: Int, _ value: T)
+  fails Bounds
+
+  mut cursor = items.length()
+  if index < 0 or index > cursor
+    fail Bounds
+  items.append!(value)
+  if index < cursor
+    while cursor > index
+      let previous = match cursor - 1
+        Ok(position) -> position
+        Err(_) -> invariant_failed()
+      let row = match items.get(previous)
+        Some(element) -> element
+        None -> invariant_failed()
+      match items.set!(cursor, row)
+        Ok(_) -> ()
+        Err(_) -> invariant_failed()
+      cursor = previous
+    match items.set!(index, value)
+      Ok(_) -> ()
+      Err(_) -> invariant_failed()
+
 fn contains?[T](_ items: Array[T], _ value: T)
   forbids HeapAlloc
 

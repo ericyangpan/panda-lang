@@ -315,6 +315,7 @@ pub enum Target {
 pub enum Collection {
     Elements(Type),
     Append,
+    TrimLast,
     Allocate { ty: Type, checked: bool },
     Count,
     Words,

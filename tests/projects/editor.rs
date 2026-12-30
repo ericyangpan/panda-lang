@@ -421,7 +421,10 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     };
     assert!(labels(1).contains(&"view"));
     assert!(labels(1).iter().all(|name| !name.ends_with('!')));
-    assert!(labels(2).contains(&"append!"));
+    for name in ["append!", "insert!", "pop!", "remove!"] {
+        assert!(labels(2).contains(&name));
+    }
+    assert!(!labels(2).contains(&"trim_last!"));
     assert_eq!(labels(3), ["values"]);
     assert_eq!(labels(4), ["index_of"]);
     assert_eq!(labels(5), ["require"]);

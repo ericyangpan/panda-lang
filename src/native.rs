@@ -680,6 +680,7 @@ impl<'a> Body<'a> {
                     format!("hash_int(({data}) as i64)")
                 }
             }
+            Collection::TrimLast => format!("{}.trim_last()", self.place(writes[0])),
             Collection::Append => {
                 let place = self.place(writes[0]);
                 format!(

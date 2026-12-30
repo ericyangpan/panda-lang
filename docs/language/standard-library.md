@@ -48,6 +48,20 @@ The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UT
 
 All three methods read the array in order and permit `forbids HeapAlloc`. The first two stop at the first match. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
 
+## Inserting and removing array elements
+
+Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by position. Indices start at zero.
+
+| Call | Result | Updated `items` |
+| --- | --- | --- |
+| `try items.insert!(1, "plum")` | `Unit` | `["tea", "plum", "pear"]` |
+| `try items.remove!(0)` | `"tea"` | `["pear"]` |
+| `items.pop!()` | `Some("pear")` | `["tea"]` |
+
+`insert!` accepts indices from zero through `length()`, including the position after the last element. `remove!` requires an existing index. Both fail with `Bounds` and leave the array unchanged for an invalid index. `pop!` on an empty array returns `None` without writing. Popping a stored `None` returns `Some(None)`.
+
+Insertion and removal preserve the order of the remaining elements. Both can take O(n) time. On unique storage, `pop!` takes O(1) time for fixed-width elements and preserves capacity. A write to a shared array can copy its initialized elements to preserve [snapshots](../compiler/ownership.md). All three methods require a writable array and can allocate.
+
 ## Map snapshots
 
 Use `table.contains?(key)` to ask whether a key is present. A key associated with `None` is present. Use `table.get(key)` to read the value with one lookup.

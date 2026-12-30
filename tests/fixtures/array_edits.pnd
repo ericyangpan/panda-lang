@@ -1,0 +1,75 @@
+type Row
+  names: Array[String]
+  number: Option[Array[Int]]
+  amount: Decimal
+
+type Tree
+  children: Array[Tree]
+
+type Order
+  mut rows: Array[Row]
+
+fn emit(_ row: Row)
+  fails Bounds
+  uses Console
+
+  do print(try row.names.first().require(Bounds))
+  match row.number
+    Some(values) -> do print(try values.first().require(Bounds))
+    None -> do print(-1)
+  do print(row.amount)
+
+fn rollback[T](mut _ items: Array[T], _ value: T)
+  fails Bounds
+
+  try items.insert!(0, value)
+  discard items.pop!()
+  discard try items.remove!(0)
+  fail Bounds
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let tea = Row(names: ["tea"], number: Some(Array(1, 8)), amount: 1.25d)
+  let pear = Row(names: ["pear"], number: None, amount: 0.5d)
+  let plum = Row(names: ["plum"], number: Some(Array(2, 4)), amount: 2d)
+  mut order = Order(rows: Array[Row](capacity: 8))
+  try order.rows.insert!(0, tea)
+  try order.rows.insert!(order.rows.length(), plum)
+  try order.rows.insert!(1, pear)
+  let saved = order.rows
+  try order.rows.insert!(2, try order.rows.get(0).require(Bounds))
+  try do emit(try order.rows.remove!(1))
+  try do emit(try order.rows.pop!().require(Bounds))
+  match rollback(mut order.rows, plum)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> do print(order.rows.length())
+  for row in order.rows
+    discard order.rows.pop!()
+    try do emit(row)
+  do print(order.rows.length())
+  for row in saved
+    try do emit(row)
+
+  mut values: Array[Option[Int]] = []
+  try values.insert!(0, None)
+  try values.insert!(0, Some(9))
+  match values.pop!()
+    Some(item) ->
+      match item
+        Some(_) -> do print("unexpected")
+        None -> do print("present")
+    None -> do print("unexpected")
+  do print(try (try values.remove!(0)).require(Bounds))
+  match values.pop!()
+    Some(_) -> do print("unexpected")
+    None -> do print("empty")
+
+  mut forest = Array[Tree](capacity: 4)
+  try forest.insert!(0, Tree(children: forest))
+  try forest.insert!(1, Tree(children: forest))
+  let newest = try forest.remove!(1)
+  let oldest = try forest.pop!().require(Bounds)
+  do print(newest.children.length())
+  do print(oldest.children.length())

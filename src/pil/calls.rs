@@ -18,7 +18,9 @@ impl Check<'_> {
     pub(super) fn borrow_operand(self, target: Target, index: usize, ty: Ty) -> bool {
         use Collection::*;
         match target {
-            Target::Collection(View | Slice | Length | Read | Append | Fill | Write) => index == 0,
+            Target::Collection(View | Slice | Length | Read | Append | TrimLast | Fill | Write) => {
+                index == 0
+            }
             Target::Function(id) => {
                 matches!(ty, Value(t) if t.exclusive())
                     && self.module.functions[id].params[index] != Access::Take
@@ -71,7 +73,9 @@ impl Check<'_> {
         }
         let mutates = matches!(
             target,
-            Target::Collection(Collection::Append | Collection::Fill | Collection::Write)
+            Target::Collection(
+                Collection::Append | Collection::TrimLast | Collection::Fill | Collection::Write
+            )
         );
         if mutates {
             if writes.len() != 1
@@ -228,6 +232,11 @@ impl Check<'_> {
                 self.numeric(op, args, t)
             }
             Target::Collection(op) => {
+                if op == Collection::TrimLast
+                    && !matches!(m.library.get(&id), Some(&"pop!" | &"remove!"))
+                {
+                    return Ok(false);
+                }
                 facts.unicode |= op == Collection::Words;
                 self.collection(op, args, t)
             }
@@ -373,6 +382,7 @@ impl Check<'_> {
                     && row.is_some_and(|item| signature(rest, &[item, Int]))
                     && t == Value(Unit)
             }
+            TrimLast => is_array && rest.is_empty() && t == Value(Unit),
             Allocate { ty, checked } => {
                 self.valid(ty)
                     && !ty.view()
