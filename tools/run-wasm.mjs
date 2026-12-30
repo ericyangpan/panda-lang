@@ -200,6 +200,12 @@ function copy(offset, length) {
   pending = null;
 }
 
+// A synchronous input import can block the JS event loop before queued
+// stdout writes drain. Finish each complete reply before re-entering Wasm.
+function printLine(value) {
+  writeFileSync(1, value + "\n");
+}
+
 const bytes = await readFile(process.argv[2]);
 if (!WebAssembly.validate(bytes)) throw new Error("Invalid WebAssembly module");
 
@@ -211,7 +217,7 @@ const instance = await WebAssembly.instantiate(module, {
   "panda.math": math,
   panda: {
     print_decimal(lo, hi) {
-      process.stdout.write(decimalText(lo, hi) + "\n");
+      printLine(decimalText(lo, hi));
     },
     stdin_size() {
       const input = buffered;
@@ -240,16 +246,16 @@ const instance = await WebAssembly.instantiate(module, {
     },
     print(value) {
       if (typeof value !== "bigint") throw new Error("Expected an i64 argument");
-      process.stdout.write(value.toString() + "\n");
+      printLine(value.toString());
     },
     print_float(bits) {
       const raw = new DataView(new ArrayBuffer(8));
       raw.setBigInt64(0, bits);
       const value = raw.getFloat64(0);
-      process.stdout.write(floatText(value) + "\n");
+      printLine(floatText(value));
     },
     print_text(offset, length) {
-      process.stdout.write(text(offset, length) + "\n");
+      printLine(text(offset, length));
     },
   },
 });

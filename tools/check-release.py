@@ -100,6 +100,16 @@ PROGRAMS = {
         Case(failure="Bounds"),
     ],
     "0.15/word_service": [Case(failure="std.http.HttpError")],
+    "0.17/find_lines": [
+        Case("2:熊猫\n", "x\r\n熊猫".encode(), grants=("--", "猫", "--line-number")),
+        Case("2\n", b"abc\nABC\n\nz", grants=("--", "Bc", "--count", "--invert", "--ignore-case")),
+        Case("\nx\n", b"\nx\n", grants=("--", "")),
+        Case(failure="find_lines.UsageError.MissingPattern"),
+        Case(failure="find_lines.UsageError.InvalidOption", grants=("--", "x", "--bad")),
+        Case(failure="find_lines.UsageError.ConflictingModes",
+             grants=("--", "x", "--count", "--line-number")),
+        Case("x\n", b"x\n\xff", "InputError", grants=("--", "x")),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),

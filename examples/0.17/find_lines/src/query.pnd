@@ -1,0 +1,77 @@
+use std.text
+
+type Output
+  Lines
+  Numbered
+  Count
+
+type Query
+  needle: String
+  ignore_case: Bool
+  invert: Bool
+  output: Output
+
+type UsageError
+  MissingPattern
+  InvalidOption
+  ConflictingModes
+
+fn parse(_ args: Array[String]) -> Query
+  fails UsageError
+
+  let pattern = try args.first().require(MissingPattern)
+  mut first = true
+  mut output = Lines
+  mut ignore_case = false
+  mut invert = false
+  for arg in args
+    if first
+      first = false
+      continue
+    if arg == "--ignore-case"
+      ignore_case = true
+      continue
+    if arg == "--invert"
+      invert = true
+      continue
+    if arg == "--count" or arg == "--line-number"
+      if output == Lines
+        output = if arg == "--count"
+          Count
+        else
+          Numbered
+        continue
+      fail ConflictingModes
+    fail InvalidOption
+  let needle = if ignore_case
+    text.lower_ascii(pattern)
+  else
+    pattern
+  Query(needle: needle, ignore_case: ignore_case, invert: invert, output: output)
+
+extend Query
+  fn matches?(_ line: String)
+    let candidate = if @ignore_case
+      text.lower_ascii(line)
+    else
+      line
+    let found = candidate.contains?(@needle)
+    if @invert
+      found == false
+    else
+      found
+
+fn test_filters()
+  match parse(["aBc", "--invert", "--ignore-case"])
+    Ok(query) ->
+      assert(query.matches?("猫 ABC") == false)
+      assert(query.matches?("🐼"))
+    Err(_) -> assert(false)
+  match parse(["--count"])
+    Ok(literal) -> assert(literal.matches?("--count"))
+    Err(_) -> assert(false)
+
+fn test_conflicting_modes()
+  match parse(["x", "--count", "--line-number"])
+    Ok(_) -> assert(false)
+    Err(problem) -> assert(problem == ConflictingModes)

@@ -46,6 +46,14 @@ Plain `check` and `build` are silent on success. `check --json` prints a [struct
 
 Configure an [LSP client](docs/tooling/editor.md) to run `panda lsp` for `.pnd` files. It checks unsaved documents, reports independent errors, shows resolved signatures and API comments, locates declarations and references, suggests names and formats a document on request.
 
+## Filtering logs
+
+The [line filter](examples/README.md#017-line-filter) reads [one UTF-8 line](docs/language/standard-library.md#line-input) at a time. It accepts streams longer than 16 MiB and prints matching lines as they arrive.
+
+```sh
+printf 'info ready\nERROR 熊猫\n' | panda run examples/0.17/find_lines --locked -- error --ignore-case --line-number
+```
+
 ## Processing JSON
 
 The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md).

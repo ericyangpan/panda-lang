@@ -26,6 +26,7 @@ HEX = re.compile(r"[a-f0-9]{64}")
 TOOLS = {"tools/" + name for name in (
     "run-wasm.mjs", "json.mjs", "decimal.mjs", "standard.mjs", "distribute.py",
     "memory-workloads.mjs", "agent-benchmark.py", "benchmark.py", "fuzz-programs.py", "check-workspace.py",
+    "check-stream.py",
 )}
 
 

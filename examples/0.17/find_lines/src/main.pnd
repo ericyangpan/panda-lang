@@ -1,0 +1,25 @@
+use std.env
+use std.io
+use std.text
+
+fn main()
+  fails UsageError, InputError, Overflow, text.TextError
+  uses Arguments, Console
+
+  let query = try parse(do env.args())
+  mut number = 0
+  mut count = 0
+  loop
+    match try do io.read_line()
+      None -> break
+      Some(line) ->
+        try number += 1
+        if query.matches?(line)
+          match query.output
+            Lines -> do print(line)
+            Numbered ->
+              let prefix = try text.concat(text.from_int(number), ":")
+              do print(try text.concat(prefix, line))
+            Count -> try count += 1
+  if query.output == Count
+    do print(count)

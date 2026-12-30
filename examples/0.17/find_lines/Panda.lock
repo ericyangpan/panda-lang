@@ -1,0 +1,7 @@
+format = 1
+root = "find_lines"
+
+[[package]]
+name = "find_lines"
+version = "0.1.0"
+dependencies = []

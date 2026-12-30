@@ -170,6 +170,25 @@ Run `panda run examples/0.11/orders.pnd` to traverse nested records and typed ar
 
 The [orders tool](0.12/orders/src/main.pnd) accepts UTF-8 JSON on standard input or reads a named file. See the [call examples and expected report](../docs/language/standard-library.md#processing-orders).
 
+## 0.14 networking and SQLite
+
+The [HTTP client](0.14/fetch/src/main.pnd) reads a JSON response from an explicitly granted URL. The [frequency counter](0.14/frequencies/src/main.pnd) passes a batch of input to a [SQLite adapter](../docs/compiler/foreign-bindings.md#sqlite-example) with an explicit native grant.
+
+## 0.15 word service
+
+Run `panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080` and send requests to the [local HTTP service](../docs/language/concurrency.md#request-handling). Each request gets a separate instance.
+
+## 0.17 line filter
+
+The [line filter](0.17/find_lines/src/main.pnd) searches UTF-8 standard input for a literal pattern. The first argument is always the pattern, even if it starts with a dash. An empty pattern matches every line. Each output line ends with LF.
+
+```sh
+printf 'info ready\nERROR 熊猫\n' | panda run examples/0.17/find_lines --locked -- error --ignore-case --line-number
+printf 'a\nb\nc\n' | panda run examples/0.17/find_lines --locked -- b --invert --count
+```
+
+The first command prints `2:ERROR 熊猫`. The second prints `2`. The [query](0.17/find_lines/src/query.pnd) folds only ASCII letters with `--ignore-case`. `--invert` selects nonmatching lines. Use either `--line-number` for one-based input positions or `--count` for a single total. Invalid options fail before input is read. [Input limits](../docs/language/standard-library.md#line-input) apply per line. A numbered line including the prefix must fit the 16 MiB text limit. Any lines printed before a failure remain visible.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
