@@ -1,0 +1,79 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub action: String
+  pub index: Int
+  pub key: String
+  pub value: String
+  pub erase: Bool
+  pub cancel: Bool
+  pub save: Bool
+
+extend type Edit as json.Decodable
+  derive
+
+type Snapshot
+  pub items: Array[String]
+  pub entries: Map[String, String]
+
+extend Snapshot as json.Encodable
+  derive
+
+type Outcome
+  pub committed: Bool
+  pub removed: Option[String]
+  pub previous: Option[String]
+  pub saved: Option[Snapshot]
+
+extend Outcome as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn apply(mut _ items: Array[String], mut _ entries: Map[String, String], _ edit: Edit) -> Outcome
+  fails Bounds, Rejected
+
+  # An invalid array index must also roll back the earlier map edit.
+  let previous = if edit.erase
+    entries.remove!(edit.key)
+  else
+    entries.replace!(edit.key, edit.value)
+  let removed: Option[String] = if edit.action == "insert"
+    try items.insert!(edit.index, edit.value)
+    None
+  else
+    if edit.action == "remove"
+      Some(try items.remove!(edit.index))
+    else
+      items.pop!()
+  if edit.cancel
+    fail Cancelled
+  let saved: Option[Snapshot] = if edit.save
+    Some(Snapshot(items: items, entries: entries))
+  else
+    None
+  Outcome(committed: true, removed: removed, previous: previous, saved: saved)
+
+fn evaluate(_ edits: Array[Edit]) -> Array[Outcome]
+  mut entries = Map[String, String]()
+  mut items: Array[String] = []
+  mut outcomes: Array[Outcome] = []
+  for edit in edits
+    let result = match apply(mut items, mut entries, edit)
+      Ok(outcome) -> outcome
+      Err(_) ->
+        let saved = Snapshot(items: items, entries: entries)
+        Outcome(committed: false, removed: None, previous: None, saved: Some(saved))
+    outcomes.append!(result)
+  outcomes
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let edits = try json.decode[Array[Edit]](line)
+    do print(try json.encode(evaluate(edits)))

@@ -1,4 +1,4 @@
-"""Check typed JSON, rollback, slices, sorting and standard library calls against Python."""
+"""Check typed JSON, collection edits, rollback, sorting and standard library calls against Python."""
 import argparse
 from collections import Counter
 from hashlib import sha256
@@ -212,7 +212,79 @@ def stdlib(seed, index):
     return wire(request), wire(reply), len(items) + len(updates)
 
 
-PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib}
+# These UTF-8 keys all start at the last slot in tables with up to 64 slots
+# under the current FNV-1a string hash. Linear probing wraps across zero.
+CLUSTER = ["k61", "k83", "k115", "k159", "k160", "k285", "k362", "k414",
+           "k458", "k599", "k627", "k692", "k753", "k807", "k951", "k1013"]
+
+
+def mutations(seed, index):
+    rng = random.Random(f"mutations/{seed}/{index}")
+    edits, outcomes = [], []
+    items, entries = [], {}
+
+    def step(action, pos, key, erase=False, cancel=False, save=False):
+        value = rng.choice(STRINGS)
+        edits.append(dict(action=action, index=pos, key=key, value=value,
+                          erase=erase, cancel=cancel, save=save))
+        # Python accepts negative indices and clamps insertions. Panda checks
+        # both bounds before either collection edit becomes visible.
+        valid = action == "pop" or 0 <= pos < len(items) or (action == "insert" and pos == len(items))
+        committed = valid and not cancel
+        removed = previous = saved = None
+        if committed:
+            previous = entries.get(key)
+            if erase:
+                entries.pop(key, None)
+            else:
+                entries[key] = value
+            if action == "insert":
+                items.insert(pos, value)
+            elif action == "remove":
+                removed = items.pop(pos)
+            elif items:
+                removed = items.pop()
+        if save or not committed:
+            saved = dict(items=items.copy(), entries=entries.copy())
+        outcomes.append(dict(committed=committed, removed=removed, previous=previous, saved=saved))
+
+    dense = index % 4 == 0
+    if dense:
+        keys = rng.sample(CLUSTER, rng.randint(9, 16))
+        step("pop", 0, keys[0], erase=True, save=True)
+        step("insert", -1, keys[0])
+        for key in keys:
+            step("insert", len(items), key)
+        victim = rng.choice(keys[:-1])
+        step("remove", 0, victim, erase=True, cancel=True)
+        step("remove", 0, victim, erase=True, save=True)
+        step("insert", 0, victim, save=True)
+    else:
+        keys = rng.sample(STRINGS, rng.randint(1, 10))
+
+    count = rng.randint(12, 30)
+    for i in range(count):
+        action = rng.choice(["insert", "insert", "remove", "pop"])
+        size = len(items)
+        pos = rng.choice([0, size - 1, size, rng.randrange(size + 1)])
+        if rng.randrange(5) == 0:
+            pos = rng.choice([-1, size + 1, LOW, HIGH])
+        key = rng.choice(keys)
+        step(action, pos, key, erase=bool(rng.randrange(2)),
+             cancel=rng.randrange(7) == 0, save=i + 1 == count or rng.randrange(5) == 0)
+
+    if dense:
+        for key in rng.sample(list(entries), len(entries)):
+            step("pop", 0, key, erase=True)
+        while items:
+            step("pop", 0, keys[0], erase=True)
+        step("pop", 0, keys[0], erase=True, save=True)
+        step("insert", 0, keys[0], save=True)
+    return wire(edits, index % 2 == 0), wire(outcomes), len(edits)
+
+
+PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
+            "mutations": mutations}
 
 
 def execute(cmd, data=b"", profile=False):
