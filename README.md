@@ -181,6 +181,17 @@ After a release build, run `python3 tools/test-filesystems.py target/release/pan
 
 On each filesystem, separate CLI processes build three outputs and run `pkg lock` concurrently with missing, stale and current lockfiles. The [concurrency tests](src/project/install/timing.rs) switch directory links and replace files at controlled points during validation. Additional volumes run the shared Rust tests for names, paths, generation, interrupted copies and rollback. Cross-volume tests put the project and lockfile on one filesystem and the dependency and output on another, then reverse the roles. The script checks hard links, Unix sockets and executable mounts separately. Directory link tests also run on macOS exFAT and FAT32 volumes without hard links.
 
+For a quick local check, choose a command for the code you touched. The console tests run Panda programs on the local native target, the embedded Wasm engine and Node.js. Cargo's quiet mode keeps failure details.
+
+| Change | Focused check |
+| --- | --- |
+| Array and map operations | `cargo test --locked -q --test console -- array_sdk:: map_sdk:: collections_sdk::` |
+| Copy-on-write and storage | `cargo test --locked -q --test storage` |
+| JSON codecs | `cargo test --locked -q --test console --test text --test check -- json` |
+| Editor and agent queries | `cargo test --locked -q --test projects -- editor:: queries:: schemas::` |
+
+For a batch of changes, run the full local suites below. Pushes and pull requests trigger the cross-platform checks, including native filesystem and installation tests on each OS.
+
 ```sh
 node tools/run-wasm.mjs target/square.wasm
 cargo test --locked
