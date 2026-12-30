@@ -30,6 +30,7 @@ For a prebuilt development kit, see [offline installation, upgrades and rollback
 cargo build --locked --release
 export PATH="$PWD/target/release:$PATH"
 panda capabilities std.text.split --json
+panda capabilities Array.get --json
 panda check examples/0.1/square.pnd
 panda lint examples/0.1/square.pnd
 panda check --json examples/design/transfer.pnd

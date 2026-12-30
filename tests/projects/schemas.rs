@@ -586,3 +586,97 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
         assert_eq!(&issue["supported"], supported);
     }
 }
+
+#[test]
+fn collection_catalog_forms_typecheck_as_instance_calls() {
+    let temp = Temp::new();
+    let report = json_output(&temp.0, &["capabilities", "--json"], 0);
+    let symbols = report["symbols"].as_array().unwrap();
+    let mut program = String::from(
+        "fn main()\n  fails Bounds\n\n  mut items = [1]\n  mut fixed = Buffer(1, 1)\n  mut bytes = Buffer[Byte](1, 0)\n  mut table = Map[Int, Int]()\n  let text = \"panda\"\n",
+    );
+    let mut count = 0;
+    for method in symbols.iter().filter(|s| s.get("receiver").is_some()) {
+        assert_eq!(method["kind"], "function");
+        assert_eq!(method["uses"], json!([]));
+        let name = method["name"].as_str().unwrap();
+        let member = name.rsplit('.').next().unwrap();
+        let forms = method["additionalForms"].as_array().into_iter().flatten();
+        for form in std::iter::once(method).chain(forms) {
+            let receiver = match form["receiver"].as_str().unwrap() {
+                "Array[T]" => "items",
+                "Buffer[T]" => "fixed",
+                "Buffer[Byte]" => "bytes",
+                "Map[K, V]" => "table",
+                "View[T]" => "items.view()",
+                "View[Byte]" => "bytes.view()",
+                "Option[T]" => "items.get(0)",
+                "String" => "text",
+                "String.Scalars" => "text.scalars()",
+                "String.Graphemes" => "text.graphemes()",
+                other => panic!("missing test receiver for {other}"),
+            };
+            let signature = form["signature"].as_str().unwrap();
+            let (call, result) = signature.split_once(") -> ").unwrap();
+            let (verb, params) = call.split_once('(').unwrap();
+            assert_eq!(verb, member);
+            let args = params
+                .split(", ")
+                .map(|param| match param {
+                    "" => "",
+                    "start..end" => "0..1",
+                    "_ values: Array[T]" => "[2]",
+                    "_ error: E" => "Bounds",
+                    "_ pattern: String" => "\"a\"",
+                    "_ index: Int" | "_ key: K" => "0",
+                    "_ value: T" | "_ value: V" | "_ value: Int" => "1",
+                    other => panic!("missing test argument for {other}"),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let propagate = if form["fails"] == json!([]) {
+                ""
+            } else {
+                assert!(
+                    form["fails"] == json!(["Bounds"])
+                        || name == "Option.require" && form["fails"] == json!(["E"])
+                );
+                "try "
+            };
+            let expression = format!("{propagate}{receiver}.{member}({args})");
+            let line = match result {
+                "Unit" => expression,
+                "String.Scalars" | "String.Graphemes" => {
+                    format!("let probe_{count}: Int = {expression}.count()")
+                }
+                ty => {
+                    let ty = if ty == "T" {
+                        "Int".to_string()
+                    } else {
+                        ty.replace("[T]", "[Int]").replace("[V]", "[Int]")
+                    };
+                    format!("let probe_{count}: {ty} = {expression}")
+                }
+            };
+            program += &format!("  {line}\n");
+            count += 1;
+        }
+    }
+    assert_eq!(count, 37);
+    fs::write(temp.0.join("calls.pnd"), &program).unwrap();
+    panda(&temp.0, &["check", "calls.pnd"], 0);
+    for name in [
+        "Array.write_next!",
+        "Map.reindex!",
+        "View.set!",
+        "String.length",
+        "Storage",
+    ] {
+        assert!(!symbols.iter().any(|s| s["name"] == name));
+    }
+    let query = json_output(&temp.0, &["capabilities", "Array.get", "--json"], 0);
+    assert_eq!(query["symbols"].as_array().unwrap().len(), 1);
+    let get = &query["symbols"][0];
+    assert_eq!(get["receiver"], "Array[T]");
+    assert_eq!(get["signature"], "get(_ index: Int) -> Option[T]");
+}

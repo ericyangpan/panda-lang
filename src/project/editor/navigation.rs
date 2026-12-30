@@ -97,7 +97,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
             || (before.starts_with("use ") && owner == qualifier)
     };
     for item in CATALOG.iter() {
-        if matches(item.name, !item.name.contains('.')) {
+        if item.receiver.is_none() && matches(item.name, !item.name.contains('.')) {
             add(
                 item.name.rsplit('.').next().unwrap(),
                 if item.kind == "function" { 3 } else { 7 },

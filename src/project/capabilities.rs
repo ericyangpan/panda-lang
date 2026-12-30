@@ -1,4 +1,6 @@
 //! Compiler profile shared by import resolution, the CLI and editor clients.
+mod methods;
+
 use super::Answer;
 use crate::{
     ir,
@@ -19,6 +21,10 @@ pub(super) struct Item {
     pub fails: Vec<&'static str>,
     pub forbids: Vec<&'static str>,
     pub constraints: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver: Option<&'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    additional_forms: Vec<methods::Form>,
 }
 
 fn item(name: &'static str, kind: &'static str, signature: impl Into<String>) -> Item {
@@ -30,6 +36,8 @@ fn item(name: &'static str, kind: &'static str, signature: impl Into<String>) ->
         fails: vec![],
         forbids: vec![],
         constraints: vec![],
+        receiver: None,
+        additional_forms: vec![],
     }
 }
 fn lane(t: Lane) -> &'static str {
@@ -57,6 +65,15 @@ impl Item {
         }
         if !self.constraints.is_empty() {
             s += &format!("  [{}]", self.constraints.join(", "));
+        }
+        for form in &self.additional_forms {
+            s += &format!("\n    {}  {}", form.receiver, form.signature);
+            if !form.fails.is_empty() {
+                s += &format!(" fails {}", form.fails.join(", "));
+            }
+            if !form.constraints.is_empty() {
+                s += &format!("  [{}]", form.constraints.join(", "));
+            }
         }
         s
     }
@@ -184,6 +201,10 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         },
         item("HeapAlloc", "cost", "HeapAlloc"),
     ];
+    for name in ["Int", "Float", "Decimal", "Bool", "String", "Unit"] {
+        out.push(item(name, "type", name));
+    }
+    methods::add(&mut out);
     for &(name, _) in BUILTIN_ERRORS {
         out.push(item(name, "type", name.rsplit('.').next().unwrap()));
     }

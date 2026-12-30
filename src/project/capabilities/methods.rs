@@ -1,0 +1,112 @@
+//! Public instance calls. A method's qualified catalog identity is a query
+//! key. The receiver remains outside the argument list at the call site.
+use super::{Item, Serialize, item};
+
+#[derive(Serialize)]
+pub(super) struct Form {
+    pub receiver: &'static str,
+    pub signature: &'static str,
+    pub fails: &'static [&'static str],
+    pub constraints: &'static [&'static str],
+}
+
+fn method(name: &'static str, signature: &'static str) -> Item {
+    let (owner, _) = name.rsplit_once('.').unwrap();
+    let receiver = match owner {
+        "Array" => "Array[T]",
+        "Buffer" => "Buffer[T]",
+        "View" => "View[T]",
+        "Map" => "Map[K, V]",
+        "Option" => "Option[T]",
+        _ => owner,
+    };
+    Item {
+        receiver: Some(receiver),
+        ..item(name, "function", signature)
+    }
+}
+
+pub(super) fn add(out: &mut Vec<Item>) {
+    for name in ["Array.length", "Buffer.length", "View.length", "Map.length"] {
+        out.push(Item {
+            constraints: vec!["O(1)"],
+            ..method(name, "length() -> Int")
+        });
+    }
+    for name in ["Array.get", "Buffer.get", "View.get"] {
+        let mut read = method(name, "get(_ index: Int) -> Option[T]");
+        if name != "Array.get" {
+            read.additional_forms.push(Form {
+                receiver: if name == "View.get" {
+                    "View[Byte]"
+                } else {
+                    "Buffer[Byte]"
+                },
+                signature: "get(_ index: Int) -> Option[Int]",
+                fails: &[],
+                constraints: &["a byte reads as an Int from 0 through 255"],
+            });
+        }
+        out.push(read);
+    }
+    for name in ["Array.view", "Buffer.view", "View.view"] {
+        let mut view = method(name, "view() -> View[T]");
+        view.additional_forms.push(Form {
+            receiver: view.receiver.unwrap(),
+            signature: "view(start..end) -> View[T]",
+            fails: &["Bounds"],
+            constraints: &["start and end are Int", "end is exclusive"],
+        });
+        out.push(view);
+    }
+    for name in ["Array.set!", "Buffer.set!"] {
+        let mut write = method(name, "set!(_ index: Int, _ value: T) -> Unit");
+        write.fails.push("Bounds");
+        if name == "Buffer.set!" {
+            write.additional_forms.push(Form {
+                receiver: "Buffer[Byte]",
+                signature: "set!(_ index: Int, _ value: Int) -> Unit",
+                fails: &["Bounds"],
+                constraints: &["value must be from 0 through 255"],
+            });
+        }
+        out.push(write);
+    }
+    out.extend([
+        method("Array.fill!", "fill!(_ value: T) -> Unit"),
+        Item {
+            constraints: vec!["unavailable on Buffer[Byte]"],
+            ..method("Buffer.fill!", "fill!(_ value: T) -> Unit")
+        },
+        method("Array.append!", "append!(_ value: T) -> Unit"),
+        method(
+            "Array.append_all!",
+            "append_all!(_ values: Array[T]) -> Unit",
+        ),
+        method("Array.first", "first() -> Option[T]"),
+        method("Array.last", "last() -> Option[T]"),
+        method("Array.reversed", "reversed() -> Array[T]"),
+        Item {
+            fails: vec!["Bounds"],
+            ..method("Array.replace!", "replace!(_ index: Int, _ value: T) -> T")
+        },
+        method("Map.get", "get(_ key: K) -> Option[V]"),
+        method("Map.set!", "set!(_ key: K, _ value: V) -> Unit"),
+        method(
+            "Map.replace!",
+            "replace!(_ key: K, _ value: V) -> Option[V]",
+        ),
+        Item {
+            fails: vec!["E"],
+            constraints: vec!["E is the error type or error set of the argument"],
+            ..method("Option.require", "require(_ error: E) -> T")
+        },
+        method("String.bytes", "bytes() -> View[Byte]"),
+        method("String.words", "words() -> Array[String]"),
+        method("String.scalars", "scalars() -> String.Scalars"),
+        method("String.graphemes", "graphemes() -> String.Graphemes"),
+        method("String.Scalars.count", "count() -> Int"),
+        method("String.Graphemes.count", "count() -> Int"),
+        method("String.contains?", "contains?(_ pattern: String) -> Bool"),
+    ]);
+}

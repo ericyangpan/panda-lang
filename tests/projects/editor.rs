@@ -189,6 +189,8 @@ fn standalone_and_standard_names_work_during_edits() {
         ask(2, "definition", &uri, 6, 12),
         json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"use std.text\n\nfn main()\n  discard text.sp"}]}}),
         ask(3, "completion", &uri, 3, 17),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":"use Array.ge"}]}}),
+        ask(4, "completion", &uri, 0, 12),
     ]);
     assert!(
         result(&answers, 1)["contents"]["value"]
@@ -199,6 +201,7 @@ fn standalone_and_standard_names_work_during_edits() {
     );
     assert_eq!(result(&answers, 2)["range"]["start"]["line"], 2);
     assert_eq!(result(&answers, 3)[0]["label"], "split");
+    assert_eq!(result(&answers, 4), &json!([]));
     assert!(
         result(&answers, 3)[0]["detail"]
             .as_str()
