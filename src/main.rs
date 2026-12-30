@@ -336,9 +336,9 @@ fn perform(request: Request) -> Result<bool> {
                 .map_err(fail)?;
             }
         }
-        Action::Lint | Action::Verify => {
-            let (ok, report) = if matches!(action, Action::Verify) {
-                project::verify(&input)
+        Action::Lint | Action::Verify(_) => {
+            let (ok, report) = if let Action::Verify(host) = action {
+                project::verify_for(&input, host)
             } else {
                 project::lint(&input, policy)?
             };

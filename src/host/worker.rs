@@ -1,7 +1,7 @@
 //! Structured entry-point concurrency. A worker shares compiled code only.
 //! No Panda value, reference or host buffer crosses an invocation boundary.
 use super::{Console, Engine, Error, Module, invoke};
-use crate::{Grants, INPUT_LIMIT, ir};
+use crate::{Code, Diagnostic, Grants, INPUT_LIMIT, Span, ir};
 use std::{
     io::{self, Read, Write},
     sync::mpsc::sync_channel,
@@ -53,20 +53,55 @@ impl Write for Output {
     }
 }
 
+/// Execution profile for a single isolated entry invocation.
+#[derive(Debug, Copy, Clone)]
+pub enum WorkerHost {
+    Batch,
+    Serve,
+}
+
+impl WorkerHost {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Batch => "batch",
+            Self::Serve => "serve",
+        }
+    }
+
+    /// Preflight and execution share the same entry contract and Wasm checks.
+    pub(crate) fn compile(self, program: &ir::Module, at: Span) -> Result<Vec<u8>, Diagnostic> {
+        let effect = match self {
+            Self::Batch => "Console",
+            Self::Serve => "Http",
+        };
+        let entry = program.require_entry()?;
+        let declared = &program.functions[entry].effects;
+        if declared.len() != 1 || !declared.contains(effect) {
+            return Err(at
+                .issue(
+                    Code::ENTRY,
+                    format!(
+                        "{} worker main must declare only 'uses {effect}'",
+                        self.name()
+                    ),
+                )
+                .with(serde_json::json!({
+                    "host": self.name(), "requiredEffects": [effect], "declaredEffects": declared
+                })));
+        }
+        crate::emit_checked(program, false)
+    }
+}
+
 pub(super) struct Worker {
     engine: Engine,
     module: Module,
 }
 impl Worker {
-    pub fn new(program: &ir::Module, effect: &str) -> Result<Self, Error> {
-        let entry = program.require_entry().map_err(|e| Error::new(e.message))?;
-        let allowed = &program.functions[entry].effects;
-        if allowed.len() != 1 || !allowed.contains(effect) {
-            return Err(Error::new(format!(
-                "worker main must declare only 'uses {effect}'"
-            )));
-        }
-        let bytes = crate::emit_checked(program, false).map_err(|e| Error::new(e.message))?;
+    fn new(program: &ir::Module, host: WorkerHost) -> Result<Self, Error> {
+        let bytes = host
+            .compile(program, Span { start: 0, end: 0 })
+            .map_err(|e| Error::new(e.message))?;
         let mut config = wasmi::Config::default();
         config.consume_fuel(true);
         let engine = Engine::new(&config);
@@ -101,7 +136,7 @@ pub struct Batch(Worker);
 
 impl Batch {
     pub fn new(program: &ir::Module) -> Result<Self, Error> {
-        Worker::new(program, "Console").map(Self)
+        Worker::new(program, WorkerHost::Batch).map(Self)
     }
 
     /// One invocation per line. Join every worker before returning. Output is
@@ -168,7 +203,7 @@ pub struct HttpService(Worker);
 
 impl HttpService {
     pub fn new(program: &ir::Module) -> Result<Self, Error> {
-        Worker::new(program, "Http").map(Self)
+        Worker::new(program, WorkerHost::Serve).map(Self)
     }
 
     pub fn handle(

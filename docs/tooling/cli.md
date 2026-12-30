@@ -90,7 +90,7 @@ Scripts that require a fresh directory must check that precondition before using
 
 The [verification specification](verification.md#command-responsibilities) defines rule ownership, [edit safety](verification.md#safe-edits) and [stage outcomes](verification.md#aggregate-verification). The formatter defines layout once. Lint compares against it without writing. Use `check` for language errors and `lint` for convention violations. If a language error [blocks semantic lint rules](verification.md#when-a-program-fails-to-check), lint reports the available naming and layout findings and exits with status 1. Only `fix` can apply a repair that changes code tokens.
 
-`panda verify` runs `check`, `lint` and `test` against the same locked inputs. It never formats or repairs the project. Developers, agents and CI use the same command.
+`panda verify` runs `check`, `lint` and `test` against the same locked inputs. It never formats or repairs the project. Developers, agents and CI use the same command. Add `--host batch` or `--host serve` for [worker checks](verification.md#aggregate-verification) during `check`.
 
 ## Symbol and project analysis
 
@@ -124,6 +124,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--locked` | Require an exact lockfile and leave it unchanged. |
 | `--target` | Select the compilation target. |
 | `--profile` | Collect runtime measurements. |
+| `--host <name>` | Check a locked project for `batch` or `serve` with `verify`. |
 | `--workers <count>` | Use 1 to 32 [isolated workers](../language/concurrency.md) with `batch` or `serve`. |
 | `--listen <address>` | Authorize `serve` to listen on one loopback IP and port. |
 | `--max-requests <count>` | Stop accepting connections after a positive number of requests and join the workers. |

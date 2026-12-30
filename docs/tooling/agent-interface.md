@@ -16,7 +16,7 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 | `lint --json` | [lint](../../schemas/v1/lint.schema.json) | Convention violations and any blocked prerequisite |
 | `fmt --json`, `fix --json` | [edit](../../schemas/v1/edit.schema.json) | Applied or proposed replacements |
 | `test --json` | [test](../../schemas/v1/test.schema.json) | Test results or diagnostics |
-| `verify --json` | [verify](../../schemas/v1/verify.schema.json) | Locked stage outcomes, diagnostics and tests |
+| `verify --json` | [verify](../../schemas/v1/verify.schema.json) | Locked stage outcomes, diagnostics, tests and the selected [worker host](verification.md#aggregate-verification) when requested |
 | `capabilities --json` | [capabilities](../../schemas/v1/capabilities.schema.json) | Standard imports, principal prelude contracts and compiler limits |
 | `inspect --json` | [inspect](../../schemas/v1/inspect.schema.json) | Symbol and selected analysis |
 | `diff --json` | [diff](../../schemas/v1/diff.schema.json) | Public contract changes |

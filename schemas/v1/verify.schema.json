@@ -4,6 +4,7 @@
   "$ref": "common.schema.json#/$defs/envelope",
   "required": ["stages", "tests"],
   "properties": {
+    "host": {"enum": ["batch", "serve"]},
     "stages": {"type": "object", "required": ["check", "lint", "test"]},
     "tests": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/test"}}
   },

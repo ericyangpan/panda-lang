@@ -90,6 +90,10 @@ Only a blocked stage carries `prerequisite`, and only a skipped stage carries `r
 
 Run `panda verify examples/0.4/report` from the repository root to check the [report package](../../examples/0.4/report/Panda.toml).
 
+For [worker applications](../language/concurrency.md), `panda verify --host batch` requires exactly `uses Console` on `main`. `panda verify --host serve` requires exactly `uses Http`. The check stage expands aliases and compiles and validates the Wasm module with the same checks as the selected worker. Verification opens no listener, reads no request and grants no authority. Runtime input, resource limits and response behavior still need application tests.
+
+With `--host` the report includes `host` even on an input error. An incompatible entry produces `E0205` at `main` with `host`, `declaredEffects` and `requiredEffects`. An absent entry also fails the check stage. Without the option, verification covers the language contracts of applications and libraries independently of the deployment host.
+
 ## Effect requirements and authority · Accepted design
 
 **Programs declare requirements. Compilers verify contracts. Environments grant authority.**

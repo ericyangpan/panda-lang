@@ -84,6 +84,22 @@ impl Report {
 }
 
 pub fn verify(path: &Path) -> (bool, Answer) {
+    verify_for(path, None)
+}
+
+/// Check an optional worker target without starting a service or invoking main.
+pub fn verify_for(path: &Path, host: Option<super::WorkerHost>) -> (bool, Answer) {
+    let (ok, mut answer) = verify_locked(path, host);
+    if let Some(host) = host {
+        answer.json["host"] = json!(host.name());
+        answer
+            .text
+            .insert_str(0, &format!("host   {}\n", host.name()));
+    }
+    (ok, answer)
+}
+
+fn verify_locked(path: &Path, host: Option<super::WorkerHost>) -> (bool, Answer) {
     use Stage::*;
     let mut report = Report::default();
     let blocked = Blocked {
@@ -96,7 +112,7 @@ pub fn verify(path: &Path) -> (bool, Answer) {
             return report.finish(Failed, blocked, blocked);
         }
     };
-    let (lint, checked) = project.analyze_lint();
+    let (lint, checked) = project.analyze_lint(host);
     let checked = match checked {
         Ok(checked) => checked,
         Err(error) => {

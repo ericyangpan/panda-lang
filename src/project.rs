@@ -27,8 +27,9 @@ mod paths;
 use names::has_source_extension;
 mod test;
 mod verify;
+pub use crate::host::WorkerHost;
 pub use test::{Test, TestMode};
-pub use verify::verify;
+pub use verify::{verify, verify_for};
 
 use crate::{Diagnostic, Span, ir};
 use serde_json::{Value, json};

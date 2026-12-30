@@ -66,7 +66,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "test" => "test [<directory>] [--locked] [--seed <u64> | --replay <name=values>] [--json]",
         "verify" => {
-            "verify [<directory>] [--json]\nRequires an exact Panda.lock. Never updates project files."
+            "verify [<directory>] [--host batch|serve] [--json]\nRequires an exact Panda.lock. Check a worker entry without running main. Never updates project files."
         }
         "pkg" => {
             "pkg add <name> --path <relative-path> [--version <requirement>]
@@ -167,7 +167,7 @@ pub enum Action {
         last_use: bool,
     },
     Test(panda_lang::project::TestMode),
-    Verify,
+    Verify(Option<panda_lang::project::WorkerHost>),
     Lint,
     Doc {
         output: Option<PathBuf>,
@@ -269,6 +269,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--max-requests"
                     | "--workers"
                     | "--target"
+                    | "--host"
                     | "--allow-env"
                     | "--allow-list"
                     | "--allow-read"
@@ -392,8 +393,16 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             })
         }
         "verify" => {
+            use panda_lang::project::WorkerHost;
             json = flags.remove("--json");
-            Action::Verify
+            Action::Verify(
+                match values.remove("--host").map(text).transpose()?.as_deref() {
+                    None => None,
+                    Some("batch") => Some(WorkerHost::Batch),
+                    Some("serve") => Some(WorkerHost::Serve),
+                    Some(_) => return Err("expected --host batch or serve".into()),
+                },
+            )
         }
         "lint" => {
             json = flags.remove("--json");
@@ -537,7 +546,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         return Err(format!("unknown option '{option}' for {command}"));
     }
     let input = match action {
-        Action::Lsp | Action::Capabilities(_) | Action::Init { .. } | Action::Verify => {
+        Action::Lsp | Action::Capabilities(_) | Action::Init { .. } | Action::Verify(_) => {
             input.unwrap_or_else(|| PathBuf::from("."))
         }
         Action::Bind { .. } => input.ok_or("missing binding plan")?,

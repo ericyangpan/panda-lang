@@ -4,6 +4,8 @@
 
 The embedded host uses 1 to 32 workers. The default is the available parallelism capped at eight. A worker invocation has 64 MiB of linear memory, 25 million Wasm fuel units, a 32 MiB transfer budget for standard and JSON host operations and a 1 MiB message limit in each direction. Fuel is an instruction budget. It does not measure elapsed time. These limits apply to the worker contexts. Ordinary `panda run` keeps its standard execution behavior.
 
+Use [`panda verify --host`](../tooling/verification.md#aggregate-verification) to check the expanded entry contract and compile the worker module before deployment. Each host enforces the same contract at startup.
+
 ## Batch processing
 
 ```sh
@@ -19,6 +21,7 @@ The host schedules groups of up to the worker count and joins them in input orde
 ## Request handling
 
 ```sh
+panda verify examples/0.15/word_service --host serve
 panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080 --workers 4
 ```
 

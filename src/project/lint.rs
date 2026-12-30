@@ -295,7 +295,7 @@ impl Project {
     }
 
     pub fn lint(&self) -> Result<(bool, Answer)> {
-        let (mut lint, checked) = self.analyze_lint();
+        let (mut lint, checked) = self.analyze_lint(None);
         let ok = checked.is_ok() && lint.diagnostics.is_empty();
         let mut json = json!({"version":1,"ok":ok,"diagnostics":lint.diagnostics});
         if checked.is_err() {
@@ -317,13 +317,25 @@ impl Project {
     }
 
     // Only verify consumes the compiler diagnostic or executes the checked program.
-    pub(super) fn analyze_lint(&self) -> (LintReport, Result<Checked>) {
+    pub(super) fn analyze_lint(
+        &self,
+        host: Option<super::WorkerHost>,
+    ) -> (LintReport, Result<Checked>) {
         let mut errors = vec![];
         self.lint_paths(&mut errors);
-        let checked = self.checked_index(None).map(|(index, checked)| {
+        let checked = self.checked_index(None).and_then(|(index, checked)| {
+            if let Some(host) = host {
+                let at = checked
+                    .module
+                    .entry
+                    .map(|i| checked.module.functions[i].name.span)
+                    .unwrap_or(Span { start: 0, end: 0 });
+                host.compile(&checked.program, at)
+                    .map_err(|e| self.problem(e))?;
+            }
             self.lint_names(&checked.module, &mut errors);
             self.lint_semantics(&index, &mut errors);
-            checked
+            Ok(checked)
         });
         for file in self.sources.iter().filter(|f| f.package == self.name) {
             if checked.is_err() {

@@ -85,7 +85,17 @@
     {"properties": {"code": {"const": "E0202"}, "kind": {"const": "duplicate_name"}}},
     {"properties": {"code": {"const": "E0203"}, "kind": {"const": "private_declaration"}}},
     {"properties": {"code": {"const": "E0204"}, "kind": {"const": "invalid_import"}}},
-    {"properties": {"code": {"const": "E0205"}, "kind": {"const": "invalid_entry"}}},
+    {
+      "properties": {"code": {"const": "E0205"}, "kind": {"const": "invalid_entry"}},
+      "if": {"required": ["host"]},
+      "then": {
+        "required": ["declaredEffects", "requiredEffects"],
+        "oneOf": [
+          {"properties": {"host": {"const": "batch"}, "requiredEffects": {"const": ["Console"]}}},
+          {"properties": {"host": {"const": "serve"}, "requiredEffects": {"const": ["Http"]}}}
+        ]
+      }
+    },
     {"properties": {"code": {"const": "E0206"}, "kind": {"const": "test_only_call"}}},
     {"properties": {"code": {"const": "E0301"}, "kind": {"const": "type_mismatch"}}},
     {"properties": {"code": {"const": "E0302"}, "kind": {"const": "argument_count"}}},

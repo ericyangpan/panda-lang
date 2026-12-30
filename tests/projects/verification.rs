@@ -51,6 +51,10 @@ fn help_and_parser_share_the_documented_command_set() {
         &["fix", "--check"],
         &["fix", "--safe"],
         &["verify", "--fix"],
+        &["verify", "--host"],
+        &["verify", "--host", "native"],
+        &["verify", "--host", "batch", "--host", "serve"],
+        &["check", "--host", "serve"],
         &["pkg"],
         &["pkg", "update"],
         &["generate", "--input", "options.json"],
@@ -222,6 +226,74 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     panda(&app, &["pkg", "lock"], 0);
     panda(&app, &["verify"], 0);
     assert!(!app.join("target").exists());
+}
+
+#[test]
+fn verify_checks_the_requested_worker_host_without_invoking_main() {
+    let temp = Temp::new();
+    let app = temp.package("worker", false);
+    let path = app.join("src/main.pnd");
+    let lock = app.join("Panda.lock");
+    let original = fs::read(&lock).unwrap();
+    let batch = "fn main()\n  uses Console\n\n  do print(42)\n";
+    let serve = r#"use std.http
+
+fn main()
+  fails http.HttpError
+  uses Http
+
+  try do http.respond(status: 200, body: "ok", content_type: "text/plain")
+"#;
+    for (source, selected, other, required) in [
+        (batch, "batch", "serve", "Http"),
+        (serve, "serve", "batch", "Console"),
+    ] {
+        fs::write(&path, source).unwrap();
+        let plain = json_output(&app, &["verify", "--json"], 0);
+        assert!(plain.get("host").is_none());
+        let mut report = json_output(&app, &["verify", "--host", selected, "--json"], 0);
+        assert_eq!(
+            report.as_object_mut().unwrap().remove("host"),
+            Some(json!(selected))
+        );
+        assert_eq!(report, plain);
+        let report = json_output(&app, &["verify", "--json", "--host", other], 1);
+        let diagnostic = &report["diagnostics"][0];
+        assert_eq!(report["host"], other);
+        assert_eq!(diagnostic["code"], "E0205");
+        assert_eq!(diagnostic["host"], other);
+        assert_eq!(diagnostic["requiredEffects"], json!([required]));
+        assert_eq!(
+            diagnostic["primary"]["startByte"],
+            source.find("main").unwrap()
+        );
+        assert_eq!(report["stages"]["check"]["status"], "failed");
+        assert_eq!(report["stages"]["lint"]["status"], "blocked");
+        assert_eq!(report["stages"]["test"]["status"], "blocked");
+        assert_eq!(report["tests"], json!([]));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    }
+    fs::write(&path, "use std.time\n\nfn main()\n  fails time.ClockError\n  uses Console, Clock\n\n  do print(try do time.unix_millis())\n").unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    let report = json_output(&app, &["verify", "--host", "batch", "--json"], 1);
+    let diagnostic = &report["diagnostics"][0];
+    assert_eq!(diagnostic["declaredEffects"], json!(["Clock", "Console"]));
+    let failure = panda(&app, &["batch"], 1);
+    assert!(
+        String::from_utf8(failure.stderr)
+            .unwrap()
+            .contains(diagnostic["message"].as_str().unwrap())
+    );
+    assert_eq!(fs::read(&lock).unwrap(), original);
+    fs::remove_file(&lock).unwrap();
+    let stale = json_output(&app, &["verify", "--host", "batch", "--json"], 1);
+    assert_eq!(stale["host"], "batch");
+    assert_eq!(stale["diagnostics"][0]["code"], "E0001");
+    assert!(!lock.exists());
+    let library = temp.package("library", true);
+    json_output(&library, &["verify", "--json"], 0);
+    let missing = json_output(&library, &["verify", "--host", "serve", "--json"], 1);
+    assert_eq!(missing["diagnostics"][0]["code"], "E0205");
 }
 
 #[test]

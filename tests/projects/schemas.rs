@@ -319,6 +319,9 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let schema = &SCHEMAS["verify"];
     let main = app.join("src/main.pnd");
     let passed = json_output(&app, &["verify", "--json"], 0);
+    let mut invalid = passed.clone();
+    invalid["host"] = json!("unknown");
+    assert!(!schema.is_valid(&invalid));
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
     fs::remove_file(app.join("src/math/square.pnd")).unwrap();
