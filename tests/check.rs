@@ -10,6 +10,37 @@ fn rejected(source: &str, reason: &str) {
 }
 
 #[test]
+fn result_storage_names_the_innermost_container_and_position() {
+    for (ty, container, position) in [
+        ("Array[R]", "Array", "element"),
+        ("Map[String, Array[R]]", "Array", "element"),
+        ("Map[String, R]", "Map", "value"),
+        ("Map[R, String]", "Map", "key"),
+        ("Buffer[R]", "Buffer", "element"),
+        ("View[R]", "View", "element"),
+        ("Option[R]", "Option", "argument"),
+        ("R", "record", "field"),
+    ] {
+        let ty = ty.replace('R', "Result[Int, Overflow]");
+        let source = format!("type Row\n  data: {ty}\n");
+        let issue = check(&source).unwrap_err();
+        let item = issue.json("row.pnd");
+        assert_eq!(item["code"], "E0301", "{ty}: {issue:?}");
+        assert_eq!(item["container"], container, "{ty}");
+        assert_eq!(item["position"], position);
+        assert_eq!(item["constraint"], "storableValue");
+        assert_eq!(item["requested"], "Result");
+        assert_eq!(item["primary"]["startByte"], source.find("Result").unwrap());
+        assert!(issue.message.contains(container) && issue.message.contains("Match"));
+    }
+    let issue = check("fn main()\n  let table = Map[String, Result[Int, Overflow]]()\n")
+        .unwrap_err()
+        .json("map.pnd");
+    assert_eq!(issue["container"], "Map");
+    assert_eq!(issue["position"], "value");
+}
+
+#[test]
 fn map_storage_is_private_and_key_constraints_survive_specialization() {
     rejected(
         "fn main()\n  let t = Map[Int, Bool]()\n  discard t.keys",

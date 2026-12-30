@@ -131,17 +131,12 @@ impl<'a> Types<'a> {
                     "an exclusive Buffer cannot be stored in a record",
                 ));
             }
-            let ty = self.substitute(ty, sub)?;
+            let ty = self.stored_member(ty, sub, "record", "field", name.span)?;
             if ty.view() || ty.exclusive() {
                 return Err(name.span.issue(
                     Code::ESCAPE,
                     "a view or exclusive buffer cannot be stored in a record",
                 ));
-            }
-            if matches!(ty, Type::Outcome(_)) {
-                return Err(name
-                    .span
-                    .issue(Code::TYPE, "Result fields are not supported in records"));
             }
             if let Some(expr) = &field.default {
                 let mut value = crate::constant::evaluate(expr, &|n| {

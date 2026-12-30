@@ -82,12 +82,13 @@ impl Types<'_> {
         for payload in self.templates[template].payloads.clone() {
             starts.push(fields.len());
             for field in payload {
-                let ty = self.substitute(&field.ty, &substitutions)?;
                 let issue_span = if template == OPTION {
                     at
                 } else {
                     field.name.span
                 };
+                let ty =
+                    self.stored_member(&field.ty, &substitutions, "enum", "payload", issue_span)?;
                 if self.has_view(ty) {
                     return Err(issue_span
                         .issue(Code::ESCAPE, "a borrowed view cannot be stored in an enum"));
@@ -97,10 +98,6 @@ impl Types<'_> {
                         Code::ESCAPE,
                         "an exclusive Buffer cannot be stored in an enum",
                     ));
-                }
-                if matches!(ty, Type::Outcome(_)) {
-                    return Err(issue_span
-                        .issue(Code::TYPE, "handle the Result before storing it in an enum"));
                 }
                 fields.push(Field {
                     mutable: false,

@@ -359,6 +359,31 @@ impl<'a> Types<'a> {
         self.substitute(ty, &HashMap::new())
     }
 
+    // Result obligations belong to bindings and must survive every normal
+    // control-flow path. Containers have no way to discharge them per member.
+    fn stored_member(
+        &mut self,
+        ty: &ast::Type,
+        substitutions: &HashMap<String, Type>,
+        container: &str,
+        position: &str,
+        fallback: Span,
+    ) -> Result<Type> {
+        let at = match ty {
+            ast::Type::Result(span, _, _) => *span,
+            _ => match self.substitute(ty, substitutions)? {
+                Type::Outcome(_) => fallback,
+                value => return Ok(value),
+            },
+        };
+        Err(at.issue(Code::TYPE, format!(
+            "Result cannot occupy this {container} {position}. Match the Result before storing the value"
+        )).with(serde_json::json!({
+            "requested": "Result", "constraint": "storableValue",
+            "container": container, "position": position
+        })))
+    }
+
     pub fn substitute(
         &mut self,
         ty: &ast::Type,
@@ -374,7 +399,8 @@ impl<'a> Types<'a> {
                         format!("{} requires one type argument", name.text),
                     ));
                 };
-                let element = self.substitute(member, substitutions)?;
+                let element =
+                    self.stored_member(member, substitutions, &name.text, "element", name.span)?;
                 match name.text.as_str() {
                     "Buffer" => self.buffer(element, name.span)?,
                     "View" => self.view(element, name.span)?,
@@ -387,14 +413,19 @@ impl<'a> Types<'a> {
                         .span
                         .issue(Code::ARITY, "Map requires two type arguments"));
                 };
-                let key = self.substitute(key, substitutions)?;
-                let value = self.substitute(value, substitutions)?;
+                let key = self.stored_member(key, substitutions, "Map", "key", name.span)?;
+                let value = self.stored_member(value, substitutions, "Map", "value", name.span)?;
                 self.map(key, value, name.span)?
             }
             ast::Type::Applied(name, params) => {
+                let container = if name.text == "Option" {
+                    "Option"
+                } else {
+                    "generic"
+                };
                 let args = params
                     .iter()
-                    .map(|p| self.substitute(p, substitutions))
+                    .map(|p| self.stored_member(p, substitutions, container, "argument", name.span))
                     .collect::<Result<Vec<_>>>()?;
                 if let Some(id) = self.record_template(&name.text) {
                     Type::Record(self.apply_record(id, args, name.span)?)
@@ -426,7 +457,10 @@ impl<'a> Types<'a> {
                 self.instantiate(self.generic_ids[&name.text], vec![], name.span)?
             }
             ast::Type::Result(span, _, _) => {
-                return Err(span.issue(Code::TYPE, "Result fields are not supported in records"));
+                return Err(span.issue(
+                    Code::TYPE,
+                    "expected a storable value. Match the Result first",
+                ));
             }
             ast::Type::Infer(span) => {
                 return Err(span.issue(Code::TYPE, "expected a type annotation"));
