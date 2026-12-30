@@ -202,6 +202,33 @@ panda inspect 'Ring.push!' --project examples/0.17/ring --json
 
 The output is `b` followed by `熊猫`. The application imports a [generic record](0.17/ring/src/ring.pnd) from a separate package. `Ring.create` reserves its array once. `push!` returns the displaced value when the window is full. Lookup by age and insertion into a unique window take constant time for fixed-width elements. Holding an older snapshot can force a copy on the next write. Use [source packaging](../docs/compiler/projects.md#source-packages) to move both packages together.
 
+## 0.18 Panda front end
+
+The [front end](0.18/frontend/src/main.pnd) reads UTF-8 source from standard input. The default mode emits a JSON object per token. Each record includes its kind and half-open byte range in the original input. Run from the repository root.
+
+```sh
+panda verify examples/0.18/frontend
+panda run examples/0.18/frontend --locked < examples/0.18/frontend/src/main.pnd
+printf 'const answer = base * 2\nconst base = 10 + 22 // 2\n' | panda run examples/0.18/frontend --locked -- constants
+```
+
+The final command prints these declarations in source order.
+
+```jsonl
+{"name":"answer","value":42,"start":6,"end":12}
+{"name":"base","value":21,"start":30,"end":34}
+```
+
+The `wasm` mode exports each constant as an immutable i64 global. It requires permission to create the named file. Existing files are preserved. Node can load the output directly.
+
+```sh
+work=$(mktemp -d)
+printf 'const answer = 6 * 7\n' | panda run examples/0.18/frontend --locked --allow-create "$work/answer.wasm" -- wasm "$work/answer.wasm"
+node -e 'const m = new WebAssembly.Module(require("node:fs").readFileSync(process.argv[1])); console.log(new WebAssembly.Instance(m).exports.answer.value)' "$work/answer.wasm"
+```
+
+Node prints `42n`. Both [constant modes](../docs/compiler/bootstrap.md#panda-front-end) accept integer expressions and forward references. An invalid module produces a single diagnostic record and fails with `frontend.SourceError.InvalidSource`. For `const n = 10 / 3` the record is `{"kind":"inexact_division","start":13,"end":14}`.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.

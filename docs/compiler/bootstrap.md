@@ -27,16 +27,28 @@ Run `cargo test --locked --lib panda_layout_scanner`. The [comparison](../../src
 
 Only layout is recognized. The scanner assumes valid token spellings, leaves identifiers untouched and carries no symbol table. It accepts 65 nested indentation levels. It collects tokens in `Array[layout.Token]`, then allocates a byte buffer of exactly nine bytes per token including EOF. The comparison includes 8,192 input lines. A deeper block fails with `TooDeep`, inconsistent indentation with `BadIndent` and an out-of-range output size with `Bounds`. Each failure leaves the output absent.
 
+### Panda front end
+
+The [0.18 example](../../examples/README.md#018-panda-front-end) runs as a native program or a Wasm module. Its [lexer](../../examples/0.18/frontend/src/scan.pnd) handles the full token vocabulary of the Rust seed. Tokens refer to the original UTF-8 byte ranges, including escapes, suffixes and layout. Input goes through `read_stdin()`. Invalid UTF-8 and inputs exceeding 16 MiB fail with `InputError` before lexical analysis. The lexer enforces 65 indentation levels and 256 code tokens per line. Each line has a separate token array so an error on a later line requires no rollback copy of the earlier lines.
+
+[Identifier classification](../../examples/0.18/frontend/src/identifier.pnd) uses a checked-in table of non-ASCII ranges derived from the locked Unicode properties. The table contains data only. Execution uses Panda for scalar decoding and lookup. Changing the pinned dependencies requires checking the table. To regenerate it, run `PANDA_UPDATE_UNICODE=1 cargo test --locked --lib panda_frontend_unicode_ranges`. The ordinary test compares each transition without writing to the checkout.
+
+The [parser](../../examples/0.18/frontend/src/module.pnd) accepts a sequence of top-level `const name = expression` declarations. Names consist of lower-case ASCII letters, digits and underscores, excluding reserved words and initial digits. This subset avoids Unicode normalization. The [expression parser](../../examples/0.18/frontend/src/expression.pnd) builds a postorder tree for signed decimal integers, references, parentheses, unary minus, `+`, `-`, `*`, `/`, `//` and `%`. Its recursion limit is 64. The [resolver](../../examples/0.18/frontend/src/constants.pnd) orders evaluation by dependencies and preserves declaration order in the output. Duplicate declarations, unknown names, cycles, overflow, zero divisors and inexact division carry byte spans. No binding or file is published for an invalid module.
+
+The [Wasm writer](../../examples/0.18/frontend/src/wasm.pnd) emits global and export sections using signed and unsigned LEB128. These modules have no imports or entry point. The writer packs a checked byte buffer and creates the requested file with an exact grant. The front end itself still depends on the Rust seed for compilation and a matching host for I/O. Its input language cannot express the front end's own functions, types or effects.
+
+Run `cargo test --locked --lib panda_frontend`. The [seed comparisons](../../src/frontend_tests.rs) cover the front end's own source, valid and malformed token ranges, constant values and diagnostic spans, and byte equality with an independent Wasm encoder. The [release corpus](../../tools/check-release.py) runs the program on all three execution hosts and instantiates its output with Node.
+
 ### Requirements for a full compiler port
 
 | Compiler work | Available to the component | Remaining needs |
 | --- | --- | --- |
-| Source and diagnostics | Strings, byte views, checked offsets, integer arrays, records, enums, `fails` and explicit errors | Raw binary input for malformed source diagnostics, Unicode identifier classification and normalization |
-| Parser and checker | Methods across files, package access, generic data, pattern matching, growable token arrays and ordered maps | Full token classification, a parser and type checking written in Panda |
+| Source and diagnostics | UTF-8 byte views, `text.from_utf8`, checked offsets, Unicode identifier classification and token spans | Raw binary input for malformed source diagnostics and identifier normalization |
+| Parser and checker | Lexical analysis, integer constant expressions, dependency resolution and checked evaluation | Remaining grammar, project resolution and type checking written in Panda |
 | Project driver | Exact read and create grants for one file each, bounded generators, locked dependencies | Arguments, multiple declared inputs, directory enumeration, relocatable paths, atomic updates and diagnostic output streams |
-| Wasm writer | Checked byte buffers, views and exclusive binary creation | Growable binary sinks, complete encoding and validation, and deterministic linking of the seed's own modules |
+| Wasm writer | Checked byte buffers, views, exclusive creation and exported constant modules | Function bodies, complete encoding and validation, and deterministic linking of the seed's own modules |
 
-The complete port must supply parsing, resolution, typing, lowering and code generation in Panda. Current compiler internals, the checked IR snapshot format and the sample layout records have no public ABI guarantee.
+The complete port must supply parsing, resolution, typing, lowering and code generation in Panda. Current compiler internals, the checked IR snapshot format and the sample front end and layout records have no public ABI guarantee.
 
 ## Post-1.0 acceptance
 

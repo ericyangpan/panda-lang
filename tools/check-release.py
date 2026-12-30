@@ -144,6 +144,11 @@ PROGRAMS = {
              b"const n = 10 / 3\n", failure="frontend.SourceError.InvalidSource",
              grants=("--", "constants")),
         Case(failure="frontend.SourceError.InvalidMode", grants=("--", "unknown")),
+        Case(stdin=CONSTANTS, failure="std.fs.FileError", grants=("--", "wasm", "values.wasm")),
+        Case('{"kind":"division_by_zero","start":12,"end":13}\n', b"const x = 1 / 0",
+             failure="frontend.SourceError.InvalidSource",
+             grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
+        Case(stdin=CONSTANTS, grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
     ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
@@ -209,6 +214,25 @@ def check_layout(cwd, command, case):
              (3, 119, 119), (2, 120, 122), (3, 133, 133), (2, 134, 134), (0, 134, 134)]
     expected = b"".join(struct.pack("<BII", *span) for span in spans)
     require(path.read_bytes() == expected, f"wrong layout records from {command}")
+    path.unlink()
+
+
+def check_constant_module(cwd, command, case):
+    path = cwd / "values.wasm"
+    if case.failure or "wasm" not in case.grants:
+        require(not path.exists(), f"unexpected constant module from {command}")
+        return
+    # Two immutable exported i64 globals, answer = 42 and base = 21.
+    expected = bytes.fromhex("0061736d01000000 060b027e00422a0b7e0042150b "
+                             "07110206616e73776572030004626173650301")
+    require(path.read_bytes() == expected, f"wrong constant module from {command}")
+    run(cwd, "node", "-e", """
+        const mod = new WebAssembly.Module(require('node:fs').readFileSync('values.wasm'));
+        const instance = new WebAssembly.Instance(mod);
+        const {answer, base} = instance.exports;
+        if (WebAssembly.Module.imports(mod).length || answer.value !== 42n || base.value !== 21n)
+          throw new Error("invalid constant exports");
+    """)
     path.unlink()
 
 
@@ -391,6 +415,8 @@ def check_release(root, cli, reference):
                 check_case(cwd, command, case)
                 if key == "examples/1.0/layout_scan":
                     check_layout(cwd, command, case)
+                if key == "examples/0.18/frontend":
+                    check_constant_module(cwd, command, case)
                 runs += 1
     for version, _, app in SOURCE_LIBRARIES:
         require(wasm[f"sources/{version}/{app}"] == wasm[f"examples/{version}/{app}"],

@@ -1,4 +1,5 @@
 use std.env
+use std.fs
 use std.json
 
 type SourceError
@@ -22,16 +23,23 @@ type Binding
 extend Binding as json.Encodable
   derive
 
-fn constants?(_ args: Array[String])
+type Mode
+  Tokens
+  Constants
+  Wasm(_ path: String)
+
+fn mode(_ args: Array[String]) -> Mode
   fails SourceError
 
-  if args.length() == 0
-    false
-  else
-    if args.length() == 1 and try args.first().require(InvalidMode) == "constants"
-      true
-    else
-      fail InvalidMode
+  loop
+    if args.length() == 0
+      break Tokens
+    let command = try args.first().require(InvalidMode)
+    if args.length() == 1 and command == "constants"
+      break Constants
+    if args.length() == 2 and command == "wasm"
+      break Wasm(try args.last().require(InvalidMode))
+    fail InvalidMode
 
 fn reject(_ problem: Event)
   fails SourceError, json.EncodeError
@@ -40,9 +48,9 @@ fn reject(_ problem: Event)
   do print(try json.encode(problem))
   fail InvalidSource
 
-fn constants(_ tokens: View[Token], _ bytes: View[Byte])
-  fails ParseError, SourceError, json.EncodeError
-  uses Console
+fn constants(_ tokens: View[Token], _ bytes: View[Byte], output: Option[String])
+  fails ParseError, SourceError, json.EncodeError, fs.FileError
+  uses Console, FileSystem.Write
 
   match try parse_module(tokens, bytes)
     Malformed(problem) -> try do reject(problem)
@@ -50,23 +58,29 @@ fn constants(_ tokens: View[Token], _ bytes: View[Byte])
       match try resolve(definitions)
         InvalidModule(problem) -> try do reject(problem)
         Resolved(values) ->
-          for row in definitions
-            let value = try values.get(row.name).require(Bounds)
-            let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
-            do print(try json.encode(binding))
+          match output
+            Some(path) ->
+              let data = try encode_module(definitions, values)
+              try do fs.create(path, data: data.view())
+            None ->
+              for row in definitions
+                let value = try values.get(row.name).require(Bounds)
+                let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
+                do print(try json.encode(binding))
 
 fn main()
-  fails InputError, ParseError, SourceError, json.EncodeError
-  uses Console, Arguments
+  fails InputError, ParseError, SourceError, json.EncodeError, fs.FileError
+  uses Console, Arguments, FileSystem.Write
 
-  let parse = try constants?(do env.args())
+  let command = try mode(do env.args())
   let source = try do read_stdin()
   let bytes = source.bytes()
   match try lex(bytes)
     Complete(tokens) ->
-      if parse
-        try do constants(tokens.view(), bytes)
-      else
-        for token in tokens
-          do print(try json.encode(issue(token.label(), token)))
+      match command
+        Tokens ->
+          for token in tokens
+            do print(try json.encode(issue(token.label(), token)))
+        Constants -> try do constants(tokens.view(), bytes, output: None)
+        Wasm(path) -> try do constants(tokens.view(), bytes, output: Some(path))
     Rejected(problem) -> try do reject(issue(problem.label(), problem))

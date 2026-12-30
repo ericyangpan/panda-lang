@@ -338,3 +338,83 @@ fn panda_frontend_reports_the_seed_failure_span_without_partial_output() {
         compare_constants(&wasm, &source, &expected, false);
     }
 }
+
+#[test]
+fn panda_frontend_writes_the_same_wasm_as_the_reference_encoder() {
+    use wasm_encoder::{
+        ConstExpr, ExportKind, ExportSection, GlobalSection, GlobalType, Module, ValType,
+    };
+    let wasm = Project::open(&frontend(), Lock::Locked)
+        .unwrap()
+        .compile(false, true)
+        .unwrap();
+    let mut source = String::new();
+    let mut globals = GlobalSection::new();
+    let mut exports = ExportSection::new();
+    let ty = GlobalType {
+        val_type: ValType::I64,
+        mutable: false,
+        shared: false,
+    };
+    let edges = [
+        i64::MIN,
+        i64::MAX,
+        -8193,
+        -8192,
+        -65,
+        -64,
+        -1,
+        0,
+        1,
+        63,
+        64,
+        127,
+        128,
+        8191,
+        8192,
+    ];
+    for i in 0..260 {
+        let name = if i == 127 {
+            "long".repeat(40)
+        } else {
+            format!("constant{i}")
+        };
+        let n = edges[i % edges.len()];
+        writeln!(source, "const {name} = {n}").unwrap();
+        exports.export(&name, ExportKind::Global, globals.len());
+        globals.global(ty, &ConstExpr::i64_const(n));
+    }
+    let mut module = Module::new();
+    module.section(&globals).section(&exports);
+    let expected = module.finish();
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("values.wasm");
+    let path = output.to_str().unwrap();
+    let run = |text: &str, allow: bool| {
+        let mut out = vec![];
+        let result = execute_with_grants(
+            &wasm,
+            text.as_bytes(),
+            &mut out,
+            Grants {
+                arguments: vec!["wasm".into(), path.into()],
+                allow_create: allow.then(|| path.into()),
+                ..Grants::default()
+            },
+        );
+        if result.is_ok() {
+            assert!(out.is_empty());
+        }
+        result.map_err(|err| err.downcast_ref::<EntryFailure>().unwrap().0.clone())
+    };
+    assert_eq!(run(&source, false).unwrap_err(), "std.fs.FileError");
+    assert_eq!(
+        run("const x = 1 / 3", true).unwrap_err(),
+        "frontend.SourceError.InvalidSource"
+    );
+    assert!(!output.exists());
+    run(&source, true).unwrap();
+    assert_eq!(fs::read(&output).unwrap(), expected);
+    assert_eq!(run("const x = 10", true).unwrap_err(), "std.fs.FileError");
+    assert_eq!(fs::read(&output).unwrap(), expected);
+}

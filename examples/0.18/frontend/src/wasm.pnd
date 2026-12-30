@@ -1,0 +1,57 @@
+# Unsigned lengths and signed i64 initializers both use seven payload bits
+# per byte. Floor division keeps the sign when shifting a negative value.
+fn leb(_ value: Int, signed: Bool) -> Array[Int]
+  fails ScanError
+
+  if value < 0 and signed == false
+    fail Bounds
+  mut encoded: Array[Int] = []
+  mut rest = value
+  loop
+    let low = try (rest % 128)
+    rest = try (rest // 128)
+    let positive = rest == 0 and (signed == false or low < 64)
+    let negative = signed and rest == -1 and low >= 64
+    if positive or negative
+      encoded.append!(low)
+      break
+    encoded.append!(try (low + 128))
+  take encoded
+
+# Emit a standalone Wasm module with immutable exported i64 globals.
+fn encode_module(_ definitions: Array[Definition], _ values: Map[String, Int]) -> Buffer[Byte]
+  fails ScanError
+
+  let count = try leb(definitions.length(), signed: false)
+  mut globals = count
+  mut exports = count
+  mut index = 0
+  for row in definitions
+    let value = try values.get(row.name).require(Bounds)
+    # i64, immutable, i64.const, signed immediate, end.
+    globals.append_all!([126, 0, 66])
+    globals.append_all!(try leb(value, signed: true))
+    globals.append!(11)
+    let name = row.name.bytes()
+    exports.append_all!(try leb(name.length(), signed: false))
+    for byte in name
+      exports.append!(byte)
+    exports.append!(3)
+    exports.append_all!(try leb(index, signed: false))
+    try index += 1
+
+  # Magic, version 1, global section (6), export section (7).
+  let header = [0, 97, 115, 109, 1, 0, 0, 0, 6]
+  let first = try leb(globals.length(), signed: false)
+  let second = try leb(exports.length(), signed: false)
+  let parts = [header, first, globals, [7], second, exports]
+  mut size = 0
+  for part in parts
+    try size += part.length()
+  mut result = try Buffer[Byte](size, 0)
+  mut cursor = 0
+  for part in parts
+    for byte in part
+      try result.set!(cursor, byte)
+      try cursor += 1
+  take result
