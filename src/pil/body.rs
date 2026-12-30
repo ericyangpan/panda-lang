@@ -4,8 +4,12 @@ fn fits(branch: Ty, expected: Ty) -> bool {
     branch == Never || branch == expected
 }
 
-fn push<'a>(stack: &mut Vec<(&'a Expr, Option<Ty>)>, body: &'a Block, exit: Option<Ty>) {
-    stack.extend(body.iter().rev().map(|e| (e, exit)));
+// A Borrow leaves an unowned handle on the operand stack. It is valid
+// only as the direct input to an operation that will not release it.
+type Operand<'a> = (&'a Expr, Option<Ty>, bool);
+
+fn push<'a>(stack: &mut Vec<Operand<'a>>, body: &'a Block, exit: Option<Ty>) {
+    stack.extend(body.iter().rev().map(|e| (e, exit, false)));
 }
 
 impl Check<'_> {
@@ -86,7 +90,7 @@ impl Check<'_> {
         // remaining operands. Verify this again after any PIL rewrite.
         let mut reservations: Vec<(usize, Option<&Expr>, Place)> = vec![];
         push(&mut work, &f.body, None);
-        while let Some((e, exit)) = work.pop() {
+        while let Some((e, exit, accepts_borrow)) = work.pop() {
             let base = work.len();
             while reservations.last().is_some_and(|&(end, _, _)| end > base) {
                 reservations.pop();
@@ -101,7 +105,10 @@ impl Check<'_> {
             }
             facts.graphemes |= t == Value(Graphemes);
             facts.unicode |= matches!(t, Value(Scalars | Graphemes));
-            let mut nested = |child| work.push((child, exit));
+            if matches!(e.kind, Kind::Borrow(_)) && !accepts_borrow {
+                return Err(self.error(at, "borrow used where an owned value is required"));
+            }
+            let mut nested = |child| work.push((child, exit, false));
             let valid = match &e.kind {
                 Kind::Int(n) => match t {
                     Value(Int) => true,
@@ -138,7 +145,14 @@ impl Check<'_> {
                         r.fields.iter().any(|f|f.offset==*offset && f.ty==ty)))
                 }
                 Kind::Sequence(block) => {
-                    push(&mut work, block, exit);
+                    // Text views may bind a temporary and then borrow it.
+                    for (i, value) in block.iter().enumerate().rev() {
+                        work.push((
+                            value,
+                            exit,
+                            accepts_borrow && t == Value(Text) && i + 1 == block.len(),
+                        ));
+                    }
                     !block.is_empty() && tail(block) == t
                 }
                 Kind::Binary(op, a, b) => {
@@ -151,8 +165,14 @@ impl Check<'_> {
                     args,
                     writes,
                 } => {
-                    push(&mut work, args, exit);
-                    self.call((id, f), e, *target, args, writes, facts)?
+                    let valid = self.call((id, f), e, *target, args, writes, facts)?;
+                    if valid {
+                        for (index, arg) in args.iter().enumerate().rev() {
+                            let accepts = self.borrow_operand(*target, index, arg.ty);
+                            work.push((arg, exit, accepts));
+                        }
+                    }
+                    valid
                 }
                 Kind::Loop {
                     control,
@@ -166,7 +186,11 @@ impl Check<'_> {
                             test.ty == Value(Bool) && fits(tail(otherwise), t)
                         }
                         Loop::For(i, source) => {
-                            nested(source);
+                            work.push((
+                                source,
+                                exit,
+                                matches!(source.ty, Value(ty) if ty.exclusive()),
+                            ));
                             let item = match source.ty {
                                 Value(Scalars | Graphemes) => Some(Text),
                                 Value(t) => t.row_element(&m.elements),

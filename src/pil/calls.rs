@@ -15,6 +15,18 @@ fn matches_write(expr: &Expr, place: Place) -> bool {
 }
 
 impl Check<'_> {
+    pub(super) fn borrow_operand(self, target: Target, index: usize, ty: Ty) -> bool {
+        use Collection::*;
+        match target {
+            Target::Collection(View | Slice | Length | Read | Append | Fill | Write) => index == 0,
+            Target::Function(id) => {
+                matches!(ty, Value(t) if t.exclusive())
+                    && self.module.functions[id].params[index] != Access::Take
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn overlaps(self, p: Place, q: Place) -> bool {
         let width = |ty: Type| self.module.scalars(&ty).len().max(1);
         p.slot == q.slot && p.offset < q.offset + width(q.ty) && q.offset < p.offset + width(p.ty)
@@ -62,7 +74,9 @@ impl Check<'_> {
             Target::Collection(Collection::Append | Collection::Fill | Collection::Write)
         );
         if mutates {
-            if writes.len() != 1 || args.first().is_none_or(|a| !matches_write(a, writes[0])) {
+            if writes.len() != 1
+                || !matches!(args.first().map(|a| &a.kind), Some(Kind::Borrow(p)) if *p == writes[0])
+            {
                 return Ok(false);
             }
         } else if !matches!(target, Target::Function(_)) && !writes.is_empty() {

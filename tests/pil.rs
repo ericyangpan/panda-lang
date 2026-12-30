@@ -115,6 +115,32 @@ fn check_ownership_again_after_last_use_rewrites() {
 }
 
 #[test]
+fn a_borrow_cannot_replace_an_owned_argument_or_return_value() {
+    let mut module =
+        check("fn main()\n  uses Console\n\n  let msg = \"a\"\n  do print(msg)\n  do print(msg)\n")
+            .unwrap();
+    let Kind::Call { args, .. } = &mut module.functions[0].body[1].kind else {
+        panic!()
+    };
+    let Kind::Get(p) = args[0].kind else { panic!() };
+    args[0].kind = Kind::Borrow(p);
+    reject(&module, "owned value");
+
+    let mut module = check(
+        "fn result(_ values: Array[Int]) -> Array[Int] => values
+fn main()
+  discard result([1])",
+    )
+    .unwrap();
+    let result = &mut module.functions[0].body[0];
+    let (Kind::Move(p) | Kind::Get(p)) = result.kind else {
+        panic!()
+    };
+    result.kind = Kind::Borrow(p);
+    reject(&module, "owned value");
+}
+
+#[test]
 fn projection_must_be_a_field_not_just_compatible_storage() {
     let mut module = check("fn main()\n  uses Console\n\n  let n = 7d\n  do print(n)\n").unwrap();
     let f = &mut module.functions[0];
