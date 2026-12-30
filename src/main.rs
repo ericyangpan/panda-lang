@@ -15,26 +15,64 @@ use panda_lang::{
 };
 use serde_json::json;
 
+fn native_sysroot() -> io::Result<PathBuf> {
+    let result = Command::new("rustc")
+        .args(["--print", "sysroot"])
+        .output()
+        .map_err(|err| io::Error::other(format!("cannot start rustc for native build: {err}")))?;
+    if !result.status.success() {
+        return Err(io::Error::other(format!(
+            "cannot locate rustc sysroot: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        )));
+    }
+    let path = std::str::from_utf8(&result.stdout)
+        .map_err(|_| io::Error::other("rustc sysroot must be UTF-8"))?;
+    let path = PathBuf::from(path.trim_end_matches(['\r', '\n']));
+    if !path.is_absolute() {
+        return Err(io::Error::other("expected an absolute rustc sysroot"));
+    }
+    Ok(path)
+}
+
+fn remap(command: &mut Command, path: &Path, to: &str) {
+    if let Some(from) = path.to_str().filter(|_| path.parent().is_some()) {
+        command
+            .arg("--remap-path-prefix")
+            .arg(format!("{from}={to}"));
+    }
+}
+
+// Inlined standard library code can carry the local rust-src path even
+// when the translated program reaches rustc over stdin. The linker can
+// independently add paths to its debug records.
+fn native_rustc(sysroot: &Path) -> Command {
+    let mut command = Command::new("rustc");
+    command.args([
+        "--edition=2021",
+        "-Copt-level=2",
+        "-Cpanic=abort",
+        "-Cstrip=symbols",
+    ]);
+    if let Ok(cwd) = std::env::current_dir() {
+        remap(&mut command, &cwd, "/panda/build");
+    }
+    remap(&mut command, sysroot, "/rustc");
+    command
+}
+
 // The native tool sees only a staged file. All destinations are installed
 // through the same output policy as Wasm modules and generated documentation.
 fn compile_native(binary: &Path, unit: &str, zlib: bool) -> io::Result<()> {
-    let mut rustc = Command::new("rustc");
+    let sysroot = native_sysroot()?;
+    let mut rustc = native_rustc(&sysroot);
     let _bridge = if zlib {
-        Some(build_zlib(&mut rustc)?)
+        Some(build_zlib(&mut rustc, &sysroot)?)
     } else {
         None
     };
     let mut child = rustc
-        .args([
-            "--edition=2021",
-            "--crate-name",
-            "panda_program",
-            "-C",
-            "opt-level=2",
-            "-C",
-            "panic=abort",
-            "-o",
-        ])
+        .args(["--crate-name", "panda_program", "-o"])
         .arg(binary)
         .arg("-")
         .stdin(Stdio::piped())
@@ -56,7 +94,7 @@ fn compile_native(binary: &Path, unit: &str, zlib: bool) -> io::Result<()> {
 
 // Never compile source, scripts or linker flags from a dependency. The SDK
 // sources are embedded in the compiler, with one small private FFI crate.
-fn build_zlib(rustc: &mut Command) -> io::Result<tempfile::TempDir> {
+fn build_zlib(rustc: &mut Command, sysroot: &Path) -> io::Result<tempfile::TempDir> {
     use std::ffi::OsString;
     let temp = tempfile::tempdir()?;
     let file = |s: &str| temp.path().join(s);
@@ -76,26 +114,16 @@ fn build_zlib(rustc: &mut Command) -> io::Result<tempfile::TempDir> {
     std::fs::write(file("bridge.rs"), include_bytes!("../sdk/bridge/zlib.rs"))?;
     compile(
         "cc",
-        Command::new("cc")
-            .args(["-std=c11", "-O2", "-fPIC", "-c"])
-            .arg(file("bridge.c"))
-            .arg("-o")
-            .arg(file("bridge.o")),
+        Command::new("cc").current_dir(temp.path()).args([
+            "-std=c11", "-O2", "-g0", "-fPIC", "-c", "bridge.c", "-o", "bridge.o",
+        ]),
     )?;
+    let mut bridge = native_rustc(sysroot);
+    remap(&mut bridge, temp.path(), "/panda/bridge");
     compile(
         "rustc",
-        Command::new("rustc")
-            .args([
-                "--edition=2021",
-                "--crate-name",
-                "panda_zlib",
-                "--crate-type",
-                "rlib",
-                "-C",
-                "opt-level=2",
-                "-C",
-                "panic=abort",
-            ])
+        bridge
+            .args(["--crate-name", "panda_zlib", "--crate-type", "rlib"])
             .arg(file("bridge.rs"))
             .arg("-o")
             .arg(file("libpanda_zlib.rlib")),

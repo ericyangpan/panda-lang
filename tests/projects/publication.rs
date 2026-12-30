@@ -37,6 +37,50 @@ fn planning_and_producer_failures_leave_no_build_files_or_lock_changes() {
 }
 
 #[test]
+fn native_and_wasm_omit_build_paths_but_keep_program_literals() {
+    let temp = Temp::new();
+    let mut modules = Vec::new();
+    for marker in ["panda-build-private-aa", "panda-build-private-bb"] {
+        let root = temp.0.join(format!("{marker} 项目"));
+        fs::create_dir(&root).unwrap();
+        let literal = "/home/panda-example/data";
+        let body = format!("fn main()\n  uses Console\n\n  do print(\"{literal}\")\n");
+        fs::write(root.join("hello.pnd"), body).unwrap();
+        for target in ["wasm", "native"] {
+            let output = if target == "wasm" {
+                "hello.wasm"
+            } else {
+                "hello.exe"
+            };
+            panda(
+                &root,
+                &["build", "hello.pnd", "--target", target, "-o", output],
+                0,
+            );
+            let path = root.join(output);
+            let bytes = fs::read(&path).unwrap();
+            for key in [
+                marker.as_bytes().to_vec(),
+                marker.encode_utf16().flat_map(u16::to_le_bytes).collect(),
+            ] {
+                assert!(
+                    !bytes.windows(key.len()).any(|window| window == key),
+                    "{target}"
+                );
+            }
+            if target == "wasm" {
+                modules.push(bytes);
+            } else {
+                let result = Command::new(path).output().unwrap();
+                assert!(result.status.success());
+                assert_eq!(result.stdout, format!("{literal}\n").as_bytes());
+            }
+        }
+    }
+    assert_eq!(modules[0], modules[1]);
+}
+
+#[test]
 fn failed_native_command_preserves_stale_and_missing_locks() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
