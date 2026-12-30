@@ -98,7 +98,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.18
+### Development coverage through 0.19
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -122,6 +122,11 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | [Typed JSON](compiler/performance.md#native-json) | String-keyed maps maintain identity, ordering and snapshots. The worker codec preserves byte limits and error paths. | [`json_map_streams`](../tests/console.rs), [`json_map_requires`](../tests/pil.rs), [`json_record_joins`](../tests/console.rs), [`nested_json_round_trips`](../tests/workers.rs) |
 | [Worker checks](tooling/verification.md#aggregate-verification) | A locked check for `serve` or `batch` validates the selected entry and target without invoking `main`. | [`verify_checks_the_requested`](../tests/projects/verification.rs) |
 | [File and byte input](language/programs.md#host-backed-standard-modules) | Read grants select exact file names. Converting a byte view to text validates UTF-8 and preserves the input's owner. | [`repeated_read_grants`](../tests/console.rs), [`utf8_from_a_byte_view`](../tests/console.rs) |
+| [Array search](language/standard-library.md#searching-arrays) | Membership, first index and counts require equality on the concrete element type. Searches borrow the receiver. | [`search_specializes`](../tests/console/array_sdk.rs), [`integer_scans_borrow`](../tests/console/array_sdk.rs), [`unsupported_equality`](../tests/console/array_sdk.rs) |
+| [Map snapshots](language/standard-library.md#map-snapshots) | Keys and values retain insertion order. Mutating either the map or a returned array preserves existing snapshots. | [`map_queries_preserve`](../tests/console/map_sdk.rs), [`map_column_queries`](../tests/console/map_sdk.rs) |
+| [Collection algorithms](language/standard-library.md#ordering-and-deduplication) | First-seen counts and ordered comparisons work across packages. Integer folds propagate the first overflow. | [`frequencies_and_ordering`](../tests/console/collections_sdk.rs), [`deduplication_reuses`](../tests/console/collections_sdk.rs), [`ordered_reductions`](../tests/console/math_sdk.rs) |
+| [Text and numbers](language/programs.md) | Text transfers enforce UTF-8 output limits. JSON numbers round at binary64 boundaries and accept exact zeros with large exponents. Boolean output evaluates its argument once. | [`text_transfer_limits`](../tests/console/text_sdk.rs), [`host_text_rejects`](../tests/wasm.rs), [`a_distant_nonzero_digit`](../src/json.rs), [`boolean_output_evaluates`](../tests/console.rs) |
+| [Built-in methods](tooling/editor.md) | Inspection and editor queries use the receiver type to locate the built-in contract. | [`inspect_exposes_checked`](../tests/projects/schemas.rs), [`collections_hover`](../tests/projects/editor.rs) |
 | [Value composition](language/types.md) | Loop exits inherit contextual types. Unsupported result storage identifies the innermost container. | [`loop_exit_hints`](../tests/console.rs), [`result_storage_names`](../tests/check.rs) |
 
 ## Compatibility

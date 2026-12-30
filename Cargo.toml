@@ -1,6 +1,6 @@
 [package]
 name = "panda-lang"
-version = "0.18.1"
+version = "0.19.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Panda compiler and project tools for WebAssembly and native targets"
