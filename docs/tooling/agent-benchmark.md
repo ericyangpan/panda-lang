@@ -1,6 +1,6 @@
 # Agent benchmark
 
-The [task set](../../benchmarks/agent/tasks.json) contains six small application tasks and two repair tasks. The default run checks [reference programs](../../benchmarks/agent/reference) and the exact diagnostics for the two broken starters. It measures the scorer and compiler. It provides no evidence of an agent's independent success rate.
+The [task set](../../benchmarks/agent/tasks.json) contains seven small application tasks and three repair tasks. The default run checks [reference programs](../../benchmarks/agent/reference) and the ordered diagnostic codes for each broken starter. It measures the scorer and compiler. It provides no evidence of an agent's independent success rate.
 
 ```sh
 python3 tools/agent-benchmark.py --panda target/release/panda
@@ -30,4 +30,10 @@ python3 tools/agent-benchmark.py --panda target/release/panda --attempts submiss
 | `tokens` | Total recorded usage across submitted attempts when all counts are available. |
 | `passed` | Final submissions satisfying behavior, permissions and task-specific contract checks. Missing tasks score zero. |
 
-The refactor task checks both resolved call sites and the expanded signature. The transfer task checks allocation evidence and zero copied bytes. The transaction task requires an executed append. All successful cases require exact stdout and zero live storage blocks. Finite input cases and counters cannot prove the general algorithm or exclude hard-coded solutions. Review candidate source before publishing results. Reports include SHA-256 digests of exact attempts and allow direct comparison of diagnostic codes and individual case outcomes.
+All successful cases require exact stdout and zero live storage blocks. The refactor task checks both resolved call sites and the expanded signature. The transfer task checks allocation evidence and zero copied bytes. The transaction task requires an executed append.
+
+The [powers task](../../benchmarks/agent/reference/powers.pnd) checks [exact integer powers](../language/standard-library.md#integer-powers) in input order. A decoding failure rejects the whole batch. Division by zero, a fractional result and overflow each produce a distinct output. Processing continues with the next record.
+
+The [truncate task](../../benchmarks/agent/reference/truncate.pnd) starts with an unhandled `Bounds` failure (`E0601`). Cases check the working array after each request and the original snapshot at the end. The scorer sums `truncate!` executions across [memory profile](agent-interface.md#storage-evidence) sites and compares the total with the number of requests, including invalid lengths and no-ops. A mismatch gives `wrong_truncate_count`.
+
+Finite input cases and counters cannot prove the general algorithm or exclude hard-coded solutions. Review candidate source before publishing results. Reports include SHA-256 digests of exact attempts and allow direct comparison of diagnostic codes and individual case outcomes.

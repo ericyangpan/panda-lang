@@ -21,6 +21,19 @@
     ]
   },
   {
+    "id": "powers",
+    "prompt": "Decode a JSON array of records with Int fields base and exponent from stdin. If decoding fails, print only invalid. Otherwise print one result per record in order, continuing after errors. Print the exact integer power (including 1 for any zero exponent), undefined for zero to a negative power, fraction for a non-integer result, or overflow for an integer outside the signed 64-bit range.",
+    "uses": ["Console"],
+    "cases": [
+      {"input": "[{\"base\":-3,\"exponent\":5},{\"base\":0,\"exponent\":0},{\"base\":0,\"exponent\":-3},{\"base\":2,\"exponent\":-1},{\"base\":2,\"exponent\":63},{\"base\":-3,\"exponent\":5}]", "output": "-243\n1\nundefined\nfraction\noverflow\n-243\n"},
+      {"input": "[{\"base\":-2,\"exponent\":63},{\"base\":3,\"exponent\":39},{\"base\":3,\"exponent\":40},{\"base\":-2,\"exponent\":64}]", "output": "-9223372036854775808\n4052555153018976267\noverflow\noverflow\n"},
+      {"input": "[{\"base\":-1,\"exponent\":-9223372036854775808},{\"base\":-1,\"exponent\":-3},{\"base\":1,\"exponent\":-2},{\"base\":-2,\"exponent\":-2},{\"base\":0,\"exponent\":7}]", "output": "1\n-1\n1\nfraction\n0\n"},
+      {"input": "[]", "output": ""},
+      {"input": "[{\"base\":2,\"exponent\":4},{\"base\":3,\"exponent\":\"2\"}]", "output": "invalid\n"},
+      {"input": "[{\"base\":9223372036854775808,\"exponent\":1}]", "output": "invalid\n"}
+    ]
+  },
+  {
     "id": "invoice",
     "prompt": "Decode a JSON array of records with String customer and Decimal amount from stdin. Sum exact amounts per customer. Print the resulting JSON object with keys in first occurrence order and no spaces. Print invalid for malformed input.",
     "uses": ["Console"],
@@ -67,6 +80,19 @@
     "expectedDiagnostics": ["E0307", "E0307"],
     "uses": ["Console"],
     "cases": [{"output": "x->y\na->b\n"}]
+  },
+  {
+    "id": "truncate",
+    "prompt": "Repair this history editor. Read a valid JSON object with a String array items and an Int array lengths from stdin. Call truncate! on the working array exactly once per requested length, in order. Print ok when keeping the requested prefix, including the current length. For a negative length or one above the current length, print bounds and leave the array unchanged. After each status print the current array on the next line. Finally print the original array. Use compact JSON for all arrays.",
+    "starter": "use std.json\n\ntype History\n  pub init\n  pub items: Array[String]\n  pub lengths: Array[Int]\n\nextend type History as json.Decodable\n  derive\n\nfn main()\n  fails InputError, json.DecodeError, json.EncodeError\n  uses Console\n\n  let history = try json.decode[History](try do read_stdin())\n  mut items = history.items\n  let saved = items\n  for length in history.lengths\n    items.truncate!(length)\n    do print(\"ok\")\n    do print(try json.encode(items))\n  do print(try json.encode(saved))\n",
+    "expectedDiagnostics": ["E0601"],
+    "uses": ["Console"],
+    "cases": [
+      {"input": "{\"items\":[\"a\",\"猫\",\"a\"],\"lengths\":[2,3,-1,1,0]}", "output": "ok\n[\"a\",\"猫\"]\nbounds\n[\"a\",\"猫\"]\nbounds\n[\"a\",\"猫\"]\nok\n[\"a\"]\nok\n[]\n[\"a\",\"猫\",\"a\"]\n"},
+      {"input": "{\"items\":[\"a b\",\"\"],\"lengths\":[2,4294967296,2]}", "output": "ok\n[\"a b\",\"\"]\nbounds\n[\"a b\",\"\"]\nok\n[\"a b\",\"\"]\n[\"a b\",\"\"]\n"},
+      {"input": "{\"items\":[],\"lengths\":[0,1]}", "output": "ok\n[]\nbounds\n[]\n[]\n"},
+      {"input": "{\"items\":[\"saved\"],\"lengths\":[]}", "output": "[\"saved\"]\n"}
+    ]
   },
   {
     "id": "transfer",

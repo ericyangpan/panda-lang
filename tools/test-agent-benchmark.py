@@ -8,23 +8,23 @@ import tempfile
 
 def main():
     tools = Path(__file__).resolve().parent
-    fixture = tools.parent / "benchmarks/agent/reference/square.pnd"
-    source = fixture.read_text(encoding="utf8")
+    references = tools.parent / "benchmarks/agent/reference"
+    source = (references / "square.pnd").read_text(encoding="utf8")
     panda = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as work:
         task = Path(work) / "square"
         task.mkdir()
 
-        def check(status):
+        def check(task_id, status):
             cmd = [sys.executable, tools / "agent-benchmark.py", "--panda", panda,
-                   "--task", "square", "--attempts", work]
+                   "--task", task_id, "--attempts", work]
             result = subprocess.run(cmd, capture_output=True)
             assert result.returncode == status, result
             report = json.loads(result.stdout)
             assert report["mode"] == "submission"
-            return report["summary"]
+            return report
 
-        assert check(1)["attempted"] == 0
+        assert check("square", 1)["summary"]["attempted"] == 0
         cases = [
             source.replace("uses Console", "uses Console, Network"),
             source.replace('print("overflow")', 'print("unknown")'),
@@ -34,12 +34,30 @@ def main():
             (task / f"{i:02}.pnd").write_text(text, encoding="utf8")
             (task / f"{i:02}.json").write_text('{"tokens":10}', encoding="utf8")
             if i == 1:
-                first = check(1)
+                first = check("square", 1)["summary"]
                 assert first["firstFunctional"] == 1 and first["firstPermissions"] == 0
-        final = check(0)
+        final = check("square", 0)["summary"]
         assert final["tokens"] == 30 and final["regressedCases"] == 1
         (task / "03.pnd").write_text("fn main()\n  discard missing\n", encoding="utf8")
-        assert check(1)["regressedCases"] == 4
+        assert check("square", 1)["summary"]["regressedCases"] == 4
+
+        def rejected(task_id, before, after, reason):
+            attempt = Path(work) / task_id / "01.pnd"
+            attempt.parent.mkdir(exist_ok=True)
+            reference = (references / f"{task_id}.pnd").read_text(encoding="utf8")
+            attempt.write_text(reference.replace(before, after), encoding="utf8")
+            trial = check(task_id, 1)["results"][0]["attempts"][0]
+            assert trial["checked"] and trial["permissions"], trial
+            assert set(trial["cases"]) == {"passed", reason}, trial
+
+        rejected("powers", 'print("fraction")', 'print("overflow")', "wrong_output")
+        rejected("truncate", "json.encode(saved)", "json.encode(items)", "wrong_output")
+        # The extra no-op preserves stdout even when the requested length is invalid.
+        rejected("truncate", "    match items.truncate!(length)",
+                 "    match items.truncate!(items.length())\n"
+                 "      Ok(_) -> ()\n"
+                 "      Err(_) -> ()\n"
+                 "    match items.truncate!(length)", "wrong_truncate_count")
     print("Agent submission scoring OK")
 
 

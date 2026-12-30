@@ -1,0 +1,23 @@
+use std.json
+
+type History
+  pub init
+  pub items: Array[String]
+  pub lengths: Array[Int]
+
+extend type History as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let history = try json.decode[History](try do read_stdin())
+  mut items = history.items
+  let saved = items
+  for length in history.lengths
+    match items.truncate!(length)
+      Ok(_) -> do print("ok")
+      Err(Bounds) -> do print("bounds")
+    do print(try json.encode(items))
+  do print(try json.encode(saved))

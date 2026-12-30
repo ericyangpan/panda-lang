@@ -82,6 +82,11 @@ def evaluate(panda, app, task, source):
                 status = "missing_transfer_evidence"
             if task["id"] == "transaction" and "append!" not in executed:
                 status = "missing_mutation"
+            if task["id"] == "truncate":
+                calls = sum(s["executions"] for s in profile["sites"]
+                            if s["operation"] == "truncate!")
+                if calls != len(json.loads(case["input"])["lengths"]):
+                    status = "wrong_truncate_count"
         item["cases"].append(status)
     item["functional"] = all(c == "passed" for c in item["cases"])
     item["passed"] = item["functional"] and item["permissions"] and item["contract"]

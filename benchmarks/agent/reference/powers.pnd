@@ -1,0 +1,24 @@
+use std.json
+use std.math
+
+type Power
+  pub init
+  pub base: Int
+  pub exponent: Int
+
+extend type Power as json.Decodable
+  derive
+
+fn main()
+  fails InputError
+  uses Console
+
+  match json.decode[Array[Power]](try do read_stdin())
+    Ok(powers) ->
+      for power in powers
+        match math.pow(power.base, power.exponent)
+          Ok(value) -> do print(value)
+          Err(DivisionByZero) -> do print("undefined")
+          Err(InexactDivision) -> do print("fraction")
+          Err(Overflow) -> do print("overflow")
+    Err(_) -> do print("invalid")
