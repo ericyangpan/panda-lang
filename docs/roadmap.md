@@ -11,8 +11,24 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.7 | Word counting and checked arithmetic | Generic collections, numeric boundaries and cost checks |
 | 0.8 | A configuration reader with replaceable data sources | JSON round-trip, interface checks and permission paths |
 | 0.9 | A reusable external library | Consumer builds without implementation source and rejects invalid bindings |
+| 0.10 | A development build of the initial language profile | Compatibility corpus and cross-platform build checks |
+| 0.11 | Composable types and collections | Growable arrays, ordered maps, nested values, rollback and storage measurements |
+| 0.12 | Practical standard library | A standalone command-line data processing tool |
+| 0.13 | Agent and editor support | Multiple diagnostics, capability discovery, a language server and a reproducible agent benchmark |
+| 0.14 | Interoperability and networking | General foreign bindings, real HTTP requests and a SQLite application |
+| 0.15 | Concurrent services | A defined concurrency model and an executable HTTP service |
+| 0.16 | Packages and distribution | Pinned Git dependencies, portable source packages, cross-platform installation and upgrades |
+| 0.17 | Performance and reliability | Cross-language benchmarks, randomized testing and a large multi-package build |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
+
+## Development versions
+
+**Features must compose.** A record accepted as a function argument should also work as a collection element, a generic argument and a nested value where the same ownership constraints hold. The [storage contract](language/memory.md#storage-roles) defines the boundary between library code and runtime primitives.
+
+**Panda should be powerful enough to build its own standard library.** Standard algorithms and collection policies belong in Panda source. The compiler checks their types, effects and ownership. Runtime code manages raw storage, reference counts and host interfaces. The same safe abstractions are available to applications and library authors.
+
+The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
 

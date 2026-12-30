@@ -12,6 +12,17 @@ The [collections and text guide](types.md#collections-and-text) lists the suppor
 
 For a single-element write, both backends check the index before detaching shared storage. The [Wasm allocator](../../src/wasm/storage.rs) traps on a failed linear-memory growth request before writing the new block. The [native runtime](../../src/native/runtime.rs) uses host allocation and reference-counted arrays. Neither backend returns an allocation error from `set!`. The Wasm trap alone does not identify a unique cause.
 
+## Storage roles
+
+| Role | Ownership | Write policy |
+| --- | --- | --- |
+| `Array[T]` and `Map[K, V]` | Independent logical values, possibly sharing a backing allocation | Preserve snapshots, detach when necessary |
+| `Storage[T]` | Internal representation of initialized elements and spare capacity | Checked operations maintain the initialized range and release managed children |
+| `Buffer[T]` | A fixed-size, exclusive owner or a loan of that owner | In-place access, no implicit duplication |
+| `View[T]` | A read-only range tied to a live source | No writes, ownership transfer or escape |
+
+`Storage[T]` names the implementation role in this document. It introduces no source type or keyword. The safe operations on collections, buffers and views are the library boundary. No application observes a reference count, pointer, unused slot or allocator identity. A unique array may transfer its storage to a buffer. A shared array must preserve any older values. A view requires a stable source until its last use. The table describes roles across element types. The supported type combinations are listed in [collections and text](types.md#collections-and-text).
+
 ## Allocation failures · Accepted direction
 
 Implicit storage choices must preserve the declared failure set. Keeping a snapshot, borrowing a view, changing the last-use optimization or switching backends can change peak memory. None of these actions adds a recoverable failure to an ordinary value operation.
