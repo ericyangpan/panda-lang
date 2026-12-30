@@ -2430,3 +2430,38 @@ fn checked_reservation_repeated_rows_and_exclusive_match_payloads() {
         "ok\nok\nok\nnew\nok\nok\n0\n1\n0\n-1\n0\n255\n-1\n-1\n0\n",
     );
 }
+
+#[test]
+fn borrowed_view_arguments_survive_forwarding_and_unrelated_mutation() {
+    all_targets(
+        r#"fn pair(_ source: View[String], mut _ out: Array[String])
+  fails Bounds
+
+  out.append!(try source.get(0).require(Bounds))
+  out.append!(try source.get(1).require(Bounds))
+
+fn forward(_ input: View[String], mut _ out: Array[String])
+  fails Bounds
+
+  let nested = try input.view(1..3)
+  try pair(nested, mut out)
+
+fn head(_ input: View[String]) -> String
+  fails Bounds
+
+  try input.get(0).require(Bounds)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let words = "one two three".words()
+  mut out = words
+  try forward(words.view(), mut out)
+  do print(try head(try out.view(3..5)))
+  do print(try head(words.view()))
+  do print(out.length())
+  do print(words.length())"#,
+        "two\none\n5\n3\n",
+    );
+}

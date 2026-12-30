@@ -103,7 +103,7 @@ fn translate(module: &ir::Module, entry: Option<usize>) -> Result<String, crate:
             let operation = binding.name();
             writeln!(
                 out,
-                "fn f{id}(data:ByteWindow, option:i64)->Result<Bytes,i32>{{"
+                "fn f{id}(data:&ByteWindow, option:i64)->Result<Bytes,i32>{{"
             )
             .unwrap();
             writeln!(out, "data.with_bytes(|s|panda_zlib::{operation}(s,option))").unwrap();
@@ -199,6 +199,8 @@ impl<'a> Body<'a> {
                     let ty = rust_type(self.module, f.locals[i]);
                     if f.direct_params.contains(&i) {
                         format!("v{i}:&mut {ty}")
+                    } else if f.locals[i].view() {
+                        format!("v{i}:&{ty}")
                     } else {
                         format!("mut v{i}:{ty}")
                     }
@@ -278,7 +280,9 @@ impl<'a> Body<'a> {
         let suffix = self
             .path(self.f.locals[p.slot], p.offset, p.ty, owned)
             .expect("checked place");
-        if self.f.direct_params.contains(&p.slot) {
+        if self.f.direct_params.contains(&p.slot)
+            || (p.slot < self.f.params.len() && self.f.locals[p.slot].view())
+        {
             format!("(*v{}){suffix}", p.slot)
         } else {
             format!("v{}{suffix}", p.slot)
@@ -350,6 +354,18 @@ impl<'a> Body<'a> {
         }
         code.push('}');
         code
+    }
+
+    // A view is immutable and cannot escape the call. Its owner stays
+    // live through the last argument and the body of the callee.
+    fn argument(&mut self, target: Target, arg: &Expr) -> String {
+        if matches!(target, Target::Function(_)) && matches!(arg.ty, Ty::Value(t) if t.view()) {
+            if let Kind::Get(p) = arg.kind {
+                return format!("&{}", self.place(p));
+            }
+            return format!("&({})", self.expr(arg));
+        }
+        self.expr(arg)
     }
 
     fn call(&mut self, ty: Ty, target: Target, args: &[Expr], writes: &[Place]) -> String {
@@ -444,7 +460,7 @@ impl<'a> Body<'a> {
                         };
                         format!("&mut {}", self.place(p))
                     } else {
-                        write!(evaluate, "let a{index}={};", self.expr(a)).unwrap();
+                        write!(evaluate, "let a{index}={};", self.argument(target, a)).unwrap();
                         format!("a{index}")
                     }
                 })
@@ -452,7 +468,7 @@ impl<'a> Body<'a> {
                 .join(",")
         } else {
             args.iter()
-                .map(|a| self.expr(a))
+                .map(|a| self.argument(target, a))
                 .collect::<Vec<_>>()
                 .join(",")
         };
@@ -565,6 +581,10 @@ impl<'a> Body<'a> {
             );
         }
         let data = &values[0];
+        let window = || match args[0].kind {
+            Kind::Get(p) if p.ty.view() => self.place(p),
+            _ => format!("({data}).view()"),
+        };
         match op {
             Collection::Elements(_) => unreachable!(),
             Collection::KeyHash | Collection::KeyEqual => {
@@ -624,13 +644,14 @@ impl<'a> Body<'a> {
             }
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
-            Collection::Length => format!("(({data}).view().count as i64)"),
+            Collection::Length => format!("({}.count as i64)", window()),
             Collection::Read => {
                 let Ty::Value(Type::Choice(id)) = ty else {
                     unreachable!()
                 };
                 format!(
-                    "{{let item=({data}).view().read({});let tag=i32::from(item.is_none());R{id}(item,tag)}}",
+                    "{{let item={}.read({});let tag=i32::from(item.is_none());R{id}(item,tag)}}",
+                    window(),
                     values[1]
                 )
             }
