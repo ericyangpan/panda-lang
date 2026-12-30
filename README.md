@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.15.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.16.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -24,7 +24,7 @@ The program prints `144`. Multiplication is pure, but the square of a signed 64-
 
 ## Quick start
 
-Build with stable Rust and Cargo (Rust 1.88 or newer). Run the following commands from the repository root.
+For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). To build from source, use stable Rust and Cargo (Rust 1.88 or newer). Run the following commands from the repository root.
 
 ```sh
 cargo build --locked --release
