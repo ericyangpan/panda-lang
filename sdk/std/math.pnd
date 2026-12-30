@@ -1,0 +1,24 @@
+fn min(_ left: Int, _ right: Int) -> Int
+  forbids HeapAlloc
+
+  if left < right
+    left
+  else
+    right
+
+fn max(_ left: Int, _ right: Int) -> Int
+  forbids HeapAlloc
+
+  if left > right
+    left
+  else
+    right
+
+fn abs(_ value: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  if value < 0
+    try (0 - value)
+  else
+    value

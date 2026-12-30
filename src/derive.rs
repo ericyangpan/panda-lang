@@ -210,7 +210,7 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         }
     }
     let Some(anchor) = anchor else { return Ok(()) };
-    module.generated_from = Some(module.functions.len());
+    module.generated_from.get_or_insert(module.functions.len());
     standard(module, anchor, true);
     standard(module, anchor, false);
     for &(ty, _) in BUILTIN_CODECS {

@@ -29,6 +29,12 @@ Pass host options before `--` and program arguments after it. Use `panda run . -
 
 Both metadata operations fail with `fs.FileError` when access is unavailable. Listing a directory grants no read access to its children. It accepts at most 65,535 names and 16 MiB of UTF-8 names. Supply a trusted directory. See [reading and creating files](programs.md#host-backed-standard-modules) for the separate operations and filesystem limits.
 
+## Ordering and deduplication
+
+[`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
+
+`collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). Both operations leave the original array unchanged. See the [record example](../../tests/fixtures/sorted.pnd).
+
 ## Pure operations
 
 | Function | Behavior |

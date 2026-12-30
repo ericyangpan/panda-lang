@@ -1244,3 +1244,27 @@ fn main()
         assert!(check(&changed).is_err());
     }
 }
+
+#[test]
+fn stable_sort_composes_with_user_ordering_json_and_shared_rows() {
+    let source = include_str!("fixtures/sorted.pnd");
+    let expected = r#"[{"rank":1,"name":"a"},{"rank":2,"name":"b"},{"rank":2,"name":"c"}]
+[{"rank":2,"name":"b"},{"rank":1,"name":"a"},{"rank":2,"name":"c"}]
+[1,2,2,3,5,7,9]
+[0.9,1.7,3]
+["🐼","A","B"]
+["A","A","B","🐼","🐼"]
+"#;
+    Program::new(source).verify(b"", expected, None);
+    for optimize in [true, false] {
+        let report = trace(source, "sort.pnd", optimize)
+            .unwrap()
+            .execute(io::sink())
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+    }
+    let missing = source.replace(" as collections.Ordered", "");
+    assert!(check(&missing).unwrap_err().message.contains("Ordered"));
+    let invalid = source.replace("collections.sorted(rows)", "collections.unique(rows)");
+    assert!(check(&invalid).unwrap_err().message.contains("map key"));
+}

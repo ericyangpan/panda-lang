@@ -155,7 +155,11 @@ impl Checker<'_, '_> {
         name: &Name,
         args: &[Expr],
     ) -> Result<Option<Signature>> {
-        let Some(view) = self.lifted.selections.get(&name.span.start) else {
+        let Some(view) = self
+            .lifted
+            .selections
+            .get(&(name.span.start, name.text.clone()))
+        else {
             return Ok(None);
         };
         let ty = match (view.as_str(), name.text.as_str(), receiver, args) {

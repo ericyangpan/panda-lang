@@ -158,6 +158,15 @@ impl Application<'_> {
             })
             .collect::<Result<Vec<_>>>()?;
         associated::project(checker.types, self.decl, &mut self.sub, site)?;
+        if self.decl.name.text == "std.collections.unique" && !args[0].map_key() {
+            let item = checker.types.label(args[0]);
+            return Err(site
+                .issue(
+                    Code::TYPE,
+                    format!("collections.unique requires a map key, found '{item}'"),
+                )
+                .with(json!({"constraint":"mapKey","requested":item})));
+        }
         let key = (self.index, args);
         if let Some(existing) = checker.lifted.instantiated.get(&key) {
             return Ok(existing.clone());

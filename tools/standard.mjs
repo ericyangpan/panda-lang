@@ -151,9 +151,6 @@ export function standard(text, memory, grants, args) {
           Buffer.byteLength(x) + Buffer.byteLength(y) + 1 > limit) return fail(pathError);
       return (x + (x && !slash(x.at(-1)) ? "/" : "") + y).replaceAll("\\", "/");
     },
-    "std.math.min": (x,y,z,a,b) => number(a < b ? a : b),
-    "std.math.max": (x,y,z,a,b) => number(a > b ? a : b),
-    "std.math.abs": (x,y,z,a) => a === -9223372036854775808n ? fail(1) : number(a < 0n ? -a : a),
     "std.math.sqrt": (x,y,z,a) => {
       const value = Math.sqrt(float(a));
       if (!Number.isFinite(value)) return fail(7);

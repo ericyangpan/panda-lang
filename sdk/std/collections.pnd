@@ -1,0 +1,69 @@
+interface type Ordered
+  fn before?(_ left: Self, _ right: Self)
+
+fn int_before?(_ left: Int, _ right: Int)
+  left < right
+
+fn decimal_before?(_ left: Decimal, _ right: Decimal)
+  left < right
+
+fn string_before?(_ left: String, _ right: String)
+  compare_text(left, right) < 0
+
+fn advance(_ index: Int, _ count: Int, _ end: Int) -> Int
+  match index + count
+    Ok(next) ->
+      if next < end
+        next
+      else
+        end
+    Err(_) -> end
+
+fn at[T](_ items: Array[T], _ index: Int) -> T
+  match items.get(index)
+    Some(value) -> value
+    None -> invariant_failed()
+
+## Bottom-up stable merge. Equal elements from the left run come first.
+fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
+  let size = items.length()
+  mut current = items
+  mut width = 1
+  while width < size
+    mut output: Array[T] = match Array[T](capacity: size)
+      Ok(reserved) -> take reserved
+      Err(_) -> []
+    mut base = 0
+    while base < size
+      let middle = advance(base, width, size)
+      let end = advance(middle, width, size)
+      mut left = base
+      mut right = middle
+      while output.length() < end
+        let use_right = if right == end
+          false
+        else
+          if left == middle
+            true
+          else
+            T.before?(at(current, right), at(current, left))
+        if use_right
+          output.append!(at(current, right))
+          right = advance(right, 1, end)
+        else
+          output.append!(at(current, left))
+          left = advance(left, 1, middle)
+      base = end
+    current = take output
+    width = advance(width, width, size)
+  take current
+
+## Keep the first occurrence of each key in input order.
+fn unique[T](_ items: Array[T]) -> Array[T]
+  mut seen = Map[T, Bool]()
+  mut result: Array[T] = []
+  for item in items
+    match seen.replace!(item, true)
+      Some(_) -> ()
+      None -> result.append!(item)
+  take result

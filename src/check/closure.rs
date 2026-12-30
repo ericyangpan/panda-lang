@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 pub(super) struct Lifted {
     pub base: usize,
-    pub selections: HashMap<usize, String>,
+    pub selections: HashMap<(usize, String), String>,
     pub witnesses: BTreeMap<usize, usize>,
     pub functions: Vec<Option<ir::Function>>,
     pub instantiated: HashMap<(usize, Vec<Type>), Signature>,

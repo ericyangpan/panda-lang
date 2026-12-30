@@ -77,9 +77,6 @@ standard! {
     Parent => "std.path.parent", [Text], Text, None, None;
     Extension => "std.path.extension", [Text], Text, None, None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
-    Min => "std.math.min", [Int, Int], Int, None, None;
-    Max => "std.math.max", [Int, Int], Int, None, None;
-    Abs => "std.math.abs", [Int], Int, Some(1), None;
     Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
 }
 
@@ -346,9 +343,6 @@ pub fn invoke(
             };
             text(format!("{x}{sep}{y}").replace('\\', "/"))
         }
-        Min => number(a.min(b)),
-        Max => number(a.max(b)),
-        Abs => number(a.checked_abs().ok_or(1)?),
         Sqrt => {
             let n = f64::from_bits(a as u64).sqrt();
             if !n.is_finite() {

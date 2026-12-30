@@ -25,6 +25,7 @@ fn map_type(ty: &ast::Type) -> Option<Span> {
 
 pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     let mut arrays = BTreeMap::new();
+    let mut math = BTreeMap::new();
     let mut maps = module
         .records
         .iter()
@@ -58,6 +59,10 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     {
                         arrays.entry(name.text.clone()).or_insert(expr.span);
                     }
+                    if let Some(op @ ("min" | "max" | "abs")) = name.text.strip_prefix("std.math.")
+                    {
+                        math.entry(op.to_string()).or_insert(name.span);
+                    }
                     if name.text == "Map" {
                         maps.get_or_insert(name.span);
                     }
@@ -72,6 +77,16 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     let mut result = Cow::Borrowed(module);
+    if let Some(&at) = math.values().next() {
+        let sdk =
+            crate::parser::parse_mapped(include_str!("../../sdk/std/math.pnd"), false, |_| at)?;
+        for mut f in sdk.module.functions {
+            if math.contains_key(&f.name.text) {
+                f.name.text = format!("std.math.{}", f.name.text);
+                result.to_mut().functions.push(f);
+            }
+        }
+    }
     if let Some(at) = maps {
         for name in ["append!", "replace!"] {
             arrays.entry(name.into()).or_insert(at);
@@ -107,4 +122,80 @@ fn method(f: &ast::Function) -> String {
         ""
     };
     format!("{}{suffix}", f.name.text)
+}
+
+const ORDERED: &str = "std.collections.Ordered";
+pub(super) fn bundled(f: &ast::Function) -> bool {
+    f.name.text.starts_with("$std.")
+        || f.name.text.starts_with("std.math.")
+        || f.name.text.starts_with("std.collections.")
+        || f.implementation.as_ref().is_some_and(|i| i.text == ORDERED)
+            && f.owner
+                .as_ref()
+                .is_some_and(|o| matches!(o.text.as_str(), "Int" | "Decimal" | "String"))
+}
+
+pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
+    match key {
+        "advance" => Some("$std.collections.advance"),
+        "at" => Some("$std.collections.at"),
+        "compare_text" => Some("std.text.compare"),
+        _ => codec::intrinsic(key),
+    }
+}
+
+/// Link the interface before resolving any explicit application implementations.
+pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Result<()> {
+    let Some(at) = at else { return Ok(()) };
+    let mut sdk =
+        crate::parser::parse_mapped(include_str!("../../sdk/std/collections.pnd"), false, |_| at)?
+            .module;
+    module.generated_from.get_or_insert(module.functions.len());
+    for i in &mut sdk.interfaces {
+        i.name.text = ORDERED.into();
+    }
+    for f in &mut sdk.functions {
+        if let Some(owner) = &mut f.owner {
+            owner.text = ORDERED.into();
+        } else if f.name.text.ends_with("_before?") {
+            let primitive = match f.params[0].ty {
+                ast::Type::Int => "Int",
+                ast::Type::Decimal => "Decimal",
+                ast::Type::Text => "String",
+                _ => unreachable!(),
+            };
+            let owner = Name {
+                text: primitive.into(),
+                span: at,
+            };
+            let interface = Name {
+                text: ORDERED.into(),
+                span: at,
+            };
+            sdk.implementations.push(ast::Implementation {
+                derive: None,
+                associated: vec![],
+                type_level: true,
+                owner: owner.clone(),
+                interface: interface.clone(),
+            });
+            f.name.text = "before?".into();
+            f.owner = Some(owner);
+            f.implementation = Some(interface);
+        } else {
+            let prefix = if matches!(f.name.text.as_str(), "at" | "advance") {
+                "$std.collections"
+            } else {
+                "std.collections"
+            };
+            f.name.text = format!("{prefix}.{}", f.name.text);
+        }
+        for bound in f.bounds.values_mut() {
+            bound.text = ORDERED.into();
+        }
+    }
+    module.interfaces.extend(sdk.interfaces);
+    module.implementations.extend(sdk.implementations);
+    module.functions.extend(sdk.functions);
+    Ok(())
 }

@@ -9,6 +9,7 @@ mod domains;
 mod generics;
 pub(crate) mod interfaces;
 mod library;
+pub(crate) use library::collections_sdk;
 mod numeric;
 mod patterns;
 mod test_access;
@@ -489,7 +490,7 @@ fn lower_inner(
         }
         let mut sub = HashMap::new();
         for p in &f.generics {
-            if !f.name.text.starts_with("$std.")
+            if !library::bundled(f)
                 && (types.named(&p.text).is_some() || types.variants.contains_key(&p.text))
             {
                 return Err(p
@@ -862,7 +863,7 @@ impl<'a, 'm> Checker<'a, 'm> {
     }
 
     fn function(mut self, f: &ast::Function, sig: &Signature) -> Result<ir::Function> {
-        self.library = f.name.text.starts_with("$std.");
+        self.library = library::bundled(f);
         let result = sig.success;
         let mut mutable_params = vec![];
         for (param, &(ty, _)) in f.params.iter().zip(&sig.params) {
@@ -1512,7 +1513,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             values.push(value);
             key
         } else if self.library
-            && let Some(key) = codec::intrinsic(&name.text)
+            && let Some(key) = library::intrinsic(&name.text)
         {
             key.to_owned()
         } else if matches!(name.text.as_str(), "Array" | "Buffer") && args.len() == 1 {

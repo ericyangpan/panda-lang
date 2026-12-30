@@ -18,12 +18,15 @@ impl Checker<'_, '_> {
         if let Parameter(id) = ty
             && let Some(view) = self.types.bounds.get(&id)
         {
-            self.lifted.selections.insert(name.span.start, view.clone());
+            self.lifted
+                .selections
+                .insert((name.span.start, name.text.clone()), view.clone());
         }
-        // Standard library bodies share an import anchor with generated
-        // declarations. Their collection calls use their own receiver.
-        if !self.library
-            && let Some(view) = self.lifted.selections.get(&name.span.start)
+        // Generated methods can share an import anchor with different calls.
+        if let Some(view) = self
+            .lifted
+            .selections
+            .get(&(name.span.start, name.text.clone()))
         {
             return resolved_key(ty, self.types, view, &name.text);
         }

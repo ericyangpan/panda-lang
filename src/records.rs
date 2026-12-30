@@ -88,6 +88,19 @@ impl<'a> Types<'a> {
                     .map(|&(n, t)| (n.to_owned(), t)),
             );
         }
+        if module
+            .interfaces
+            .iter()
+            .any(|i| i.name.text == "std.collections.Ordered")
+        {
+            for (key, ty) in [
+                ("Int", Type::Int),
+                ("String", Type::Text),
+                ("Decimal", Type::Decimal),
+            ] {
+                ids.insert(key.into(), ty);
+            }
+        }
         for (index, decl) in module.records.iter().enumerate() {
             let name = &decl.name;
             if builtin_error(&name.text)
