@@ -181,7 +181,41 @@ fn quote(s: &str) -> Parse<String> {
         .ok_or_else(wrong)
 }
 
-// Only ASCII bytes need escaping, so each span ends at a UTF-8 boundary.
+// Both directions stop at a quote, a backslash or a control byte. These
+// are all ASCII, so the returned offset in UTF-8 is always a boundary.
+#[inline]
+fn string_span(mut bytes: &[u8]) -> usize {
+    if matches!(bytes.first(), None | Some(b'"' | b'\\' | 0..=31)) {
+        return 0;
+    }
+    let len = bytes.len();
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    const HIGH: u64 = u64::from_le_bytes([0x80; 8]);
+    while let Some((block, rest)) = bytes.split_first_chunk::<8>() {
+        let raw = u64::from_le_bytes(*block);
+        let quote = raw ^ u64::from_le_bytes([b'"'; 8]);
+        let slash = raw ^ u64::from_le_bytes([b'\\'; 8]);
+        // Subtracting a threshold sets the high bit for a smaller ASCII
+        // byte. XOR reduces equality to a zero-byte test. A borrow can
+        // mark later lanes too, so only use the first hit in byte order.
+        let flags = (raw.wrapping_sub(32 * ONES) & !raw)
+            | (quote.wrapping_sub(ONES) & !quote)
+            | (slash.wrapping_sub(ONES) & !slash);
+        let hits = flags & HIGH;
+        if hits != 0 {
+            return len - bytes.len() + hits.trailing_zeros() as usize / 8;
+        }
+        bytes = rest;
+    }
+    while let Some((&byte, rest)) = bytes.split_first() {
+        if matches!(byte, b'"' | b'\\' | 0..=31) {
+            break;
+        }
+        bytes = rest;
+    }
+    len - bytes.len()
+}
+
 // Reject expansion past the wire budget before allocating the oversized
 // fragment. A failed destination is discarded by the caller.
 fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
@@ -190,7 +224,11 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
     };
     let mut start = 0;
     out.push('"');
-    for (i, byte) in s.bytes().enumerate() {
+    while start < s.len() {
+        let i = start + string_span(&s.as_bytes()[start..]);
+        let Some(&byte) = s.as_bytes().get(i) else {
+            break;
+        };
         let escape = match byte {
             b'\\' => "\\\\",
             b'"' => "\\\"",
@@ -200,7 +238,7 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
             8 => "\\b",
             12 => "\\f",
             0..=31 => "",
-            _ => continue,
+            _ => unreachable!("string span ended at an ordinary byte"),
         };
         let extra = if escape.is_empty() { 5 } else { 1 };
         if spare < extra {
@@ -209,7 +247,10 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
         spare -= extra;
         out.push_str(&s[start..i]);
         if escape.is_empty() {
-            write!(out, "\\u{byte:04x}").unwrap();
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            out.push_str("\\u00");
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 15)]));
         } else {
             out.push_str(escape);
         }
@@ -379,13 +420,13 @@ impl<'a> Parser<'a> {
         }
         Ok(value)
     }
+    #[inline(always)]
     fn string_run(&mut self) -> &'a str {
         let start = self.pos;
-        while matches!(self.peek(), Some(b) if b >= 32 && b != b'"' && b != b'\\') {
-            self.pos += 1;
-        }
+        self.pos += string_span(&self.source.as_bytes()[start..]);
         &self.source[start..self.pos]
     }
+    #[inline(always)]
     fn string(&mut self) -> Parse<Cow<'a, str>> {
         if !self.take(b'"') {
             return Err(wrong());
@@ -1037,6 +1078,41 @@ mod tests {
                 DECODE,
                 "{input}"
             );
+        }
+    }
+
+    #[test]
+    fn string_spans_stop_at_the_first_special_byte_in_any_lane() {
+        let check = |bytes: &[u8]| {
+            let expected = bytes
+                .iter()
+                .position(|&b| b < 32 || b == b'"' || b == b'\\')
+                .unwrap_or(bytes.len());
+            assert_eq!(string_span(bytes), expected, "{bytes:?}");
+        };
+        // A borrow can cross to the next byte. Exercise every adjacent
+        // pair both inside a word and at a word boundary.
+        for a in 0..=255 {
+            for b in 0..=255 {
+                let mut data = [0x80; 16];
+                for i in [5, 7] {
+                    data[i] = a;
+                    data[i + 1] = b;
+                    check(&data);
+                    data[i..=i + 1].fill(0x80);
+                }
+            }
+        }
+        for len in 0..=24 {
+            let mut data = vec![b'x'; len];
+            check(&data);
+            for i in 0..len {
+                for byte in 0..=255 {
+                    data[i] = byte;
+                    check(&data);
+                }
+                data[i] = b'x';
+            }
         }
     }
 

@@ -1310,6 +1310,46 @@ fn main()
 }
 
 #[test]
+fn json_strings_round_trip_across_word_boundaries_and_reject_raw_controls() {
+    let p = Program::new(
+        r#"use std.json
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  let rows = try json.decode[Array[String]](input)
+  do print(try json.encode(rows))
+"#,
+    );
+    let mut rows = vec!["".to_owned(), "東京 🐼".repeat(2048)];
+    for offset in 0..16 {
+        let mut value = "a".repeat(offset);
+        value.push_str("🍐é\"\\");
+        value.extend((0..=31).map(char::from));
+        value.push('終');
+        rows.push(value);
+    }
+    let wire = serde_json::to_string(&rows).unwrap();
+    let escaped = wire.replace('🐼', r"\ud83d\udc3c");
+    let expected = format!("{wire}\n");
+    p.verify(wire.as_bytes(), &expected, None);
+    p.verify(escaped.as_bytes(), &expected, None);
+    for malformed in [
+        "[\"ok\",\"1234567\u{001f}text\"]",
+        r#"["ok","🐼🐼\ud800!"]"#,
+        r#"["ok","123456789012345\q"]"#,
+    ] {
+        p.verify(
+            malformed.as_bytes(),
+            "",
+            Some("std.json.DecodeError at $[1]"),
+        );
+    }
+}
+
+#[test]
 fn json_escape_expansion_checks_the_final_array_delimiters_on_all_hosts() {
     let p = Program::new(
         r#"use std.json
