@@ -36,6 +36,25 @@ Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector
 
 The report includes tool versions, executable and Wasm sizes, compiler and artifact digests, check and build durations, input and output sizes and the expected output digest. An untimed `panda run --profile memory` pass records [guest storage counters](memory-report.md) and rejects retained managed blocks. Those counters exclude host allocations and do not measure process RSS. CI compares outputs and storage invariants and imposes no timing thresholds.
 
+### Development measurements
+
+The following wall times are medians in milliseconds at scale 16 on one macOS arm64 host. Each scenario had one warmup and seven measured launches per runner. The tools were rustc 1.100.1, Go 1.26.1 and Node 24.22.3. The first column of results uses the 0.16.0 compiler on the same machine in a separate run. The other columns belong to the 0.17.0 comparison.
+
+| Scenario | 0.16 native | 0.17 native | 0.17 Wasm on Node | 0.17 `panda run` | Rust | Go | TypeScript |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Startup | 3.29 | 2.81 | 27.72 | 7.56 | 3.20 | 3.29 | 51.61 |
+| 8,000,000 modular steps | 26.99 | 26.37 | 78.88 | 455.35 | 26.31 | 23.35 | 241.27 |
+| 65,536 collection rows | 4.42 | 3.82 | 31.02 | 62.19 | 3.99 | 4.73 | 56.13 |
+| 32,768 sorted integers | 10.56 | 7.85 | 46.32 | 119.91 | 4.93 | 11.67 | 57.41 |
+| 16,384 lines of text | 9.63 | 6.97 | 32.56 | 36.09 | 5.59 | 7.63 | 59.50 |
+| 8,192 JSON records | 24.31 | 15.00 | 130.54 | 44.86 | 6.25 | 9.30 | 59.27 |
+
+The shortest timings are close to process startup. Native JSON still took about 2.4 times the Rust reference and 1.6 times the Go reference. The embedded interpreter spent considerably more time on the arithmetic loop than either compiled target. These observations describe this workload and host only.
+
+In the guest memory reports, sorting retained three handles in 0.17, down from 1,391,713 in 0.16. Peak active capacity stayed at 524,288 bytes. The [sort implementation](../../sdk/std/collections.pnd) reads borrowed views and writes exclusive buffers. [Direct word iteration](memory-report.md) reduced the text case's peak active capacity from 2,031,640 to 655,376 bytes, including the input. All six scenarios ended with zero live blocks.
+
+The Wasm artifact for the combined workload measured 32,880 bytes in 0.17 and 40,328 bytes in 0.16. The native executable grew from 774,872 to 792,920 bytes. Three builds of each target gave median compile times of 27.8 ms for Wasm and 736.2 ms for native in 0.17, compared with 25.5 ms and 677.5 ms in 0.16.
+
 ## Seeded compiler inputs
 
 [Source mutation tests](../../tests/projects/fuzz.rs) edit complete examples, transactions, service code and benchmarks. Every fifth input changes an identifier, a type, an argument or a contract token. Other inputs contain one to five edits such as truncation, duplication, indentation changes and Unicode substitutions. The default Rust test checks the original programs and 192 variations.
