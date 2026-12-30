@@ -48,10 +48,32 @@ impl Drop for CreatedDirectories {
     }
 }
 
-// Keep revision data without holding a descriptor per file. Open handles
-// can prevent atomic replacement of a Windows destination.
+// FAT file numbers can be recycled together with both timestamps on unlink.
+// Keep the cluster allocated for the lifetime of the snapshot on those volumes.
+// Ordinary source trees need no descriptor per file and Windows replacements
+// must be able to close the old file.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn recycles_ids(file: &fs::File) -> io::Result<bool> {
+    let volume = rustix::fs::fstatfs(file)?;
+    #[cfg(target_os = "macos")]
+    {
+        let name = volume.f_fstypename.map(|c| c as u8);
+        Ok(matches!(
+            name.split(|&c| c == 0).next(),
+            Some(b"msdos" | b"exfat")
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // MSDOS_SUPER_MAGIC and EXFAT_SUPER_MAGIC from linux/magic.h.
+        Ok(matches!(volume.f_type, 0x4d44 | 0x2011_bab0))
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Snapshot {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    retained: Option<Handle>,
     #[cfg(any(unix, windows))]
     id: (u64, u64),
     #[cfg(unix)]
@@ -74,6 +96,8 @@ impl Snapshot {
         #[cfg(windows)]
         let info = winapi_util::file::information(file.as_file())?;
         Ok(Self {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            retained: recycles_ids(file.as_file())?.then_some(file),
             #[cfg(unix)]
             id: (meta.dev(), meta.ino()),
             #[cfg(unix)]

@@ -491,3 +491,27 @@ fn competing_publications_cannot_both_write_the_same_portable_name() {
         assert_eq!(files, [winner]);
     }
 }
+
+#[test]
+fn unlink_and_recreate_with_identical_bytes_invalidates_a_plan() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let dest = app.join("report");
+    fs::write(&dest, "original").unwrap();
+    for path in [
+        dest.clone(),
+        app.join("Panda.lock"),
+        app.join("src/main.pnd"),
+    ] {
+        let project = Project::open(&app, Lock::Locked).unwrap();
+        let plan = project.output(&dest).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        // Reuse the freed space immediately, without allocating a second file
+        // or keeping our own descriptor open across the unlink.
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        assert!(plan.write(b"updated").is_err(), "{}", path.display());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&dest).unwrap(), b"original");
+    }
+}
