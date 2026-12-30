@@ -640,12 +640,17 @@ impl<'a> Scope<'a> {
                 .get(&record.name.span.start)
                 .copied()
                 .unwrap_or_default();
+            for param in &record.generics {
+                self.generic(param)?;
+                self.parameters.insert(param.text.clone(), param.span);
+            }
             for field in &mut record.fields {
                 self.ty(&mut field.ty, scope.min(field.visibility))?;
                 if let Some(value) = &mut field.default {
                     self.expr(value)?;
                 }
             }
+            self.parameters.clear();
             self.caller.clear();
         }
         for decl in &mut ast.enums {

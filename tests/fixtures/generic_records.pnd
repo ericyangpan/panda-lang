@@ -1,0 +1,51 @@
+alias Label = Entry[Int, String]
+
+type Entry[K, V]
+  key: K
+  mut value: V
+  count: Count = 1
+
+type Package[T]
+  mut things: Array[Entry[String, T]]
+
+alias Count = Int
+
+fn wrap[T](_ value: T) -> Package[T]
+  let e = Entry(key: "test", value: value)
+  Package(things: [e])
+
+fn lookup[T](_ group: Package[T]) -> T
+  fails Bounds
+
+  let first = try group.things.first().require(Bounds)
+  first.value
+
+fn replace[T](mut _ row: Entry[Int, T], _ value: T)
+  row.value = value
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut first = Label(key: 1, value: "before")
+  let saved = first
+  replace(mut first, "after")
+  do print(first.value)
+  do print(saved.value)
+  do print(try lookup(wrap(6.78d)))
+  let rows = wrap(wrap(first))
+  let inner = try lookup(rows)
+  let data = try lookup(inner)
+  do print(data.count)
+  do print(data.value)
+  mut members = Map[String, Package[Label]]()
+  members.set!("a", wrap(first))
+  let selected = try members.get("a").require(Bounds)
+  do print((try lookup(selected)).value)
+  let optional = Entry[Int, Option[String]](key: 9, value: None)
+  let typed: Entry[Int, Option[String]] = Entry(key: 8, value: Some("hit"))
+  let list = [optional, typed]
+  for item in list
+    match item.value
+      Some(label) -> do print(label)
+      None -> do print(item.key)

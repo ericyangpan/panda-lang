@@ -845,3 +845,41 @@ fn prelude_and_visible_imports_share_the_module_binding_rules() {
     .unwrap();
     panda(&root, &["check"], 0);
 }
+
+#[test]
+fn generic_records_preserve_declaration_visibility_and_parameter_identity() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let data = module_path(&root, "data");
+    let main = root.join("src/main.pnd");
+    let record = "pkg type Box[T]\n  pkg init\n  pkg value: T\n  hidden: Int = 1\n";
+    fs::write(&data, record).unwrap();
+    fs::write(&main, "use data.Box\n\nfn main()\n  uses Console\n\n  let b: Box[String] = Box(value: \"ok\")\n  do print(b.value)\n").unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"ok\n");
+    panda(&root, &["verify"], 0);
+    let info = json_output(&root, &["inspect", "Box", "--json"], 0);
+    assert_eq!(
+        info["symbol"]["contract"]["typeParameters"],
+        json!(["T"]),
+        "{info}"
+    );
+    for (expr, code) in [
+        ("Box(value: 1).hidden", "E0203"),
+        ("Box[Int](value: 1, hidden: 2)", "E0203"),
+        ("Box[Int](1)", "E0307"),
+    ] {
+        fs::write(
+            &main,
+            format!("use data.Box\nfn main()\n  discard {expr}\n"),
+        )
+        .unwrap();
+        check_error(&root, code);
+    }
+    fs::write(&data, record.replace("  pkg init\n", "")).unwrap();
+    fs::write(
+        &main,
+        "use data.Box\nfn main()\n  discard Box[Int](value: 2)\n",
+    )
+    .unwrap();
+    check_error(&root, "E0203");
+}

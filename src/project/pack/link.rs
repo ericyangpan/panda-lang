@@ -222,6 +222,7 @@ impl Bundle {
                 });
             }
             module.records.push(a::Record {
+                generics: vec![],
                 name: name(cx.record_name(index)?, at),
                 init: r.construct,
                 fields,

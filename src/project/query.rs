@@ -61,7 +61,12 @@ fn effect_bindings(
 impl Contract {
     pub(super) fn exported(&self) -> Self {
         match self {
-            Self::Record { init, fields } => Self::Record {
+            Self::Record {
+                generics,
+                init,
+                fields,
+            } => Self::Record {
+                generics: generics.clone(),
                 init: if *init == Visibility::Public {
                     *init
                 } else {
@@ -202,7 +207,11 @@ impl Contract {
                 s
             }
             Self::Constant { ty, value } => format!("const {id}: {ty} = {value}"),
-            Self::Record { init, fields } => {
+            Self::Record {
+                generics,
+                init,
+                fields,
+            } => {
                 let mut parts = vec![];
                 if *init != Visibility::Private {
                     parts.push(format!("{}init", init.prefix()));
@@ -216,7 +225,7 @@ impl Contract {
                         .unwrap_or_default();
                     parts.push(format!("{}{text}{default}", field.visibility.prefix()));
                 }
-                format!("type {id}({})", parts.join(", "))
+                format!("type {}({})", name(generics), parts.join(", "))
             }
             Self::Enum { generics, variants } => {
                 format!("type {} = {}", name(generics), variants.join(" | "))

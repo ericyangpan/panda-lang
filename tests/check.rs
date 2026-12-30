@@ -1588,3 +1588,60 @@ fn check_path?(_ ready: Bool)
         .unwrap();
     }
 }
+
+#[test]
+fn generic_records_check_unused_fields_inference_and_storage() {
+    for (source, reason) in [
+        ("type Bad[T]\n  value: Missing", "unknown type 'Missing'"),
+        ("type Bad[T]\n  value: T = 0", "must be T"),
+        ("type Bad[T]\n  value: Bad[T]", "recursive generic record"),
+        (
+            "type Bad[T]\n  value: Bad[Array[T]]",
+            "recursive generic record",
+        ),
+        ("type Bad[T]\n  value: T\n  value: T", "duplicate field"),
+        ("type Bad[T, T]\n  value: T", "duplicate type parameter"),
+        (
+            "type Bad[T]\n  value: T\nfn f(_ x: Bad) => ()",
+            "requires type arguments",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn f(_ x: Bad[Int, Bool]) => ()",
+            "requires 1 type argument",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn f(_ x: Bad[View[Int]]) => ()",
+            "ordinary storable",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn f(_ x: Bad[Buffer[Byte]]) => ()",
+            "ordinary storable",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn main()\n  discard Bad[Int](value: true)",
+            "expected Int, found Bool",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn main()\n  discard Bad[Int](1)",
+            "label",
+        ),
+        (
+            "type Bad[T]\n  a: T\n  b: T\nfn main()\n  discard Bad(a: 1, b: true)",
+            "expected Int, found Bool",
+        ),
+        (
+            "type Bad[T]\n  value: Int\nfn main()\n  discard Bad(value: 1)",
+            "cannot infer 'T'",
+        ),
+        (
+            "type Bad[T]\n  value: T\nfn consume(_ a: Bad[Int]) => ()\nfn main()\n  consume(Bad[String](value: \"x\"))",
+            "expected Bad[Int], found Bad[String]",
+        ),
+        (
+            "type Bad[T]\n  value: T\nalias Entry = Bad[Tag]\nalias Tag = Entry",
+            "cyclic type alias",
+        ),
+    ] {
+        rejected(source, reason);
+    }
+}

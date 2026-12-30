@@ -138,6 +138,7 @@ pub struct Domain {
 #[derive(Debug, Clone)]
 pub struct Record {
     pub name: Name,
+    pub generics: Vec<Name>,
     pub init: Visibility,
     pub fields: Vec<Field>,
 }

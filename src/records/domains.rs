@@ -185,11 +185,38 @@ impl Types<'_> {
         let mut dependencies = vec![vec![]; decls.len()];
         let mut ready = VecDeque::new();
         for (i, decl) in decls.iter().enumerate() {
-            let mut work = vec![&decl.base];
-            while let Some(ty) = work.pop() {
+            // Applying a template resolves its fields immediately. A closed
+            // alias therefore also depends on names in those field types,
+            // even when the alias appears first in the source.
+            let mut expanded = std::collections::HashSet::new();
+            let mut work = vec![(&decl.base, &[] as &[ast::Name])];
+            while let Some((ty, params)) = work.pop() {
                 match ty {
-                    ast::Type::Applied(_, args) => work.extend(args),
-                    ast::Type::Named(name) => {
+                    ast::Type::Applied(name, args) => {
+                        work.extend(args.iter().map(|arg| (arg, params)));
+                        if !expanded.insert(&name.text) {
+                            continue;
+                        }
+                        if let Some(template) = self.record_template(&name.text) {
+                            let record = &self.source.records[template];
+                            work.extend(
+                                record
+                                    .fields
+                                    .iter()
+                                    .map(|f| (&f.ty, record.generics.as_slice())),
+                            );
+                        } else if let Some(&template) = self.generic_ids.get(&name.text) {
+                            let choice = &self.templates[template];
+                            work.extend(
+                                choice
+                                    .payloads
+                                    .iter()
+                                    .flatten()
+                                    .map(|f| (&f.ty, choice.generics.as_slice())),
+                            );
+                        }
+                    }
+                    ast::Type::Named(name) if !params.iter().any(|p| p.text == name.text) => {
                         if let Some(&other) = ids.get(&name.text) {
                             dependencies[other].push(i);
                             pending[i] += 1;

@@ -150,6 +150,13 @@ impl Checker<'_, '_> {
                 {
                     self.infer_arguments(vars, key, k, sub, at)?;
                     self.infer_arguments(vars, value, v, sub, at)?;
+                } else if let Record(id) = actual
+                    && let Some((_, concrete)) = self.types.record_args.get(&id)
+                    && self.types.record_decl(id).name.text == n.text
+                {
+                    for (p, t) in args.iter().zip(concrete) {
+                        self.infer_arguments(vars, p, *t, sub, at)?;
+                    }
                 } else if let Choice(id) = actual {
                     let c = &self.types.choices[&id];
                     if self.types.templates[c.template].name.text == n.text {

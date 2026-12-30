@@ -1417,6 +1417,14 @@ fn main()
 }
 
 #[test]
+fn generic_record_layouts_compose_with_arrays_aliases_and_maps() {
+    all_targets(
+        include_str!("fixtures/generic_records.pnd"),
+        "after\nbefore\n6.78\n1\nafter\nafter\n9\nhit\n",
+    );
+}
+
+#[test]
 fn enum_equality_requires_a_single_payload_free_type() {
     let declarations = "type Level\n  Low\n  High\n\ntype Status\n  Busy\n  Idle\n\n";
     all_targets(

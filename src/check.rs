@@ -1687,7 +1687,12 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else if receiver.is_none()
             && let Some(Record(id)) = self.types.named(&name.text)
         {
-            self.types.records[id].name.clone()
+            let key = self
+                .types
+                .record_args
+                .get(&id)
+                .map_or(id, |(template, _)| *template);
+            self.types.records[key].name.clone()
         } else {
             self.call_key(receiver, name, args, site, &mut values)?
         };
@@ -1786,6 +1791,10 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .span
                 .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
         };
+        if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
+            self.call_effects(sig, &key, name, site, marker, chain_end)?;
+            return self.construct(id, sig, source, hint);
+        }
         let mut generic = self.application(sig, type_args, site)?;
         if intrinsic.is_some()
             && let Some(app) = &mut generic
@@ -1798,10 +1807,6 @@ impl<'a, 'm> Checker<'a, 'm> {
                 ));
             }
             app.receiver(self, receiver, site)?;
-        }
-        if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
-            self.call_effects(sig, &key, name, site, marker, chain_end)?;
-            return self.construct(id, sig, site, name, args);
         }
         let params = &sig.params[values.len()..];
         if args.len() != params.len() {
@@ -1990,7 +1995,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             return self.project(receiver, name.span, ty, offset, None);
         }
         let module = self.types.source;
-        let decl = &module.records[id].fields[index];
+        let decl = &self.types.record_decl(id).fields[index];
         if decl.visibility < module.boundary(name.span, decl.name.span) {
             return Err(name
                 .span

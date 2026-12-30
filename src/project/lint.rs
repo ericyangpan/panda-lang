@@ -214,6 +214,9 @@ impl Project {
         }
         for record in &module.records {
             check(UpperCamel, "type", record.name.span);
+            for param in &record.generics {
+                check(UpperCamel, "type parameter", param.span);
+            }
             for field in &record.fields {
                 check(Snake, "field", field.name.span);
             }

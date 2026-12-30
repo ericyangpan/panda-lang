@@ -72,17 +72,18 @@ pub(super) struct Application<'m> {
     sub: Substitution,
 }
 
+pub(super) fn needs_inference(ty: &ast::Type, vars: &[Name], sub: &Substitution) -> bool {
+    match ty {
+        ast::Type::Named(n) => vars.iter().any(|p| p.text == n.text) && !sub.contains_key(&n.text),
+        ast::Type::Applied(_, args) => args.iter().any(|t| needs_inference(t, vars, sub)),
+        ast::Type::Result(_, inner, _) => needs_inference(inner, vars, sub),
+        _ => false,
+    }
+}
+
 impl Application<'_> {
     fn needs_inference(&self, ty: &ast::Type) -> bool {
-        match ty {
-            ast::Type::Named(n) => {
-                self.decl.generics.iter().any(|p| p.text == n.text)
-                    && !self.sub.contains_key(&n.text)
-            }
-            ast::Type::Applied(_, args) => args.iter().any(|a| self.needs_inference(a)),
-            ast::Type::Result(_, inner, _) => self.needs_inference(inner),
-            _ => false,
-        }
+        needs_inference(ty, &self.decl.generics, &self.sub)
     }
 
     pub(super) fn bind_item(&mut self, item: Type) {

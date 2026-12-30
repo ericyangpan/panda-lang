@@ -84,6 +84,9 @@ impl Code {
         }
         let constants = constant::collect(m)?;
         for (record, layout) in m.records.iter().zip(&ir.records) {
+            if !record.generics.is_empty() {
+                return Err(unsupported(record.name.span, "a generic record"));
+            }
             let mut fields = vec![];
             for (field, cell) in record.fields.iter().zip(&layout.fields) {
                 let default = if let Some(value) = &field.default {

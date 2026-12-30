@@ -19,6 +19,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../../benchmarks/agent/reference/unique_lines.pnd"),
     include_str!("../../benchmarks/runtime/workload.pnd"),
     include_str!("../fixtures/literal_search.pnd"),
+    include_str!("../fixtures/generic_records.pnd"),
     "type Log\n  One(_ value: Int)\n  Two(_ text: String)\n\nfn main()\n  uses Console\n\n  let entries: Array[Log] = [One(1), Two(\"二\")]\n  for entry in entries\n    match entry\n      One(n) -> do print(n)\n      Two(s) -> do print(s)\n",
     "fn main()\n  uses Console\n\n  let a = 1\n  let b = 2\n  do print(a)\n  do print(b)\n",
 ];

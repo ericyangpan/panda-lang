@@ -108,6 +108,8 @@ pub(super) enum Contract {
         effects: Option<Effects>,
     },
     Record {
+        #[serde(skip_serializing_if = "Vec::is_empty", rename = "typeParameters")]
+        generics: Vec<String>,
         init: Visibility,
         fields: Vec<Field>,
     },
@@ -405,6 +407,7 @@ fn contracts(
             r.name.text.clone(),
             r.name.span,
             Contract::Record {
+                generics: r.generics.iter().map(|p| p.text.clone()).collect(),
                 init: r.init,
                 fields,
             },

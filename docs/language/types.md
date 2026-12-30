@@ -34,6 +34,24 @@ A finite decimal represents a signed integer coefficient divided by 10 raised to
 
 Addition, subtraction and multiplication fail with `Overflow` outside the range or `PrecisionLoss` when an in-range result needs more digits or places. Division has its [own failure types](arithmetic.md#numeric-error-identities). `HalfEven` is the supported explicit rounding policy. The 128-bit layout belongs to the compiler and its matching runtime. Public APIs and files should use typed values or decimal text.
 
+## Generic records
+
+`type Entry[K, V]` declares a family of distinct nominal records. A constructor takes labeled fields in declaration order. A type argument may come from the call, its expected type or a supplied field. Inference proceeds in field order and never revises an earlier binding. A field that needs more context, such as an untyped `None`, may require explicit type arguments.
+
+```panda
+type Entry[K, V]
+  key: K
+  mut value: V
+  count: Int = 1
+
+fn example() -> Entry[String, Int]
+  Entry(key: "ready", value: 42)
+```
+
+The checker verifies every declaration with distinct opaque parameters, then computes the field layout for each specialization. A constant default must be valid on the declaration itself. All specializations keep the original construction permissions and field access. Generic arguments must be ordinary storable values. A record cannot embed a borrowed view, an exclusive buffer or a pending result.
+
+The [composition fixture](../../tests/fixtures/generic_records.pnd) combines generic functions, a transparent alias, optional fields, arrays and maps. Use [source packages](../compiler/projects.md#source-packages) to distribute generic declarations. The portable object format supports concrete layouts only. Automatic JSON derivation requires a concrete record declaration.
+
 ## Collections and text
 
 Use methods for collection and text access. Reject subscript reads, assignments and compound updates such as `items[i]`, `items[i] = x` and `items[i] += 1`. Array literals and type arguments retain their brackets. See [collection ownership](../compiler/ownership.md#choose-a-storage-contract) for the distinction between shared arrays, exclusive buffers and borrowed views.

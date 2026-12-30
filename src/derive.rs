@@ -188,6 +188,9 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         if let Some(at) = i.derive
             && let Some(record) = module.records.iter().find(|r| r.name.text == i.owner.text)
         {
+            if !record.generics.is_empty() {
+                return Err(at.issue(Code::TYPE, "derive requires a concrete record declaration"));
+            }
             let encode = i.interface.text == ENCODABLE;
             if !encode && record.init != Visibility::Public {
                 return Err(at

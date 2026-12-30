@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 mod choices;
 mod domains;
+mod fields;
 mod maps;
 pub(crate) use choices::Choice;
 pub(crate) use domains::Domain;
@@ -57,6 +58,9 @@ pub(crate) struct Types<'a> {
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
+    pub record_args: HashMap<usize, (usize, Vec<Type>)>,
+    record_ids: HashMap<(usize, Vec<Type>), usize>,
+    open_records: Vec<usize>,
     pub elements: Vec<Type>,
     pub maps: HashMap<usize, (Type, Type, Span)>,
     map_ids: HashMap<(Type, Type), usize>,
@@ -195,6 +199,9 @@ impl<'a> Types<'a> {
             maps: HashMap::new(),
             map_ids: HashMap::new(),
             array_names: vec![],
+            record_args: HashMap::new(),
+            record_ids: HashMap::new(),
+            open_records: vec![],
             bounds: Default::default(),
             associated: Default::default(),
             associated_effects: Default::default(),
@@ -238,117 +245,7 @@ impl<'a> Types<'a> {
             }
             types.errors(members)?;
         }
-        for (i, decl) in module.records.iter().enumerate() {
-            let mut names = HashMap::new();
-            let mut fields = vec![];
-            for (field_id, field) in decl.fields.iter().enumerate() {
-                let (name, ty) = (&field.name, &field.ty);
-                if let Some(prev) = names.insert(&name.text, name.span) {
-                    return Err(name
-                        .span
-                        .issue(Code::DUPLICATE, format!("duplicate field '{}'", name.text))
-                        .note(prev, "first field here"));
-                }
-                if matches!(ty, ast::Type::ViewInt | ast::Type::ViewByte) {
-                    return Err(name
-                        .span
-                        .issue(Code::ESCAPE, "a borrowed view cannot be stored in a record"));
-                }
-                if matches!(ty, ast::Type::BufferInt | ast::Type::BufferByte) {
-                    return Err(name.span.issue(
-                        Code::ESCAPE,
-                        "an exclusive Buffer cannot be stored in a record",
-                    ));
-                }
-                let ty = types.resolve(ty)?;
-                if ty.view() || ty.exclusive() {
-                    return Err(name.span.issue(
-                        Code::ESCAPE,
-                        "a view or exclusive buffer cannot be stored in a record",
-                    ));
-                }
-                if matches!(ty, Type::Outcome(_)) {
-                    return Err(name
-                        .span
-                        .issue(Code::TYPE, "Result fields are not supported in records"));
-                }
-                if let Some(expr) = &field.default {
-                    let mut value = crate::constant::evaluate(expr, &|n| {
-                        types.constants.get(&n.text).map(|(_, v)| v.clone())
-                    })?;
-                    if ty == Type::Float
-                        && let ast::Kind::Int(n) = expr.kind
-                    {
-                        value = crate::constant::Constant::Float(
-                            crate::numbers::exact_float(n)
-                                .map_err(|_| {
-                                    expr.span.issue(
-                                        Code::LITERAL,
-                                        "integer literal cannot be represented exactly as Float",
-                                    )
-                                })?
-                                .to_bits(),
-                        );
-                    }
-                    if ty == Type::Decimal
-                        && let crate::constant::Constant::Int(n) = value
-                    {
-                        value = crate::constant::Constant::Decimal(
-                            crate::decimal::Decimal::from_int(n).0,
-                        );
-                    }
-                    let actual = value.literal(expr.span).ty;
-                    let mut proven = false;
-                    if let Some(d) = types.domain(ty)
-                        && !d.nominal
-                        && let Some((min, max)) = d.bounds
-                        && let crate::constant::Constant::Int(n) = value
-                    {
-                        if n < min || n > max {
-                            return Err(expr.span.issue(
-                                Code::LITERAL,
-                                format!("{n} is outside {}[{min}..={max}]", d.name),
-                            ));
-                        }
-                        proven = true;
-                    }
-                    if !proven && actual != crate::ir::Ty::Value(ty) {
-                        return Err(expr
-                            .span
-                            .issue(
-                                Code::TYPE,
-                                format!(
-                                    "default for '{}' must be {}, found {}",
-                                    name.text,
-                                    types.label(ty),
-                                    types.describe(actual)
-                                ),
-                            )
-                            .note(name.span, "field declared here"));
-                    }
-                    types.defaults.insert((i, field_id), value);
-                } else if decl.init > field.visibility {
-                    return Err(name
-                        .span
-                        .issue(
-                            Code::PRIVATE,
-                            format!(
-                                "hidden field '{}' needs a default for {}init",
-                                name.text,
-                                decl.init.prefix()
-                            ),
-                        )
-                        .note(decl.name.span, "record declared here"));
-                }
-                fields.push(Field {
-                    mutable: field.mutable,
-                    name: name.text.clone(),
-                    ty,
-                    offset: 0,
-                });
-            }
-            types.records[i].fields = fields;
-        }
+        types.declare_records()?;
         // Check layout and names even for an unused generic declaration.
         for i in 0..types.templates.len() {
             let decl = &types.templates[i];
@@ -363,8 +260,15 @@ impl<'a> Types<'a> {
         }
         let mut states = vec![State::Pending; types.records.len()];
         for i in 0..types.records.len() {
-            let at =
-                module.records.get(i).map_or_else(
+            let at = module
+                .records
+                .get(
+                    types
+                        .record_args
+                        .get(&i)
+                        .map_or(i, |(template, _)| *template),
+                )
+                .map_or_else(
                     || {
                         types.maps.get(&i).map(|m| m.2).unwrap_or_else(|| {
                             types.templates[types.choices[&i].template].name.span
@@ -442,17 +346,20 @@ impl<'a> Types<'a> {
                 self.map(key, value, name.span)?
             }
             ast::Type::Applied(name, params) => {
-                let Some(&i) = self.generic_ids.get(&name.text) else {
-                    return Err(name.span.issue(
-                        Code::UNKNOWN,
-                        format!("unknown generic type '{}'", name.text),
-                    ));
-                };
                 let args = params
                     .iter()
                     .map(|p| self.substitute(p, substitutions))
                     .collect::<Result<Vec<_>>>()?;
-                self.instantiate(i, args, name.span)?
+                if let Some(id) = self.record_template(&name.text) {
+                    Type::Record(self.apply_record(id, args, name.span)?)
+                } else if let Some(&id) = self.generic_ids.get(&name.text) {
+                    self.instantiate(id, args, name.span)?
+                } else {
+                    return Err(name.span.issue(
+                        Code::UNKNOWN,
+                        format!("unknown generic type '{}'", name.text),
+                    ));
+                }
             }
             ast::Type::Named(name) if substitutions.contains_key(&name.text) => {
                 let resolved = substitutions[&name.text];
@@ -462,6 +369,12 @@ impl<'a> Types<'a> {
                         .issue(Code::TYPE, "an associated error set is not a value type"));
                 }
                 resolved
+            }
+            ast::Type::Named(name) if self.record_template(&name.text).is_some() => {
+                return Err(name.span.issue(
+                    Code::ARITY,
+                    format!("'{}' requires type arguments", name.text),
+                ));
             }
             ast::Type::Named(name) if self.generic_ids.contains_key(&name.text) => {
                 self.instantiate(self.generic_ids[&name.text], vec![], name.span)?

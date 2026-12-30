@@ -246,11 +246,6 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 enums.push(parser.enumeration(name, generics)?);
                 continue;
             }
-            if !generics.is_empty() {
-                return Err(name
-                    .span
-                    .error("generic parameters require an enum declaration"));
-            }
             let mut fields = vec![];
             let mut init = Visibility::Private;
             while parser.peek() != Dedent {
@@ -288,7 +283,12 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
                 parser.expect(Newline)?;
             }
             parser.expect(Dedent)?;
-            records.push(Record { name, init, fields });
+            records.push(Record {
+                name,
+                generics,
+                init,
+                fields,
+            });
         } else if parser.eat(Word("interface")).is_some() {
             let type_level = parser.eat(Word("type")).is_some();
             let name = parser.name()?;
