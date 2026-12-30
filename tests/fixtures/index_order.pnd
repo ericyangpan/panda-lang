@@ -1,0 +1,16 @@
+fn index(mut _ data: Array[Int]) -> Int
+  data.fill!(99)
+  1
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut data = Array(3, 7)
+  let seen = try data.get(index(mut data)).require(Bounds)
+  do print(seen)
+  do print(try data.get(1).require(Bounds))
+  let wrapped = [Array(32, 0)]
+  mut row = try wrapped.get(0).require(Bounds)
+  try row.set!(0, 11)
+  do print(try row.get(0).require(Bounds))

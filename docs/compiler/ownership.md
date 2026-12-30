@@ -89,7 +89,7 @@ The check is conservative. A mutable buffer argument permits a write even if a p
 
 ## Storage and measurement
 
-The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. The program's validity depends only on the explicit transfer and borrow rules.
+The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. An array read through a literal or local index can borrow its receiver when a later use keeps the array alive. A last read can transfer the array and release it before a returned element is changed. An [index expression that mutates the array](../../tests/fixtures/index_order.pnd) still reads from the value observed before the index was evaluated. The program's validity depends only on the explicit transfer and borrow rules.
 
 Wasm uses private linear memory. Integer literals can use permanent array templates. Dynamic blocks have a 16-byte header, a reference count and contiguous rows of 64-bit slots. Storage groups managed fields at the start of each row. Only initialized rows own child handles. Copying a row retains its children and leaves nested collections shared until their own first write. Equal-sized freed blocks can be reused. A sparse write to shared storage allocates room for the initialized rows and copies only those rows. A full overwrite can allocate a replacement without copying any old elements. Shared appends detach and reserve the requested growth in one allocation. A view holds a data address and a length. It owns no elements.
 

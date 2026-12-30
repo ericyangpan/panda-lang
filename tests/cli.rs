@@ -2432,6 +2432,11 @@ fn checked_reservation_repeated_rows_and_exclusive_match_payloads() {
 }
 
 #[test]
+fn an_index_can_mutate_the_array_after_the_receiver_is_evaluated() {
+    all_targets(include_str!("fixtures/index_order.pnd"), "7\n99\n11\n");
+}
+
+#[test]
 fn borrowed_view_arguments_survive_forwarding_and_unrelated_mutation() {
     all_targets(
         r#"fn pair(_ source: View[String], mut _ out: Array[String])

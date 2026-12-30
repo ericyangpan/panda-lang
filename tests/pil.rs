@@ -206,3 +206,19 @@ fn a_transformation_cannot_remove_the_only_result_consumer() {
     module.functions[0].locals.clear();
     reject(&module, "Result binding");
 }
+
+#[test]
+fn reads_cannot_borrow_across_an_index_that_can_change_the_array() {
+    let mut m = check("fn index(mut _ a: Array[Int]) -> Int\n  a.fill!(2)\n  0\nfn main()\n  mut a = Array(2, 1)\n  discard a.get(index(mut a))\n").unwrap();
+    let Kind::Discard(read) = &mut m.functions[m.entry.unwrap()].body[1].kind else {
+        panic!()
+    };
+    let Kind::Call { args, .. } = &mut read.kind else {
+        panic!()
+    };
+    let Kind::Get(receiver) = args[0].kind else {
+        panic!()
+    };
+    args[0].kind = Kind::Borrow(receiver);
+    reject(&m, "invalid Collection");
+}

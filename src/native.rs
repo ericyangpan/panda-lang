@@ -585,6 +585,14 @@ impl<'a> Body<'a> {
             Kind::Get(p) if p.ty.view() => self.place(p),
             _ => format!("({data}).view()"),
         };
+        let direct = match args[0].kind {
+            Kind::Borrow(p)
+                if !p.ty.byte_storage() && p.ty.row_element(&self.module.elements).is_some() =>
+            {
+                Some(self.place(p))
+            }
+            _ => None,
+        };
         match op {
             Collection::Elements(_) => unreachable!(),
             Collection::KeyHash | Collection::KeyEqual => {
@@ -644,14 +652,17 @@ impl<'a> Body<'a> {
             }
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
-            Collection::Length => format!("({}.count as i64)", window()),
+            Collection::Length => match direct {
+                Some(place) => format!("{place}.length()"),
+                None => format!("({}.count as i64)", window()),
+            },
             Collection::Read => {
                 let Ty::Value(Type::Choice(id)) = ty else {
                     unreachable!()
                 };
                 format!(
                     "{{let item={}.read({});let tag=i32::from(item.is_none());R{id}(item,tag)}}",
-                    window(),
+                    direct.unwrap_or_else(window),
                     values[1]
                 )
             }

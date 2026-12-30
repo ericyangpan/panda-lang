@@ -50,6 +50,14 @@ impl<T: Clone> Data<T> {
         self
     }
 
+    fn length(&self) -> i64 {
+        self.0.borrow().len() as i64
+    }
+
+    fn read(&self, index: i64) -> Option<T> {
+        self.0.borrow().get(usize::try_from(index).ok()?).cloned()
+    }
+
     fn view(&self) -> Window<T> {
         Window {
             source: self.clone(),

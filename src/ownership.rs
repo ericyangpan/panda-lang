@@ -113,16 +113,30 @@ fn analyze(
     for (function, (drops, moves, direct_params)) in module.functions.iter_mut().zip(cleanups) {
         function.drops = drops;
         function.direct_params = direct_params;
-        if !moves.is_empty() {
-            for expr in &mut function.body {
-                expr.visit_mut(&mut |item| {
-                    if let Kind::Get(place) = item.kind
-                        && moves.contains(&std::ptr::from_ref(item))
-                    {
-                        item.kind = Kind::Move(place);
-                    }
-                });
-            }
+        for expr in &mut function.body {
+            expr.visit_mut(&mut |item| {
+                if let Kind::Get(place) = item.kind
+                    && moves.contains(&std::ptr::from_ref(item))
+                {
+                    item.kind = Kind::Move(place);
+                }
+                // Prefer a final transfer: dropping the outer array can
+                // make the returned child unique. Earlier simple reads
+                // need no snapshot of their own.
+                if let Kind::Call {
+                    target: Target::Collection(Collection::Read),
+                    args,
+                    ..
+                } = &mut item.kind
+                    && let [receiver, index] = args.as_mut_slice()
+                    && index.simple_index()
+                    && let Kind::Get(place) = receiver.kind
+                    && place.ty.array_element(&module.elements).is_some()
+                    && !moves.contains(&std::ptr::from_ref(receiver))
+                {
+                    receiver.kind = Kind::Borrow(place);
+                }
+            });
         }
     }
     crate::pil::verify(module, "ownership")

@@ -1207,3 +1207,27 @@ fn main()
         assert!(site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap() <= 2);
     }
 }
+
+#[test]
+fn simple_indices_borrow_and_last_reads_release_nested_owners() {
+    let repeat = r#"fn main()
+  fails Bounds
+  uses Console
+
+  let data = Array(1024, 7)
+  for i in Array(4096, 3)
+    discard try data.get(i).require(Bounds)
+  do print(data.length())
+"#;
+    for last_use in [true, false] {
+        let reads = measure_with(repeat, "1024\n", last_use);
+        assert_eq!(reads["retains"], 0);
+        assert_eq!(reads["releases"], 2);
+        let m = measure_with(
+            include_str!("fixtures/index_order.pnd"),
+            "7\n99\n11\n",
+            last_use,
+        );
+        assert_eq!(m["copiedBytes"], if last_use { 0 } else { 32 * 8 });
+    }
+}

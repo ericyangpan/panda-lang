@@ -144,6 +144,11 @@ pub struct Expr {
 }
 
 impl Expr {
+    /// A simple index cannot write or move the receiver while the read is pending.
+    pub(crate) fn simple_index(&self) -> bool {
+        matches!(self.kind, Kind::Int(_) | Kind::Get(_))
+    }
+
     pub(crate) fn new(span: Span, ty: Ty, kind: Kind) -> Self {
         Self { span, ty, kind }
     }
