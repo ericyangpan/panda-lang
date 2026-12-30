@@ -29,7 +29,7 @@ TOOLS = {"tools/" + name for name in (
     "run-wasm.mjs", "json.mjs", "decimal.mjs", "standard.mjs", "distribute.py",
     "memory-workloads.mjs", "agent-benchmark.py", "benchmark.py", "fuzz-programs.py", "check-workspace.py",
     "check-stream.py", "check-service.py", "check-numbers.py", "check-zlib.py", "check-sqlite.py",
-    "test-agent-benchmark.py",
+    "check-time.py", "test-agent-benchmark.py",
 )}
 
 

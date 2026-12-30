@@ -28,7 +28,7 @@ panda verify hello
 
 `status` checks the installation and prints JSON containing `active`, `versions`, `executable` and the active `resources` directory. Copy examples elsewhere before editing them. Modifying managed files blocks switching versions.
 
-From the active resources directory, `panda verify examples/0.17/tail` checks an application and its sibling library. Keep the relative layout of `examples` and `sdk` when copying the projects. The bundled checks for numbers, streaming input, worker services, multi-package builds, zlib and SQLite each list their arguments with `--help`. Native and Node tests require their respective toolchains. Compiler source, Rust tests and the release comparison harness require a source checkout. The offline guides keep links to bundled resources and show repository paths for source-only references.
+From the active resources directory, `panda verify examples/0.17/tail` checks an application and its sibling library. Keep the relative layout of `examples` and `sdk` when copying the projects. The bundled checks for numbers, UTC conversions, streaming input, worker services, multi-package builds, zlib and SQLite each list their arguments with `--help`. Native and Node tests require their respective toolchains. Compiler source, Rust tests and the release comparison harness require a source checkout. The offline guides keep links to bundled resources and show repository paths for source-only references.
 
 ## Upgrade and rollback
 

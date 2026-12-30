@@ -200,6 +200,8 @@ Fallible text operations report `text.TextError` for a bad argument, an integer 
 
 Both UTC conversions use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
 
+Run `python3 tools/check-time.py --panda target/release/panda` to compare the embedded runner, Node and native executable with Python's `datetime` under two `TZ` settings. The [UTC check](../../tools/check-time.py) covers year boundaries and February 29 in years 0000–9999, month ends over a 400-year cycle, malformed timestamps and out-of-range milliseconds. Add `--smoke` to sample representative years.
+
 ### Lexical paths
 
 `std.path` recognizes both slash and backslash on every host. It performs no filesystem access and leaves dot components unresolved.

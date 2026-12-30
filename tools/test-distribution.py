@@ -173,7 +173,7 @@ def exercise(root, compiler):
     for source in scripts:
         run(exe, "check", source, cwd=root)
         run(exe, "lint", source, cwd=root)
-    for check in ("numbers", "service", "sqlite", "stream", "workspace", "zlib"):
+    for check in ("numbers", "service", "sqlite", "stream", "time", "workspace", "zlib"):
         run(sys.executable, assets / f"tools/check-{check}.py", "--help", cwd=root)
     run(sys.executable, assets / "tools/test-agent-benchmark.py", exe, cwd=root)
     app = assets / "examples/0.4/report"

@@ -96,6 +96,8 @@ jobs:
               print(report["platform"] + "=" + json.dumps(portable), file=out)
       - name: Check numeric boundaries
         run: python tools/check-numbers.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 4096 --seed 9
+      - name: Check UTC parsing and formatting in two time zones
+        run: python tools/check-time.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --smoke
       - name: Compare workloads with Rust, Go and TypeScript
         if: runner.os == 'Linux'
         run: |

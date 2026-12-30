@@ -175,6 +175,7 @@ node --version > "$work/node"
 python3 "$work/source/tools/check-release.py" --panda "$PWD/target/release/panda" \
   --reference "$work/seed/bin/panda" --json > "$work/corpus.json"
 python3 tools/check-numbers.py --panda "$work/seed/bin/panda" --cases 4096 --seed 9
+python3 tools/check-time.py --panda "$work/seed/bin/panda"
 python3 tools/test-filesystems.py "$work/seed/bin/panda"
 printf 'Seed and evidence in %s\n' "$work"
 ```
