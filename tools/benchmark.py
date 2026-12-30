@@ -1,0 +1,163 @@
+"""Compare process-level workloads. Timings are observations, never pass thresholds."""
+import argparse
+from hashlib import sha256
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import random
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "benchmarks/runtime"
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def cases(scale):
+    # Integer products fit exactly even in a JavaScript Number. The reference
+    # uses Python integers and derives the map checksum without building a map.
+    yield "startup", 1, b"", b"0\n"
+    steps = scale * 500_000
+    state = 7 * pow(48271, steps, 2147483647) % 2147483647
+    yield "cpu", steps, str(-steps).encode(), f"{state}\n".encode()
+    size = scale * 4096
+    total = 91 + sum((i % 257 + 1) * (i * 37 % 1009) for i in range(size))
+    yield "collections", size, str(size).encode(), f"{total}\n".encode()
+    rng = random.Random(237)
+    numbers = [rng.randrange(-25000, 25001) for _ in range(scale * 2048)]
+    score = sum(i * n for i, n in enumerate(sorted(numbers), 1))
+    yield "sort", len(numbers), json.dumps(numbers).encode(), f"{score}\n".encode()
+    words = "words " + "小熊猫   café\t🚀 東京 Alpha\n" * (scale * 1024)
+    score = sum(i * len(word.encode()) for i, word in enumerate(words.split(), 1))
+    yield "text", len(words.encode()), words.encode(), f"{score}\n".encode()
+    cities = ["Zürich", "北京", 'A "quoted" city', "São Paulo", "Bogotá", "Lima\nNorte"]
+    items = [{"city": cities[i % len(cities)], "count": i - 1, "live": i % 3 == 0}
+             for i in range(scale * 512)]
+    expected = json.dumps(items, ensure_ascii=False, separators=(",", ":")) + "\n"
+    yield "json", len(items), json.dumps(items, ensure_ascii=False).encode(), expected.encode()
+
+
+def invoke(args, data=b"", expected=b"", *, profile=False, env=None):
+    start = time.perf_counter_ns()
+    result = subprocess.run(args, input=data, capture_output=True, timeout=180, env=env)
+    ns = time.perf_counter_ns() - start
+    if result.returncode or (not profile and result.stderr):
+        raise RuntimeError(f"{args}: exit {result.returncode} {result.stderr[:1000]!r}")
+    if result.stdout != expected:
+        raise RuntimeError(f"{args}: expected {len(expected)} bytes {expected[:80]!r}, "
+                           f"got {len(result.stdout)} bytes {result.stdout[:80]!r}")
+    if profile:
+        metrics = json.loads(result.stderr)["memory"]
+        if metrics["liveBytes"] != 0 or metrics["liveBlocks"] != 0:
+            raise RuntimeError(f"unreleased Panda storage: {metrics}")
+        return metrics
+    return ns
+
+
+def summary(ns):
+    ms = sorted(t / 1e6 for t in ns)
+    return {
+        "medianMs": round(statistics.median(ms), 4),
+        "p95Ms": round(ms[math.ceil(len(ms) * .95) - 1], 4),
+        "samplesNs": ns,
+    }
+
+
+def check_version(args):
+    return subprocess.check_output(args, timeout=20, text=True).strip()
+
+
+def references(cache, scratch, tools):
+    go = scratch / ("go-workload" + EXE)
+    ts = SOURCE / "workload.mts"
+    rust = cache / "rust/release" / ("panda-runtime-reference" + EXE)
+    subprocess.run(["cargo", "build", "--release", "--locked", "--quiet",
+                    "--manifest-path", SOURCE / "rust/Cargo.toml", "--target-dir", cache / "rust"],
+                   check=True, timeout=300)
+    env = dict(os.environ, GOCACHE=str(cache / "go"), GOPROXY="off", GOTOOLCHAIN="local")
+    subprocess.run(["go", "build", "-trimpath", "-o", go, SOURCE / "workload.go"],
+                   check=True, env=env, timeout=180)
+    tools["go"] = check_version(["go", "version"])
+    return {"rust": [rust], "go": [go],
+            "typescript": ["node", "--no-warnings", "--experimental-strip-types", ts]}
+
+
+def measure(args, scratch):
+    compiler = args.panda.resolve()
+    source = SOURCE / "workload.pnd"
+    native = scratch / ("workload" + EXE)
+    wasm = scratch / "workload.wasm"
+    tools = {name: check_version([path, "--version"]) for name, path in [
+        ("panda", compiler), ("rust", "rustc"), ("node", "node")]}
+    runners = {
+        "pandaNative": [native],
+        "pandaWasmNode": ["node", ROOT / "tools/run-wasm.mjs", wasm],
+        "pandaRun": [compiler, "run", source],
+    }
+    if not args.panda_only:
+        runners.update(references(args.cache.resolve(), scratch, tools))
+    invoke([compiler, "lint", source])
+    build = {}
+    for name, command in [
+        ("check", ["check", source]),
+        ("wasm", ["build", source, "-o", wasm]),
+        ("native", ["build", source, "--target", "native", "-o", native]),
+    ]:
+        build[name] = summary([invoke([compiler, *command]) for _ in range(args.build_samples)])
+    sizes = {name: file.stat().st_size for name, file in [("pandaWasm", wasm), ("pandaNative", native)]}
+    if not args.panda_only:
+        sizes.update({name: runners[name][0].stat().st_size for name in ("go", "rust")})
+    builds = {"nativeSha256": sha256(native.read_bytes()).hexdigest(),
+              "wasmSha256": sha256(wasm.read_bytes()).hexdigest(),
+              "compilerSha256": sha256(compiler.read_bytes()).hexdigest()}
+    scenarios = {}
+    order = random.Random(899)
+    for name, units, data, expected in cases(args.scale):
+        metrics = invoke([compiler, "run", "--profile", "memory", source], data, expected, profile=True)
+        timings = {key: [] for key in runners}
+        names = list(runners)
+        for i in range(-args.warmups, args.samples):
+            order.shuffle(names)
+            for runner in names:
+                elapsed = invoke(runners[runner], data, expected)
+                if i >= 0:
+                    timings[runner].append(elapsed)
+        results = {key: summary(values) for key, values in timings.items()}
+        scenarios[name] = {
+            "units": units, "inputBytes": len(data), "outputBytes": len(expected),
+            "stdoutSha256": sha256(expected).hexdigest(), "timing": results,
+            "pandaWasmStorage": metrics,
+        }
+        print(name, " ".join(f"{runner}={result['medianMs']}ms" for runner, result in results.items()),
+              file=sys.stderr, flush=True)
+    return {
+        "format": 1, "platform": platform.platform(), "machine": platform.machine(),
+        "toolchains": tools, "warmups": args.warmups, "samples": args.samples,
+        "scale": args.scale, "build": build, "artifactBytes": sizes,
+        "hashes": builds, "scenarios": scenarios,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panda", type=Path, required=True)
+    parser.add_argument("--scale", type=int, choices=(1, 4, 16), default=4)
+    parser.add_argument("--warmups", type=int, default=1)
+    parser.add_argument("--samples", type=int, default=7)
+    parser.add_argument("--build-samples", type=int, default=3)
+    parser.add_argument("--panda-only", action="store_true")
+    parser.add_argument("--cache", type=Path, default=ROOT / "target/performance-cache")
+    args = parser.parse_args()
+    if args.samples < 1 or args.build_samples < 1 or args.warmups < 0:
+        parser.error("expected positive sample counts and non-negative warmups")
+    with tempfile.TemporaryDirectory() as tmp:
+        print(json.dumps(measure(args, Path(tmp)), indent=2))
+
+
+if __name__ == "__main__":
+    main()

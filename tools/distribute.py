@@ -25,7 +25,7 @@ VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 HEX = re.compile(r"[a-f0-9]{64}")
 TOOLS = {"tools/" + name for name in (
     "run-wasm.mjs", "json.mjs", "decimal.mjs", "standard.mjs", "distribute.py",
-    "memory-workloads.mjs", "agent-benchmark.py",
+    "memory-workloads.mjs", "agent-benchmark.py", "benchmark.py",
 )}
 
 

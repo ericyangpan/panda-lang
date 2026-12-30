@@ -1,0 +1,99 @@
+use std.collections
+use std.json
+use std.text
+
+type Reading
+  site: Int
+  units: Int
+
+type Event
+  pub init
+  pub city: String
+  pub count: Int
+  pub live: Bool
+
+extend type Event as json.Decodable
+  derive
+
+extend Event as json.Encodable
+  derive
+
+fn advance(_ steps: Int) -> Int
+  fails DivisionByZero, Overflow
+
+  mut state = 7
+  mut remaining = steps
+  while remaining > 0
+    state = try ((try (state * 48271)) % 2147483647)
+    try remaining -= 1
+  state
+
+fn summarize(_ size: Int) -> Int
+  fails Bounds, DivisionByZero, Overflow
+
+  mut rows: Array[Reading] = []
+  mut index = 0
+  while index < size
+    let site = try (index % 257)
+    let units = try ((try (index * 37)) % 1009)
+    rows.append!(Reading(site: site, units: units))
+    try index += 1
+  let snapshot = rows
+  try rows.set!(0, Reading(site: 0, units: 91))
+  mut totals = Map[Int, Int]()
+  for row in snapshot
+    let before = match totals.get(row.site)
+      Some(amount) -> amount
+      None -> 0
+    totals.set!(row.site, try (before + row.units))
+  let first = try rows.first().require(Bounds)
+  mut result = first.units
+  for key in totals
+    let value = try totals.get(key).require(Bounds)
+    try result += try (value * try (key + 1))
+  result
+
+fn weighted(_ numbers: Array[Int]) -> Int
+  fails Overflow
+
+  mut result = 0
+  mut index = 1
+  for number in collections.sorted(numbers)
+    try result += try (number * index)
+    try index += 1
+  result
+
+fn scan(_ source: String) -> Int
+  fails Overflow
+
+  mut result = 0
+  mut index = 1
+  for word in source.words()
+    try result += try (word.bytes().length() * index)
+    try index += 1
+  result
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds, DivisionByZero, Overflow
+  uses Console
+
+  let input = try do read_stdin()
+  if input == ""
+    do print(0)
+  else
+    if text.starts_with?(input, "[{")
+      let events = try json.decode[Array[Event]](input)
+      do print(try json.encode(events))
+    else
+      if text.starts_with?(input, "[")
+        let numbers = try json.decode[Array[Int]](input)
+        do print(try weighted(numbers))
+      else
+        if text.starts_with?(input, "words")
+          do print(try scan(input))
+        else
+          let size = try text.parse_int(input)
+          if size < 0
+            do print(try advance(try (0 - size)))
+          else
+            do print(try summarize(size))
