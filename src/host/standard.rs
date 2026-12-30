@@ -3,7 +3,7 @@
 use super::{Console, generate::charge, memory};
 use crate::{
     Grants,
-    standard::{OPS, Parts, invoke},
+    standard::{Lane, OPS, Parts, invoke},
 };
 use std::sync::{Arc, Mutex};
 use wasmi::{Caller, Error, Linker};
@@ -18,12 +18,13 @@ struct State {
 fn invalid() -> Error {
     Error::new("invalid standard library transfer")
 }
-fn text(data: &[u8], ptr: i32, len: i32) -> Result<&str, Error> {
-    let bytes = data
-        .get(ptr as u32 as usize..)
+fn bytes(data: &[u8], ptr: i32, len: i32) -> Result<&[u8], Error> {
+    data.get(ptr as u32 as usize..)
         .and_then(|s| s.get(..len as u32 as usize))
-        .ok_or_else(invalid)?;
-    std::str::from_utf8(bytes).map_err(|_| invalid())
+        .ok_or_else(invalid)
+}
+fn text(data: &[u8], ptr: i32, len: i32) -> Result<&str, Error> {
+    std::str::from_utf8(bytes(data, ptr, len)?).map_err(|_| invalid())
 }
 
 pub(super) fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>) -> Result<(), Error> {
@@ -102,12 +103,20 @@ pub(super) fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>) -> Result<(
                         })?
                         .grants
                 };
+                // A byte view can contain invalid UTF-8. Its decoder owns
+                // the recoverable failure, while bad pointers still trap.
+                let (first, raw) = if matches!(contract.inputs.first(), Some((Lane::Bytes, _))) {
+                    ("", bytes(data, p, n)?)
+                } else {
+                    (text(data, p, n)?, &[][..])
+                };
                 let out = invoke(
                     op,
                     grants,
                     [a, b],
-                    [text(data, p, n)?, text(data, q, m)?, text(data, r, k)?],
+                    [first, text(data, q, m)?, text(data, r, k)?],
                     &parts,
+                    raw,
                 );
                 match out {
                     Err(code) if contract.failure == Some(code) => Ok((0_i64, code)),

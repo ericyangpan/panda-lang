@@ -43,6 +43,7 @@ fn item(name: &'static str, kind: &'static str, signature: impl Into<String>) ->
 fn lane(t: Lane) -> &'static str {
     match t {
         Lane::Text => "String",
+        Lane::Bytes => "View[Byte]",
         Lane::Strings => "Array[String]",
         Lane::Int => "Int",
         Lane::Float => "Float",

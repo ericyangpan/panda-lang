@@ -199,6 +199,12 @@ export function standard(text, memory, grants, args) {
     },
   };
   const adapter = {
+    "std.text.from_utf8"(_, _b, p, n) {
+      const view = new Uint8Array(memory(), p >>> 0, n >>> 0);
+      if (view.length > limit || !isUtf8(view)) return fail(textError);
+      pending = Buffer.from(view);
+      return number(pending.length);
+    },
     copy(p, n) {
       if (pending?.length !== n) throw new Error("Invalid standard library transfer");
       new Uint8Array(memory(), p >>> 0, n).set(pending);

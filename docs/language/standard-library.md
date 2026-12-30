@@ -57,6 +57,7 @@ The implementation checks adjacent elements through a read-only `View[T]`. Order
 | `try text.join(parts, with: ",")` | Insert the separator between strings. |
 | `try text.concat(a, b)`, `try text.replace(s, old, with: new)` | Concatenate or replace nonoverlapping literal occurrences. The pattern must be nonempty. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
+| `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
 | `time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
 | `path.name(s)`, `path.parent(s)`, `path.extension(s)` | Inspect the last component, parent prefix or extension. A leading dot alone does not start an extension. |

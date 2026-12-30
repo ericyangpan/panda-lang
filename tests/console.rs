@@ -1437,6 +1437,53 @@ fn main()
 }
 
 #[test]
+fn utf8_from_a_byte_view_is_checked_and_owns_its_text() {
+    let source = r#"use std.text
+
+fn show(_ bytes: View[Byte])
+  uses Console
+
+  match text.from_utf8(bytes)
+    Ok(value) -> do print(value)
+    Err(_) -> do print("invalid")
+
+fn main()
+  fails Bounds, text.TextError
+  uses Console
+
+  let source = "x🐼\0y"
+  let bytes = source.bytes()
+  do show(try bytes.view(1..6))
+  do show(try bytes.view(1..3))
+  do show(try bytes.view(3..5))
+  do show(try bytes.view(7..7))
+  mut raw = Buffer[Byte](4, 65)
+  try raw.set!(0, 239)
+  try raw.set!(1, 187)
+  try raw.set!(2, 191)
+  let saved = try text.from_utf8(raw.view())
+  try raw.set!(1, 255)
+  do show(raw.view())
+  do print(saved)
+  try raw.set!(0, 192)
+  try raw.set!(1, 128)
+  do show(try raw.view(0..2))
+  try raw.set!(0, 237)
+  try raw.set!(1, 160)
+  try raw.set!(2, 128)
+  do show(raw.view())
+  discard try text.from_utf8(raw.view())
+"#;
+    Program::new(source).verify(
+        b"",
+        "🐼\0\ninvalid\ninvalid\n\ninvalid\n\u{feff}A\ninvalid\ninvalid\n",
+        Some("std.text.TextError"),
+    );
+    let forbidden = "use std.text\nfn copy(_ data: View[Byte]) -> String\n  fails text.TextError\n  forbids HeapAlloc\n\n  try text.from_utf8(data)";
+    assert!(check(forbidden).unwrap_err().message.contains("HeapAlloc"));
+}
+
+#[test]
 fn text_paths_math_and_utc_are_consistent_across_hosts() {
     let source = r#"use std.time
 use std.text

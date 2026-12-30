@@ -15,6 +15,7 @@ const LIMIT: usize = 65_535;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Lane {
     Text,
+    Bytes,
     Strings,
     Int,
     Float,
@@ -73,6 +74,7 @@ standard! {
     Upper => "std.text.upper_ascii", [Text], Text, None, None;
     Compare => "std.text.compare", [Text, Text], Int, None, None;
     Parse => "std.text.parse_int", [Text], Int, Some(TEXT_ERROR), None;
+    FromUtf8 => "std.text.from_utf8", [Bytes], Text, Some(TEXT_ERROR), None;
     IntText => "std.text.from_int", [Int], Text, None, None;
     FloatText => "std.text.from_float", [Float], Text, None, None;
     DecimalText => "std.text.from_decimal", [Decimal], Text, None, None;
@@ -92,7 +94,7 @@ standard! {
 impl Op {
     pub fn uses_memory(self) -> bool {
         let c = self.contract();
-        let dynamic = |lane| matches!(lane, Lane::Text | Lane::Strings);
+        let dynamic = |lane| matches!(lane, Lane::Text | Lane::Bytes | Lane::Strings);
         dynamic(c.output) || c.inputs.iter().any(|(lane, _)| dynamic(*lane))
     }
 
@@ -249,6 +251,7 @@ pub fn invoke(
     [a, b]: [i64; 2],
     [x, y, z]: [&str; 3],
     items: &Parts,
+    bytes: &[u8],
 ) -> Result<Output, i32> {
     use Op::*;
     use Output as Out;
@@ -340,6 +343,16 @@ pub fn invoke(
         Upper => text(x.to_ascii_uppercase()),
         Compare => number(x.cmp(y) as i64),
         Parse => number(x.parse().map_err(|_| TEXT_ERROR)?),
+        FromUtf8 => {
+            if bytes.len() > INPUT_LIMIT {
+                return Err(TEXT_ERROR);
+            }
+            text(
+                std::str::from_utf8(bytes)
+                    .map_err(|_| TEXT_ERROR)?
+                    .to_owned(),
+            )
+        }
         IntText => text(a.to_string()),
         FloatText => text(crate::numbers::float_text(f64::from_bits(a as u64))),
         DecimalText => text(

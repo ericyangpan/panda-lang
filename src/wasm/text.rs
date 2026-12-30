@@ -7,6 +7,16 @@ use wasm_encoder::{BlockType::Empty, MemArg};
 pub(super) const BYTES: MemArg = storage::field(12);
 
 impl Body<'_> {
+    pub(super) fn byte_window(&mut self, view: u32) {
+        self.w
+            .local_get(view)
+            .i32_wrap_i64()
+            .local_get(view)
+            .i64_const(32)
+            .i64_shr_u()
+            .i32_wrap_i64();
+    }
+
     pub(super) fn text_literal(&mut self, text: &str) {
         self.ensure_memory();
         let words = text.len().div_ceil(8);
@@ -65,13 +75,9 @@ impl Body<'_> {
                     .i32_const(HEADER)
                     .i32_add()
                     .local_get(path)
-                    .i32_load(BYTES)
-                    .local_get(view)
-                    .i32_wrap_i64()
-                    .local_get(view)
-                    .i64_const(32)
-                    .i64_shr_u()
-                    .i32_wrap_i64()
+                    .i32_load(BYTES);
+                self.byte_window(view);
+                self.w
                     .call(id)
                     .if_(wasm_encoder::BlockType::Result(I32))
                     .i32_const(crate::records::FILE_TAG)

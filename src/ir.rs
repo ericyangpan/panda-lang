@@ -20,6 +20,7 @@ impl crate::standard::Lane {
             Self::Float => Type::Float,
             Self::Decimal => Type::Decimal,
             Self::Text => Type::Text,
+            Self::Bytes => Type::ViewByte,
             Self::Strings => Type::ArrayText,
             Self::Unit => Type::Unit,
         }

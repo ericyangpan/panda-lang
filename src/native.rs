@@ -941,10 +941,12 @@ impl Body<'_> {
         let mut nums = ["0".to_owned(), "0".to_owned()];
         let mut strings = vec![];
         let mut items = "&standard::Parts::default()".to_owned();
+        let mut view = None;
         for (i, (a, (lane, _))) in args.iter().zip(c.inputs).enumerate() {
             write!(code, "let s{i}={};", self.expr(a)).unwrap();
             match lane {
                 Text => strings.push(format!("s{i}.as_str()")),
+                Bytes => view = Some(i),
                 Strings => {
                     write!(code,"let mut list=standard::Parts::default();for s in s{i}.0.borrow().iter(){{list.push(s.as_str());}}").unwrap();
                     items = "&list".to_owned();
@@ -959,13 +961,17 @@ impl Body<'_> {
             }
         }
         strings.resize(3, "\"\"".to_owned());
-        write!(
-            code,
-            "let reply=standard::invoke(standard::Op::{op:?},grants(),[{}],[{}],{items});",
+        let bytes = if view.is_some() { "raw" } else { "&[]" };
+        let call = format!(
+            "standard::invoke(standard::Op::{op:?},grants(),[{}],[{}],{items},{bytes})",
             nums.join(","),
             strings.join(",")
-        )
-        .unwrap();
+        );
+        if let Some(i) = view {
+            write!(code, "let reply=s{i}.with_bytes(|raw|{call});").unwrap();
+        } else {
+            write!(code, "let reply={call};").unwrap();
+        }
         let value = match c.output {
             Text => "Text::Owned(Rc::new(r.text.unwrap()))",
             Strings => {
@@ -975,7 +981,7 @@ impl Body<'_> {
             Unit => "()",
             Int => "r.number",
             Float => "f64::from_bits(r.number as u64)",
-            Decimal => unreachable!(),
+            Decimal | Bytes => unreachable!(),
         };
         write!(code, "reply.map(|r|{value})").unwrap();
         if c.failure.is_none() {

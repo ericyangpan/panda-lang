@@ -254,10 +254,10 @@ impl Body<'_> {
         self.w.i64_const(0).local_set(lo).i64_const(0).local_set(hi);
         for (i, (lane, _)) in c.inputs.iter().enumerate().rev() {
             match lane {
-                Field::Text => {
-                    let s = self.temp(I32);
+                Field::Text | Field::Bytes => {
+                    let s = self.temp(if *lane == Field::Bytes { I64 } else { I32 });
                     self.w.local_set(s);
-                    strings.push(s);
+                    strings.push((s, *lane));
                 }
                 Field::Strings => self.json_push_array(id, Lane::TextArray, lo, false),
                 Field::Int | Field::Float => {
@@ -270,7 +270,11 @@ impl Body<'_> {
             }
         }
         self.w.local_get(lo).local_get(hi);
-        for &s in strings.iter().rev() {
+        for &(s, lane) in strings.iter().rev() {
+            if lane == Field::Bytes {
+                self.byte_window(s);
+                continue;
+            }
             self.w
                 .local_get(s)
                 .i32_const(HEADER)
@@ -282,8 +286,10 @@ impl Body<'_> {
             self.w.i32_const(0).i32_const(0);
         }
         self.w.call(id).local_set(status).local_set(lo);
-        for s in strings {
-            self.release_local(s);
+        for (s, lane) in strings {
+            if lane == Field::Text {
+                self.release_local(s);
+            }
         }
         match c.output {
             Field::Unit => {}
@@ -305,7 +311,7 @@ impl Body<'_> {
                 }
                 self.w.else_().i32_const(0).end();
             }
-            Field::Decimal => unreachable!(),
+            Field::Decimal | Field::Bytes => unreachable!(),
         }
         if c.failure.is_some() {
             self.w.local_get(status);
