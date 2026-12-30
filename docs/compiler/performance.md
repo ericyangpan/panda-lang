@@ -48,18 +48,20 @@ The following wall times are medians in milliseconds at scale 16 on one macOS ar
 
 | Scenario | 0.16 native | 0.17 native | 0.17 Wasm on Node | 0.17 `panda run` | Rust | Go | TypeScript |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Startup | 3.29 | 2.81 | 27.72 | 7.56 | 3.20 | 3.29 | 51.61 |
-| 8,000,000 modular steps | 26.99 | 26.37 | 78.88 | 455.35 | 26.31 | 23.35 | 241.27 |
-| 65,536 collection rows | 4.42 | 3.82 | 31.02 | 62.19 | 3.99 | 4.73 | 56.13 |
-| 32,768 sorted integers | 10.56 | 7.85 | 46.32 | 119.91 | 4.93 | 11.67 | 57.41 |
-| 16,384 lines of text | 9.63 | 6.97 | 32.56 | 36.09 | 5.59 | 7.63 | 59.50 |
-| 8,192 JSON records | 24.31 | 15.00 | 130.54 | 44.86 | 6.25 | 9.30 | 59.27 |
+| Startup | 3.29 | 2.97 | 27.79 | 7.90 | 3.05 | 3.38 | 52.15 |
+| 8,000,000 modular steps | 26.99 | 26.21 | 75.95 | 475.24 | 28.72 | 23.60 | 241.02 |
+| 65,536 collection rows | 4.42 | 3.45 | 29.95 | 44.57 | 4.00 | 4.71 | 60.11 |
+| 32,768 sorted integers | 10.56 | 7.40 | 46.28 | 124.51 | 4.81 | 11.96 | 56.58 |
+| 16,384 lines of text | 9.63 | 7.36 | 33.74 | 38.03 | 5.88 | 8.89 | 58.75 |
+| 8,192 JSON records | 24.31 | 16.55 | 133.76 | 47.36 | 5.77 | 9.32 | 56.12 |
 
-The shortest timings are close to process startup. Native JSON still took about 2.4 times the Rust reference and 1.6 times the Go reference. The embedded interpreter spent considerably more time on the arithmetic loop than either compiled target. These observations describe this workload and host only.
+The shortest timings are close to process startup. Native JSON still took about 2.9 times the Rust reference and 1.8 times the Go reference. The embedded interpreter spent considerably more time on the arithmetic loop than either compiled target. These observations describe this workload and host only.
 
 In the guest memory reports, sorting retained three handles in 0.17, down from 1,391,713 in 0.16. Peak active capacity stayed at 524,288 bytes. The [sort implementation](../../sdk/std/collections.pnd) reads borrowed views and writes exclusive buffers. [Direct word iteration](memory-report.md) reduced the text case's peak active capacity from 2,031,640 to 655,376 bytes, including the input. All six scenarios ended with zero live blocks.
 
-The Wasm artifact for the combined workload measured 32,880 bytes in 0.17 and 40,328 bytes in 0.16. The native executable grew from 774,872 to 792,920 bytes. Three builds of each target gave median compile times of 27.8 ms for Wasm and 736.2 ms for native in 0.17, compared with 25.5 ms and 677.5 ms in 0.16.
+The collection scenario recorded 12 guest retains with [read-only parameters](ownership.md#storage-and-measurement), compared with 592,908 in the same workload before the calling convention changed. Both runs copied 2,105,152 bytes and reached 2,115,584 peak live bytes. The reference counts measure a separate cost from copying and wall time.
+
+The Wasm artifact for the combined workload measured 32,520 bytes in 0.17 and 40,328 bytes in 0.16. The native executable grew from 774,872 to 776,408 bytes. Three builds of each target gave median compile times of 30.7 ms for Wasm and 810.3 ms for native in 0.17, compared with 25.5 ms and 677.5 ms in 0.16.
 
 ## Seeded compiler inputs
 
