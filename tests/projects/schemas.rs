@@ -816,10 +816,18 @@ fn main()
   discard collections.union(rows, rows)
   discard collections.intersection(rows, rows)
   discard collections.difference(rows, rows)
+  discard collections.subset?(rows, rows)
+  discard collections.disjoint?(rows, rows)
 "#;
     fs::write(app.join("src/main.pnd"), source).unwrap();
     for (name, returns, constraints) in [
         ("std.collections.sorted?", "Bool", json!([])),
+        ("std.collections.subset?", "Bool", json!(["T is a Map key"])),
+        (
+            "std.collections.disjoint?",
+            "Bool",
+            json!(["T is a Map key"]),
+        ),
         (
             "std.collections.union",
             "Array[T]",
@@ -853,10 +861,15 @@ fn main()
         assert_eq!(contract["returns"], returns);
         assert_eq!(contract["parameters"][0]["type"], "Array[T]");
         assert_eq!(contract["typeParameters"], json!(["T"]));
-        if name.ends_with('?') {
+        if name == "std.collections.sorted?" {
             assert_eq!(contract["bounds"]["T"], "std.collections.Ordered");
         }
-        if returns == "Array[T]" {
+        if returns == "Array[T]"
+            || matches!(
+                name,
+                "std.collections.subset?" | "std.collections.disjoint?"
+            )
+        {
             assert_eq!(contract["parameters"][1]["type"], "Array[T]");
         }
         assert_eq!(inspect["bodyRequirements"]["effects"], json!([]));
@@ -874,6 +887,8 @@ fn main()
         "union",
         "intersection",
         "difference",
+        "subset?",
+        "disjoint?",
     ] {
         assert!(sites.iter().any(|site| site["operation"] == op));
     }

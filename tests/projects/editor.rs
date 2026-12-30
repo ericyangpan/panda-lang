@@ -291,7 +291,16 @@ fn main()
 fn collections_hover_and_completion_share_the_standard_contracts() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("collections.pnd"));
-    let source = "use std.collections\nfn main()\n  discard collections.sorted?([1])\n  discard collections.frequencies([2])\n  discard collections.union([1], [2])\n  discard collections.intersection([1], [2])\n  discard collections.difference([1], [2])\n";
+    let source = r#"use std.collections
+fn main()
+  discard collections.sorted?([1])
+  discard collections.frequencies([2])
+  discard collections.union([1], [2])
+  discard collections.intersection([1], [2])
+  discard collections.difference([1], [2])
+  discard collections.subset?([1], [2])
+  discard collections.disjoint?([1], [2])
+"#;
     let column = "  discard collections.".len();
     let answers = session(vec![
         open(&uri, source),
@@ -301,6 +310,8 @@ fn collections_hover_and_completion_share_the_standard_contracts() {
         ask(4, "hover", &uri, 4, column + 2),
         ask(5, "hover", &uri, 5, column + 2),
         ask(6, "hover", &uri, 6, column + 2),
+        ask(7, "hover", &uri, 7, column + 2),
+        ask(8, "hover", &uri, 8, column + 2),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
@@ -330,13 +341,23 @@ fn collections_hover_and_completion_share_the_standard_contracts() {
             "difference",
             "difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
+        (
+            7,
+            "subset?",
+            "subset?[T](_ left: Array[T], _ right: Array[T]) -> Bool  [T is a Map key]",
+        ),
+        (
+            8,
+            "disjoint?",
+            "disjoint?[T](_ left: Array[T], _ right: Array[T]) -> Bool  [T is a Map key]",
+        ),
     ] {
         let hover = &result(&answers, id)["contents"]["value"];
         assert_eq!(hover, detail);
         let item = completions.iter().find(|c| c["label"] == name).unwrap();
         assert_eq!(item["detail"], detail);
     }
-    for private in ["ordered?", "key_set"] {
+    for private in ["ordered?", "key_set", "disjoint_keys?"] {
         assert!(!completions.iter().any(|c| c["label"] == private));
     }
 }

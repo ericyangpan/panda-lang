@@ -146,6 +146,18 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "std.collections.difference",
         ),
         (
+            "discard collections.subset?(items, items)",
+            "collections.subset?",
+            "collection construction",
+            "std.collections.subset?",
+        ),
+        (
+            "discard collections.disjoint?(items, items)",
+            "collections.disjoint?",
+            "collection construction",
+            "std.collections.disjoint?",
+        ),
+        (
             "discard collections.unique(items)",
             "collections.unique",
             "collection construction",

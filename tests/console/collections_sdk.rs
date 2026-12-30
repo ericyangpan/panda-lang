@@ -157,6 +157,8 @@ fn unsupported_map_keys_report_the_public_call_after_specialization() {
             "union",
             "intersection",
             "difference",
+            "subset?",
+            "disjoint?",
         ] {
             let args = if matches!(op, "frequencies" | "unique") {
                 "items"
@@ -172,11 +174,11 @@ type Entry
 type Tag
   Tagged(_ value: Int)
 
-fn distinct[T](_ items: Array[T]) -> Int
-  collections.{op}({args}).length()
+fn distinct[T](_ items: Array[T])
+  discard collections.{op}({args})
 
 fn main()
-  discard distinct({items})
+  distinct({items})
 "#
             );
             let error = check(&source).unwrap_err();
@@ -219,6 +221,14 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             "left",
         ),
         ("collections.intersection([1])", Code::ARITY, "intersection"),
+        ("collections.subset?([1], [true])", Code::TYPE, "true"),
+        ("collections.disjoint?([1])", Code::ARITY, "disjoint?"),
+        ("collections.subset?(left: [1], [2])", Code::LABEL, "left"),
+        (
+            "collections.disjoint_keys?([1], [2])",
+            Code::IMPORT,
+            "disjoint_keys?",
+        ),
         ("collections.key_set([1])", Code::IMPORT, "key_set"),
         ("try collections.frequencies([1])", Code::PROPAGATION, "try"),
         ("do collections.sorted?([1])", Code::PURE, "do"),
@@ -425,10 +435,23 @@ fn set_operations_match_first_occurrence_order_on_all_hosts() {
   union
   intersection
   difference
+  subset?
+  disjoint?
 use std.json
+
+type key_set = Int
+
+type State
+  On
+  Off
+
+fn disjoint_keys?(_ n: Int) => n == 0
 
 fn compare[T](_ left: Array[T], _ right: Array[T]) -> Array[Array[T]]
   [union(left, right), intersection(left, right), difference(left, right)]
+
+fn predicates[T](_ left: Array[T], _ right: Array[T]) -> Array[Bool]
+  [subset?(left, right), disjoint?(left, right)]
 
 fn main()
   fails InputError, Bounds, json.DecodeError, json.EncodeError
@@ -439,9 +462,18 @@ fn main()
     let left = try pair.first().require(Bounds)
     let right = try pair.last().require(Bounds)
     do print(try json.encode(compare(left, right)))
+    do print(try json.encode(predicates(left, right)))
   do print(try json.encode(compare(["🐼", "", "a\0", "é", "🐼"], ["é", "🐼", "é", "🐼"])))
   do print(try json.encode(compare([true, false, true], [false, false])))
   do print(try json.encode(union[String]([], ["a", "a"])))
+  do print(try json.encode(predicates(["🐼", "", "a\0", "🐼"], ["a\0", "", "🐼"])))
+  do print(try json.encode(predicates(["é", "a\0"], ["é", "a"])))
+  do print(try json.encode(predicates([true, false], [false])))
+  do print(try json.encode(predicates([On, On], [Off])))
+  do print(try json.encode(predicates([key_set(1), key_set(1)], [key_set(1)])))
+  do print(subset?[String]([], []))
+  do print(disjoint?[Int]([], []))
+  do print(disjoint_keys?(1))
 "#,
     );
     let mut inputs = vec![];
@@ -457,6 +489,8 @@ fn main()
     }
     // The first three keys collide in the final slot of a 16-slot index.
     inputs.push(vec![49, 61, 66, 0, 61, 49]);
+    inputs.push(vec![49, 0, 61]);
+    inputs.push(vec![66, 66, 66]);
     inputs.push((0..200).map(|i| i * 37 % 67).collect());
     let distinct = |values: Vec<i64>| {
         let mut output = vec![];
@@ -477,12 +511,23 @@ fn main()
                 .into_iter()
                 .partition(|item| right.contains(item));
             writeln!(expected, "{}", serde_json::json!([all, common, rest])).unwrap();
+            let subset = left.iter().all(|item| right.contains(item));
+            let disjoint = !left.iter().any(|item| right.contains(item));
+            writeln!(expected, "[{subset},{disjoint}]").unwrap();
         }
     }
     expected.push_str(
         r#"[["🐼","","a\u0000","é","é"],["🐼","é"],["","a\u0000"]]
 [[true,false],[false],[true]]
 ["a"]
+[true,false]
+[false,true]
+[false,false]
+[false,true]
+[true,false]
+true
+true
+false
 "#,
     );
     program.verify(&serde_json::to_vec(&pairs).unwrap(), &expected, None);
@@ -542,6 +587,58 @@ fn main()
         }
         for site in sites.iter().filter(|site| site["operation"] == "set!") {
             assert_eq!(site["copiedBytes"], 0);
+        }
+    }
+}
+
+#[test]
+fn set_predicates_only_allocate_the_index_and_skip_it_for_empty_inputs() {
+    let source = r#"use std.collections
+
+fn main()
+  uses Console
+
+  let short = [7, 7]
+  let long = [7, 8, 9, 10, 11, 12]
+  let empty: Array[Int] = []
+  do print(collections.subset?(long, short))
+  do print(collections.disjoint?(short, long))
+  do print(collections.disjoint?(long, short))
+  do print(collections.subset?(empty, long))
+  do print(collections.subset?(long, empty))
+  do print(collections.disjoint?(long, empty))
+  do print(collections.disjoint?(empty, long))
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "predicates.pnd", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"false\nfalse\nfalse\ntrue\nfalse\ntrue\ntrue\n");
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        for (offset, _) in source.match_indices("collections.") {
+            let site = sites
+                .iter()
+                .find(|s| s["location"]["startByte"] == offset)
+                .unwrap();
+            let call = source[offset..].lines().next().unwrap();
+            let indexed = !call.contains("empty");
+            assert!(matches!(
+                site["operation"].as_str(),
+                Some("subset?" | "disjoint?")
+            ));
+            assert_eq!(site["executions"], 1);
+            assert_eq!(site["copiedBytes"], 0);
+            // One distinct key in the shorter input, with three map columns.
+            assert_eq!(
+                site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap(),
+                if indexed { 3 } else { 0 },
+                "{call}"
+            );
+            assert_eq!(site["inPlaceWrites"], if indexed { 3 } else { 0 }, "{call}");
         }
     }
 }

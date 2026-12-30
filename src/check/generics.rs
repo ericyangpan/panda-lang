@@ -228,8 +228,10 @@ impl Application<'_> {
             .collect::<Result<Vec<_>>>()?;
         bind_owner(checker.types, self.decl, &mut self.sub, site)?;
         associated::project(checker.types, self.decl, &mut self.sub, site)?;
-        if let Some(op @ ("unique" | "frequencies" | "union" | "intersection" | "difference")) =
-            self.decl.name.text.strip_prefix("std.collections.")
+        if let Some(
+            op @ ("unique" | "frequencies" | "union" | "intersection" | "difference" | "subset?"
+            | "disjoint?"),
+        ) = self.decl.name.text.strip_prefix("std.collections.")
             && !args[0].map_key()
         {
             let item = checker.types.label(args[0]);

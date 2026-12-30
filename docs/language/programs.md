@@ -41,7 +41,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 
 | Module | Members |
 | --- | --- |
-| `std.collections` | `Ordered`, `difference`, `frequencies`, `intersection`, `sorted`, `sorted?`, `union`, `unique` |
+| `std.collections` | `Ordered`, `difference`, `disjoint?`, `frequencies`, `intersection`, `sorted`, `sorted?`, `subset?`, `union`, `unique` |
 | `std.env` | `EnvError`, `args`, `value` |
 | `std.fs` | `FileError`, `create`, `list`, `read`, `size` |
 | `std.http` | `HttpError`, `body`, `method`, `respond`, `target` |

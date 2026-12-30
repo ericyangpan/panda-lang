@@ -182,6 +182,22 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
+                "std.collections.subset?",
+                "function",
+                "subset?[T](_ left: Array[T], _ right: Array[T]) -> Bool",
+            )
+        },
+        Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
+                "std.collections.disjoint?",
+                "function",
+                "disjoint?[T](_ left: Array[T], _ right: Array[T]) -> Bool",
+            )
+        },
+        Item {
             forbids: vec!["HeapAlloc"],
             ..item(
                 "std.math.min",

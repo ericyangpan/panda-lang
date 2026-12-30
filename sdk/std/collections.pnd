@@ -142,6 +142,36 @@ fn difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
           Some(_) -> ()
       take result
 
+## Equal sets qualify. Repeated keys on the left need only one match.
+fn subset?[T](_ left: Array[T], _ right: Array[T])
+  if left.length() == 0 or right.length() == 0
+    left.length() == 0
+  else
+    let keys = key_set(right.view())
+    for item in left.view()
+      if keys.contains?(item) == false
+        break false
+    else
+      true
+
+fn disjoint_keys?[T](_ shorter: View[T], _ longer: View[T])
+  if shorter.length() == 0
+    true
+  else
+    let keys = key_set(shorter)
+    for item in longer
+      if keys.contains?(item)
+        break false
+    else
+      true
+
+## Index the shorter input and stop at the first common key.
+fn disjoint?[T](_ left: Array[T], _ right: Array[T])
+  if left.length() <= right.length()
+    disjoint_keys?(left.view(), right.view())
+  else
+    disjoint_keys?(right.view(), left.view())
+
 ## Count keys in first occurrence order.
 fn frequencies[T](_ items: Array[T]) -> Map[T, Int]
   mut counts = Map[T, Int]()
