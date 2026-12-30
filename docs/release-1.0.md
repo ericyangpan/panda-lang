@@ -98,7 +98,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.20
+### Development coverage through 0.21
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -129,6 +129,11 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | [Built-in methods](tooling/editor.md) | Inspection and editor queries use the receiver type to locate the built-in contract. | [`inspect_exposes_checked`](../tests/projects/schemas.rs), [`collections_hover`](../tests/projects/editor.rs) |
 | [Array edits](language/standard-library.md#inserting-and-removing-array-elements) | Insertion accepts the end position. Indexed edits preserve order and check bounds before writing. An empty pop returns `None`. | [`popping_unique_rows`](../tests/storage.rs), [`trim_last_requires`](../tests/pil.rs) |
 | [Map deletion](language/standard-library.md#removing-map-entries) | Removing a key preserves iteration order and lookups through collisions. A missing key leaves storage shared. | [`map_remove_matches`](../tests/console/map_sdk.rs), [`map_remove_detaches`](../tests/storage.rs) |
+| [Array search and reordering](language/standard-library.md#reordering-arrays) | Prefix, suffix and last-index queries borrow the array. In-place reorderings validate positions first and detach at most once. | [`search_specializes_across_packages`](../tests/console/array_sdk.rs), [`reorder_detaches_once`](../tests/storage.rs) |
+| [Map updates](language/standard-library.md#updating-maps) | An existing key keeps its value on get-or-insert and keeps its position on merge. | [`map_hits_and_empty_merges`](../tests/console/map_sdk.rs), [`map_updates_evaluate_defaults`](../tests/console/map_sdk.rs) |
+| [Set operations](language/standard-library.md#set-operations) | The array results contain distinct keys in first occurrence order. Inputs retain their value semantics. | [`set_operations_match_first_occurrence`](../tests/console/collections_sdk.rs), [`set_predicates_only_allocate`](../tests/console/collections_sdk.rs) |
+| [Text and UTC](language/standard-library.md#pure-operations) | Unicode whitespace, nonoverlapping matches, byte-bounded repetition and canonical UTC conversion agree across execution engines. | [`text_classification_and_one_sided_trim`](../tests/console/text_sdk.rs), [`literal_counts_and_bounded`](../tests/console/text_sdk.rs), [`parse_utc_accepts_only`](../tests/console/time_sdk.rs) |
+| [Integer functions](language/standard-library.md#integer-signs-parity-and-common-factors) | Parity, sign and common factors work across the signed range. Only an unrepresentable result fails. | [`scalar_integer_edges`](../tests/console/math_sdk.rs), [`scalar_integer_contracts`](../tests/console/math_sdk.rs) |
 | [Project resolution](tooling/editor.md) | Each resolution sees new entries. Unsaved edits to files with the same name in different packages stay distinct. | [`package_layout_shares`](../src/project/tests.rs), [`open_dependency_overlays`](../tests/projects/editor.rs) |
 | [Value composition](language/types.md) | Loop exits inherit contextual types. Unsupported result storage identifies the innermost container. | [`loop_exit_hints`](../tests/console.rs), [`result_storage_names`](../tests/check.rs) |
 

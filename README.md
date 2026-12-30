@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.20.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.21.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -97,6 +97,8 @@ The [status client](examples/0.14/fetch/src/main.pnd) reads JSON from a [granted
 ## Collections and numbers
 
 The [order index](examples/0.11/order_index.pnd) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.pnd) and [ordered maps](sdk/std/map.pnd) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).
+
+[Set operations](docs/language/standard-library.md#set-operations) preserve first occurrence order. Use [`swap!` and `reverse!`](docs/language/standard-library.md#reordering-arrays) for indexed edits, or [`get_or_insert!` and `merge!`](docs/language/standard-library.md#updating-maps) to update keyed records. The [integer helpers](docs/language/standard-library.md#integer-signs-parity-and-common-factors) cover all signed 64-bit inputs and report overflow on unrepresentable results.
 
 The [word counter](examples/0.7/word_count/src/main.pnd) uses a map and matches `Some` and `None` on lookup. The [calculator](examples/0.7/calculator/src/main.pnd) demonstrates checked arithmetic, exact decimal division and explicit rounding. Run their [properties and documentation examples](docs/tooling/testing.md) with the same runner as fixed tests.
 
