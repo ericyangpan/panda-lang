@@ -1,3 +1,4 @@
+mod arrays;
 mod associated;
 mod bounds;
 mod closure;
@@ -115,11 +116,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         types.instantiate(crate::records::OPTION, vec![Int], Span { start: 0, end: 0 })?;
     use Access::{Mut, Value as Input};
     use Collection::*;
-    let string_option = types.instantiate(
-        crate::records::OPTION,
-        vec![Text],
-        Span { start: 0, end: 0 },
-    )?;
     let optional_value = types.instantiate(
         crate::records::OPTION,
         vec![optional],
@@ -238,22 +234,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
             true,
         );
     }
-    let strings = (ArrayText, Input);
-    builtin("Array[String].length", Length, vec![strings], Int, false);
-    builtin(
-        "Array[String].get",
-        Read,
-        vec![strings, int],
-        string_option,
-        false,
-    );
-    builtin(
-        "Array[String].set!",
-        Write,
-        vec![(ArrayText, Mut), int, (Text, Input)],
-        Unit,
-        true,
-    );
     for (name, ty) in [
         ("Array", ArrayInt),
         ("Buffer", BufferInt),
@@ -731,6 +711,7 @@ fn lower_inner(
     Ok(ir::Module {
         deep: module.deep,
         parameters: types.parameters,
+        elements: types.elements,
         domains: types
             .domains
             .into_iter()
@@ -1148,7 +1129,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             ast::Loop::For(name, source) => {
                 let mut array = self.value(source)?;
                 match array.ty {
-                    Value(ArrayInt | ArrayText | Map { .. }) => {}
+                    Value(ArrayInt | ArrayText | Array(_) | Map { .. }) => {}
                     Value(ViewInt | ViewByte | Scalars | Graphemes) => {
                         self.lock_view(&array, source.span)?
                     }
@@ -1165,13 +1146,10 @@ impl<'a, 'm> Checker<'a, 'm> {
                     }
                 }
                 self.reserve_slots(2, span)?; // Iteration cursor and end
-                let item = if matches!(
-                    array.ty,
-                    Value(ArrayText | Map { .. } | Scalars | Graphemes)
-                ) {
-                    Text
-                } else {
-                    Int
+                let item = match array.ty {
+                    Value(Array(i)) => self.types.elements[i],
+                    Value(ArrayText | Map { .. } | Scalars | Graphemes) => Text,
+                    _ => Int,
                 };
                 let slot = self.declare(name, item, false)?;
                 ir::Loop::For(slot, Box::new(array))
@@ -1543,6 +1521,20 @@ impl<'a, 'm> Checker<'a, 'm> {
         let before = self.active_writes.len();
         let reads = self.active_reads.len();
         let mut values = Vec::new();
+        if name.text == "Array" && receiver.is_none() && args.is_empty() {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "Array construction is pure"));
+            }
+            let ty = if type_args.is_empty() {
+                hint
+            } else {
+                Some(self.types.substitute(
+                    &ast::Type::Applied(name.clone(), type_args.clone()),
+                    &self.substitutions,
+                )?)
+            };
+            return self.array_elements(site, &[], ty);
+        }
         if name.text == "Map" && receiver.is_none() {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "Map construction is pure"));
@@ -1625,13 +1617,17 @@ impl<'a, 'm> Checker<'a, 'm> {
         } else {
             None
         };
+        let array_sig = match values.first().map(|v| v.ty) {
+            Some(Value(ty)) => self.array_method(ty, name)?,
+            _ => None,
+        };
         let sig = if let Some(c) = &closure {
             for &place in &c.captures {
                 values.push(Expr::new(name.span, Value(place.ty), Kind::Get(place)));
             }
             Some(c.signature.as_ref())
         } else {
-            self.signatures.get(&key)
+            array_sig.as_ref().or_else(|| self.signatures.get(&key))
         };
         let Some(sig) = sig else {
             if let Some(Expr { ty: Value(ty), .. }) = values.first() {
@@ -1786,28 +1782,6 @@ impl<'a, 'm> Checker<'a, 'm> {
                 writes,
             },
         })
-    }
-
-    fn text_array(&mut self, span: Span, items: &[ast::Expr]) -> Result<Expr> {
-        let mut args = Vec::new();
-        for item in items {
-            if matches!(item.kind, ast::Kind::Int(_)) && args.is_empty() {
-                return Err(span.issue(
-                    Code::TYPE,
-                    "Array[Int] requires integer literals, Array[String] requires String elements",
-                ));
-            }
-            args.push(self.expect(item, Text)?);
-        }
-        Ok(Expr::new(
-            span,
-            Value(ArrayText),
-            Kind::Call {
-                target: Target::Collection(Collection::TextArray),
-                args,
-                writes: vec![],
-            },
-        ))
     }
 
     fn binding(&mut self, name: &Name) -> Result<Expr> {
@@ -2210,10 +2184,17 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Float(n) => (Value(Float), Kind::Float(*n)),
             A::Decimal(n) => (Value(Decimal), Kind::Decimal(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
-            A::Array(values) if values.is_empty() && hint == Some(ArrayText) => {
-                return self.text_array(span, &[]);
+            A::Array(values) if matches!(hint, Some(ArrayText | Array(_))) => {
+                let items = values
+                    .iter()
+                    .map(|&v| ast::Expr {
+                        kind: A::Int(v),
+                        span,
+                    })
+                    .collect::<Vec<_>>();
+                return self.array_elements(span, &items, hint);
             }
-            A::Elements(items) => return self.text_array(span, items),
+            A::Elements(items) => return self.array_elements(span, items, hint),
             A::Array(values) => (Value(ArrayInt), Kind::Array(values.clone())),
             A::Bool(b) => (Value(Bool), Kind::Bool(*b)),
             A::Unit => (Value(Unit), Kind::Unit),

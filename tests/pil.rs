@@ -26,6 +26,22 @@ fn reject(module: &panda_lang::ir::Module, part: &str) {
 }
 
 #[test]
+fn a_pass_cannot_forge_managed_array_elements() {
+    let mut m = check("fn main()\n  let data = [true]\n  discard data.length()").unwrap();
+    for invalid in [
+        Type::Array(0),
+        Type::Record(99),
+        Type::BufferInt,
+        Type::ViewByte,
+    ] {
+        m.elements[0] = invalid;
+        reject(&m, "array element layout");
+    }
+    m.elements[0] = Type::Float;
+    reject(&m, "invalid Collection");
+}
+
+#[test]
 fn a_pass_cannot_bypass_rollback_after_earlier_writes() {
     let mut module = check(include_str!("fixtures/direct_mutation.pnd")).unwrap();
     let change = module

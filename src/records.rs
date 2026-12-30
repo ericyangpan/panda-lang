@@ -50,6 +50,8 @@ pub(crate) struct Types<'a> {
     pub constants: crate::constant::Constants,
     ids: HashMap<String, Type>,
     pub records: Vec<Record>,
+    pub elements: Vec<Type>,
+    array_names: Vec<String>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
     pub variants: HashMap<String, (usize, i32)>,
@@ -167,6 +169,8 @@ impl<'a> Types<'a> {
             domains: vec![],
             groups: crate::sets::Sets::collect("error", &module.errors)?,
             parameters: vec![],
+            elements: vec![],
+            array_names: vec![],
             bounds: Default::default(),
             associated: Default::default(),
             associated_effects: Default::default(),
@@ -351,6 +355,34 @@ impl<'a> Types<'a> {
         self.ids.get(name).copied()
     }
 
+    pub fn array(&mut self, element: Type, at: Span) -> Result<Type> {
+        match element {
+            Type::Int => return Ok(Type::ArrayInt),
+            Type::Text => return Ok(Type::ArrayText),
+            _ if element.view() || element.exclusive() => {
+                return Err(at.issue(
+                    Code::ESCAPE,
+                    "an array cannot own a view or an exclusive buffer",
+                ));
+            }
+            Type::Outcome(_) | Type::Errors(_) => {
+                return Err(at.issue(Code::TYPE, "array elements must be ordinary values"));
+            }
+            _ => {}
+        }
+        if let Some(index) = self.elements.iter().position(|&t| t == element) {
+            return Ok(Type::Array(index));
+        }
+        let index = self.elements.len();
+        let name = format!("Array[{}]", self.label(element));
+        if index >= 4096 || name.len() > 16384 {
+            return Err(at.issue(Code::LIMIT, "array specialization limit exceeded"));
+        }
+        self.elements.push(element);
+        self.array_names.push(name);
+        Ok(Type::Array(index))
+    }
+
     pub fn resolve(&mut self, ty: &ast::Type) -> Result<Type> {
         self.substitute(ty, &HashMap::new())
     }
@@ -361,6 +393,15 @@ impl<'a> Types<'a> {
         substitutions: &HashMap<String, Type>,
     ) -> Result<Type> {
         Ok(match ty {
+            ast::Type::Applied(name, params) if name.text == "Array" => {
+                let [member] = params.as_slice() else {
+                    return Err(name
+                        .span
+                        .issue(Code::ARITY, "Array requires one type argument"));
+                };
+                let element = self.substitute(member, substitutions)?;
+                self.array(element, name.span)?
+            }
             ast::Type::Applied(name, params) if name.text == "Map" => {
                 let [key, value] = params.as_slice() else {
                     return Err(name
@@ -515,6 +556,7 @@ impl<'a> Types<'a> {
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
+            Type::Array(i) => &self.array_names[i],
             Type::ArrayText => "Array[String]",
             Type::Map { optional: false } => "Map[String, Int]",
             Type::Map { optional: true } => "Map[String, Option[Int]]",

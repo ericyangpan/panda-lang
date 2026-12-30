@@ -1,0 +1,37 @@
+type Order
+  id: Int
+  name: String
+  amount: Decimal
+  labels: Array[String]
+  ok: Bool
+
+fn first[T](_ items: Array[T]) -> T
+  fails Bounds
+
+  try items.get(0).require(Bounds)
+
+fn replace[T](mut _ items: Array[T], _ value: T)
+  fails Bounds
+
+  try items.set!(0, value)
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let first_order = Order(id: 1, name: "文", amount: 2.5d, labels: ["blue", "abc"], ok: true)
+  let second_order = Order(id: 2, name: "🐼", amount: 4d, labels: ["red"], ok: false)
+  mut items = [first_order, second_order]
+  let snapshot = items
+  try replace(mut items, second_order)
+  do print((try first(snapshot)).id)
+  for order in items
+    do print(order.name)
+    do print(order.amount)
+    do print(try first(order.labels))
+  let rows = [items, snapshot]
+  for row in rows
+    do print((try first(row)).id)
+  let optional: Array[Option[Order]] = [None, Some(first_order)]
+  do print(optional.length())
+  do print(Array[Order]().length())

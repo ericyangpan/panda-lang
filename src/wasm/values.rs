@@ -260,28 +260,12 @@ impl Body<'_> {
             self.storage_call(span, "Map", HeapOp::MapNew);
             return;
         }
-        if op == Collection::TextArray {
-            let root = self.temp(I32);
-            self.w.i32_const(args.len() as i32);
-            self.storage_call(span, "array", HeapOp::Alloc);
-            self.w
-                .local_tee(root)
-                .i32_const(8)
-                .i32_store(storage::STRIDE);
-            self.pending.push(root);
-            for (i, item) in args.iter().enumerate() {
-                self.w.local_get(root);
-                self.expr(item);
-                self.w
-                    .i64_extend_i32_u()
-                    .i64_store(storage::field(HEADER as u64 + 8 * i as u64));
-                self.w
-                    .local_get(root)
-                    .i32_const(i as i32 + 1)
-                    .i32_store(storage::COUNT);
-            }
-            self.pending.pop();
-            self.w.local_get(root);
+        if let Collection::Elements(item) = op {
+            self.elements(span, item, args);
+            return;
+        }
+        if let Ty::Value(Type::Array(id)) = args[0].ty {
+            self.array_operation(span, op, args, writes, self.program.elements[id]);
             return;
         }
         let view = matches!(args[0].ty,Ty::Value(t) if t.view());
@@ -298,7 +282,7 @@ impl Body<'_> {
         };
         self.expr(&args[0]);
         match op {
-            Collection::TextArray | Collection::MapNew => unreachable!(),
+            Collection::Elements(_) | Collection::MapNew => unreachable!(),
             Collection::Insert => {
                 self.expr(&args[1]);
                 let key = self.temp(I32);

@@ -40,12 +40,14 @@ Use methods for collection and text access. Reject subscript reads, assignments 
 
 | Value | Iteration | Access |
 | --- | --- | --- |
-| `Array[Int]`, `Array[String]` | Elements in order | `get(i)`, checked `set!(i, value)` |
+| `Array[T]` | Elements in order | `get(i)`, checked `set!(i, value)` |
 | `Map[String, Int]`, `Map[String, Option[Int]]` | Keys in first insertion order | `get(key)`, `set!(key, value)`. Replacing a value keeps the original position. |
 | `Buffer[Int]`, `Buffer[Byte]` | Elements in order | `get(i)`, checked `set!(i, value)`, `view()` |
 | `View[Int]`, `View[Byte]` | Elements in order | `get(i)` and checked `view(start..end)` |
 
 Byte buffers store one byte per element. Reads and iteration yield an `Int` between 0 and 255. A write outside the byte range or the index range fails with `Bounds`. A `String` byte view borrows the original UTF-8 storage. A slice excludes its end position.
+
+An array can hold ordinary values including records, enums, optional values and other collections. Use `Array[Order]()` or `let orders: Array[Order] = []` for an empty typed array. A nonempty literal takes its element type from the expected array type or its first element. A bare `[]` retains the `Array[Int]` default. A borrowed view or an exclusive buffer cannot be copied into an array. The [order example](../../examples/0.11/orders.pnd) passes records through `Array[T]` parameters and iterates nested snapshots.
 
 **The view defines the unit. Length means the number of elements you iterate.** The collection contract for `length() -> Int` guarantees O(1) time, including the first call. Its result equals the number of steps in a complete traversal of the same unchanged value. An array counts elements, a map counts entries and a byte view counts bytes. Spare capacity never contributes. An empty view has length zero. A view requiring a scan exposes `count()`, which may take linear time. A lazy cache with a linear first call cannot satisfy the length guarantee.
 

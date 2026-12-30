@@ -630,10 +630,24 @@ impl<'s> Parser<'s> {
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
         }
-        if let Word(name @ ("Array" | "Buffer" | "View")) = self.peek() {
+        if let Some(span) = self.eat(Word("Array")) {
+            let params = self.type_arguments()?;
+            return Ok(match params.as_slice() {
+                [Type::Int] => Type::ArrayInt,
+                [Type::Text] => Type::ArrayText,
+                _ => Type::Applied(
+                    Name {
+                        text: "Array".into(),
+                        span,
+                    },
+                    params,
+                ),
+            });
+        }
+        if let Word(name @ ("Buffer" | "View")) = self.peek() {
             self.pos += 1;
             self.expect(Symbol("["))?;
-            if name != "Array" && self.eat(Word("Byte")).is_some() {
+            if self.eat(Word("Byte")).is_some() {
                 self.expect(Symbol("]"))?;
                 return Ok(if name == "Buffer" {
                     Type::BufferByte
@@ -641,14 +655,9 @@ impl<'s> Parser<'s> {
                     Type::ViewByte
                 });
             }
-            if name == "Array" && self.eat(Word("String")).is_some() {
-                self.expect(Symbol("]"))?;
-                return Ok(Type::ArrayText);
-            }
             self.expect(Word("Int"))?;
             self.expect(Symbol("]"))?;
             return Ok(match name {
-                "Array" => Type::ArrayInt,
                 "Buffer" => Type::BufferInt,
                 _ => Type::ViewInt,
             });

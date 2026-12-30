@@ -61,6 +61,7 @@ pub(super) enum Op {
     ReadByte,
     WriteByte,
     SliceBytes,
+    PrepareWrite,
     Decode,
     Category,
     NextSegment,
@@ -225,6 +226,12 @@ impl Storage {
             self.write_byte(),
         );
         add(Op::SliceBytes, &[I64, I64, I64], &[I64, I32], self.slice(1));
+        add(
+            Op::PrepareWrite,
+            &[I32, I64],
+            &[I32, I32],
+            self.prepare_write(),
+        );
         if let Some(layout) = self.unicode {
             add(Op::Decode, &[I32], &[I32, I32], segments::decode());
             add(Op::Category, &[I32], &[I32], segments::category(layout));
@@ -272,6 +279,13 @@ impl Storage {
     fn alloc(self) -> Function {
         let mut f = Function::new([(4, I32)]);
         let mut w = f.instructions();
+        // Reject both multiplication and header overflow before the request.
+        w.local_get(0)
+            .i32_const(((u32::MAX - HEADER as u32) / 8) as i32)
+            .i32_gt_u()
+            .if_(Empty)
+            .unreachable()
+            .end();
         w.block(Empty).block(Empty).loop_(Empty);
         w.local_get(2)
             .i32_load(NEXT)
@@ -343,10 +357,12 @@ impl Storage {
         f
     }
 
+    // The low 16 bits give the row stride. The high 16 bits encode
+    // the number of *additional* handles in the prefix of each row.
     fn children(self) -> Function {
-        let mut f = Function::new([(3, I32)]);
+        let mut f = Function::new([(5, I32)]);
         let mut w = f.instructions();
-        let (stride, count, item) = (2, 3, 4);
+        let (stride, count, item, end, ptr) = (2, 3, 4, 5, 6);
         w.local_get(0)
             .i32_load(STRIDE)
             .local_tee(stride)
@@ -354,15 +370,38 @@ impl Storage {
             .if_(Empty)
             .return_()
             .end();
+        w.local_get(stride)
+            .i32_const(16)
+            .i32_shr_u()
+            .i32_const(8)
+            .i32_mul()
+            .i32_const(8)
+            .i32_add()
+            .local_set(end);
+        w.local_get(stride)
+            .i32_const(65535)
+            .i32_and()
+            .local_set(stride);
         w.local_get(0).i32_load(COUNT).local_set(count);
         w.block(Empty).loop_(Empty);
         w.local_get(count).i32_eqz().br_if(1);
+        w.i32_const(0).local_set(ptr).loop_(Empty);
         w.local_get(0)
+            .local_get(ptr)
+            .i32_add()
             .i32_load(field(HEADER as u64))
             .local_set(item);
         w.local_get(1).if_(Empty);
         w.local_get(item).call(self.id(Op::Retain)).drop();
         w.else_().local_get(item).call(self.id(Op::Release)).end();
+        w.local_get(ptr)
+            .i32_const(8)
+            .i32_add()
+            .local_tee(ptr)
+            .local_get(end)
+            .i32_lt_u()
+            .br_if(0)
+            .end();
         w.local_get(0).local_get(stride).i32_add().local_set(0);
         w.local_get(count)
             .i32_const(1)
@@ -370,6 +409,27 @@ impl Storage {
             .local_set(count)
             .br(0);
         w.end().end().end();
+        f
+    }
+
+    fn prepare_write(self) -> Function {
+        let mut f = Function::new([]);
+        let mut w = f.instructions();
+        w.local_get(1)
+            .local_get(0)
+            .i32_load(COUNT)
+            .i64_extend_i32_u()
+            .i64_ge_u()
+            .if_(Empty)
+            .local_get(0)
+            .i32_const(crate::records::BOUNDS_TAG)
+            .return_()
+            .end();
+        w.local_get(0)
+            .i32_const(1)
+            .call(self.id(Op::Unique))
+            .i32_const(0)
+            .end();
         f
     }
 

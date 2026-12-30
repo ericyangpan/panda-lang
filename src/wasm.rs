@@ -1,6 +1,7 @@
 //! Binary Wasm lowering. A fallible call leaves its success payload (if any)
 //! followed by an i32 tag: 0 for Ok, 1 for Overflow and a distinct tag per user error.
 
+mod arrays;
 mod json;
 mod numeric;
 mod storage;
@@ -88,6 +89,7 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
             | Type::Domain { text: true, .. }
             | Type::Map { .. }
             | Type::ArrayText
+            | Type::Array(_)
             | Type::ArrayInt
             | Type::BufferInt
             | Type::BufferByte
@@ -102,9 +104,12 @@ fn layout(ty: Type, program: &ir::Module) -> Vec<ValType> {
         .collect()
 }
 
-fn iteration_stride(ty: Ty) -> i32 {
+fn iteration_stride(ty: Ty, program: &ir::Module) -> i32 {
     match ty {
         Ty::Value(Type::Map { .. }) => 16,
+        Ty::Value(Type::Array(id)) => {
+            (program.scalars(&program.elements[id]).len().max(1) * 8) as i32
+        }
         Ty::Value(Type::BufferByte | Type::ViewByte | Type::Scalars | Type::Graphemes) => 1,
         _ => 8,
     }
@@ -134,6 +139,7 @@ fn block_type(ty: Ty, program: &ir::Module) -> BlockType {
             | Type::Domain { text: true, .. }
             | Type::Map { .. }
             | Type::ArrayText
+            | Type::Array(_)
             | Type::ArrayInt
             | Type::BufferInt
             | Type::BufferByte
@@ -602,7 +608,10 @@ impl Body<'_> {
                     .i32_add()
                     .local_set(ptr);
                 self.w.local_get(handle).i32_load(
-                    if matches!(array.ty, Ty::Value(Type::Map { .. } | Type::BufferByte)) {
+                    if matches!(
+                        array.ty,
+                        Ty::Value(Type::Array(_) | Type::Map { .. } | Type::BufferByte)
+                    ) {
                         storage::COUNT
                     } else {
                         LOAD
@@ -615,7 +624,7 @@ impl Body<'_> {
                     Some(handle)
                 }
             };
-            let stride = iteration_stride(array.ty);
+            let stride = iteration_stride(array.ty, self.program);
             self.w
                 .i32_const(stride)
                 .i32_mul()
@@ -661,6 +670,8 @@ impl Body<'_> {
                 self.w.local_tee(ptr);
                 self.storage_call(values.span, "segment", HeapOp::CopyText);
                 self.w.local_set(dest);
+            } else if let Ty::Value(Type::Array(id)) = values.ty {
+                self.bind_item(*slot, self.program.elements[id], ptr);
             } else if matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. })) {
                 self.release_local(dest);
                 self.w.local_get(ptr).i32_load(LOAD);
@@ -676,7 +687,7 @@ impl Body<'_> {
             }
             // Advance before body evaluation so continue always makes progress.
             if !scan {
-                let stride = iteration_stride(values.ty);
+                let stride = iteration_stride(values.ty, self.program);
                 self.w
                     .local_get(ptr)
                     .i32_const(stride)

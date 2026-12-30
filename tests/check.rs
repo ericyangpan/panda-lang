@@ -10,6 +10,39 @@ fn rejected(source: &str, reason: &str) {
 }
 
 #[test]
+fn arrays_enforce_their_element_and_ownership_contracts() {
+    rejected(
+        "fn bad(_ values: Array[View[Int]]) => ()",
+        "cannot own a view",
+    );
+    rejected(
+        "fn bad(_ values: Array[Buffer[Byte]]) => ()",
+        "exclusive buffer",
+    );
+    rejected(
+        "fn bad(_ values: Array[Int, Int]) => ()",
+        "one type argument",
+    );
+    rejected(
+        "fn bad(_ values: Array[Decimal])\n  discard values.get(true)",
+        "expected Int",
+    );
+    rejected(
+        "type Point\n  n: Int\nfn bad(mut _ p: Array[Point])\n  fails Bounds\n  try p.set!(0, false)",
+        "expected Point, found Bool",
+    );
+    rejected(
+        "fn add[T](mut _ a: Array[T], _ v: T)\n  fails Bounds\n  try a.set!(0, v)\nfn main()\n  fails Bounds\n  mut a = [true]\n  try add(mut a, 1)",
+        "expected Bool",
+    );
+    rejected(
+        "fn bad(_ values: Array[Bool])\n  forbids HeapAlloc\n  let b = [values]",
+        "HeapAlloc",
+    );
+    check("fn front[T](_ a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.get(0)").unwrap();
+}
+
+#[test]
 fn signatures_cover_mutual_recursion_and_forward_calls() {
     let source = "fn main()
   uses Console
@@ -220,7 +253,7 @@ fn loop_exits_are_typed_and_scoped() {
         ),
         ("fn main()\n  for i in [1]\n    i = 2", "immutable binding"),
         ("fn main()\n  for i in 1\n    ()", "expected Array"),
-        ("fn main()\n  let a = [1, true]", "integer literals"),
+        ("fn main()\n  let a = [1, true]", "expected Int, found Bool"),
         (
             "fn main()\n  uses Console\n\n  while false\n    continue\n    do print(1)",
             "unreachable",

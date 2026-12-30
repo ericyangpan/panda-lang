@@ -142,6 +142,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Rc<Vec<Text>>".into(),
+        Type::Array(id) => format!("Rc<Vec<{}>>", rust_type(module, module.elements[id])),
         Type::Map { .. } => "Rc<Table>".into(),
         Type::ArrayInt | Type::BufferInt => "Data".into(),
         Type::ViewInt => "Window".into(),
@@ -523,13 +524,20 @@ impl<'a> Body<'a> {
         if op == Collection::MapNew {
             return "Rc::new(Table::default())".into();
         }
-        if op == Collection::TextArray {
-            return format!("Rc::new(vec![{}])", values.join(","));
+        if let Collection::Elements(element) = op {
+            if element == Type::Int {
+                return format!("Data::from(vec![{}])", values.join(","));
+            }
+            return format!(
+                "Rc::<Vec<{}>>::new(vec![{}])",
+                rust_type(self.module, element),
+                values.join(",")
+            );
         }
         let data = &values[0];
-        let strings = args[0].ty == Ty::Value(Type::ArrayText);
+        let vector = matches!(args[0].ty, Ty::Value(Type::ArrayText | Type::Array(_)));
         match op {
-            Collection::TextArray | Collection::MapNew => unreachable!(),
+            Collection::Elements(_) | Collection::MapNew => unreachable!(),
             Collection::Length if matches!(args[0].ty, Ty::Value(Type::Map { .. })) => {
                 format!("(({data}).keys.len() as i64)")
             }
@@ -560,8 +568,8 @@ impl<'a> Body<'a> {
                     values[1]
                 )
             }
-            Collection::Length if strings => format!("(({data}).len() as i64)"),
-            Collection::Read if strings => {
+            Collection::Length if vector => format!("(({data}).len() as i64)"),
+            Collection::Read if vector => {
                 let Ty::Value(Type::Choice(id)) = ty else {
                     unreachable!()
                 };
@@ -570,10 +578,10 @@ impl<'a> Body<'a> {
                     values[1]
                 )
             }
-            Collection::Write if strings => {
+            Collection::Write if vector => {
                 let place = self.place(writes[0]);
                 format!(
-                    "{{let index={};let value={};set_text(&mut {place},index,value)}}",
+                    "{{let index={};let value={};set_item(&mut {place},index,value)}}",
                     values[1], values[2]
                 )
             }
@@ -642,7 +650,10 @@ impl<'a> Body<'a> {
                         "{{let text={source};let mut cursor=segments(text.as_str(),{groups});'l{id}: loop {{let Some(next)=cursor.next() else {{break 'l{id} {normal};}};v{slot}=copy_text(next);{body};}}}}"
                     );
                 }
-                let strings = matches!(values.ty, Ty::Value(Type::ArrayText | Type::Map { .. }));
+                let strings = matches!(
+                    values.ty,
+                    Ty::Value(Type::ArrayText | Type::Array(_) | Type::Map { .. })
+                );
                 let keys = if matches!(values.ty, Ty::Value(Type::Map { .. })) {
                     ".keys"
                 } else {

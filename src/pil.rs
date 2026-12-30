@@ -84,6 +84,7 @@ impl Check<'_> {
             Errors(id) => id < m.error_sets.len(),
             Enum(id) => id < m.enums.len(),
             Parameter(id) => id < m.parameters.len(),
+            Array(id) => id < m.elements.len(),
             Domain { id, text } => m
                 .domains
                 .get(id)
@@ -109,6 +110,16 @@ impl Check<'_> {
             || m.error_sets.iter().flatten().any(|&i| i >= m.enums.len())
         {
             return Err(self.error(ZERO, "unresolved declaration or type index"));
+        }
+        for (id, &element) in m.elements.iter().enumerate() {
+            if !self.valid(element)
+                || element.exclusive()
+                || element.view()
+                || matches!(element, Outcome(_) | Errors(_) | Int | Text)
+                || matches!(element, Array(i) if i >= id)
+            {
+                return Err(self.error(ZERO, "invalid array element layout"));
+            }
         }
         if m.domains.iter().any(|d| {
             !matches!(d.base, Text | Int)

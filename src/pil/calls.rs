@@ -299,20 +299,23 @@ impl Check<'_> {
 
     fn collection(self, op: Collection, args: &[Expr], t: Ty) -> bool {
         use Collection::*;
+        if let Elements(element) = op {
+            return matches!(t, Value(array) if array.array_element(&self.module.elements) == Some(element))
+                && args.iter().all(|a| a.ty == Value(element));
+        }
         let Some((first, rest)) = args.split_first() else {
             return match op {
                 MapNew => matches!(t, Value(Map { .. })),
-                TextArray => t == Value(ArrayText),
                 _ => false,
             };
         };
         let Value(src) = first.ty else { return false };
         let int_storage = matches!(src, ArrayInt | ViewInt | BufferInt);
         let byte_storage = matches!(src, ViewByte | BufferByte);
-        let element = if src == ArrayText { Text } else { Int };
+        let element = src.array_element(&self.module.elements).unwrap_or(Int);
         let bounds = |ok| self.numeric_result(t, ok, &[crate::records::BOUNDS_TAG]);
         match op {
-            TextArray => args.iter().all(|e| e.ty == Value(Text)) && t == Value(ArrayText),
+            Elements(_) => unreachable!(),
             New | NewBytes => {
                 signature(args, &[Int, Int])
                     && matches!(first.kind, Kind::Int(0..=16777216))
@@ -338,17 +341,21 @@ impl Check<'_> {
             }
             Length => {
                 rest.is_empty()
-                    && (int_storage || byte_storage || matches!(src, Map { .. } | ArrayText))
+                    && (int_storage
+                        || byte_storage
+                        || matches!(src, Map { .. } | ArrayText | Array(_)))
                     && t == Value(Int)
             }
             Read => {
                 signature(rest, &[Int])
-                    && (int_storage || byte_storage || src == ArrayText)
+                    && (int_storage || byte_storage || matches!(src, ArrayText | Array(_)))
                     && self.option(t) == Some(element)
             }
             Write => {
-                matches!(src, ArrayText | ArrayInt | BufferInt | BufferByte)
-                    && signature(rest, &[Int, element])
+                matches!(
+                    src,
+                    Array(_) | ArrayText | ArrayInt | BufferInt | BufferByte
+                ) && signature(rest, &[Int, element])
                     && bounds(Unit)
             }
             Fill => {

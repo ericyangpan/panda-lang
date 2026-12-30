@@ -41,7 +41,7 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             writes,
             ..
         } => match op {
-            TextArray => Some("string array"),
+            Elements(_) => Some("array literal"),
             New | NewBytes | MapNew => Some("collection construction"),
             Words => Some("String.words"),
             Insert => Some("map insertion or copy-on-write"),

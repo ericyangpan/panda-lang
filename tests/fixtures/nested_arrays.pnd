@@ -1,0 +1,46 @@
+type Entry
+  key: String
+  items: Array[Entry]
+  ids: Array[Int]
+
+type Choice
+  Item(_ data: Entry)
+  Missing
+
+fn bad() -> Entry
+  fails Bounds
+  fail Bounds
+
+fn partial() -> Array[Entry]
+  fails Bounds
+  [Entry(key: "a", items: [], ids: Array(3, 1)), try bad()]
+
+fn main()
+  fails Bounds
+  uses Console
+
+  match partial()
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(10)
+  let leaf = Entry(key: "🌍", items: [], ids: Array(2, 77))
+  let tree = Entry(key: "tree", items: [leaf], ids: [])
+  mut entries = [Missing, Item(tree)]
+  let saved = entries
+  match entries.set!(Int.max, Item(tree))
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  try entries.set!(1, Missing)
+  for e in saved
+    match e
+      Item(node) ->
+        for child in node.items
+          do print(child.key)
+          do print(try child.ids.get(1).require(Bounds))
+      Missing -> do print(0)
+  for v in [1.5, 2.75]
+    do print(v)
+  for b in [true, false]
+    if b
+      do print(1)
+  let units: Array[Unit] = [(), ()]
+  do print(units.length())

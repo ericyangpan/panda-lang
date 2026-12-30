@@ -1417,6 +1417,18 @@ fn main()
 }
 
 #[test]
+fn generic_arrays_support_records_nested_collections_and_enums_on_all_hosts() {
+    all_targets(
+        include_str!("../examples/0.11/orders.pnd"),
+        "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
+    );
+    all_targets(
+        include_str!("fixtures/nested_arrays.pnd"),
+        "10\n0\n🌍\n77\n1.5\n2.75\n1\n2\n",
+    );
+}
+
+#[test]
 fn arrays_of_strings_preserve_snapshots_while_iterating() {
     all_targets(
         r#"fn fallback(_ text: String) -> String => text

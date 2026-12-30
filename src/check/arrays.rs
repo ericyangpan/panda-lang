@@ -1,0 +1,85 @@
+//! Instantiate collection operations from the resolved element type. Both
+//! declarations with an opaque T and their concrete bodies use this path.
+use super::*;
+
+impl Checker<'_, '_> {
+    pub(super) fn array_method(&mut self, ty: Type, name: &Name) -> Result<Option<Signature>> {
+        use Access::{Mut, Value as Input};
+        let Some(element) = ty.array_element(&self.types.elements) else {
+            return Ok(None);
+        };
+        let input = (ty, Input);
+        let index = (Int, Input);
+        let (op, params, success, checked) = match name.text.as_str() {
+            "length" => (Collection::Length, vec![input], Int, false),
+            "get" => {
+                let read =
+                    self.types
+                        .instantiate(crate::records::OPTION, vec![element], name.span)?;
+                (Collection::Read, vec![input, index], read, false)
+            }
+            "set!" => (
+                Collection::Write,
+                vec![(ty, Mut), index, (element, Input)],
+                Unit,
+                true,
+            ),
+            _ => return Ok(None),
+        };
+        let failures = checked.then_some(crate::records::BOUNDS_SET);
+        let sig = Signature {
+            target: Target::Collection(op),
+            params,
+            failures,
+            success,
+            result: failures.map_or(success, |id| self.types.outcome(success, id)),
+            effects: Effects::new(),
+            span: None,
+            labels: vec![],
+            param_spans: vec![],
+        };
+        sig.check_layout(self.types, name.span)?;
+        Ok(Some(sig))
+    }
+
+    pub(super) fn array_elements(
+        &mut self,
+        span: Span,
+        items: &[ast::Expr],
+        hint: Option<Type>,
+    ) -> Result<Expr> {
+        let mut values = Vec::with_capacity(items.len());
+        let mut element = hint.and_then(|t| t.array_element(&self.types.elements));
+        for item in items {
+            let checked = if let Some(t) = element {
+                self.expect(item, t)?
+            } else {
+                let value = self.value(item)?;
+                let Value(t) = value.ty else {
+                    return Err(item
+                        .span
+                        .issue(Code::TYPE, "array element requires a value"));
+                };
+                element = Some(t);
+                value
+            };
+            values.push(checked);
+        }
+        let element = element.ok_or_else(|| {
+            span.issue(
+                Code::TYPE,
+                "Array requires a type argument or a typed context",
+            )
+        })?;
+        let ty = self.types.array(element, span)?;
+        Ok(Expr::new(
+            span,
+            Value(ty),
+            Kind::Call {
+                target: Target::Collection(Collection::Elements(element)),
+                args: values,
+                writes: vec![],
+            },
+        ))
+    }
+}

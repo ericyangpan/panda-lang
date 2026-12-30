@@ -138,7 +138,12 @@ impl Checker<'_, '_> {
                 }
             }
             ast::Type::Applied(n, args) => {
-                if let Choice(id) = actual {
+                if n.text == "Array"
+                    && let [param] = args.as_slice()
+                    && let Some(element) = actual.array_element(&self.types.elements)
+                {
+                    self.infer_arguments(vars, param, element, sub, at)?;
+                } else if let Choice(id) = actual {
                     let c = &self.types.choices[&id];
                     if self.types.templates[c.template].name.text == n.text {
                         for (p, t) in args.iter().zip(&c.args) {

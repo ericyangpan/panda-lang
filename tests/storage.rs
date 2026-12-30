@@ -508,7 +508,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         match site["operation"].as_str().unwrap() {
             "new" => assert!(matches!(text, "Array" | "Buffer")),
             "thaw" => assert_eq!(text, "Buffer"),
-            "array" => assert_eq!(text, "["),
+            "array" => assert!(matches!(text, "[" | "Array")),
             "segment" => assert!(matches!(text, "text.scalars" | "text.graphemes"), "{text}"),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
@@ -594,6 +594,24 @@ fn closure_captures_keep_snapshots_alive_and_leave_unrelated_loans_untouched() {
             let metrics = measure_with(program, "8\n8\n8\n8\n4\n1\n", last_use);
             assert_eq!(metrics["copiedBytes"], copied);
         }
+    }
+}
+
+#[test]
+fn compound_array_rows_own_exactly_their_initialized_fields() {
+    for enabled in [true, false] {
+        let m = measure_with(
+            include_str!("../examples/0.11/orders.pnd"),
+            "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
+            enabled,
+        );
+        assert_eq!(m["copiedBytes"], 2 * 6 * 8);
+        let m = measure_with(
+            include_str!("fixtures/nested_arrays.pnd"),
+            "10\n0\n🌍\n77\n1.5\n2.75\n1\n2\n",
+            enabled,
+        );
+        assert_eq!(m["copiedBytes"], 2 * 4 * 8);
     }
 }
 

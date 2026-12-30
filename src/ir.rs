@@ -42,6 +42,9 @@ pub struct Module {
     pub unicode: bool,
     pub hosts: std::collections::BTreeSet<Host>,
     pub records: Vec<Record>,
+    /// One handle per array, including recursive records through indirection.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<Type>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
@@ -205,7 +208,7 @@ pub enum Target {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Collection {
-    TextArray,
+    Elements(Type),
     NewBytes,
     Count,
     Words,
@@ -297,6 +300,7 @@ pub enum Type {
     Unit,
     ArrayInt,
     ArrayText,
+    Array(usize),
     Map {
         optional: bool,
     },
@@ -369,6 +373,15 @@ pub struct Outcome {
 }
 
 impl Type {
+    pub fn array_element(self, elements: &[Type]) -> Option<Type> {
+        match self {
+            Type::ArrayInt => Some(Type::Int),
+            Type::ArrayText => Some(Type::Text),
+            Type::Array(id) => elements.get(id).copied(),
+            _ => None,
+        }
+    }
+
     pub fn exclusive(self) -> bool {
         matches!(self, Type::BufferInt | Type::BufferByte)
     }
@@ -385,6 +398,7 @@ impl Type {
         matches!(
             self,
             Type::ArrayInt
+                | Type::Array(_)
                 | Type::ArrayText
                 | Type::Map { .. }
                 | Type::BufferInt

@@ -104,7 +104,7 @@ impl Window {
     }
 }
 
-fn set_text(data: &mut Rc<Vec<Text>>, index: i64, value: Text) -> Result<(), i32> {
+fn set_item<T: Clone>(data: &mut Rc<Vec<T>>, index: i64, value: T) -> Result<(), i32> {
     let i = usize::try_from(index).map_err(|_| BOUNDS)?;
     if i >= data.len() {
         return Err(BOUNDS);
