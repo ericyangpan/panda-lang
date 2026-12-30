@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     io::{self, Read},
 };
 
@@ -101,6 +101,9 @@ fn main() {
         println!("{}", serde_json::to_string(&events).unwrap());
     } else if s.is_empty() {
         println!("0");
+    } else if s.starts_with('{') {
+        let groups: BTreeMap<String, Vec<Event>> = serde_json::from_str(&s).unwrap();
+        println!("{}", serde_json::to_string(&groups).unwrap());
     } else if s.starts_with("[{") {
         let events: Vec<Event> = serde_json::from_str(&s).unwrap();
         println!("{}", serde_json::to_string(&events).unwrap());

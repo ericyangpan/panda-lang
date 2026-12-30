@@ -54,6 +54,12 @@ def cases(scale, iterations):
     encoded = expected.encode()
     prefix = f"{(len(encoded) - 1) * (iterations - 1)}\n".encode() if iterations > 1 else b""
     yield "jsonEncode", len(items), str(len(items)).encode(), prefix + encoded
+    # Lexicographic, non-index keys preserve the same order in all four
+    # implementations, including encoders that sort map keys.
+    grouped = {f"region/{i // 4:04d}-熊猫": items[i:i + 4] for i in range(0, len(items), 4)}
+    wire = json.dumps(grouped, ensure_ascii=True, separators=(",", ":"))
+    expected = json.dumps(grouped, ensure_ascii=False, separators=(",", ":")) + "\n"
+    yield "jsonGroups", len(items), wire.encode(), expected.encode()
 
 
 def invoke(args, data=b"", expected=b"", *, profile=False, env=None):
@@ -141,7 +147,7 @@ def measure(args, scratch):
     order = random.Random(899)
     for name, units, data, expected in cases(args.scale, args.json_iterations):
         mode = JSON_MODES.get(name)
-        if args.json_only and not mode and name not in ("json", "startup"):
+        if args.json_only and not mode and name not in ("json", "jsonGroups", "startup"):
             continue
         program_args = ["--", mode, str(args.json_iterations)] if mode else []
         commands = {key: [*cmd, *(program_args if key.startswith("panda") else program_args[1:])]

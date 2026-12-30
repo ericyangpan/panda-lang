@@ -45,6 +45,9 @@ if (process.argv[2] === "decode") {
   console.log(JSON.stringify(events));
 } else if (s === "") {
   console.log(0);
+} else if (s.startsWith("{")) {
+  const groups: Record<string, Event[]> = JSON.parse(s);
+  console.log(JSON.stringify(groups));
 } else if (s.startsWith("[{")) {
   const events: Event[] = JSON.parse(s);
   console.log(JSON.stringify(events));

@@ -40,14 +40,17 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 | `jsonDecode` | 512 records | Decode the same array and sum each UTF-8 city length, signed count and Boolean flag |
 | `jsonDecodeShuffled` | 512 records | Decode the same values with per-record field permutations, compact separators and ASCII escapes for non-ASCII characters |
 | `jsonEncode` | 512 records | Construct the typed records from a row count and encode them to the same compact JSON |
+| `jsonGroups` | 512 records | Decode and encode 128 named groups, each with an array of four typed records |
 
-`--json-only` selects startup, round-trip and the split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. To amortize process startup over ten codec operations per sample, run the following command.
+`jsonGroups` uses escaped Unicode object keys in ascending order. Panda keeps insertion order, Rust uses a `BTreeMap`, Go sorts map keys while encoding and TypeScript preserves the order of these non-index names. The result must include every nested field in compact UTF-8.
+
+`--json-only` selects startup, both round trips and the split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. To amortize process startup over ten codec operations per sample, run the following command.
 
 ```sh
 python3 tools/benchmark.py --panda target/release/panda --json-only --scale 16 --json-iterations 10 --warmups 3 --samples 17
 ```
 
-Only the split cases repeat. Decoding reads stdin once, materializes fresh records on every iteration and checksums all their fields. Encoding constructs one array, sums the byte lengths of the first N − 1 encodings and prints the entire final encoding. The Python oracle checks the sum and the exact bytes. Timings cover the whole process including I/O, checksums and setup. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch. The combined `json` scenario always performs one round trip.
+Only the split cases repeat. Decoding reads stdin once, materializes fresh records on every iteration and checksums all their fields. Encoding constructs one array, sums the byte lengths of the first N − 1 encodings and prints the entire final encoding. The Python oracle checks the sum and the exact bytes. Timings cover the whole process including I/O, checksums and setup. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch. Both `json` and `jsonGroups` perform one round trip.
 
 Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector for the snapshot. TypeScript slices its array and replaces a whole element. Panda uses value semantics. The programs have equivalent results on the corpus and different validation and allocation strategies. The TypeScript and Go decoders do not implement Panda's full error contract. Process timings include runtime initialization and cannot establish a universal language speed ratio.
 

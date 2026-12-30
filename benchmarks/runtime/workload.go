@@ -97,6 +97,12 @@ func main() {
 		fmt.Println(string(out))
 	case len(s) == 0:
 		fmt.Println(0)
+	case s[0] == '{':
+		var groups map[string][]event
+		checked(json.Unmarshal(s, &groups))
+		out, e := json.Marshal(groups)
+		checked(e)
+		fmt.Println(string(out))
 	case bytes.HasPrefix(s, []byte("[{")):
 		var events []event
 		checked(json.Unmarshal(s, &events))

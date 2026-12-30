@@ -130,7 +130,12 @@ fn main()
   let args = do env.args()
   let input = try do read_stdin()
   match args.first()
-    None -> try do workload(input)
+    None ->
+      if text.starts_with?(input, "{")
+        let groups = try json.decode[Map[String, Array[Event]]](input)
+        do print(try json.encode(groups))
+      else
+        try do workload(input)
     Some(mode) ->
       let iterations = try text.parse_int(try args.get(1).require(Bounds))
       mut remaining = iterations
