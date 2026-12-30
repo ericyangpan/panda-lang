@@ -50,7 +50,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.math` | `abs`, `max`, `maximum`, `min`, `minimum`, `product`, `sqrt`, `sum` |
 | `std.net` | `NetworkError`, `request` |
 | `std.path` | `PathError`, `extension`, `join`, `name`, `parent` |
-| `std.text` | `TextError`, `ascii?`, `blank?`, `compare`, `concat`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_int`, `replace`, `split`, `starts_with?`, `trim`, `trim_end`, `trim_start`, `upper_ascii` |
+| `std.text` | `TextError`, `ascii?`, `blank?`, `compare`, `concat`, `count`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_int`, `repeat`, `replace`, `split`, `starts_with?`, `trim`, `trim_end`, `trim_start`, `upper_ascii` |
 | `std.time` | `ClockError`, `unix_millis`, `utc` |
 
 See [the standard library reference](standard-library.md) for calls and host grants. The [zlib adapter](../compiler/module-interfaces.md#native-zlib) is a separately declared dependency.

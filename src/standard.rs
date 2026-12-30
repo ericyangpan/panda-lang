@@ -72,6 +72,8 @@ standard! {
     Join => "std.text.join", [Strings, Text => "with"], Text, Some(TEXT_ERROR), None;
     Concat => "std.text.concat", [Text, Text], Text, Some(TEXT_ERROR), None;
     Replace => "std.text.replace", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
+    Count => "std.text.count", [Text, Text], Int, Some(TEXT_ERROR), None;
+    Repeat => "std.text.repeat", [Text, Int => "times"], Text, Some(TEXT_ERROR), None;
     Starts => "std.text.starts_with?", [Text, Text], Bool, None, None;
     Ends => "std.text.ends_with?", [Text, Text], Bool, None, None;
     Lower => "std.text.lower_ascii", [Text], Text, None, None;
@@ -345,6 +347,23 @@ pub fn invoke(
             text(x.to_owned() + y)
         }
         Replace => replaced(x, y, z)?,
+        Count => {
+            if y.is_empty() {
+                return Err(TEXT_ERROR);
+            }
+            number(x.matches(y).count() as i64)
+        }
+        Repeat => {
+            // The count is in the second argument slot. Check it before narrowing.
+            if b < 0 || (!x.is_empty() && b > (INPUT_LIMIT / x.len()) as i64) {
+                return Err(TEXT_ERROR);
+            }
+            text(if x.is_empty() {
+                String::new()
+            } else {
+                x.repeat(b as usize)
+            })
+        }
         Starts => number(i64::from(x.starts_with(y))),
         Ends => number(i64::from(x.ends_with(y))),
         Lower => text(x.to_ascii_lowercase()),

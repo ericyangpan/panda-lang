@@ -176,6 +176,18 @@ export function standard(text, memory, grants, args) {
     },
     "std.text.concat": (x,y) => Buffer.byteLength(x) + Buffer.byteLength(y) > limit ? fail(textError) : x + y,
     "std.text.replace": replace,
+    "std.text.count": (x,y) => {
+      if (!y) return fail(textError);
+      let count = 0;
+      for (let i = x.indexOf(y); i >= 0; i = x.indexOf(y, i + y.length)) count++;
+      return number(count);
+    },
+    "std.text.repeat": (x,_y,_z,_a,times) => {
+      if (times < 0n) return fail(textError);
+      if (!x) return "";
+      if (BigInt(Buffer.byteLength(x)) * times > BigInt(limit)) return fail(textError);
+      return x.repeat(Number(times));
+    },
     "std.text.starts_with?": (x,y) => number(x.startsWith(y)),
     "std.text.ends_with?": (x,y) => number(x.endsWith(y)),
     "std.text.lower_ascii": x => x.replace(/[A-Z]/g, c => c.toLowerCase()),

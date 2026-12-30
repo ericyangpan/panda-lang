@@ -105,6 +105,8 @@ All four operations leave the input array unchanged and have no declared effects
 | `try text.split(s, by: ",")` | Split on a nonempty literal and keep empty pieces. |
 | `try text.join(parts, with: ",")` | Insert the separator between strings. |
 | `try text.concat(a, b)`, `try text.replace(s, old, with: new)` | Concatenate or replace nonoverlapping literal occurrences. The pattern must be nonempty. |
+| `try text.count(s, pattern)` | Count nonoverlapping occurrences of a nonempty literal from left to right. The scan permits `forbids HeapAlloc`. |
+| `try text.repeat(s, times: n)` | Repeat `s` exactly `n` times. A negative count or a result larger than 16 MiB fails with `text.TextError`. Zero yields an empty string. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
 | `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |

@@ -217,3 +217,89 @@ assert.deepEqual(invoke("replace", large, "X", ""), [BigInt(limit), 0]);
         .unwrap();
     assert!(out.status.success(), "{out:?}");
 }
+
+#[test]
+fn literal_counts_and_bounded_repetition_handle_nul_and_extreme_sizes() {
+    let program = Program::new(
+        r#"use std.text
+
+fn occurrences(_ value: String, _ needle: String) -> Int
+  fails text.TextError
+  forbids HeapAlloc
+
+  try text.count(value, needle)
+
+fn show(_ outcome: Result[String, text.TextError])
+  uses Console
+
+  match outcome
+    Ok(value) -> do print(value.bytes().length())
+    Err(_) -> do print("rejected")
+
+fn main()
+  fails text.TextError
+  uses Console
+
+  do print(try occurrences("aaaaa", "aa"))
+  do print(try occurrences("abaaba", "aba"))
+  do print(try occurrences("", "x"))
+  do print(try occurrences("a\0a\0a", "a\0"))
+  do print(try occurrences("éé🐼🐼🐼", "é"))
+  do print(try occurrences("🐼🐼🐼", "🐼🐼"))
+  match text.count("abc", "")
+    Ok(n) -> do print(n)
+    Err(_) -> do print("empty pattern")
+  do print(try text.repeat("🐼\0", times: 2))
+  do print(try occurrences(try text.repeat("é", times: 65537), "é"))
+  do show(text.repeat("x", times: 0))
+  do show(text.repeat("", times: Int.max))
+  do show(text.repeat("", times: -1))
+  do show(text.repeat("🐼", times: Int.min))
+  do show(text.repeat("🐼", times: Int.max))
+  do show(text.repeat("🐼", times: 4194304))
+  do show(text.repeat("🐼", times: 4194305))
+  do show(text.repeat("x", times: 1))
+"#,
+    );
+    program.verify(
+        b"",
+        "2\n2\n0\n2\n1\n1\nempty pattern\n🐼\0🐼\0\n65537\n0\n0\nrejected\nrejected\nrejected\n16777216\nrejected\n1\n",
+        None,
+    );
+}
+
+#[test]
+fn text_operations_keep_argument_labels_and_failure_contracts() {
+    for (name, expected, forbids) in [
+        (
+            "count",
+            "count(_ arg1: String, _ arg2: String) -> Int",
+            json!(["HeapAlloc"]),
+        ),
+        (
+            "repeat",
+            "repeat(_ arg1: String, times: Int) -> String",
+            json!([]),
+        ),
+    ] {
+        let answer = capabilities(Some(&format!("std.text.{name}")));
+        let item = &answer.json["symbols"][0];
+        assert_eq!(item["signature"], expected);
+        assert_eq!(item["fails"], json!(["std.text.TextError"]));
+        assert_eq!(item["forbids"], forbids);
+        assert_eq!(item["uses"], json!([]));
+    }
+    for call in [
+        r#"text.repeat("x", 3)"#,
+        r#"text.repeat("x", times: "3")"#,
+        r#"text.count("x", by: "x")"#,
+    ] {
+        let code =
+            format!("use std.text\nfn main()\n  fails text.TextError\n\n  discard try {call}");
+        assert!(check(&code).is_err(), "{call}");
+    }
+    let code = "use std.text\nfn main()\n  fails text.TextError\n  forbids HeapAlloc\n\n  discard try text.repeat(\"a\", times: 1)";
+    assert_eq!(check(code).unwrap_err().code, Code::ALLOCATION);
+    let code = "use std.text\nfn main()\n  discard try text.count(\"x\", \"x\")";
+    assert_eq!(check(code).unwrap_err().code, Code::PROPAGATION);
+}
