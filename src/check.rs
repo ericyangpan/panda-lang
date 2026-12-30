@@ -164,7 +164,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         Int,
         false,
     );
-    builtin("Buffer[Byte]", NewBytes, vec![int, int], BufferByte, false);
     builtin(
         "Buffer[Byte].set!",
         Write,
@@ -239,7 +238,6 @@ fn collections(types: &mut Types, signatures: &mut Signatures) -> Result<()> {
         if ty == ViewInt {
             continue;
         }
-        builtin(name, New, vec![int, int], ty, false);
         builtin(
             &format!("{name}[Int].set!"),
             Write,
@@ -1511,6 +1509,16 @@ impl<'a, 'm> Checker<'a, 'm> {
         let before = self.active_writes.len();
         let reads = self.active_reads.len();
         let mut values = Vec::new();
+        if receiver.is_none()
+            && matches!(name.text.as_str(), "Array" | "Buffer")
+            && (args.len() == 2
+                || (name.text == "Array" && args.len() == 1 && args[0].label.is_some()))
+        {
+            if let Some(at) = marker {
+                return Err(at.issue(Code::PURE, "collection construction is pure"));
+            }
+            return self.sized_collection(name, type_args, args, hint, site);
+        }
         if name.text == "Array" && receiver.is_none() && args.is_empty() {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "Array construction is pure"));
@@ -1747,20 +1755,6 @@ impl<'a, 'm> Checker<'a, 'm> {
         };
         if let Target::Collection(op) = sig.target {
             match op {
-                Collection::New | Collection::NewBytes
-                    if !matches!(values[0].kind, Kind::Int(0..=16_777_216)) =>
-                {
-                    return Err(values[0].span.issue(
-                        Code::TYPE,
-                        "collection length must be an integer literal from 0 through 16777216",
-                    ));
-                }
-                Collection::NewBytes if !matches!(values[1].kind, Kind::Int(0..=255)) => {
-                    return Err(values[1].span.issue(
-                        Code::TYPE,
-                        "a byte buffer initializer must be an integer from 0 through 255",
-                    ));
-                }
                 Collection::Length if matches!(values[0].kind, Kind::Get(p) if !p.ty.view()) => {
                     // No later operand can mutate the source of a length read.
                     let Kind::Get(p) = values[0].kind else {

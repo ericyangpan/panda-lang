@@ -318,13 +318,19 @@ impl Check<'_> {
                     && signature(rest, &[element, Int])
                     && t == Value(Unit)
             }
-            New | NewBytes => {
-                signature(args, &[Int, Int])
-                    && matches!(first.kind, Kind::Int(0..=16777216))
-                    && if op == NewBytes {
-                        t == Value(BufferByte) && matches!(rest[0].kind, Kind::Int(0..=255))
+            Allocate { ty, checked } => {
+                let array = ty.array_element(&self.module.elements);
+                let element = array.unwrap_or(Int);
+                let valid_type = array.is_some() || matches!(ty, BufferInt | BufferByte);
+                valid_type
+                    && src == Int
+                    && ((array.is_some() && rest.is_empty()) || signature(rest, &[element]))
+                    && if checked {
+                        bounds(ty)
                     } else {
-                        matches!(t, Value(ArrayInt | BufferInt))
+                        t == Value(ty)
+                            && matches!(first.kind, Kind::Int(0..=ir::MAX_LENGTH))
+                            && (ty != BufferByte || matches!(rest[0].kind, Kind::Int(0..=255)))
                     }
             }
             Freeze => src == BufferInt && rest.is_empty() && t == Value(ArrayInt),

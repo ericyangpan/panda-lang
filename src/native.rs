@@ -580,8 +580,42 @@ impl<'a> Body<'a> {
                     values[1], values[2]
                 )
             }
-            Collection::New => format!("Data::new({data},{})", values[1]),
-            Collection::NewBytes => format!("Bytes::new({data},{})", values[1]),
+            Collection::Allocate {
+                ty: storage,
+                checked,
+            } => {
+                let init = values.get(1).map(String::as_str).unwrap_or("()");
+                let operation = match storage {
+                    Type::BufferByte => "Bytes::new(count,init)".into(),
+                    Type::BufferInt => "Data::new(count,init)".into(),
+                    Type::ArrayInt if values.len() == 1 => {
+                        "Data::from(Vec::with_capacity(count as usize))".into()
+                    }
+                    Type::ArrayInt => "Data::new(count,init)".into(),
+                    t if values.len() == 1 => {
+                        let item = t.array_element(&self.module.elements).unwrap();
+                        format!(
+                            "Rc::new(Vec::<{}>::with_capacity(count as usize))",
+                            rust_type(self.module, item)
+                        )
+                    }
+                    _ => "Rc::new(vec![init;count as usize])".into(),
+                };
+                let result = if checked {
+                    let byte = if storage == Type::BufferByte {
+                        " || !(0..=255).contains(&init)"
+                    } else {
+                        ""
+                    };
+                    format!(
+                        "if !(0..={}i64).contains(&count){byte} {{Err(BOUNDS)}} else {{Ok({operation})}}",
+                        ir::MAX_LENGTH
+                    )
+                } else {
+                    operation
+                };
+                format!("{{let count={data};let init={init};{result}}}")
+            }
             Collection::Freeze => data.clone(),
             Collection::Thaw => format!("({data}).unique()"),
             Collection::Length => format!("(({data}).view().count as i64)"),

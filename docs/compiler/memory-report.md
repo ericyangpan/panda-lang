@@ -1,4 +1,19 @@
-# Panda 0.3 · Collection storage measurements
+# Collection storage measurements
+
+## Generic collections
+
+The [storage tests](../../tests/storage.rs) measure these instrumented Wasm operations with automatic last-use transfers both enabled and disabled. The checks require balanced references and zero live bytes on return.
+
+| Workload | Copied payload |
+| --- | ---: |
+| Eight writes through a fallible method and helper to 16,384 unique integers | 0 bytes |
+| The same writes with a saved copy | 131,072 bytes |
+| Two shared arrays reserved for 16,384 elements with one initialized pair and one initialized integer | 24 bytes |
+| Insert 128 integer pairs, then replace one value while a snapshot remains live | 2,944 bytes |
+
+The map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
+
+## Array snapshots
 
 Each program starts with 16384 signed 64-bit elements set to 1. It updates eight positions and computes nine position-weighted sums. A snapshot preserves the state before a write. Each program computes the same sums, either immediately or from a retained snapshot.
 

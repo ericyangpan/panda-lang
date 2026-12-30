@@ -506,7 +506,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         let text = &source[location["startByte"].as_u64().unwrap() as usize
             ..location["endByte"].as_u64().unwrap() as usize];
         match site["operation"].as_str().unwrap() {
-            "new" => assert!(matches!(text, "Array" | "Buffer")),
+            "new" => assert!(matches!(text, "Array" | "Buffer" | "Map")),
             "thaw" => assert_eq!(text, "Buffer"),
             "array" => assert!(matches!(text, "[" | "Array" | "Map")),
             "segment" => assert!(matches!(text, "text.scalars" | "text.graphemes"), "{text}"),
@@ -875,5 +875,64 @@ fn main()
             .replace("Buffer(1, 0)", "Array(1, 0)");
         let error = compile_configured(&cow, true, optimize).unwrap_err();
         assert_eq!(error.code, panda_lang::Code::ALLOCATION);
+    }
+}
+
+#[test]
+fn reservations_do_not_copy_uninitialized_storage_or_retain_unused_initializers() {
+    for optimize in [true, false] {
+        let m = measure_with(
+            include_str!("fixtures/dynamic_storage.pnd"),
+            "ok\nok\nok\nnew\nok\nok\n0\n1\n0\n-1\n0\n255\n-1\n-1\n0\n",
+            optimize,
+        );
+        assert_eq!(m["copiedBytes"], 3 * 4 * 8);
+        let m = measure_with(
+            r#"type Pair
+  name: String
+  count: Int
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut rows = Array[Pair](capacity: 16384)
+  rows.append!(Pair(name: "a", count: 7))
+  let saved = rows
+  try rows.set!(0, Pair(name: "b", count: 0))
+  do print((try saved.get(0).require(Bounds)).name)
+  do print((try rows.get(0).require(Bounds)).name)
+  mut words = Array[Int](capacity: 16384)
+  words.append!(3)
+  let old = words
+  try words.set!(0, 5)
+  do print(try old.first().require(Bounds))
+  do print(try words.last().require(Bounds))"#,
+            "a\nb\n3\n5\n",
+            optimize,
+        );
+        assert_eq!(m["copiedBytes"], (2 + 1) * 8);
+    }
+}
+
+#[test]
+fn rehash_rebuilds_slots_and_updating_a_shared_key_only_copies_values() {
+    let source = r#"fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut counts = Map[Int, Int]()
+  mut n = 0
+  while n < 128
+    counts.set!(n, n)
+    try n += 1
+  let before = counts
+  counts.set!(77, 900)
+  do print(try before.get(77).require(Bounds))
+  do print(try counts.get(77).require(Bounds))"#;
+    for optimize in [true, false] {
+        let m = measure_with(source, "77\n900\n", optimize);
+        let growth = 2 * (8 + 16 + 32 + 64) * 8;
+        assert_eq!(m["copiedBytes"], growth + 128 * 8);
     }
 }

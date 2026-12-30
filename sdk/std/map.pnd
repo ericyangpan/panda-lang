@@ -34,8 +34,12 @@ fn get[K, V](_ table: Map[K, V], _ key: K) -> Option[V]
     None -> invariant_failed()
 
 fn reindex[K, V](mut _ table: Map[K, V])
-  table.slots.fill!(-1)
-  table.slots.append_all!(table.slots)
+  let capacity = match table.slots.length() * 2
+    Ok(size) -> size
+    Err(_) -> invariant_failed()
+  match Array(capacity, -1)
+    Ok(fresh) -> table.slots = take fresh
+    Err(_) -> invariant_failed()
   mut index = 0
   for key in table.keys
     let slot = table.probe(key)

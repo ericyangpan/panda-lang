@@ -3,13 +3,136 @@
 use super::*;
 
 impl Checker<'_, '_> {
+    pub(super) fn sized_collection(
+        &mut self,
+        name: &Name,
+        type_args: &[ast::Type],
+        args: &[ast::Argument],
+        hint: Option<Type>,
+        site: Span,
+    ) -> Result<Expr> {
+        let reserve = args.len() == 1;
+        for (i, arg) in args.iter().enumerate() {
+            self.argument_access(arg, Access::Value, i)?;
+            let label = arg.label.as_ref().map(|n| n.text.as_str());
+            if label != reserve.then_some("capacity") {
+                return Err(arg.value.span.issue(
+                    Code::LABEL,
+                    if reserve {
+                        "expected 'capacity:'"
+                    } else {
+                        "expected a positional argument"
+                    },
+                ));
+            }
+        }
+        let length = self.expect(&args[0].value, Int)?;
+        let mut checked = match length.kind {
+            Kind::Int(n) if !(0..=ir::MAX_LENGTH).contains(&n) => {
+                return Err(length.span.issue(
+                    Code::TYPE,
+                    "collection length must be from 0 through 16777216",
+                ));
+            }
+            Kind::Int(_) => false,
+            _ => true,
+        };
+        let mut values = vec![length];
+        let ty = if name.text == "Buffer" {
+            let ty = match type_args {
+                [] | [ast::Type::Int] => BufferInt,
+                [ast::Type::Byte(_)] => BufferByte,
+                _ => return Err(site.issue(Code::TYPE, "expected Buffer[Int] or Buffer[Byte]")),
+            };
+            let value = self.expect(&args[1].value, Int)?;
+            if ty == BufferByte {
+                match value.kind {
+                    Kind::Int(0..=255) => {}
+                    Kind::Int(_) => {
+                        return Err(value.span.issue(
+                            Code::TYPE,
+                            "a byte buffer initializer must be from 0 through 255",
+                        ));
+                    }
+                    _ => checked = true,
+                }
+            }
+            values.push(value);
+            ty
+        } else {
+            let explicit = if type_args.is_empty() {
+                hint.filter(|ty| ty.array_element(&self.types.elements).is_some())
+            } else {
+                Some(self.types.substitute(
+                    &ast::Type::Applied(name.clone(), type_args.to_vec()),
+                    &self.substitutions,
+                )?)
+            };
+            if reserve {
+                explicit.ok_or_else(|| {
+                    site.issue(
+                        Code::TYPE,
+                        "Array capacity requires an element type or a typed context",
+                    )
+                })?
+            } else {
+                let init = if let Some(t) = explicit {
+                    self.expect(
+                        &args[1].value,
+                        t.array_element(&self.types.elements).unwrap(),
+                    )?
+                } else {
+                    self.value(&args[1].value)?
+                };
+                let Value(element) = init.ty else {
+                    return Err(init.span.issue(Code::TYPE, "expected an initial value"));
+                };
+                values.push(init);
+                self.types.array(element, site)?
+            }
+        };
+        let result = if checked {
+            self.types.outcome(ty, crate::records::BOUNDS_SET)
+        } else {
+            ty
+        };
+        Ok(Expr::new(
+            site,
+            Value(result),
+            Kind::Call {
+                target: Target::Collection(Collection::Allocate { ty, checked }),
+                args: values,
+                writes: vec![],
+            },
+        ))
+    }
+
     pub(super) fn empty_map(&mut self, site: Span, ty: Type) -> Result<Expr> {
         let Record(id) = ty else { unreachable!() };
         let key = self.types.records[id].fields[0].ty;
         let value = self.types.records[id].fields[1].ty;
-        let keys = self.array_elements(site, &[], Some(key))?;
-        let values = self.array_elements(site, &[], Some(value))?;
-        let slots = Expr::new(site, Value(ArrayInt), Kind::Array(vec![-1; 8]));
+        let new = |ty, initial: Option<i64>| {
+            let mut args = vec![Expr::new(
+                site,
+                Value(Int),
+                Kind::Int(if initial.is_some() { 16 } else { 8 }),
+            )];
+            if let Some(n) = initial {
+                args.push(Expr::new(site, Value(Int), Kind::Int(n)));
+            }
+            Expr::new(
+                site,
+                Value(ty),
+                Kind::Call {
+                    target: Target::Collection(Collection::Allocate { ty, checked: false }),
+                    args,
+                    writes: vec![],
+                },
+            )
+        };
+        let keys = new(key, None);
+        let values = new(value, None);
+        let slots = new(ArrayInt, Some(-1));
         Ok(Expr::new(
             site,
             Value(ty),

@@ -73,7 +73,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     }
     let mut result = Cow::Borrowed(module);
     if let Some(at) = maps {
-        for name in ["append!", "append_all!", "replace!"] {
+        for name in ["append!", "replace!"] {
             arrays.entry(name.into()).or_insert(at);
         }
         let sdk =

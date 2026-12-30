@@ -17,7 +17,7 @@ panda build examples/0.3/views.pnd --target native -o target/views
 | `Buffer[Int]` | Requires an explicit transfer | Read, iterate, grant one writable loan, borrow a view or transfer ownership |
 | `View[Int]` | A read-only borrow with the same source | Read, iterate and take smaller views |
 
-`Array(1024, 0)` and `Buffer(1024, 0)` create fixed-length collections initialized to zero. The length must be an integer literal from 0 through 16,777,216. Integer array literals such as `[2, 3, 5]` remain available. The compiler rejects negative or oversized lengths. Exhausting host memory is a resource failure.
+`Array(1024, 0)` creates a growable array with 1,024 initialized elements. `Buffer(1024, 0)` has a fixed length. `Array[Int](capacity: 1024)` reserves space while keeping the length at zero. A dynamic size requires handling `Bounds`. See [construction limits](../language/types.md#collections-and-text). Exhausting host memory is a resource failure.
 
 - `data.length()` returns `Int`.
 - `data.get(i)` returns `Option[Int]`. Indices start at zero. Negative indices and indices at or above the length produce `None`. Use `.require(Bounds)` when absence should give a recoverable failure.
@@ -87,7 +87,7 @@ The check is conservative. A mutable buffer argument permits a write even if a p
 
 The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. The program's validity depends only on the explicit transfer and borrow rules.
 
-Wasm uses private linear memory. Integer literals can use permanent array templates. Dynamic blocks have a 16-byte header, a reference count and contiguous rows of 64-bit slots. Storage groups managed fields at the start of each row. Only initialized rows own child handles. Copying a row retains its children and leaves nested collections shared until their own first write. Equal-sized freed blocks can be reused. A sparse write to shared storage copies the payload. A full overwrite can allocate a replacement without copying any old elements. A view holds a data address and a length. It owns no elements.
+Wasm uses private linear memory. Integer literals can use permanent array templates. Dynamic blocks have a 16-byte header, a reference count and contiguous rows of 64-bit slots. Storage groups managed fields at the start of each row. Only initialized rows own child handles. Copying a row retains its children and leaves nested collections shared until their own first write. Equal-sized freed blocks can be reused. A sparse write to shared storage copies initialized rows only. A full overwrite can allocate a replacement without copying any old elements. A view holds a data address and a length. It owns no elements.
 
 `panda run --profile memory file.pnd` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
 

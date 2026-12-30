@@ -262,6 +262,10 @@ impl Body<'_> {
 
     fn collection(&mut self, span: Span, op: Collection, args: &[Expr], writes: &[Place]) {
         self.ensure_memory();
+        if let Collection::Allocate { ty, checked } = op {
+            self.allocate_collection(span, ty, checked, args);
+            return;
+        }
         if let Collection::Elements(item) = op {
             self.elements(span, item, args);
             return;
@@ -362,14 +366,7 @@ impl Body<'_> {
                 self.w.i32_const(1);
                 self.storage_call(span, "thaw", HeapOp::Unique);
             }
-            Collection::NewBytes => {
-                self.expr(&args[1]);
-                self.storage_call(span, "new", HeapOp::NewBytes);
-            }
-            Collection::New => {
-                self.expr(&args[1]);
-                self.storage_call(span, "new", HeapOp::New);
-            }
+            Collection::Allocate { .. } => unreachable!(),
             Collection::Length if view => {
                 self.w.i64_const(32).i64_shr_u();
             }

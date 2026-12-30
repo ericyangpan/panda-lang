@@ -42,7 +42,7 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             ..
         } => match op {
             Elements(_) => Some("array literal"),
-            New | NewBytes => Some("collection construction"),
+            Allocate { .. } => Some("collection construction"),
             Words => Some("String.words"),
             Append => Some("array growth or copy-on-write"),
             Thaw => Some("array conversion to exclusive storage"),

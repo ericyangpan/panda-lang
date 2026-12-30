@@ -2348,3 +2348,11 @@ fn main()
         "7\nexternal\n8\n",
     );
 }
+
+#[test]
+fn checked_reservation_repeated_rows_and_exclusive_match_payloads() {
+    all_targets(
+        include_str!("fixtures/dynamic_storage.pnd"),
+        "ok\nok\nok\nnew\nok\nok\n0\n1\n0\n-1\n0\n255\n-1\n-1\n0\n",
+    );
+}

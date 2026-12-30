@@ -87,6 +87,115 @@ impl Row {
 }
 
 impl Body<'_> {
+    pub(super) fn allocate_collection(
+        &mut self,
+        span: Span,
+        storage_type: Type,
+        checked: bool,
+        args: &[Expr],
+    ) {
+        let element = storage_type
+            .array_element(&self.program.elements)
+            .unwrap_or(Type::Int);
+        let row = Row::new(self.program, element);
+        let count = self.temp(I64);
+        let root = self.temp(I32);
+        let fill = args.len() == 2;
+        let values = if fill { row.temps(self) } else { Vec::new() };
+        self.expr(&args[0]);
+        self.w.local_set(count);
+        if fill {
+            self.expr(&args[1]);
+            for &slot in values.iter().rev() {
+                self.w.local_set(slot);
+            }
+        }
+        if checked {
+            self.w.local_get(count).i64_const(ir::MAX_LENGTH).i64_gt_u();
+            if storage_type == Type::BufferByte {
+                self.w
+                    .local_get(values[0])
+                    .i64_const(255)
+                    .i64_gt_u()
+                    .i32_or();
+            }
+            self.w.if_(BlockType::Empty);
+            self.w
+                .i32_const(0)
+                .local_set(root)
+                .i32_const(crate::records::BOUNDS_TAG)
+                .local_set(self.status);
+            self.w.else_();
+        }
+        self.w.local_get(count);
+        if fill && element == Type::Int {
+            self.w.local_get(values[0]);
+            let op = if storage_type == Type::BufferByte {
+                HeapOp::NewBytes
+            } else {
+                HeapOp::New
+            };
+            self.storage_call(span, "new", op);
+            self.w.local_set(root);
+        } else {
+            self.w.i32_wrap_i64().i32_const(row.words).i32_mul();
+            self.storage_call(span, "new", HeapOp::Alloc);
+            self.w
+                .local_tee(root)
+                .i32_const(row.descriptor)
+                .i32_store(storage::STRIDE);
+            if fill {
+                let cursor = self.temp(I32);
+                let end = self.temp(I32);
+                self.w
+                    .local_get(root)
+                    .local_tee(cursor)
+                    .local_get(count)
+                    .i32_wrap_i64()
+                    .i32_const(row.words * 8)
+                    .i32_mul()
+                    .i32_add()
+                    .local_set(end);
+                self.w.block(BlockType::Empty).loop_(BlockType::Empty);
+                self.w.local_get(cursor).local_get(end).i32_eq().br_if(1);
+                for (&slot, lane) in values.iter().zip(&row.lanes) {
+                    self.w.local_get(slot);
+                    if lane.managed {
+                        self.heap(HeapOp::Retain);
+                    }
+                }
+                row.write(self, cursor, HEADER as u64, &values, false);
+                self.w
+                    .local_get(cursor)
+                    .i32_const(row.words * 8)
+                    .i32_add()
+                    .local_set(cursor)
+                    .br(0)
+                    .end()
+                    .end();
+                self.w
+                    .local_get(root)
+                    .local_get(count)
+                    .i32_wrap_i64()
+                    .i32_store(storage::COUNT);
+            }
+        }
+        if checked {
+            self.w.i32_const(0).local_set(self.status).end();
+        }
+        // The initializer is evaluated once even for zero length and for
+        // a refused request. Every initialized row owns a separate retain.
+        for (&slot, lane) in values.iter().zip(&row.lanes) {
+            if lane.managed {
+                self.release_local(slot);
+            }
+        }
+        self.w.local_get(root);
+        if checked {
+            self.w.local_get(self.status);
+        }
+    }
+
     pub(super) fn elements(&mut self, span: Span, item: Type, args: &[Expr]) {
         let row = Row::new(self.program, item);
         let root = self.temp(I32);
@@ -220,7 +329,7 @@ impl Body<'_> {
                     for &t in temps.iter().rev() {
                         self.w.local_set(t);
                     }
-                    self.w.local_get(root).local_get(index);
+                    self.w.local_get(root).local_get(index).i32_const(row.words);
                     self.storage_call(span, "set!", HeapOp::PrepareWrite);
                     self.w.local_set(self.status).local_set(root);
                     self.w.local_get(self.status).if_(BlockType::Empty);

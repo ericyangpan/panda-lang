@@ -139,7 +139,15 @@ impl Checker<'_, '_> {
             if let Some(&origin) = self.view_sources.get(&place.slot) {
                 self.view_sources.insert(slot, origin);
             }
-            let load = Expr::new(p.name.span, Value(place.ty), Kind::Get(place));
+            // A whole hidden result slot has exactly one binding per arm.
+            // Transfer that payload, including exclusive storage. Projections
+            // can still have siblings in the same slot.
+            let access = if self.locals[place.slot] == place.ty && !self.types.has_view(place.ty) {
+                Kind::Move(place)
+            } else {
+                Kind::Get(place)
+            };
+            let load = Expr::new(p.name.span, Value(place.ty), access);
             body.push(Expr::new(
                 p.name.span,
                 Value(Unit),

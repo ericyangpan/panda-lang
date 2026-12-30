@@ -716,7 +716,7 @@ fn storage_op(
             args,
             ..
         } => match op {
-            C::New | C::Words | C::NewBytes | C::Elements(_) => "allocate",
+            C::Allocate { .. } | C::Words | C::Elements(_) => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
             C::Thaw => "possibleCopy",

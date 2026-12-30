@@ -211,7 +211,7 @@ impl Storage {
         add(Op::SliceBytes, &[I64, I64, I64], &[I64, I32], self.slice(1));
         add(
             Op::PrepareWrite,
-            &[I32, I64],
+            &[I32, I64, I32],
             &[I32, I32],
             self.prepare_write(),
         );
@@ -410,7 +410,7 @@ impl Storage {
             .return_()
             .end();
         w.local_get(0)
-            .i32_const(1)
+            .local_get(2)
             .call(self.id(Op::Unique))
             .i32_const(0)
             .end();
@@ -480,6 +480,8 @@ impl Storage {
 
     // Transfer one owning reference to a unique block. A complete overwrite
     // needs no copy even if another value still observes the old elements.
+    // The second argument is the row width in words, or zero for a full
+    // overwrite. Spare capacity has no live elements to copy or retain.
     fn unique(self) -> Function {
         let mut f = Function::new([(2, I32)]);
         let mut w = f.instructions();
@@ -492,7 +494,6 @@ impl Storage {
         w.local_get(0).return_().end();
         w.local_get(0)
             .i32_load(LEN)
-            .local_tee(2)
             .call(self.id(Op::Alloc))
             .local_set(3);
         w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
@@ -503,7 +504,14 @@ impl Storage {
             .local_get(0)
             .i32_const(HEADER)
             .i32_add();
-        w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
+        w.local_get(0)
+            .i32_load(COUNT)
+            .local_get(1)
+            .i32_mul()
+            .local_tee(2)
+            .i32_const(8)
+            .i32_mul()
+            .memory_copy(0, 0);
         w.local_get(3)
             .local_get(0)
             .i32_load(STRIDE)

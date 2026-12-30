@@ -213,12 +213,11 @@ pub enum Target {
 pub enum Collection {
     Elements(Type),
     Append,
-    NewBytes,
+    Allocate { ty: Type, checked: bool },
     Count,
     Words,
     KeyHash,
     KeyEqual,
-    New,
     Freeze,
     Thaw,
     View,
@@ -371,6 +370,8 @@ pub struct Outcome {
     pub errors: usize,
     pub scalars: Vec<Type>,
 }
+
+pub(crate) const MAX_LENGTH: i64 = 16_777_216;
 
 impl Type {
     pub fn array_element(self, elements: &[Type]) -> Option<Type> {
