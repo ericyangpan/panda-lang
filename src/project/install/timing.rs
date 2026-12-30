@@ -377,3 +377,61 @@ fn a_bound_windows_entry_pins_the_physical_ancestor_chain() {
     fs::rename(&outer, &moved).unwrap();
     assert!(moved.join("inner/leaf").exists());
 }
+
+#[test]
+fn moving_a_dependency_while_waiting_cannot_leave_its_inputs_unguarded() {
+    use crate::project::edit_dependency;
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("demo");
+    let dep = tmp.path().join("sensor");
+    let alias = tmp.path().join("via");
+    let moved = tmp.path().join("moved");
+    create(&app, false).unwrap();
+    create(&dep, true).unwrap();
+    link(&alias, &dep);
+    edit_dependency(&app, "sensor", Some(("../via", "*"))).unwrap();
+    let dest = tmp.path().join("out");
+    let plan = Project::open(&app, Lock::Read)
+        .unwrap()
+        .output(&dest)
+        .unwrap();
+    let result = interleave(
+        &BEFORE_GUARDS,
+        move || {
+            // The logical paths and every file revision survive. The old
+            // physical paths now lead to an unrelated set of directories.
+            fs::rename(&dep, &moved).unwrap();
+            fs::create_dir_all(dep.join("src/math")).unwrap();
+            retarget(&alias, &moved);
+        },
+        || plan.write(b"result"),
+    );
+    assert!(result.is_err(), "published under the old directory guards");
+    assert!(!dest.exists());
+    Project::open(&app, Lock::Locked).unwrap();
+}
+
+#[test]
+fn a_shared_guard_request_keeps_every_alias_and_the_strongest_access() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("dir");
+    let alias = tmp.path().join("via");
+    let other = tmp.path().join("other");
+    for path in [&dir, &other] {
+        fs::create_dir(path).unwrap();
+    }
+    link(&alias, &dir);
+    let moving_alias = alias.clone();
+    let acquire = || Guards::acquire([dir.as_path()], [alias.as_path(), dir.as_path()]);
+    let held = acquire().unwrap();
+    assert_eq!(held.0.len(), 1);
+    Staging::new(&dir).unwrap().guard(&held).unwrap();
+    drop(held);
+    let result = interleave(
+        &BEFORE_GUARDS,
+        move || retarget(&moving_alias, &other),
+        || acquire().map(drop),
+    );
+    assert!(result.unwrap_err().rendered.contains("directory changed"));
+    assert_eq!(acquire().unwrap().0.len(), 2);
+}

@@ -228,18 +228,14 @@ impl Guards {
     ) -> Result<Self> {
         use guard::Access;
         let mut requests = BTreeMap::new();
-        let mut request = |path: &Path, access| -> Result<()> {
-            let dir = paths::directory(path)
-                .canonicalize()
-                .map_err(|e| Problem::input(path, e))?;
+        let mut bindings = Vec::new();
+        let reads = reads.into_iter().map(|path| (path, Access::Read));
+        let writes = writes.into_iter().map(|path| (path, Access::Write));
+        for (path, access) in reads.chain(writes) {
+            let path = paths::directory(path);
+            let dir = path.canonicalize().map_err(|e| Problem::input(path, e))?;
+            bindings.push((path, dir.clone()));
             requests.insert(dir, access);
-            Ok(())
-        };
-        for path in reads {
-            request(path, Access::Read)?;
-        }
-        for path in writes {
-            request(path, Access::Write)?;
         }
         #[cfg(test)]
         timing::before_guards();
@@ -247,6 +243,21 @@ impl Guards {
         for (path, access) in requests {
             let lease = guard::acquire(&path, access).map_err(|e| Problem::input(&path, e))?;
             held.insert(path, DirectoryGuard { access, lease });
+        }
+        // A directory can move with all its files while we wait. Check every
+        // original spelling, including aliases that shared one request.
+        for (path, dir) in bindings {
+            let current = identity(path)?;
+            let matches = match &held[&dir].lease {
+                Some(lease) => lease.directory == current,
+                None => identity(&dir)? == current,
+            };
+            if !matches {
+                return Err(Problem::input(
+                    path,
+                    "directory changed while acquiring guards",
+                ));
+            }
         }
         Ok(Self(Rc::new(held)))
     }
