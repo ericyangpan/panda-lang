@@ -16,7 +16,8 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "benchmarks/runtime"
 EXE = ".exe" if os.name == "nt" else ""
-JSON_MODES = {"jsonDecode": "decode", "jsonDecodeShuffled": "decode", "jsonEncode": "encode"}
+JSON_MODES = {"jsonDecode": "decode", "jsonDecodeShuffled": "decode", "jsonEncode": "encode",
+              "jsonIntegers": "integers"}
 
 
 def cases(scale, iterations):
@@ -71,6 +72,16 @@ def cases(scale, iterations):
         wire = json.dumps(rows, ensure_ascii=False).encode()
         expected = json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + "\n"
         yield scenario, len(rows), wire, expected.encode()
+    # Use exactly representable JSON integers in all hosts, including Node.
+    limit = (1 << 53) - 1
+    stream = random.Random(414)
+    values = [0, -1, 1, -limit, limit]
+    for i in range(len(values), scale * 1024):
+        bound = 10 ** (i % 15 + 1) - 1
+        values.append(stream.randint(-bound, bound))
+    wire = json.dumps(values, separators=(",", ":")).encode()
+    prefix = f"{len(wire) * (iterations - 1)}\n".encode() if iterations > 1 else b""
+    yield "jsonIntegers", len(values), wire, prefix + wire + b"\n"
 
 
 def invoke(args, data=b"", expected=b"", *, profile=False, env=None):

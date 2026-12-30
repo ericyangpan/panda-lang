@@ -55,6 +55,17 @@ fn weighted(values: impl Iterator<Item = i64>) -> i64 {
         .sum()
 }
 
+fn encode_batch<T: Serialize>(values: &[T], iterations: usize) {
+    let mut total = 0usize;
+    for _ in 1..iterations {
+        total += serde_json::to_string(values).unwrap().len();
+    }
+    if iterations > 1 {
+        println!("{total}");
+    }
+    println!("{}", serde_json::to_string(values).unwrap());
+}
+
 fn main() {
     let mut s = String::new();
     io::stdin().read_to_string(&mut s).unwrap();
@@ -91,14 +102,10 @@ fn main() {
                 live: i % 3 == 0,
             });
         }
-        let mut total = 0usize;
-        for _ in 1..iterations {
-            total += serde_json::to_string(&events).unwrap().len();
-        }
-        if iterations > 1 {
-            println!("{total}");
-        }
-        println!("{}", serde_json::to_string(&events).unwrap());
+        encode_batch(&events, iterations);
+    } else if mode.as_deref() == Some("integers") {
+        let values: Vec<i64> = serde_json::from_str(&s).unwrap();
+        encode_batch(&values, iterations);
     } else if s.is_empty() {
         println!("0");
     } else if s.starts_with('{') {

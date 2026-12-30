@@ -40,9 +40,12 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 | `jsonDecode` | 512 records | Decode the same array and sum each UTF-8 city length, signed count and Boolean flag |
 | `jsonDecodeShuffled` | 512 records | Decode the same values with per-record field permutations, compact separators and ASCII escapes for non-ASCII characters |
 | `jsonEncode` | 512 records | Construct the typed records from a row count and encode them to the same compact JSON |
+| `jsonIntegers` | 1,024 integers | Decode a signed array once and encode it repeatedly, including values at both ends of the JavaScript safe integer range. |
 | `jsonGroups` | 512 records | Decode and encode 128 named groups, each with an array of four typed records |
 | `jsonLongText` | 32 records | Decode and encode long UTF-8 strings spanning several scripts and emoji |
 | `jsonEscapes` | 32 records | Decode and encode strings with dense quotes, backslashes, whitespace and control escapes |
+
+The `jsonIntegers` input starts with zero, −1, 1 and ±(2⁵³ − 1). The remaining values sample signed ranges with one through fifteen decimal digits. The final JSON array must match the compact input byte for byte. When the iteration count exceeds one, the program also reports the total bytes from the earlier encodings. The time includes the initial decode.
 
 `jsonGroups` uses escaped Unicode object keys in ascending order. Panda keeps insertion order, Rust uses a `BTreeMap`, Go sorts map keys while encoding and TypeScript preserves the order of these non-index names. The result must include every nested field in compact UTF-8.
 

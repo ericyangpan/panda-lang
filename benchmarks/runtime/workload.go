@@ -51,6 +51,21 @@ func summarize(size int64) int64 {
 	return result
 }
 
+func encodeBatch(values any, iterations int) {
+	total := 0
+	for i := 1; i < iterations; i++ {
+		data, err := json.Marshal(values)
+		checked(err)
+		total += len(data)
+	}
+	if iterations > 1 {
+		fmt.Println(total)
+	}
+	out, e := json.Marshal(values)
+	checked(e)
+	fmt.Println(string(out))
+}
+
 func main() {
 	s, err := io.ReadAll(os.Stdin)
 	checked(err)
@@ -83,18 +98,11 @@ func main() {
 		for i := range events {
 			events[i] = event{cities[i%len(cities)], int64(i) - 1, i%3 == 0}
 		}
-		total := 0
-		for i := 1; i < iterations; i++ {
-			data, err := json.Marshal(events)
-			checked(err)
-			total += len(data)
-		}
-		if iterations > 1 {
-			fmt.Println(total)
-		}
-		out, e := json.Marshal(events)
-		checked(e)
-		fmt.Println(string(out))
+		encodeBatch(events, iterations)
+	case mode == "integers":
+		var values []int64
+		checked(json.Unmarshal(s, &values))
+		encodeBatch(values, iterations)
 	case len(s) == 0:
 		fmt.Println(0)
 	case s[0] == '{':

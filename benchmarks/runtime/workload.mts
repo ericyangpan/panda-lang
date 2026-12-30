@@ -22,6 +22,13 @@ function summarize(size: number): number {
   return result;
 }
 
+function encodeBatch(values: Event[] | number[], iterations: number): void {
+  let total = 0;
+  for (let i = 1; i < iterations; ++i) total += Buffer.byteLength(JSON.stringify(values));
+  if (iterations > 1) console.log(total);
+  console.log(JSON.stringify(values));
+}
+
 const s = readFileSync(0, "utf8");
 const iterations = Number(process.argv[3] ?? "1");
 if (process.argv[2] === "decode") {
@@ -39,10 +46,9 @@ if (process.argv[2] === "decode") {
   const events = new Array<Event>(Number(s));
   for (let i = 0; i < events.length; ++i)
     events[i] = { city: cities[i % cities.length], count: i - 1, live: i % 3 === 0 };
-  let total = 0;
-  for (let i = 1; i < iterations; ++i) total += Buffer.byteLength(JSON.stringify(events));
-  if (iterations > 1) console.log(total);
-  console.log(JSON.stringify(events));
+  encodeBatch(events, iterations);
+} else if (process.argv[2] === "integers") {
+  encodeBatch(JSON.parse(s), iterations);
 } else if (s === "") {
   console.log(0);
 } else if (s.startsWith("{")) {
