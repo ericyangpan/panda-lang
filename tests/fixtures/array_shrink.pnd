@@ -1,0 +1,60 @@
+type Row
+  label: String
+  sizes: Array[Int]
+  price: Decimal
+
+type Order
+  mut items: Array[Row]
+
+fn cancel[T](mut _ items: Array[T], _ all: Bool)
+  fails Bounds
+
+  if all
+    items.clear!()
+  else
+    try items.truncate!(1)
+  try items.truncate!(Int.max)
+
+fn main()
+  fails Bounds, InputError
+  uses Console
+
+  let text = try do read_stdin()
+  let first = Row(label: text, sizes: Array(1, 7), price: 1.25d)
+  let last = Row(label: "tea", sizes: Array(2, 9), price: 2.5d)
+  mut order = Order(items: [first, last, first])
+  let saved = order.items
+  try order.items.truncate!(order.items.length())
+  for length in [Int.min, -1, 4, 4294967296, Int.max]
+    match order.items.truncate!(length)
+      Ok(_) -> do print("unexpected")
+      Err(reason) ->
+        match reason
+          Bounds -> ()
+  try order.items.truncate!(2)
+  for all in [true, false]
+    match cancel(mut order.items, all)
+      Ok(_) -> do print("unexpected")
+      Err(_) ->
+        do print(order.items.length())
+        do print((try order.items.last().require(Bounds)).label)
+  for item in order.items
+    order.items.clear!()
+    do print(item.label)
+    do print(try item.sizes.last().require(Bounds))
+    do print(item.price)
+  order.items.clear!()
+  try order.items.truncate!(0)
+  do print(order.items.length())
+  order.items.append!(last)
+  do print((try order.items.first().require(Bounds)).label)
+  try order.items.truncate!(0)
+  do print(order.items.length())
+  for item in saved
+    do print(item.label)
+
+  mut literal = [1, 2, 3]
+  try literal.truncate!(2)
+  literal.append!(9)
+  for value in literal
+    do print(value)

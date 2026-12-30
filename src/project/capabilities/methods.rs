@@ -122,6 +122,12 @@ pub(super) fn add(out: &mut Vec<Item>) {
         },
         Item {
             fails: vec!["Bounds"],
+            constraints: vec!["0 <= length <= length()"],
+            ..method("Array.truncate!", "truncate!(_ length: Int) -> Unit")
+        },
+        method("Array.clear!", "clear!() -> Unit"),
+        Item {
+            fails: vec!["Bounds"],
             constraints: vec!["0 <= index < length()"],
             ..method("Array.remove!", "remove!(_ index: Int) -> T")
         },

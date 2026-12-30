@@ -749,7 +749,10 @@ fn storage_op(
         K::Call {
             target: Target::Function(i),
             ..
-        } if library.contains_key(i) => "possibleCopy",
+        } if library.contains_key(i) => match library[i] {
+            "clear!" => "possibleAllocation",
+            _ => "possibleCopy",
+        },
         K::Call {
             target: Target::Json(_) | Target::Host(ir::Host::CreateFile),
             ..

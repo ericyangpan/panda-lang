@@ -355,16 +355,15 @@ fn trim_last_requires_a_checked_sdk_write_to_the_borrowed_array() {
     use panda_lang::ir::{Collection, Target};
 
     let mut user = check("fn main()\n  mut rows = [1]\n  rows.fill!(9)").unwrap();
-    let Kind::Call { target, args, .. } = &mut user.functions[0].body[1].kind else {
+    let Kind::Call { target, .. } = &mut user.functions[0].body[1].kind else {
         panic!("expected fill")
     };
     // A matching signature alone must not grant access to the storage helper.
     *target = Target::Collection(Collection::TrimLast);
-    args.truncate(1);
     reject(&user, "invalid Collection(TrimLast)");
 
     let source = "fn main()\n  mut rows = [1]\n  discard rows.pop!()";
-    for mutation in ["write", "borrow", "arity", "result"] {
+    for mutation in ["write", "borrow", "arity", "count", "result"] {
         let mut module = check(source).unwrap();
         let trim = module
             .functions
@@ -386,7 +385,8 @@ fn trim_last_requires_a_checked_sdk_write_to_the_borrowed_array() {
         match mutation {
             "write" => writes.clear(),
             "borrow" => args[0].kind = Kind::Get(writes[0]),
-            "arity" => args.clear(),
+            "arity" => args.truncate(1),
+            "count" => args[1].ty = Ty::Value(Type::Bool),
             "result" => trim.ty = Ty::Value(Type::Int),
             _ => unreachable!(),
         }

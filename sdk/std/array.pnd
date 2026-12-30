@@ -42,8 +42,23 @@ fn last[T](_ items: Array[T]) -> Option[T]
 ## No rows move when removing the last element.
 fn pop[T](mut _ items: Array[T]) -> Option[T]
   let old = items.last()
-  items.trim_last!()
+  items.trim_last!(1)
   old
+
+## Keep exactly the requested prefix. Reject growth before the first write.
+fn truncate[T](mut _ items: Array[T], _ length: Int)
+  fails Bounds
+
+  let used = items.length()
+  if length < 0 or length > used
+    fail Bounds
+  if length < used
+    match used - length
+      Ok(count) -> items.trim_last!(count)
+      Err(_) -> invariant_failed()
+
+fn clear[T](mut _ items: Array[T])
+  items.trim_last!(items.length())
 
 ## Check the original index before any write. Move the suffix to the left.
 fn remove[T](mut _ items: Array[T], _ index: Int) -> T
@@ -62,7 +77,7 @@ fn remove[T](mut _ items: Array[T], _ index: Int) -> T
           Err(_) -> invariant_failed()
       None -> break
     cursor = next
-  items.trim_last!()
+  items.trim_last!(1)
   old
 
 ## Grow before shifting so detaching a snapshot and reserving space coincide.

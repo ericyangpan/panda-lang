@@ -62,10 +62,14 @@ Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by pos
 | `try items.insert!(1, "plum")` | `Unit` | `["tea", "plum", "pear"]` |
 | `try items.remove!(0)` | `"tea"` | `["pear"]` |
 | `items.pop!()` | `Some("pear")` | `["tea"]` |
+| `try items.truncate!(1)` | `Unit` | `["tea"]` |
+| `items.clear!()` | `Unit` | `[]` |
 
 `insert!` accepts indices from zero through `length()`, including the position after the last element. `remove!` requires an existing index. Both fail with `Bounds` and leave the array unchanged for an invalid index. `pop!` on an empty array returns `None` without writing. Popping a stored `None` returns `Some(None)`.
 
-Insertion and removal preserve the order of the remaining elements. Both can take O(n) time. On unique storage, `pop!` takes O(1) time for fixed-width elements and preserves capacity. A write to a shared array can copy its initialized elements to preserve [snapshots](../compiler/ownership.md). All three methods require a writable array and can allocate.
+`truncate!(length)` keeps the first `length` elements. A negative length or one greater than `items.length()` fails with `Bounds` before any write. `clear!()` removes every element and cannot fail. Truncating to the current length and clearing an empty array both leave shared storage intact.
+
+All five methods preserve the order of the remaining elements, require a writable array and can allocate. Indexed insertion and removal can take O(n) time. On unique storage, `pop!`, `truncate!` and `clear!` preserve capacity and release the removed elements. For elements without managed fields, each takes O(1) time. When storage is shared, these three operations copy only the surviving prefix to preserve [snapshots](../compiler/ownership.md). Clearing copies no elements.
 
 ## Reordering arrays
 

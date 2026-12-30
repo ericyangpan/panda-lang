@@ -56,6 +56,18 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Array.pop!",
         ),
         (
+            "try items.truncate!(1)",
+            "items.truncate!",
+            "array copy-on-write",
+            "Array.truncate!",
+        ),
+        (
+            "items.clear!()",
+            "items.clear!",
+            "array copy-on-write",
+            "Array.clear!",
+        ),
+        (
             "discard try items.remove!(0)",
             "items.remove!",
             "array copy-on-write",

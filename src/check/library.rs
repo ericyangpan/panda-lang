@@ -9,6 +9,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "append_all!" => Some("append_all!"),
         "replace!" => Some("replace!"),
         "pop!" => Some("pop!"),
+        "truncate!" => Some("truncate!"),
+        "clear!" => Some("clear!"),
         "remove!" => Some("remove!"),
         "insert!" => Some("insert!"),
         "swap!" => Some("swap!"),
@@ -91,6 +93,8 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                                 "append!"
                                     | "append_all!"
                                     | "pop!"
+                                    | "truncate!"
+                                    | "clear!"
                                     | "remove!"
                                     | "insert!"
                                     | "first"

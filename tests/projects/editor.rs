@@ -433,6 +433,10 @@ fn main()
   discard names.last_index_of("b")
   discard names.starts_with?(["a"])
   discard names.ends_with?([])
+  mut rows = names
+  try rows.truncate!(1)
+  rows.clear!()
+  try rows.truncate!(0)
 "#;
     let pos = |id, method, line: usize, token: &str| {
         let row = text.lines().nth(line).unwrap();
@@ -457,6 +461,10 @@ fn main()
         pos(14, "hover", 19, "last_index_of"),
         pos(15, "hover", 20, "starts_with?"),
         pos(16, "hover", 21, "ends_with?"),
+        pos(17, "hover", 23, "truncate!"),
+        pos(18, "hover", 24, "clear!"),
+        pos(19, "references", 23, "truncate!"),
+        pos(20, "references", 24, "clear!"),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     for (id, prefix) in [
@@ -474,6 +482,8 @@ fn main()
         (14, "Array[T].last_index_of(_ value: T) -> Option[Int]"),
         (15, "Array[T].starts_with?(_ prefix: Array[T]) -> Bool"),
         (16, "Array[T].ends_with?(_ suffix: Array[T]) -> Bool"),
+        (17, "Array[T].truncate!(_ length: Int) -> Unit fails Bounds"),
+        (18, "Array[T].clear!() -> Unit"),
     ] {
         let hover = result(&answers, id);
         assert!(
@@ -500,6 +510,8 @@ fn main()
     };
     assert_eq!(lines(10), [12, 14]);
     assert_eq!(lines(11), [13]);
+    assert_eq!(lines(19), [23, 25]);
+    assert_eq!(lines(20), [24]);
     assert!(result(&answers, 12).is_null());
     assert_eq!(result(&answers, 13)["range"]["start"]["line"], 4);
     assert!(
@@ -616,7 +628,16 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     };
     assert!(labels(1).contains(&"view"));
     assert!(labels(1).iter().all(|name| !name.ends_with('!')));
-    for name in ["append!", "insert!", "pop!", "remove!", "swap!", "reverse!"] {
+    for name in [
+        "append!",
+        "insert!",
+        "pop!",
+        "truncate!",
+        "clear!",
+        "remove!",
+        "swap!",
+        "reverse!",
+    ] {
         assert!(labels(2).contains(&name));
     }
     assert!(!labels(2).contains(&"trim_last!"));
@@ -644,6 +665,12 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
             "Array[T].swap!(_ first: Int, _ second: Int) -> Unit fails Bounds",
         ),
         (2, "reverse!", "Array[T].reverse!() -> Unit"),
+        (
+            2,
+            "truncate!",
+            "Array[T].truncate!(_ length: Int) -> Unit fails Bounds",
+        ),
+        (2, "clear!", "Array[T].clear!() -> Unit"),
         (9, "get", "View[Byte].get(_ index: Int) -> Option[Int]"),
         (9, "view", "View[Byte].view() -> View[Byte]"),
     ] {

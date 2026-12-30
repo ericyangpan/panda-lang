@@ -346,14 +346,42 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
             .unwrap();
         assert_eq!(output, expected.as_bytes());
         let memory = &report["memory"];
-        // The saved order, the first rollback and the iterator retain 3,
-        // 2 and 2 rows. Reversing a snapshot and rolling back another
+        // The saved order, the first rollback and the iterator copy 3,
+        // 2 and 1 surviving rows. Reversing a snapshot and rolling back another
         // reorder each copy 3 rows. The tree retains one single-word row.
         assert_eq!(
             memory["copiedBytes"],
-            ((3 + 2 + 2 + 3 + 3) * 5 + 1) * 8,
+            ((3 + 2 + 1 + 3 + 3) * 5 + 1) * 8,
             "{report}"
         );
+        assert_eq!(memory["liveBlocks"], 0, "{report}");
+        assert_eq!(memory["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
+fn shortening_preserves_snapshots_iterators_and_rollback_on_all_hosts() {
+    let source = include_str!("../fixtures/array_shrink.pnd");
+    let input = "🐼".as_bytes();
+    let expected = concat!(
+        "2\ntea\n2\ntea\n",
+        "🐼\n7\n1.25\ntea\n9\n2.5\n",
+        "0\ntea\n0\n",
+        "🐼\ntea\n🐼\n",
+        "1\n2\n9\n",
+    );
+    Program::new(source).verify(input, expected, None);
+    for last_use in [false, true] {
+        let mut output = Vec::new();
+        let report = trace(source, "shrink.pnd", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        let memory = &report["memory"];
+        // Keep two four-word rows, then one in the cancelled edit. The
+        // literal detaches two integers and copies them again on growth.
+        assert_eq!(memory["copiedBytes"], ((2 + 1) * 4 + 2 + 2) * 8, "{report}");
         assert_eq!(memory["liveBlocks"], 0, "{report}");
         assert_eq!(memory["liveBytes"], 0, "{report}");
     }
@@ -377,6 +405,29 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         ),
         ("discard items.pop!(1)", Code::ARITY),
         ("discard items.pop![Int]()", Code::ARITY),
+        ("try items.truncate!()", Code::ARITY),
+        ("try items.truncate!(0, 1)", Code::ARITY),
+        ("try items.truncate![Int](1)", Code::ARITY),
+        ("try items.truncate!(length: 0)", Code::LABEL),
+        ("try items.truncate!(false)", Code::TYPE),
+        ("try items.truncate!(mut other)", Code::MUTATION),
+        ("try items.truncate!(take other)", Code::TAKE),
+        ("items.truncate!(0)", Code::UNHANDLED),
+        ("try items.truncate!(try items.remove!(0))", Code::MUTATION),
+        ("items.clear!(0)", Code::ARITY),
+        ("items.clear![Int]()", Code::ARITY),
+        ("try items.clear!()", Code::PROPAGATION),
+        ("do items.clear!()", Code::PURE),
+        ("[1].clear!()", Code::MUTATION),
+        ("try [1].truncate!(0)", Code::MUTATION),
+        ("items.trim_last!(1)", Code::UNKNOWN),
+        ("mut fixed = Buffer(2, 0)\n  fixed.clear!()", Code::UNKNOWN),
+        ("try items.view().truncate!(0)", Code::MUTATION),
+        (
+            "mut fixed = Buffer(2, 0)\n  try fixed.truncate!(0)",
+            Code::UNKNOWN,
+        ),
+        ("mut map = Map[Int, Int]()\n  map.clear!()", Code::UNKNOWN),
         ("discard try items.remove!()", Code::ARITY),
         ("try items.insert!(0)", Code::ARITY),
         ("discard try items.remove!(index: 0)", Code::LABEL),
@@ -413,6 +464,8 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
     }
     for call in [
         "discard items.pop!()",
+        "try items.truncate!(0)",
+        "items.clear!()",
         "discard try items.remove!(0)",
         "try items.insert!(1, 2)",
         "items.reverse!()",

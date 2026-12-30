@@ -68,9 +68,17 @@ impl<T: Clone> Data<T> {
         }
     }
 
-    fn trim_last(&mut self) {
-        if !self.0.borrow().is_empty() {
-            Rc::make_mut(&mut self.0).get_mut().pop();
+    fn trim_last(&mut self, count: i64) {
+        let length = self.length();
+        if count <= 0 || count > length {
+            return;
+        }
+        let keep = (length - count) as usize;
+        if let Some(vec) = Rc::get_mut(&mut self.0) {
+            vec.get_mut().truncate(keep);
+        } else {
+            let prefix = self.0.borrow()[..keep].to_vec();
+            *self = Self::from(prefix);
         }
     }
 

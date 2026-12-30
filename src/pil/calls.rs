@@ -233,7 +233,10 @@ impl Check<'_> {
             }
             Target::Collection(op) => {
                 if op == Collection::TrimLast
-                    && !matches!(m.library.get(&id), Some(&"pop!" | &"remove!"))
+                    && !matches!(
+                        m.library.get(&id),
+                        Some(&"pop!" | &"remove!" | &"truncate!" | &"clear!")
+                    )
                 {
                     return Ok(false);
                 }
@@ -382,7 +385,7 @@ impl Check<'_> {
                     && row.is_some_and(|item| signature(rest, &[item, Int]))
                     && t == Value(Unit)
             }
-            TrimLast => is_array && rest.is_empty() && t == Value(Unit),
+            TrimLast => is_array && signature(rest, &[Int]) && t == Value(Unit),
             Allocate { ty, checked } => {
                 self.valid(ty)
                     && !ty.view()

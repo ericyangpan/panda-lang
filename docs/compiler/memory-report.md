@@ -12,6 +12,8 @@ The [storage tests](../../tests/storage.rs) measure these instrumented Wasm oper
 | Insert 128 integer pairs, then replace one value while a snapshot remains live | 2,944 bytes |
 | Append 4,096 two-handle records, take a snapshot, append the array to itself and reverse the result | 65,536 bytes |
 | Append 512 integers to two observed integers with room for 32 | 16 bytes |
+| Truncate 16,384 integers to three while a snapshot remains live | 24 bytes |
+| Clear 16,384 integers while a snapshot remains live | 0 bytes |
 
 The map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
 

@@ -62,6 +62,7 @@ pub(super) enum Op {
     Overwrite,
     PrepareWrite,
     GrowArray,
+    TrimArray,
     Decode,
     NextSegment,
     CountSegments,
@@ -208,7 +209,7 @@ impl Storage {
         add(Op::Alloc, &[I32], &[I32], self.alloc(pool));
         add(Op::Retain, &[I32], &[I32], self.retain());
         add(Op::Release, &[I32], &[], self.release(pool));
-        add(Op::Unique, &[I32, I32], &[I32], self.unique(false));
+        add(Op::Unique, &[I32, I32], &[I32], self.unique(Op::Unique));
         add(Op::Fill, &[I32, I64], &[I32], self.fill());
         add(Op::New, &[I64, I64], &[I32], self.new_array());
         add(Op::Read, &[I32, I32, I64], &[I64, I32], self.read());
@@ -220,7 +221,7 @@ impl Storage {
             &[I32],
             super::search::compare(search),
         );
-        add(Op::Children, &[I32, I32], &[], self.children());
+        add(Op::Children, &[I32, I32, I32], &[], self.children());
         add(Op::HashText, &[I32], &[I64], self.hash_text());
         add(Op::NewBytes, &[I64, I64], &[I32], self.new_bytes());
         add(
@@ -235,7 +236,12 @@ impl Storage {
             &[I32, I32],
             self.write_byte(),
         );
-        add(Op::Overwrite, &[I32, I32], &[I32], self.unique(true));
+        add(
+            Op::Overwrite,
+            &[I32, I32],
+            &[I32],
+            self.unique(Op::Overwrite),
+        );
         add(
             Op::PrepareWrite,
             &[I32, I64, I32],
@@ -243,6 +249,12 @@ impl Storage {
             self.prepare_write(),
         );
         add(Op::GrowArray, &[I32, I32, I64], &[I32], self.grow_array());
+        add(
+            Op::TrimArray,
+            &[I32, I32, I64],
+            &[I32],
+            self.unique(Op::TrimArray),
+        );
         if let Some(layout) = self.unicode {
             add(Op::Decode, &[I32], &[I32, I32], segments::decode());
             add(
@@ -425,12 +437,13 @@ impl Storage {
         f
     }
 
+    // Visit initialized rows starting at the third argument.
     // The low 16 bits give the row stride. The high 16 bits encode
     // the number of *additional* handles in the prefix of each row.
     fn children(self) -> Function {
         let mut f = Function::new([(5, I32)]);
         let mut w = f.instructions();
-        let (stride, count, item, end, ptr) = (2, 3, 4, 5, 6);
+        let (stride, count, item, end, ptr) = (3, 4, 5, 6, 7);
         w.local_get(0)
             .i32_load(STRIDE)
             .local_tee(stride)
@@ -450,7 +463,17 @@ impl Storage {
             .i32_const(65535)
             .i32_and()
             .local_set(stride);
-        w.local_get(0).i32_load(COUNT).local_set(count);
+        w.local_get(0)
+            .i32_load(COUNT)
+            .local_get(2)
+            .i32_sub()
+            .local_set(count);
+        w.local_get(0)
+            .local_get(2)
+            .local_get(stride)
+            .i32_mul()
+            .i32_add()
+            .local_set(0);
         w.block(Empty).loop_(Empty);
         w.local_get(count).i32_eqz().br_if(1);
         w.i32_const(0).local_set(ptr).loop_(Empty);
@@ -551,7 +574,10 @@ impl Storage {
             .local_tee(1)
             .i32_store(REFS);
         w.local_get(1).i32_eqz().if_(Empty);
-        w.local_get(0).i32_const(0).call(self.id(Op::Children));
+        w.local_get(0)
+            .i32_const(0)
+            .i32_const(0)
+            .call(self.id(Op::Children));
         self.count(&mut w, LiveBlocks, -1);
         w.local_get(0).i32_load(LEN).local_set(2);
         self.bytes(&mut w, LiveBytes, 2, -8);
@@ -564,45 +590,89 @@ impl Storage {
 
     // Transfer one owning reference to a unique block. A complete overwrite
     // needs no copy even if another value still observes the old elements.
-    // The second argument is the row width in words. Spare capacity has
-    // no live elements to copy, release or retain.
-    fn unique(self, overwrite: bool) -> Function {
-        let mut f = Function::new([(2, I32)]);
+    // The second argument is the row width in words. Trimming takes a third
+    // argument, the number of trailing rows to discard. Only the surviving
+    // prefix needs a copy when another observer still owns the old block.
+    fn unique(self, op: Op) -> Function {
+        let trim = matches!(op, Op::TrimArray);
+        let overwrite = matches!(op, Op::Overwrite);
+        let count = if trim { 3 } else { 2 };
+        let (words, new) = (count + 1, count + 2);
+        let mut f = Function::new([(3, I32)]);
         let mut w = f.instructions();
+        if trim {
+            // Empty pops and zero-length removals leave the handle alone.
+            // Compare unsigned before narrowing to reject negative counts.
+            w.local_get(2)
+                .i64_eqz()
+                .local_get(2)
+                .local_get(0)
+                .i32_load(COUNT)
+                .local_tee(count)
+                .i64_extend_i32_u()
+                .i64_gt_u()
+                .i32_or()
+                .if_(Empty)
+                .local_get(0)
+                .return_()
+                .end();
+            w.local_get(count)
+                .local_get(2)
+                .i32_wrap_i64()
+                .i32_sub()
+                .local_set(count);
+        }
         w.local_get(0)
             .i32_load(REFS)
             .i32_const(1)
             .i32_eq()
             .if_(Empty);
         self.count(&mut w, InPlace, 1);
-        if overwrite {
-            w.local_get(0).i32_const(0).call(self.id(Op::Children));
+        if trim {
+            w.local_get(0)
+                .i32_const(0)
+                .local_get(count)
+                .call(self.id(Op::Children));
+            w.local_get(0).local_get(count).i32_store(COUNT);
+        } else if overwrite {
+            w.local_get(0)
+                .i32_const(0)
+                .i32_const(0)
+                .call(self.id(Op::Children));
         }
         w.local_get(0).return_().end();
-        w.local_get(0)
-            .i32_load(COUNT)
+        if !trim {
+            w.local_get(0).i32_load(COUNT).local_set(count);
+        }
+        w.local_get(count)
             .local_get(1)
             .i32_mul()
-            .local_tee(2)
+            .local_tee(words)
             .call(self.id(Op::Alloc))
-            .local_set(3);
-        w.local_get(3).local_get(0).i32_load(COUNT).i32_store(COUNT);
-        w.local_get(3)
+            .local_set(new);
+        w.local_get(new).local_get(count).i32_store(COUNT);
+        w.local_get(new)
             .local_get(0)
             .i32_load(STRIDE)
             .i32_store(STRIDE);
         if !overwrite {
-            w.local_get(3)
+            w.local_get(new)
                 .i32_const(HEADER)
                 .i32_add()
                 .local_get(0)
                 .i32_const(HEADER)
                 .i32_add();
-            w.local_get(2).i32_const(8).i32_mul().memory_copy(0, 0);
-            w.local_get(3).i32_const(1).call(self.id(Op::Children));
-            self.bytes(&mut w, CopiedBytes, 2, 8);
+            w.local_get(words).i32_const(8).i32_mul().memory_copy(0, 0);
+            w.local_get(new)
+                .i32_const(1)
+                .i32_const(0)
+                .call(self.id(Op::Children));
+            self.bytes(&mut w, CopiedBytes, words, 8);
         }
-        w.local_get(0).call(self.id(Op::Release)).local_get(3).end();
+        w.local_get(0)
+            .call(self.id(Op::Release))
+            .local_get(new)
+            .end();
         f
     }
 
@@ -686,6 +756,7 @@ impl Storage {
         w.else_()
             .local_get(new)
             .i32_const(1)
+            .i32_const(0)
             .call(self.id(Op::Children))
             .end();
         w.local_get(0)

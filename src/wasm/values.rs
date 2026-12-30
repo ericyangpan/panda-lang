@@ -320,7 +320,16 @@ impl Body<'_> {
             return;
         }
         if op == Collection::TrimLast {
-            self.trim_last(span, writes[0]);
+            let root = self.range(writes[0]).start;
+            let count = self.temp(super::I64);
+            self.expr(&args[1]);
+            self.w
+                .local_set(count)
+                .local_get(root)
+                .i32_const(super::iteration_stride(args[0].ty, self.program) / 8)
+                .local_get(count);
+            self.heap(HeapOp::TrimArray);
+            self.w.local_set(root);
             return;
         }
         if op == Collection::Append {

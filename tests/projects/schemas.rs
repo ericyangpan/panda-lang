@@ -631,7 +631,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                     "values: Array[T]" | "prefix: Array[T]" | "suffix: Array[T]" => "[2]",
                     "error: E" => "Bounds",
                     "pattern: String" => "\"a\"",
-                    "index: Int" | "first: Int" | "second: Int" | "key: K" => "0",
+                    "index: Int" | "length: Int" | "first: Int" | "second: Int" | "key: K" => "0",
                     "value: T" | "value: V" | "value: Int" => "1",
                     "other: Map[K, V]" => "table",
                     other => panic!("missing test argument for {other}"),
@@ -668,7 +668,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 54);
+    assert_eq!(count, 56);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [
@@ -925,6 +925,8 @@ fn main()
   items.reverse!()
   discard try items.remove!(0)
   discard items.pop!()
+  try items.truncate!(0)
+  items.clear!()
 "#;
     let file = app.join("src/main.pnd");
     fs::write(&file, source).unwrap();
@@ -943,6 +945,8 @@ fn main()
         ("Array.reverse!", "Array[Int]"),
         ("Array.remove!", "Array[Int]"),
         ("Array.pop!", "Array[Int]"),
+        ("Array.truncate!", "Array[Int]"),
+        ("Array.clear!", "Array[Int]"),
     ];
     assert_eq!(calls.len(), expected.len(), "{report}");
     let mut previous = 0;
@@ -963,7 +967,15 @@ fn main()
     let run = panda(&app, &["run", "--profile", "memory"], 0);
     let profile = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &profile);
-    for operation in ["insert!", "swap!", "reverse!", "remove!", "pop!"] {
+    for operation in [
+        "insert!",
+        "swap!",
+        "reverse!",
+        "remove!",
+        "pop!",
+        "truncate!",
+        "clear!",
+    ] {
         let sites = profile["sites"].as_array().unwrap();
         let site = sites.iter().find(|s| s["operation"] == operation).unwrap();
         assert_eq!(site["executions"], 1);

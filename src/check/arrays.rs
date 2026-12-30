@@ -332,7 +332,7 @@ impl Checker<'_, '_> {
                 false,
             ),
             "trim_last!" if self.library && array => {
-                (Collection::TrimLast, vec![(ty, Mut)], Unit, false)
+                (Collection::TrimLast, vec![(ty, Mut), index], Unit, false)
             }
             "length" => (Collection::Length, vec![input], Int, false),
             "get" => {

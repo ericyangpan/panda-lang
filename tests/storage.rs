@@ -773,6 +773,102 @@ fn popping_unique_rows_reuses_capacity_and_empty_pop_does_not_detach() {
 }
 
 #[test]
+fn truncating_and_clearing_unique_arrays_reuse_every_slot() {
+    let source = "fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut rows = Array(4096, 7)
+  try rows.truncate!(rows.length())
+  try rows.truncate!(1024)
+  do print(rows.length())
+  rows.clear!()
+  mut i = 0
+  while i < 4096
+    rows.append!(i)
+    try i += 1
+  do print(try rows.last().require(Bounds))
+  rows.clear!()
+  let empty = rows
+  rows.clear!()
+  try rows.truncate!(0)
+  do print(empty.length())
+  do print(rows.length())";
+    for last_use in [false, true] {
+        let memory = measure_with(source, "1024\n4095\n0\n0\n", last_use);
+        assert_eq!(memory["allocations"], 1);
+        assert_eq!(memory["poolHits"], 0);
+        assert_eq!(memory["copiedBytes"], 0);
+        assert_eq!(memory["inPlaceWrites"], 4096 + 3);
+    }
+}
+
+#[test]
+fn shortening_a_shared_array_copies_only_the_kept_prefix() {
+    for (edit, keep) in [
+        ("try rows.truncate!(3)", 3),
+        ("try rows.truncate!(0)", 0),
+        ("rows.clear!()", 0),
+    ] {
+        let source = format!(
+            "fn main()
+  fails Bounds
+  uses Console
+
+  mut rows = Array(16384, 7)
+  let saved = rows
+  {edit}
+  do print(rows.length())
+  do print(saved.length())
+  do print(try saved.last().require(Bounds))"
+        );
+        for last_use in [false, true] {
+            let memory = measure_with(&source, &format!("{keep}\n16384\n7\n"), last_use);
+            assert_eq!(memory["allocations"], 2);
+            assert_eq!(memory["poolHits"], 0);
+            assert_eq!(memory["copiedBytes"], keep * 8);
+            assert_eq!(memory["peakLiveBytes"], (16384 + keep) * 8);
+            assert_eq!(memory["inPlaceWrites"], 0);
+        }
+    }
+}
+
+#[test]
+fn shortening_rows_drops_the_removed_children_before_reusing_capacity() {
+    let source = "type Row
+  left: Array[Int]
+  optional: Option[Array[Int]]
+  right: Array[Int]
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut rows = Array[Row](capacity: 3)
+  mut i = 0
+  while i < 128
+    rows.append!(Row(left: Array(32, i), optional: Some(Array(16, i)), right: Array(8, i)))
+    rows.append!(Row(left: Array(32, i), optional: None, right: Array(8, i)))
+    rows.append!(Row(left: Array(32, i), optional: Some(Array(16, i)), right: Array(8, i)))
+    try rows.truncate!(1)
+    rows.append!(Row(left: Array(32, i), optional: Some(Array(16, i)), right: Array(8, i)))
+    rows.clear!()
+    try i += 1
+  do print(rows.length())";
+    for last_use in [false, true] {
+        let memory = measure_with(source, "0\n", last_use);
+        // One parent and exactly the eight children of the first three rows.
+        assert_eq!(memory["allocations"], 9);
+        assert_eq!(
+            memory["peakLiveBytes"],
+            8 * (3 * 4 + 3 * 32 + 2 * 16 + 3 * 8)
+        );
+        assert_eq!(memory["copiedBytes"], 0);
+        assert_eq!(memory["inPlaceWrites"], 6 * 128);
+    }
+}
+
+#[test]
 fn failed_array_edits_do_not_detach_or_write_shared_storage() {
     let source = "fn early(mut _ rows: Array[Int])
   fails Bounds
@@ -785,12 +881,16 @@ fn main()
 
   mut rows = Array(3, 7)
   let held = rows
-  for index in [Int.min, -1, 4, Int.max]
+  try rows.truncate!(rows.length())
+  for index in [Int.min, -1, 4, 4294967296, Int.max]
     match rows.insert!(index, 9)
       Ok(_) -> do print(-1)
       Err(_) -> ()
     match rows.remove!(index)
       Ok(_) -> do print(-2)
+      Err(_) -> ()
+    match rows.truncate!(index)
+      Ok(_) -> do print(-5)
       Err(_) -> ()
   match rows.remove!(rows.length())
     Ok(_) -> do print(-3)

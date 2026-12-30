@@ -305,6 +305,43 @@ fn static_storage_sites_are_distinct_from_measured_costs() {
 }
 
 #[test]
+fn array_shortening_reports_the_two_public_storage_sites() {
+    let source = r#"fn main()
+  fails Bounds
+  uses Console
+
+  mut rows = Array(4096, 7)
+  let original = rows
+  try rows.truncate!(3)
+  let prefix = rows
+  rows.clear!()
+  do print(original.length())
+  do print(prefix.length())
+  do print(rows.length())
+"#;
+    let (_temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let report = json_output(app, &["inspect", "main", "--memory", "--json"], 0);
+    let counts = &report["memory"]["counts"];
+    assert_eq!(counts["possibleCopy"], 1);
+    assert_eq!(counts["possibleAllocation"], 1);
+    let run = panda(app, &["run", "--profile", "memory"], 0);
+    assert_eq!(run.stdout, b"4096\n3\n0\n");
+    let profile: Value = serde_json::from_slice(&run.stderr).unwrap();
+    let sites = profile["sites"].as_array().unwrap();
+    for (method, bytes) in [("truncate!", 24), ("clear!", 0)] {
+        let site = sites.iter().find(|s| s["operation"] == method).unwrap();
+        assert_eq!(site["copiedBytes"], bytes);
+        assert_eq!(site["allocations"], 1);
+        assert_eq!(site["heapBytes"], bytes + 16);
+        assert_eq!(
+            site["location"]["startByte"],
+            source.find(&format!("rows.{method}")).unwrap()
+        );
+    }
+}
+
+#[test]
 fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
