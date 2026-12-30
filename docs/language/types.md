@@ -107,7 +107,7 @@ let user = try entry.require(UserNotFound)
 let token = try tokens.get(i).require(UnexpectedEnd)
 ```
 
-`Option.require(error)` returns the payload on `Some` and fails with the supplied error on `None`. Normal argument evaluation applies even on success. The caller can also handle absence with an exhaustive match. `try` alone cannot propagate an `Option`. Array writes still require a valid position and can fail with `Bounds`. Scalar and grapheme views support traversal and counting only.
+Use [`some?()`, `none?()` and `value_or(fallback)`](standard-library.md#optional-values) to test the outer variant or select a default. `Option.require(error)` returns the payload on `Some` and fails with the supplied error on `None`. Both `value_or` and `require` evaluate their argument even on `Some`. The caller can also handle absence with an exhaustive match. `try` alone cannot propagate an `Option`. Array writes still require a valid position and can fail with `Bounds`. Scalar and grapheme views support traversal and counting only.
 
 ## Absence
 

@@ -632,7 +632,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
                     "error: E" => "Bounds",
                     "pattern: String" => "\"a\"",
                     "index: Int" | "length: Int" | "first: Int" | "second: Int" | "key: K" => "0",
-                    "value: T" | "value: V" | "value: Int" => "1",
+                    "value: T" | "value: V" | "value: Int" | "fallback: T" => "1",
                     "other: Map[K, V]" => "table",
                     other => panic!("missing test argument for {other}"),
                 })
@@ -668,7 +668,7 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
             count += 1;
         }
     }
-    assert_eq!(count, 56);
+    assert_eq!(count, 59);
     fs::write(temp.0.join("calls.pnd"), &program).unwrap();
     panda(&temp.0, &["check", "calls.pnd"], 0);
     for name in [

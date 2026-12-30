@@ -36,6 +36,20 @@ Import `std.io`. Each `try do io.read_line()` returns `Some(line)` up to LF, CRL
 
 The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UTF-8, an oversized line or a read error fails with `InputError`. The host consumes an invalid or oversized line through its terminator or EOF before reporting it. The next read starts at the next line. `do read_stdin()` shares this cursor and applies its 16 MiB limit to the remaining stream. A program can keep a returned string across either kind of read.
 
+## Optional values
+
+These [`Option[T]` methods](../../sdk/std/option.pnd) inspect only the outer variant. They require no import, have no effects or failures and permit `forbids HeapAlloc`.
+
+| Call | `item` is `Some(value)` | `item` is `None` |
+| --- | --- | --- |
+| `item.some?()` | `true` | `false` |
+| `item.none?()` | `false` | `true` |
+| `item.value_or(fallback)` | `value` | `fallback` |
+
+`value_or` takes one positional argument of type `T` and returns `T`. For example, `names.first().value_or("guest")` returns the first name, including an empty string, or `"guest"` for an empty array. The receiver is evaluated first, then the fallback exactly once, even for `Some`. The fallback expression has its own effects and allocation costs. Use `match` to compute a default only on `None`.
+
+For `let entry: Option[Option[Int]] = Some(None)`, `entry.some?()` is `true` and `entry.value_or(Some(7))` returns `None`. A missing outer value would return `Some(7)`. Arrays and maps keep their [copy-on-write semantics](../compiler/ownership.md) whichever value is selected.
+
 ## Searching arrays
 
 [Array search methods](../../sdk/std/array.pnd) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.

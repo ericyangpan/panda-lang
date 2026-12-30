@@ -437,6 +437,9 @@ fn main()
   try rows.truncate!(1)
   rows.clear!()
   try rows.truncate!(0)
+  discard names.first().value_or("")
+  discard names.first().some?()
+  discard names.first().none?()
 "#;
     let pos = |id, method, line: usize, token: &str| {
         let row = text.lines().nth(line).unwrap();
@@ -465,6 +468,9 @@ fn main()
         pos(18, "hover", 24, "clear!"),
         pos(19, "references", 23, "truncate!"),
         pos(20, "references", 24, "clear!"),
+        pos(21, "hover", 26, "value_or"),
+        pos(22, "hover", 27, "some?"),
+        pos(23, "hover", 28, "none?"),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     for (id, prefix) in [
@@ -484,6 +490,12 @@ fn main()
         (16, "Array[T].ends_with?(_ suffix: Array[T]) -> Bool"),
         (17, "Array[T].truncate!(_ length: Int) -> Unit fails Bounds"),
         (18, "Array[T].clear!() -> Unit"),
+        (
+            21,
+            "Option[T].value_or(_ fallback: T) -> T forbids HeapAlloc",
+        ),
+        (22, "Option[T].some?() -> Bool forbids HeapAlloc"),
+        (23, "Option[T].none?() -> Bool forbids HeapAlloc"),
     ] {
         let hover = result(&answers, id);
         assert!(
@@ -602,6 +614,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
         (8, "let data = [1]", "data.reversed()."),
         (9, "let data = \"🐼\"", "data.bytes()."),
         (10, "let data = [1]", "data.con"),
+        (12, "let data = [1]", "data.get(0)."),
     ] {
         let line = format!("  discard {expr}");
         let source = format!("type Row\n  n: Int\n\nfn main()\n  {binding}\n{line}\n");
@@ -653,6 +666,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     assert!(labels(8).contains(&"count") && !labels(8).contains(&"view"));
     assert_eq!(labels(9), ["get", "length", "view"]);
     assert_eq!(labels(10), ["contains?"]);
+    assert_eq!(labels(12), ["none?", "require", "some?", "value_or"]);
     for (id, member, signature) in [
         (
             6,

@@ -274,6 +274,14 @@ impl Checker<'_, '_> {
         if range && name.text != "view" {
             return Ok(None);
         }
+        if let Choice(id) = ty
+            && self.types.choices[&id].template == crate::records::OPTION
+        {
+            return Ok(self
+                .signatures
+                .get(&format!("$std.option.{}", name.text))
+                .cloned());
+        }
         if let Record(id) = ty
             && self.types.maps.contains_key(&id)
         {

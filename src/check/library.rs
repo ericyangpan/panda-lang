@@ -60,6 +60,7 @@ fn map_type(ty: &ast::Type) -> Option<Span> {
 
 pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     let mut arrays = BTreeMap::new();
+    let mut options = BTreeMap::new();
     let mut math = BTreeMap::new();
     let mut maps = module
         .records
@@ -107,6 +108,11 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     {
                         arrays.entry(name.text.clone()).or_insert(expr.span);
                     }
+                    if receiver.is_some()
+                        && matches!(name.text.as_str(), "value_or" | "some?" | "none?")
+                    {
+                        options.entry(name.text.clone()).or_insert(expr.span);
+                    }
                     if let Some(
                         op @ ("min" | "max" | "abs" | "sign" | "even?" | "odd?" | "gcd" | "lcm"
                         | "sum" | "product" | "minimum" | "maximum"),
@@ -148,15 +154,20 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             result.to_mut().functions.push(f);
         }
     }
-    if let Some(&at) = arrays.values().next() {
-        let source = include_str!("../../sdk/std/array.pnd");
+    for (owner, methods, source) in [
+        ("array", arrays, include_str!("../../sdk/std/array.pnd")),
+        ("option", options, include_str!("../../sdk/std/option.pnd")),
+    ] {
+        let Some(&at) = methods.values().next() else {
+            continue;
+        };
         let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
         for f in &mut sdk.functions {
             f.name.text = method(f);
         }
-        select(&mut sdk.functions, &arrays, true);
+        select(&mut sdk.functions, &methods, true);
         for mut f in sdk.functions {
-            f.name.text = format!("$std.array.{}", f.name.text);
+            f.name.text = format!("$std.{owner}.{}", f.name.text);
             result.to_mut().functions.push(f);
         }
     }

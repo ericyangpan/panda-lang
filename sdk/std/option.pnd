@@ -1,0 +1,21 @@
+## Both arguments are evaluated before the outer option is inspected.
+fn value_or[T](_ item: Option[T], _ fallback: T) -> T
+  forbids HeapAlloc
+
+  match item
+    Some(value) -> value
+    None -> fallback
+
+fn some?[T](_ item: Option[T])
+  forbids HeapAlloc
+
+  match item
+    Some(_) -> true
+    None -> false
+
+fn none?[T](_ item: Option[T])
+  forbids HeapAlloc
+
+  match item
+    Some(_) -> false
+    None -> true

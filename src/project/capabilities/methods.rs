@@ -176,6 +176,19 @@ pub(super) fn add(out: &mut Vec<Item>) {
         ),
         method("Map.merge!", "merge!(_ other: Map[K, V]) -> Unit"),
         Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec!["fallback is evaluated even for Some"],
+            ..method("Option.value_or", "value_or(_ fallback: T) -> T")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..method("Option.some?", "some?() -> Bool")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..method("Option.none?", "none?() -> Bool")
+        },
+        Item {
             fails: vec!["E"],
             constraints: vec!["E is the error type or error set of the argument"],
             ..method("Option.require", "require(_ error: E) -> T")

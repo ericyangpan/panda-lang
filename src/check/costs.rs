@@ -98,6 +98,8 @@ fn call_name(f: &ast::Function) -> String {
         format!("Array.{method}")
     } else if let Some(method) = name.strip_prefix("$std.map.") {
         format!("Map.{method}")
+    } else if let Some(method) = name.strip_prefix("$std.option.") {
+        format!("Option.{method}")
     } else if name.starts_with("$std.json.encode_") {
         format!("{}.encode", crate::derive::ENCODABLE)
     } else if name.starts_with("$std.json.decode_") {
