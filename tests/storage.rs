@@ -114,6 +114,53 @@ fn checked_read_and_write_never_truncate_an_index_or_modify_on_failure() {
 }
 
 #[test]
+fn a_checked_helper_does_not_introduce_a_snapshot() {
+    let source = "type Samples
+  mut data: Array[Int]
+
+fn put(mut _ items: Array[Int], _ i: Int)
+  fails Bounds
+  try items.set!(i, i)
+
+extend Samples
+  fn update!(_ i: Int)
+    fails Bounds
+    try put(mut @data, i)
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+  mut samples = Samples(data: Array(16384, -1))
+  mut i = 0
+  while i < 8
+    try samples.update!(i)
+    try i += 1
+  do print(try samples.data.get(7).require(Bounds))";
+    let saved = source.replace("  mut i =", "  let original = samples\n  mut i =")
+        + "\n  do print(try original.data.get(0).require(Bounds))";
+    for last_use in [false, true] {
+        let m = measure_with(source, "7\n", last_use);
+        assert_eq!(m["copiedBytes"], 0);
+        assert_eq!(m["inPlaceWrites"], 8);
+        let m = measure_with(&saved, "7\n-1\n", last_use);
+        assert_eq!(m["copiedBytes"], 131072);
+        assert_eq!(m["inPlaceWrites"], 7);
+    }
+}
+
+#[test]
+fn ordinary_arguments_have_independent_rollback_and_loan_plans() {
+    let source = include_str!("fixtures/direct_mutation.pnd");
+    for last_use in [true, false] {
+        let m = measure_with(source, "1\n2\n7\n8\n2\n9\n", last_use);
+        // Two rollback snapshots for the first parameter of change, and
+        // one real alias passed to use_old. Each contains two Int values.
+        assert_eq!(m["copiedBytes"], 3 * 16);
+        assert_eq!(m["inPlaceWrites"], 2);
+    }
+}
+
+#[test]
 fn failed_mutations_discard_the_callees_copy() {
     measured(
         "fn update(mut _ data: Array[Int])

@@ -73,10 +73,11 @@ fn analyze(module: &mut ir::Module, last_use: bool) -> Result<()> {
                 }
             }
         }
-        cleanups.push((drops, moves));
+        cleanups.push((drops, moves, flow.direct_params()));
     }
-    for (function, (drops, moves)) in module.functions.iter_mut().zip(cleanups) {
+    for (function, (drops, moves, direct_params)) in module.functions.iter_mut().zip(cleanups) {
         function.drops = drops;
+        function.direct_params = direct_params;
         if !moves.is_empty() {
             for expr in &mut function.body {
                 expr.visit_mut(&mut |item| {
@@ -114,6 +115,11 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
         flow.check_views()?;
         flow.atomicity(entry)?;
         flow.moves(false)?;
+        if !f.direct_params.is_subset(&flow.direct_params()) {
+            return Err(flow.nodes[entry]
+                .span
+                .issue(Code::PIL, "invalid direct mutation plan"));
+        }
     }
     Ok(())
 }
@@ -399,6 +405,50 @@ impl Flow<'_> {
             }
         }
         Ok(())
+    }
+
+    // A managed value can temporarily transfer its reference to a callee
+    // if no write to it can precede a recoverable exit. Mark the entire
+    // predecessor cone of escaping failures once, including loop back edges.
+    // Calls split successful writes from failed attempts in `call` above.
+    fn direct_params(&self) -> BTreeSet<usize> {
+        let f = self.function;
+        let mut direct: BTreeSet<_> = f
+            .mutable_params
+            .iter()
+            .copied()
+            .filter(|&slot| {
+                let ty = f.locals[slot];
+                !ty.exclusive() && self.module.scalars(&ty).iter().any(|t| t.managed())
+            })
+            .collect();
+        if direct.is_empty() || !f.fails {
+            return direct;
+        }
+        let mut before = vec![vec![]; self.nodes.len()];
+        let mut pending = Vec::new();
+        for (id, node) in self.nodes.iter().enumerate() {
+            for &edge in &node.next {
+                before[edge].push(id);
+            }
+            if matches!(node.event, Event::Fail) {
+                pending.push(id);
+            }
+        }
+        let mut seen = vec![false; self.nodes.len()];
+        while let Some(id) = pending.pop() {
+            if std::mem::replace(&mut seen[id], true) {
+                continue;
+            }
+            if let Event::Write(slot) | Event::Define(slot) = self.nodes[id].event {
+                direct.remove(&slot);
+                if direct.is_empty() {
+                    break;
+                }
+            }
+            pending.extend(&before[id]);
+        }
+        direct
     }
 
     fn atomicity(&self, entry: Id) -> Result<()> {

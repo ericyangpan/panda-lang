@@ -77,6 +77,10 @@ Moving `right.fill!(first)` above the addition would permit an overflow after an
 
 A direct `try` or `match` of a fallible mutating call distinguishes the successful write from a failed call that leaves the input intact. A successful inner call still counts as a possible write if the outer function later fails. The analysis includes loop back edges and both kinds of loop exit. Handling a later error locally preserves the earlier successful change.
 
+The same proof applies separately to every ordinary mutable parameter and receiver that contains managed data. If no write can reach an escaping failure, the callee can use the caller's reference directly. PIL records these parameters in `direct_params`. The verifier reconstructs the control flow and rejects an invalid plan. A later argument can read an earlier mutable input but cannot replace, move or modify its storage. Other observers, including ordinary value arguments, still see their own snapshots.
+
+For example, a helper whose only write is `try items.set!(i, value)` needs no rollback copy. In a helper that performs two consecutive checked writes to separate arrays, the first array needs protection against failure of the second operation. The second array can use its caller's reference. This optimization does not establish `forbids HeapAlloc` because a separate observer can still require a copy.
+
 The check is conservative. A mutable buffer argument permits a write even if a particular implementation never changes it. Storing a result before examining it can lose the correlation between the call's status and the write. Returning an ordinary `Result` counts as successful completion when the function has no outer failure. Console output and other external actions are outside the guarantee.
 
 ## Storage and measurement

@@ -1,0 +1,67 @@
+type Pair
+  mut left: Array[Int]
+  mut right: Array[Int]
+
+fn put(mut _ items: Array[Int], _ index: Int, _ value: Int)
+  fails Bounds
+
+  try items.set!(index, value)
+
+fn change(mut _ first: Array[Int], mut _ second: Array[Int], _ i: Int)
+  fails Bounds
+
+  try put(mut first, 0, 7)
+  try put(mut second, i, 8)
+
+fn failed_index() -> Int
+  fails Bounds
+
+  fail Bounds
+
+fn early(mut _ items: Array[Int])
+  fails Bounds
+
+  try put(mut items, try failed_index(), 99)
+
+fn replace(mut _ items: Array[Int])
+  fails Bounds
+
+  items = Array(2, 42)
+  fail Bounds
+
+fn use_old(mut _ items: Array[Int], _ old: Array[Int]) -> Int
+  fails Bounds
+
+  try put(mut items, 0, 9)
+  match old.get(0)
+    Some(n) -> n
+    None -> -1
+
+extend Pair
+  fn update!()
+    fails Bounds
+
+    try put(mut @right, 0, @left.length())
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut pair = Pair(left: Array(2, 1), right: Array(2, 2))
+  match early(mut pair.right)
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  match replace(mut pair.left)
+    Ok(_) -> do print(-2)
+    Err(_) -> ()
+  match change(mut pair.left, mut pair.right, 2)
+    Ok(_) -> do print(-3)
+    Err(_) -> ()
+  do print(try pair.left.get(0).require(Bounds))
+  do print(try pair.right.get(0).require(Bounds))
+  try change(mut pair.left, mut pair.right, 0)
+  do print(try pair.left.get(0).require(Bounds))
+  do print(try pair.right.get(0).require(Bounds))
+  try pair.update!()
+  do print(try use_old(mut pair.right, pair.right))
+  do print(try pair.right.get(0).require(Bounds))

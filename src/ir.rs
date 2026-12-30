@@ -74,6 +74,10 @@ pub struct Function {
     pub locals: Vec<Type>,
     pub params: Vec<Access>,
     pub mutable_params: Vec<usize>,
+    /// Managed value parameters that can use the caller's reference directly.
+    /// A recoverable exit can never follow a write to any such parameter.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub direct_params: std::collections::BTreeSet<usize>,
     /// Slots that accept writes beyond the initial definition.
     pub(crate) writable: std::collections::BTreeSet<usize>,
     /// Source obligations for Result parameters, local bindings and patterns.

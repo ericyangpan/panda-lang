@@ -15,6 +15,11 @@ fn matches_write(expr: &Expr, place: Place) -> bool {
 }
 
 impl Check<'_> {
+    pub(super) fn overlaps(self, p: Place, q: Place) -> bool {
+        let width = |ty: Type| self.module.scalars(&ty).len().max(1);
+        p.slot == q.slot && p.offset < q.offset + width(q.ty) && q.offset < p.offset + width(p.ty)
+    }
+
     pub(super) fn numeric_result(self, t: Ty, ok: Type, tags: &[i32]) -> bool {
         if tags.is_empty() {
             return t == Value(ok);
@@ -48,11 +53,7 @@ impl Check<'_> {
             return Err(self.error(at, "invalid argument or write-back destination"));
         }
         for (i, p) in writes.iter().enumerate() {
-            if writes[..i].iter().any(|q| {
-                q.slot == p.slot
-                    && p.offset < q.offset + m.scalars(&q.ty).len().max(1)
-                    && q.offset < p.offset + m.scalars(&p.ty).len().max(1)
-            }) {
+            if writes[..i].iter().any(|&q| self.overlaps(*p, q)) {
                 return Err(self.error(at, "overlapping mutable arguments"));
             }
         }
@@ -120,11 +121,12 @@ impl Check<'_> {
                     || callee.locals.len() < args.len()
                     || !signature(args, &callee.locals[..args.len()])
                     || callee.mutable_params.len() != writes.len()
-                    || !callee
-                        .mutable_params
-                        .iter()
-                        .zip(writes)
-                        .all(|(&i, p)| args.get(i).is_some_and(|a| matches_write(a, *p)))
+                    || !callee.mutable_params.iter().zip(writes).all(|(&i, p)| {
+                        args.get(i).is_some_and(|a| {
+                            matches_write(a, *p)
+                                && (p.ty.exclusive() || matches!(a.kind, Kind::Get(_)))
+                        })
+                    })
                 {
                     return Ok(false);
                 }

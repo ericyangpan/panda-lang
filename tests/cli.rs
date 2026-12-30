@@ -163,6 +163,14 @@ fn all_targets(source: &str, expected: &str) {
 }
 
 #[test]
+fn direct_mutation_across_disjoint_fields_preserves_all_failure_edges() {
+    all_targets(
+        include_str!("fixtures/direct_mutation.pnd"),
+        "1\n2\n7\n8\n2\n9\n",
+    );
+}
+
+#[test]
 fn string_literals_use_exact_utf8_on_all_hosts() {
     all_targets(
         r#"fn describe(_ text: String) -> String

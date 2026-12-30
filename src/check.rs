@@ -930,6 +930,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             view_sources: self.view_sources,
             params: f.params.iter().map(|p| p.access).collect(),
             mutable_params,
+            direct_params: Default::default(),
             drops: vec![],
             result,
             fails: !self.fails.is_empty(),
@@ -1259,6 +1260,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 .issue(Code::MUTATION, "cannot write through an immutable field")
                 .note(declaration, "immutable field declared here"));
         }
+        self.check_overlap(place, at)?;
         Ok(place)
     }
 
@@ -1316,8 +1318,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
-    fn borrow(&mut self, value: &Expr, at: Span) -> Result<()> {
-        let place = self.writable(value, at)?;
+    fn check_overlap(&self, place: Place, at: Span) -> Result<()> {
         for &(other, first) in &self.active_writes {
             if other.slot == place.slot
                 && place.offset < other.offset + self.types.width(other.ty).max(1)
@@ -1328,6 +1329,11 @@ impl<'a, 'm> Checker<'a, 'm> {
                     .note(first, "first mutable argument here"));
             }
         }
+        Ok(())
+    }
+
+    fn borrow(&mut self, value: &Expr, at: Span) -> Result<()> {
+        let place = self.writable(value, at)?;
         self.active_writes.push((place, at));
         Ok(())
     }

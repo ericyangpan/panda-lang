@@ -32,7 +32,11 @@ impl Body<'_> {
             }
         }
         for &place in self.drops {
-            if failure || !self.mutable_params.contains(&place.slot) {
+            // A direct input still holds the caller's original reference
+            // on failure. On success every mutable input is returned.
+            if !self.mutable_params.contains(&place.slot)
+                || (failure && !self.direct_params.contains(&place.slot))
+            {
                 self.release_local(self.range(place).start);
             }
         }
@@ -125,8 +129,21 @@ impl Body<'_> {
             Target::Failure(success) => self.inactive(success),
             _ => {}
         }
+        let callee = match target {
+            Target::Function(i) => Some(&self.program.functions[i]),
+            _ => None,
+        };
         let saved = self.pending.len();
         for (index, arg) in args.iter().enumerate() {
+            if callee.is_some_and(|f| f.direct_params.contains(&index)) {
+                let Kind::Get(p) = arg.kind else {
+                    unreachable!("verified mutable value")
+                };
+                // The caller keeps ownership until *all* arguments have
+                // succeeded. A later argument can still exit early.
+                self.load(p, &Kind::Borrow(p));
+                continue;
+            }
             self.expr(arg);
             if index + 1 < args.len()
                 && !matches!(arg.kind, Kind::Borrow(_))
@@ -204,9 +221,11 @@ impl Body<'_> {
         if conditional {
             self.w.local_set(self.status);
         }
-        for &place in writes.iter().rev() {
+        for (ordinal, &place) in writes.iter().enumerate().rev() {
+            let direct =
+                callee.is_some_and(|f| f.direct_params.contains(&f.mutable_params[ordinal]));
             for (i, scalar) in self.range(place).zip(self.program.scalars(&place.ty)).rev() {
-                if scalar.managed() && !scalar.exclusive() {
+                if scalar.managed() && !scalar.exclusive() && !direct {
                     if conditional {
                         self.w
                             .local_get(self.status)

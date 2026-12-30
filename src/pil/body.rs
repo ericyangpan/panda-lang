@@ -82,8 +82,20 @@ impl Check<'_> {
     pub(super) fn body(self, id: usize, f: &Function, facts: &mut Facts) -> Result<()> {
         let m = self.module;
         let mut work = vec![];
+        // A mutable argument must keep its original place throughout the
+        // remaining operands. Verify this again after any PIL rewrite.
+        let mut reservations: Vec<(usize, Option<&Expr>, Place)> = vec![];
         push(&mut work, &f.body, None);
         while let Some((e, exit)) = work.pop() {
+            let base = work.len();
+            while reservations.last().is_some_and(|&(end, _, _)| end > base) {
+                reservations.pop();
+            }
+            for (_, arg, _) in &mut reservations {
+                if arg.is_some_and(|a| std::ptr::eq(a, e)) {
+                    *arg = None;
+                }
+            }
             let at = e.span;
             let t = e.ty;
             if at.start > at.end {
@@ -249,6 +261,35 @@ impl Check<'_> {
                         && fits(tail(err), t)
                 }
             };
+            if valid {
+                let conflicts = |p| {
+                    reservations
+                        .iter()
+                        .any(|&(_, arg, q)| arg.is_none() && self.overlaps(p, q))
+                };
+                let changes: &[Place] = match &e.kind {
+                    Kind::Move(p) | Kind::Set(p, _) => std::slice::from_ref(p),
+                    Kind::Call { writes, .. } => writes,
+                    _ => &[],
+                };
+                if changes.iter().copied().any(conflicts) {
+                    return Err(self.error(at, "change to an earlier mutable argument"));
+                }
+                if let Kind::Call {
+                    target,
+                    args,
+                    writes,
+                } = &e.kind
+                {
+                    let params: &[usize] = match target {
+                        Target::Function(id) => &m.functions[*id].mutable_params,
+                        _ => &[0],
+                    };
+                    for (&slot, &place) in params.iter().zip(writes) {
+                        reservations.push((base, Some(&args[slot]), place));
+                    }
+                }
+            }
             if !valid {
                 let message = match e.kind {
                     Kind::Call { target, .. } => {

@@ -26,6 +26,19 @@ fn reject(module: &panda_lang::ir::Module, part: &str) {
 }
 
 #[test]
+fn a_pass_cannot_bypass_rollback_after_earlier_writes() {
+    let mut module = check(include_str!("fixtures/direct_mutation.pnd")).unwrap();
+    let change = module
+        .functions
+        .iter_mut()
+        .find(|f| f.mutable_params.len() == 2)
+        .unwrap();
+    assert_eq!(change.direct_params, [1].into());
+    change.direct_params.insert(0);
+    reject(&module, "direct mutation");
+}
+
+#[test]
 fn definitions_must_dominate_reads_and_preserve_let() {
     let mut module =
         check("fn main()\n  uses Console\n\n  let a = 1\n  let b = 2\n  do print(a)\n").unwrap();

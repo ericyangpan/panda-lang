@@ -178,12 +178,22 @@ impl<'a> Body<'a> {
         let result = rust_type(self.module, f.result);
         let value = {
             let args = (0..f.params.len())
-                .map(|i| format!("mut v{i}:{}", rust_type(self.module, f.locals[i])))
+                .map(|i| {
+                    let ty = rust_type(self.module, f.locals[i]);
+                    if f.direct_params.contains(&i) {
+                        format!("v{i}:&mut {ty}")
+                    } else {
+                        format!("mut v{i}:{ty}")
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(",");
             let mut types = vec![result.clone()];
             let mut output = vec!["value".to_string()];
             for &slot in &f.mutable_params {
+                if f.direct_params.contains(&slot) {
+                    continue;
+                }
                 types.push(rust_type(self.module, f.locals[slot]));
                 output.push(format!("v{slot}"));
             }
@@ -251,7 +261,11 @@ impl<'a> Body<'a> {
         let suffix = self
             .path(self.f.locals[p.slot], p.offset, p.ty, owned)
             .expect("checked place");
-        format!("v{}{suffix}", p.slot)
+        if self.f.direct_params.contains(&p.slot) {
+            format!("(*v{}){suffix}", p.slot)
+        } else {
+            format!("v{}{suffix}", p.slot)
+        }
     }
 
     fn json(&mut self, op: crate::json::Op, args: &[Expr]) -> String {
@@ -389,11 +403,34 @@ impl<'a> Body<'a> {
                 format!("({left}).as_str().contains(({right}).as_str())")
             };
         }
-        let args = args
-            .iter()
-            .map(|a| self.expr(a))
-            .collect::<Vec<_>>()
-            .join(",");
+        let mut evaluate = String::new();
+        let args = if let Target::Function(i) = target
+            && !self.module.functions[i].direct_params.is_empty()
+        {
+            // Evaluate ordinary arguments in source order before taking
+            // references. A later value can read an earlier mutable input.
+            let callee = &self.module.functions[i];
+            args.iter()
+                .enumerate()
+                .map(|(index, a)| {
+                    if callee.direct_params.contains(&index) {
+                        let Kind::Get(p) = a.kind else {
+                            unreachable!("verified mutable value")
+                        };
+                        format!("&mut {}", self.place(p))
+                    } else {
+                        write!(evaluate, "let a{index}={};", self.expr(a)).unwrap();
+                        format!("a{index}")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        } else {
+            args.iter()
+                .map(|a| self.expr(a))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
         let index = match target {
             Target::Assert => return format!("assert!({args})"),
             Target::Numeric(op) => {
@@ -455,13 +492,20 @@ impl<'a> Body<'a> {
             Target::Function(i) => i,
             Target::Json(_) | Target::Collection(_) | Target::TextCompare { .. } => unreachable!(),
         };
-        let call = format!("f{index}({args})");
-        if writes.is_empty() {
+        let callee = &self.module.functions[index];
+        let mut call = format!("f{index}({args})");
+        if !evaluate.is_empty() {
+            call = format!("{{{evaluate}{call}}}");
+        }
+        if writes.len() == callee.direct_params.len() {
             return call;
         }
         let mut outputs = String::from("answer");
         let mut commits = String::new();
         for (i, &place) in writes.iter().enumerate() {
+            if callee.direct_params.contains(&callee.mutable_params[i]) {
+                continue;
+            }
             write!(outputs, ",change{i}").unwrap();
             write!(commits, "{}=change{i};", self.place(place)).unwrap();
         }
