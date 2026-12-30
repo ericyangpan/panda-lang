@@ -283,10 +283,19 @@ mod tests {
                 "edit" => fs::write(&source, "changed").unwrap(),
                 "nested" => fs::write(src.join(names::MANIFEST), "other").unwrap(),
                 "reserved" => fs::write(root.join("target"), "other").unwrap(),
-                "swap_src" | "swap_root" => {
-                    let dir = if action == "swap_src" { &src } else { &root };
-                    fs::rename(dir, &other).unwrap();
-                    fs::create_dir_all(&src).unwrap();
+                "swap_src" => {
+                    fs::rename(&src, &other).unwrap();
+                    fs::create_dir(&src).unwrap();
+                }
+                "swap_root" => {
+                    // Replace just the root. Moving an ancestor of an open
+                    // directory can be denied on Windows, so move src first.
+                    let saved = temp.path().join("saved_src");
+                    fs::rename(&src, &saved).unwrap();
+                    fs::rename(&root, &other).unwrap();
+                    fs::create_dir(&root).unwrap();
+                    fs::rename(saved, &src).unwrap();
+                    assert_eq!(identity(&src).unwrap(), *tree.src.as_ref().unwrap());
                 }
                 "notes" => fs::write(src.join("notes.txt"), "ok").unwrap(),
                 _ => unreachable!(),
