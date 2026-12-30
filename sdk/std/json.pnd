@@ -4,7 +4,9 @@ fn decode_array[T: Decodable](_ input: String) -> Array[T]
   fails DecodeError
 
   let parts = try decode_items(input)
-  mut result: Array[T] = []
+  mut result: Array[T] = match Array[T](capacity: parts.length())
+    Ok(buffer) -> take buffer
+    Err(_) -> []
   for part in parts
     match decode_value[T](part)
       Ok(item) -> result.append!(item)
@@ -14,7 +16,9 @@ fn decode_array[T: Decodable](_ input: String) -> Array[T]
 fn encode_array[T: Encodable](_ items: Array[T]) -> String
   fails EncodeError
 
-  mut parts: Array[String] = []
+  mut parts: Array[String] = match Array[String](capacity: items.length())
+    Ok(buffer) -> take buffer
+    Err(_) -> []
   for item in items
     match encode_value(item)
       Ok(part) -> parts.append!(part)
@@ -39,7 +43,9 @@ fn decode_map[T: Decodable](_ input: String) -> Map[String, T]
 fn encode_map[T: Encodable](_ entries: Map[String, T]) -> String
   fails EncodeError
 
-  mut parts: Array[String] = []
+  mut parts: Array[String] = match Array[String](capacity: entries.length())
+    Ok(buffer) -> take buffer
+    Err(_) -> []
   for key in entries
     let item = match entries.get(key)
       Some(value) -> value

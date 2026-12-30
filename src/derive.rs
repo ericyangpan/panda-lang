@@ -126,7 +126,7 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
         invoke(
             at,
             "decode",
-            vec![attempt(invoke(at, "$json.Validate", vec![load(&arg)]))],
+            vec![attempt(invoke(anchor, "$json.Validate", vec![load(&arg)]))],
         )
     };
     if let Kind::Call { receiver, .. } = &mut dispatch.kind {
@@ -134,7 +134,7 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
     }
     let result = attempt(dispatch);
     wrapper.body.push(if encode {
-        attempt(invoke(at, "$json.CheckEncoding", vec![result]))
+        attempt(invoke(anchor, "$json.CheckEncoding", vec![result]))
     } else {
         result
     });

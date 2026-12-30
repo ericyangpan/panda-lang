@@ -506,6 +506,8 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
         let text = &source[location["startByte"].as_u64().unwrap() as usize
             ..location["endByte"].as_u64().unwrap() as usize];
         match site["operation"].as_str().unwrap() {
+            "json" => assert!(matches!(text, "json" | "derive"), "{text}"),
+            "new" | "array" | "append!" | "set!" | "replace!" if text == "json" => (), // generated collection codec
             "new" => assert!(matches!(text, "Array" | "Buffer" | "Map")),
             "thaw" => assert_eq!(text, "Buffer"),
             "array" => assert!(matches!(text, "[" | "Array" | "Map")),
@@ -934,5 +936,40 @@ fn rehash_rebuilds_slots_and_updating_a_shared_key_only_copies_values() {
         let m = measure_with(source, "77\n900\n", optimize);
         let growth = 2 * (8 + 16 + 32 + 64) * 8;
         assert_eq!(m["copiedBytes"], growth + 128 * 8);
+    }
+}
+
+#[test]
+fn typed_json_arrays_reserve_the_known_count_in_both_directions() {
+    let wire = (0..80)
+        .map(|i| format!(r#"{{"n":{i}}}"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source = format!(
+        r#"use std.json
+
+type Sample
+  pub init
+  pub n: Int
+
+extend type Sample as json.Decodable
+  derive
+
+extend Sample as json.Encodable
+  derive
+
+fn main()
+  fails json.DecodeError, json.EncodeError
+  uses Console
+
+  let items = try json.decode[Array[Sample]]({:?})
+  do print(try json.encode(items))
+"#,
+        format!("[{wire}]")
+    );
+    for last_use in [false, true] {
+        let totals = measure_with(&source, &format!("[{wire}]\n"), last_use);
+        assert_eq!(totals["copiedBytes"], 0);
+        assert!(totals["inPlaceWrites"] >= 160);
     }
 }
