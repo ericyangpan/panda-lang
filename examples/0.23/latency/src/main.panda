@@ -1,0 +1,105 @@
+use std.collections
+use std.json
+use std.math
+
+type Batch
+  pub init
+  pub samples_ms: Array[Int]
+  pub limits_ms: Array[Int]
+
+extend type Batch as json.Decodable
+  derive
+
+type Rank
+  pub limit_ms: Int
+  pub below: Int
+  pub equal: Int
+  pub above: Int
+
+extend Rank as json.Encodable
+  derive
+
+type Report
+  pub total: Int
+  pub median_ms: Option[Int]
+  pub ranks: Array[Rank]
+
+extend Report as json.Encodable
+  derive
+
+type BatchError
+  NegativeSample
+  NegativeLimit
+
+fn median(_ sorted: Array[Int]) -> Option[Int]
+  fails Bounds, Overflow
+
+  let count = sorted.length()
+  if count == 0
+    None
+  else
+    # The two middle indices coincide for an odd count.
+    let left = math.midpoint(0, try (count - 1))
+    let right = math.midpoint(0, count)
+    let a = try sorted.get(left).require(Bounds)
+    let b = try sorted.get(right).require(Bounds)
+    Some(math.midpoint(a, b))
+
+fn summarize(_ batch: Batch) -> Report
+  fails BatchError, Bounds, Overflow
+
+  let samples = collections.sorted(batch.samples_ms)
+  if samples.first().value_or(0) < 0
+    fail NegativeSample
+  mut ranks: Array[Rank] = []
+  for limit in batch.limits_ms
+    if limit < 0
+      fail NegativeLimit
+    let lower = collections.lower_bound(samples, limit)
+    let upper = collections.upper_bound(samples, limit)
+    let equal = try (upper - lower)
+    let above = try (samples.length() - upper)
+    ranks.append!(Rank(limit_ms: limit, below: lower, equal: equal, above: above))
+  Report(total: samples.length(), median_ms: try median(samples), ranks: ranks)
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError, BatchError, Bounds, Overflow
+  uses Console
+
+  let batch = try json.decode[Batch](try do read_stdin())
+  do print(try json.encode(try summarize(batch)))
+
+fn test_empty_batch()
+  match summarize(Batch(samples_ms: [], limits_ms: [100]))
+    Ok(report) ->
+      assert(report.total == 0)
+      assert(report.median_ms.none?())
+      match report.ranks.first()
+        Some(rank) -> assert(rank.below == 0 and rank.equal == 0 and rank.above == 0)
+        None -> assert(false)
+    Err(_) -> assert(false)
+
+fn test_even_median()
+  match median([9223372036854775806, Int.max])
+    Ok(result) -> assert(result.value_or(-1) == 9223372036854775806)
+    Err(_) -> assert(false)
+
+fn test_rank(value: Int)
+  let limit = math.max(0, value)
+  let samples = [Int.max, limit, 0, limit, limit]
+  match summarize(Batch(samples_ms: samples, limits_ms: [limit]))
+    Ok(report) ->
+      assert(report.median_ms.value_or(-1) == limit)
+      match report.ranks.first()
+        Some(rank) ->
+          assert(rank.equal == samples.count(limit))
+          if limit == 0
+            assert(rank.below == 0)
+          else
+            assert(rank.below == 1)
+          if limit == Int.max
+            assert(rank.above == 0)
+          else
+            assert(rank.above == 1)
+        None -> assert(false)
+    Err(_) -> assert(false)

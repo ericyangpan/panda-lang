@@ -292,6 +292,25 @@ The [sample album](0.22/reconcile/photos.json) loses two photos and gains two. E
 
 `collections.symmetric_difference` compares exact path strings and skips duplicates. Removals follow the order of first appearance in `before`, additions in `after`. The tool never opens the files. Empty lists produce `{"removed":[],"added":[]}`. Empty standard input fails with `std.json.DecodeError at $`.
 
+## 0.23 Latency report
+
+The [latency report](0.23/latency/src/main.panda) reads one JSON object from standard input. Supply request durations in `samples_ms` and the thresholds to check in `limits_ms`. Both arrays contain nonnegative integers in milliseconds.
+
+```sh
+panda verify examples/0.23/latency
+panda run examples/0.23/latency --locked < examples/0.23/latency/samples.json
+```
+
+Of the [six requests](0.23/latency/samples.json), one finished in under 100 ms and two took exactly 100 ms. Three met a limit of **at most** 100 ms. The report lists the limits in input order.
+
+```json
+{"total":6,"median_ms":105,"ranks":[{"limit_ms":125,"below":5,"equal":0,"above":1},{"limit_ms":100,"below":1,"equal":2,"above":3}]}
+```
+
+The program sorts the samples once. For each limit, `collections.lower_bound` counts faster requests and `collections.upper_bound` counts those at or below the limit. Their difference gives the number of ties. For an even sample count, `math.midpoint` rounds the mean of the two middle values down to a whole millisecond. Here, 100 and 111 give 105.
+
+An empty sample array produces `"median_ms":null` and zero counts for every limit. A negative duration fails with `latency.BatchError.NegativeSample`. A negative limit fails with `latency.BatchError.NegativeLimit`. Neither failure prints a partial report.
+
 ## 1.0 layout scanner
 
 The [scanner](1.0/layout_scan/src/layout/scan.panda) reads [Panda source](1.0/layout_scan/input.panda) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.panda) needs permission to read one file and create another. Run from the repository root on a volume with hard links.

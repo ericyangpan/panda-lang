@@ -223,6 +223,25 @@ PROGRAMS = {
         Case(stdin=b'{"after":["a",false]}', failure="std.json.DecodeError at $.after[1]"),
         Case(stdin=b"\xff", failure="InputError"),
     ],
+    "0.23/latency": [
+        Case('{"total":6,"median_ms":105,"ranks":['
+             '{"limit_ms":125,"below":5,"equal":0,"above":1},'
+             '{"limit_ms":100,"below":1,"equal":2,"above":3}]}\n',
+             (ROOT / "examples/0.23/latency/samples.json").read_bytes()),
+        Case('{"total":0,"median_ms":null,"ranks":[{"limit_ms":0,"below":0,"equal":0,"above":0}]}\n',
+             b'{"samples_ms":[],"limits_ms":[0]}'),
+        Case('{"total":3,"median_ms":7,"ranks":['
+             '{"limit_ms":0,"below":0,"equal":0,"above":3},'
+             '{"limit_ms":7,"below":0,"equal":3,"above":0},'
+             '{"limit_ms":8,"below":3,"equal":0,"above":0}]}\n',
+             b'{"samples_ms":[7,7,7],"limits_ms":[0,7,8]}'),
+        Case('{"total":2,"median_ms":9223372036854775806,"ranks":[]}\n',
+             b'{"samples_ms":[9223372036854775807,9223372036854775806],"limits_ms":[]}'),
+        Case(stdin=b'{"samples_ms":[2,-1],"limits_ms":[0]}', failure="latency.BatchError.NegativeSample"),
+        Case(stdin=b'{"samples_ms":[1],"limits_ms":[1,-1]}', failure="latency.BatchError.NegativeLimit"),
+        Case(stdin=b'{"samples_ms":[1,false],"limits_ms":[]}', failure="std.json.DecodeError at $.samples_ms[1]"),
+        Case(stdin=b'{"samples_ms":[]}', failure="std.json.DecodeError at $.limits_ms"),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.panda")),

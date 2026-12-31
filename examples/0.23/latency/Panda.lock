@@ -1,0 +1,7 @@
+format = 1
+root = "latency"
+
+[[package]]
+name = "latency"
+version = "0.1.0"
+dependencies = []
