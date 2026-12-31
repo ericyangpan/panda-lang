@@ -22,7 +22,7 @@ The program prints `144`. Multiplication is pure, but the square of a signed 64-
 
 **[Target profile for Panda 1.0](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [0.25 upgrade notes](docs/release-1.0.md#upgrading-within-025) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 
-Use the [documentation index](https://panda.yangpan.com/versions.json) to match the [English](https://panda.yangpan.com/docs/) or [Chinese](https://panda.yangpan.com/zh/docs/) reference to `panda --version`. The [local guides](docs/language/core-scope.md) describe this checkout. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
+Use the [documentation index](https://dotpanda.dev/versions.json) to match the [English](https://dotpanda.dev/docs/) or [Chinese](https://dotpanda.dev/zh/docs/) reference to `panda --version`. The [local guides](docs/language/core-scope.md) describe this checkout. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
 
 ## Quick start
 
