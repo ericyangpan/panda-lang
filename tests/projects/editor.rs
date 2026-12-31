@@ -890,6 +890,18 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
     assert_eq!(completions[0]["detail"], signature);
     let read_only = result(&messages, 4).as_array().unwrap();
     assert!(read_only.iter().any(|item| item["label"] == "get"));
+    for (method, payload) in [("key_at", "K"), ("value_at", "V")] {
+        let signature =
+            format!("Map[K, V].{method}(_ index: Int) -> Option[{payload}] forbids HeapAlloc");
+        let item = read_only
+            .iter()
+            .find(|item| item["label"] == method)
+            .unwrap();
+        assert!(
+            item["detail"].as_str().unwrap().starts_with(&signature),
+            "{item}"
+        );
+    }
     assert!(
         read_only
             .iter()
@@ -954,7 +966,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
         assert!(labels(2).contains(&name));
     }
     assert!(!labels(2).contains(&"trim_last!"));
-    assert_eq!(labels(3), ["values"]);
+    assert_eq!(labels(3), ["value_at", "values"]);
     assert_eq!(labels(4), ["index_of"]);
     assert_eq!(labels(5), ["require"]);
     assert!(labels(6).contains(&"set!") && !labels(6).contains(&"fill!"));

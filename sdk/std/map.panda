@@ -42,6 +42,17 @@ fn contains?[K, V](_ table: Map[K, V], _ key: K)
     Some(index) -> index >= 0
     None -> invariant_failed()
 
+## A position indexes the ordered columns directly, independent of the hash slots.
+fn key_at[K, V](_ table: Map[K, V], _ index: Int) -> Option[K]
+  forbids HeapAlloc
+
+  table.keys.get(index)
+
+fn value_at[K, V](_ table: Map[K, V], _ index: Int) -> Option[V]
+  forbids HeapAlloc
+
+  table.values.get(index)
+
 ## The two snapshots share the table's insertion order.
 fn keys[K, V](_ table: Map[K, V]) -> Array[K]
   forbids HeapAlloc

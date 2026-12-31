@@ -917,6 +917,8 @@ fn main()
   discard "🐼".contains?("x")
   discard entries.contains?("x")
   discard entries.keys().contains?("x")
+  discard entries.key_at(0)
+  discard entries.value_at(0)
   discard [1].last_index_of(1)
   discard ["a"].starts_with?([])
   discard ["a"].ends_with?(["a"])
@@ -939,6 +941,8 @@ fn main()
         ("Map.contains?", "Map[String, Int]"),
         ("Map.keys", "Map[String, Int]"),
         ("Array.contains?", "Array[String]"),
+        ("Map.key_at", "Map[String, Int]"),
+        ("Map.value_at", "Map[String, Int]"),
         ("Array.last_index_of", "Array[Int]"),
         ("Array.starts_with?", "Array[String]"),
         ("Array.ends_with?", "Array[String]"),

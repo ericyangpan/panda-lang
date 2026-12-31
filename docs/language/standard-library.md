@@ -107,6 +107,12 @@ For a [`Map[K, V]`](../../sdk/std/map.panda), `keys()` returns an `Array[K]` and
 
 All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) time and shares the selected array. A subsequent write to the table or to a snapshot can detach the modified array. Iterating `for key in table` visits the same keys without creating a separate snapshot.
 
+## Reading a map by position
+
+On a `Map[K, V]`, `table.key_at(index)` returns `Option[K]` and `table.value_at(index)` returns `Option[V]`. Both take one positional `Int`. Positions start at zero and follow first insertion order. For `{"b":3,"a":2}`, `key_at(0)` returns `Some("b")` and `value_at(0)` returns `Some(3)`. Replacing a value keeps its position. Removing and reinserting a key moves it to the end.
+
+Both calls return `None` when `index < 0` or `index >= table.length()`. Reading a stored `None` returns `Some(None)`. Each call reads one entry in O(1) time, permits `forbids HeapAlloc` and preserves the result across later edits.
+
 ## Updating maps
 
 For a mutable `Map[K, V]`, `table.get_or_insert!(key, value)` returns the stored `V`. If the key is missing, it inserts and returns the supplied value. A hit leaves the table unchanged, including when the stored value is `None`. Both arguments are evaluated before the call, even on a hit.

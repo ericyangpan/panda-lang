@@ -291,6 +291,8 @@ impl Checker<'_, '_> {
                     "length"
                         | "get"
                         | "contains?"
+                        | "key_at"
+                        | "value_at"
                         | "keys"
                         | "values"
                         | "set!"

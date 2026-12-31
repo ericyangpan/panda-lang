@@ -69,6 +69,101 @@ fn main()
 }
 
 #[test]
+fn map_positions_read_aligned_rows_without_losing_nested_options_or_snapshots() {
+    let source = r#"fn key[K, V](_ table: Map[K, V], _ index: Int) -> Option[K]
+  forbids HeapAlloc
+
+  table.key_at(index)
+
+fn value[K, V](_ table: Map[K, V], _ index: Int) -> Option[V]
+  forbids HeapAlloc
+
+  table.value_at(index)
+
+fn main()
+  fails InputError, Bounds
+  uses Console
+
+  let name = try do read_stdin()
+  mut table = Map[String, Option[Array[String]]]()
+  if key(table, 0).some?() or value(table, 0).some?()
+    fail Bounds
+  table.set!("b", Some(["old"]))
+  table.set!(name, None)
+  table.set!("a", Some(["tail"]))
+  table.set!("b", Some([name]))
+  for index in [Int.min, -4294967296, -1, table.length(), 4294967296, Int.max]
+    if key(table, index).some?() or value(table, index).some?()
+      fail Bounds
+  do print(try key(table, 0).require(Bounds))
+  mut row = try (try value(table, 0).require(Bounds)).require(Bounds)
+  try row.set!(0, "edited")
+  let original = try (try table.value_at(0).require(Bounds)).require(Bounds)
+  let saved = try key(table, 1).require(Bounds)
+  do print((try value(table, 1).require(Bounds)).none?())
+  discard table.remove!(name)
+  table.set!(name, Some(["new"]))
+  for index in [0, 1, 2]
+    do print(try key(table, index).require(Bounds))
+    let current = try (try value(table, index).require(Bounds)).require(Bounds)
+    do print(try current.first().require(Bounds))
+  table.clear!()
+  do print(key(table, 0).none?() and value(table, 0).none?())
+  do print(saved)
+  do print(try original.first().require(Bounds))
+  do print(try row.first().require(Bounds))
+"#;
+    let input = "🐼".as_bytes();
+    let expected = "b\ntrue\nb\n🐼\na\ntail\n🐼\nnew\ntrue\n🐼\n🐼\nedited\n";
+    Program::new(source).verify(input, expected, None);
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "positions.panda", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
+fn map_position_reads_never_retain_or_copy_the_columns() {
+    let source = r#"fn main()
+  fails Bounds
+  uses Console
+
+  mut table = Map[Int, Int]()
+  table.set!(49, 11)
+  table.set!(61, 12)
+  do print(try table.key_at(1).require(Bounds))
+  do print(try table.value_at(0).require(Bounds))
+  do print(table.key_at(-1).none?())
+  do print(table.value_at(2).none?())
+"#;
+    for last_use in [false, true] {
+        let mut output = vec![];
+        let report = trace(source, "positions.panda", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"61\n11\ntrue\ntrue\n");
+        let memory = &report["memory"];
+        assert_eq!(memory["allocations"], 3, "{memory}");
+        for metric in [
+            "poolHits",
+            "copiedBytes",
+            "retains",
+            "liveBlocks",
+            "liveBytes",
+        ] {
+            assert_eq!(memory[metric], 0, "{memory}");
+        }
+    }
+}
+
+#[test]
 fn map_replacement_returns_the_previous_option_and_transfers_unique_storage() {
     let source = r#"fn put[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
   table.replace!(key, value)
@@ -138,6 +233,8 @@ fn map_columns_stay_aligned_across_rehashes_and_replacement() {
   for key in table
     do print(try keys.get(position).require(Bounds))
     do print(try values.get(position).require(Bounds))
+    do print(try table.key_at(position).require(Bounds))
+    do print(try table.value_at(position).require(Bounds))
     do print(table.contains?(key))
     do print(try table.get(key).require(Bounds))
     try position += 1
@@ -148,7 +245,7 @@ fn map_columns_stay_aligned_across_rehashes_and_replacement() {
         .into_iter()
         .chain((0..128).map(|i| (i * 256, if i == 1 { 8 } else { i })))
     {
-        writeln!(expected, "{key}\n{value}\ntrue\n{value}").unwrap();
+        writeln!(expected, "{key}\n{value}\n{key}\n{value}\ntrue\n{value}").unwrap();
     }
     expected.push_str("false\n");
     Program::new(source).verify(b"", &expected, None);
@@ -571,6 +668,18 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
     for (expr, reason) in [
         ("table.contains?(1)", "expected String"),
         ("table.contains?(key: \"a\")", "positional"),
+        ("table.key_at(\"a\")", "expected Int"),
+        ("table.value_at(false)", "expected Int"),
+        ("table.key_at(index: 0)", "positional"),
+        ("table.value_at(index: 0)", "positional"),
+        ("table.key_at()", "expects 1 argument"),
+        ("table.value_at(1, 2)", "expects 1 argument"),
+        ("table.key_at[String](0)", "expected 2 type argument"),
+        ("table.value_at[String, Int](0)", "infer their types"),
+        ("try table.key_at(1)", "requires a fallible expression"),
+        ("do table.value_at(0)", "pure call"),
+        ("[1].key_at(0)", "unknown method"),
+        ("[1].value_at(0)", "unknown method"),
         ("table.keys(0)", "argument"),
         ("table.values(0)", "argument"),
         ("table.keys", "map storage is private"),
@@ -615,6 +724,14 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         let source = format!("fn main()\n  mut table = Map[String, Int]()\n  discard {expr}\n");
         let issue = check(&source).unwrap_err();
         assert!(issue.message.contains(reason), "{expr}: {issue:?}");
+    }
+    for method in ["key_at", "value_at"] {
+        let source = format!(
+            "fn read(_ table: Map[String, Int])\n  forbids HeapAlloc\n\n  discard table.{method}(Array(1, 0).length())"
+        );
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.code, panda_lang::Code::ALLOCATION, "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "Array");
     }
     for call in [
         "remove!(1)",

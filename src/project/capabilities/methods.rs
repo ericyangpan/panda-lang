@@ -105,6 +105,20 @@ pub(super) fn add(out: &mut Vec<Item>) {
         }
         out.push(write);
     }
+    for (name, signature) in [
+        ("Map.key_at", "key_at(_ index: Int) -> Option[K]"),
+        ("Map.value_at", "value_at(_ index: Int) -> Option[V]"),
+    ] {
+        out.push(Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec![
+                "O(1)",
+                "first insertion order",
+                "returns None when index < 0 or index >= length()",
+            ],
+            ..method(name, signature)
+        });
+    }
     out.extend([
         method("Array.fill!", "fill!(_ value: T) -> Unit"),
         Item {
