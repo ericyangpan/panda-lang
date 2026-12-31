@@ -199,6 +199,41 @@ fn semantic_tokens_follow_edits_and_exclude_generated_sources() {
 }
 
 #[test]
+fn hover_uses_catalog_signatures_for_checked_prelude_calls() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("prompt.panda"));
+    let answers = session(vec![
+        open(
+            &uri,
+            "fn main()\n  fails InputError\n  uses Console\n\n  do print(try do read_stdin())\n  do print(\"print\")\n",
+        ),
+        ask(1, "hover", &uri, 4, 6),
+        ask(2, "hover", &uri, 4, 20),
+        ask(3, "hover", &uri, 5, 13),
+        ask(4, "definition", &uri, 4, 6),
+    ]);
+    for (id, signature, start, end) in [
+        (1, "print[T](_ value: T) -> Unit", 5, 10),
+        (2, "read_stdin() -> String", 18, 28),
+    ] {
+        let reply = result(&answers, id);
+        let hover = reply["contents"]["value"].as_str().expect("prelude hover");
+        assert!(
+            hover.starts_with(signature) && hover.contains("uses Console"),
+            "{hover}"
+        );
+        assert_eq!(
+            reply["range"],
+            json!({
+                "start":{"line":4,"character":start}, "end":{"line":4,"character":end}
+            })
+        );
+    }
+    assert!(result(&answers, 3).is_null());
+    assert!(result(&answers, 4).is_null());
+}
+
+#[test]
 fn standard_calls_require_checked_invocations_and_report_catalog_names() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("calls.panda"));

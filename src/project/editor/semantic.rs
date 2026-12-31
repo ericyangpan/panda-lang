@@ -64,7 +64,10 @@ fn role(index: &Index<'_>, id: &str) -> Option<(&'static str, usize)> {
 
 // Prelude host calls bypass import resolution. Their checked locations are
 // recorded in the same body requirements reported by `panda inspect`.
-fn prelude<'a>(index: &'a Index<'_>, source: &'a Source) -> impl Iterator<Item = (&'a str, Span)> {
+pub(super) fn prelude_calls<'a>(
+    index: &'a Index<'_>,
+    source: &'a Source,
+) -> impl Iterator<Item = (&'a str, Span)> {
     let file = source.path.to_string_lossy();
     index
         .requirements
@@ -156,7 +159,7 @@ pub(super) fn full<'a>(index: &'a Index<'_>, source: &'a Source, calls_only: boo
             add(site.name.span, item.name, "method", LIBRARY);
         }
     }
-    for (name, span) in prelude(index, source) {
+    for (name, span) in prelude_calls(index, source) {
         add(span, name, "function", LIBRARY);
     }
 

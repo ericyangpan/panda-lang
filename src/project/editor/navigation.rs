@@ -280,7 +280,18 @@ impl Session {
                 }
             });
         }
-        let Some((id, span)) = at(&index, source.base + offset) else {
+        let cursor = source.base + offset;
+        let resolved = at(&index, cursor).or_else(|| {
+            // Host calls have catalog contracts but no source declaration.
+            // Use the same checked spans as semantic highlighting.
+            if method != "textDocument/hover" {
+                return None;
+            }
+            semantic::prelude_calls(&index, source)
+                .find(|(_, span)| (span.start..=span.end).contains(&cursor))
+                .map(|(name, span)| (name.to_owned(), span))
+        });
+        let Some((id, span)) = resolved else {
             return Some(Value::Null);
         };
         let target = index.symbols.get(&id).filter(|_| !id.starts_with("std."));
