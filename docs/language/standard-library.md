@@ -67,6 +67,12 @@ An empty prefix or suffix matches every array, including an empty array. A longe
 
 All six methods permit `forbids HeapAlloc`. `last_index_of` searches from the end. `index_of` and `contains?` search from the beginning. These searches stop at the first match in their direction. `count(value)` compares every element. Use `length()` for the total number of elements in O(1) time.
 
+## Slicing arrays
+
+`try items.slice(from: start, to: end)` returns an independent `Array[T]` containing the elements from `start` up to but excluding `end`. Both indices are zero-based `Int` values. The call fails with `Bounds` unless `0 <= start <= end <= items.length()`. Equal valid endpoints give an empty array.
+
+For `let items = ["tea", "pear", "plum"]`, `try items.slice(from: 1, to: 3)` returns `["pear", "plum"]`. Changes to either array preserve the other. A full slice shares storage until a write. A partial slice can allocate and takes O(k) time for k fixed-width elements. Use `try items.view(start..end)` for a read-only borrow.
+
 ## Inserting and removing array elements
 
 Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by position. Indices start at zero.

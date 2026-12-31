@@ -924,6 +924,7 @@ fn main()
   discard ["a"].ends_with?(["a"])
   discard count([1])
   mut items = [1]
+  discard try items.slice(from: 0, to: 1)
   try items.insert!(0, 2)
   try items.swap!(1, 0)
   items.reverse!()
@@ -946,6 +947,7 @@ fn main()
         ("Array.last_index_of", "Array[Int]"),
         ("Array.starts_with?", "Array[String]"),
         ("Array.ends_with?", "Array[String]"),
+        ("Array.slice", "Array[Int]"),
         ("Array.insert!", "Array[Int]"),
         ("Array.swap!", "Array[Int]"),
         ("Array.reverse!", "Array[Int]"),
@@ -974,6 +976,7 @@ fn main()
     let profile = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &profile);
     for operation in [
+        "slice",
         "insert!",
         "swap!",
         "reverse!",

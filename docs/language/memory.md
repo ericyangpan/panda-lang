@@ -93,7 +93,7 @@ The final line keeps the original observable. Without a subsequent use the compi
 
 | Capability | Candidate spelling | Contract |
 | --- | --- | --- |
-| Independent slice | `data.slice(0..100)` | May copy. Can outlive the original binding. |
+| [Independent slice](standard-library.md#slicing-arrays) | `try data.slice(from: 0, to: 100)` | May copy. Can outlive the original binding. |
 | Borrowed view | `data.view(0..100)` | No element copy. Bounded by source lifetime. |
 | Consumption | `compress(take data)` | Transfer the value and forbid reuse of its old binding. Storage may still be shared. |
 | Exclusive contiguous buffer | `Buffer[T]` | Restrict aliases and prohibit implicit deep copies |

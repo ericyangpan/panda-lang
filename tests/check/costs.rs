@@ -98,6 +98,12 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "Array.reverse!",
         ),
         (
+            "discard try items.slice(from: 0, to: 1)",
+            "items.slice",
+            "collection construction",
+            "Array.slice",
+        ),
+        (
             "discard items.reversed()",
             "items.reversed",
             "array literal",

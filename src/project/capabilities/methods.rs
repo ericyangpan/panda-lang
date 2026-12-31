@@ -150,6 +150,11 @@ pub(super) fn add(out: &mut Vec<Item>) {
             constraints: vec!["0 <= index <= length()"],
             ..method("Array.insert!", "insert!(_ index: Int, _ value: T) -> Unit")
         },
+        Item {
+            fails: vec!["Bounds"],
+            constraints: vec!["0 <= from <= to <= length()", "to is exclusive"],
+            ..method("Array.slice", "slice(from: Int, to: Int) -> Array[T]")
+        },
         method("Array.first", "first() -> Option[T]"),
         method("Array.last", "last() -> Option[T]"),
         Item {

@@ -484,3 +484,104 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         assert_eq!(check(&source).unwrap_err().code, Code::BORROW, "{source}");
     }
 }
+
+#[test]
+fn slice_checks_half_open_bounds_and_preserves_values_on_all_hosts() {
+    let source = include_str!("../fixtures/array_slice.panda");
+    let points = [i64::MIN, -1, 0, 1, 2, 3, 4, 5, 1 << 32, i64::MAX];
+    let mut expected = String::new();
+    for values in [&[][..], &[10, 20, 30, 40]] {
+        for start in points {
+            for end in points {
+                if start < 0 || start > end || end > values.len() as i64 {
+                    expected.push_str("-1\n");
+                } else {
+                    let part = &values[start as usize..end as usize];
+                    writeln!(expected, "{}", part.len()).unwrap();
+                    for value in part {
+                        writeln!(expected, "{value}").unwrap();
+                    }
+                }
+            }
+        }
+    }
+    expected.push_str("🐼\nlast\nnew\n🐼\nfull\npart\n2\n");
+    let input = "🐼".as_bytes();
+    Program::new(source).verify(input, &expected, None);
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "slice.panda", last_use)
+            .unwrap()
+            .execute_with_input(input, &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0, "{report}");
+        assert_eq!(report["memory"]["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
+fn slice_infers_the_element_and_requires_two_labeled_indices() {
+    for (call, code) in [
+        ("items.slice()", Code::ARITY),
+        ("items.slice(from: 0)", Code::ARITY),
+        ("items.slice[Int](from: 0, to: 1)", Code::ARITY),
+        ("items.slice(0, 1)", Code::LABEL),
+        ("items.slice(to: 1, from: 0)", Code::LABEL),
+        ("items.slice(from: 0, end: 1)", Code::LABEL),
+        ("items.slice(from: false, to: 1)", Code::TYPE),
+        ("items.slice(from: 0, to: true)", Code::TYPE),
+        ("items.slice(from: mut i, to: 1)", Code::MUTATION),
+        ("items.slice(from: 0, to: take i)", Code::TAKE),
+        ("do items.slice(from: 0, to: 1)", Code::PURE),
+        ("items.view().slice(from: 0, to: 1)", Code::UNKNOWN),
+        ("Buffer(1, 0).slice(from: 0, to: 1)", Code::UNKNOWN),
+    ] {
+        let source = format!(
+            "fn main()\n  fails Bounds\n\n  let items = [1]\n  mut i = 0\n  discard try {call}\n"
+        );
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.code, code, "{call}: {error:?}");
+        assert!(!error.message.contains("$std"), "{error:?}");
+    }
+    let error = check("fn main()\n  discard [1].slice(from: 0, to: 1)\n").unwrap_err();
+    assert_eq!(error.code, Code::UNHANDLED);
+    let report = capabilities(Some("Array.slice"));
+    let item = &report.json["symbols"][0];
+    assert_eq!(item["receiver"], "Array[T]");
+    assert_eq!(item["signature"], "slice(from: Int, to: Int) -> Array[T]");
+    assert_eq!(item["fails"], json!(["Bounds"]));
+    assert_eq!(item["uses"], json!([]));
+    assert_eq!(item["forbids"], json!([]));
+}
+
+#[test]
+fn slice_checks_bounds_before_reserving_and_shares_only_full_ranges() {
+    let source = r#"fn main()
+  fails Bounds
+  uses Console
+
+  let items = Array(1024, "row")
+  match items.slice(from: Int.min, to: Int.max)
+    Ok(_) -> do print(-1)
+    Err(_) -> ()
+  let full = try items.slice(from: 0, to: 1024)
+  let part = try items.slice(from: 256, to: 768)
+  do print(part.length())
+  do print(full.length())
+  do print(items.length())
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "slice.panda", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"512\n1024\n1024\n");
+        let memory = &report["memory"];
+        assert_eq!(memory["allocations"], 2, "{report}");
+        for key in ["poolHits", "copiedBytes", "liveBlocks", "liveBytes"] {
+            assert_eq!(memory[key], 0, "{report}");
+        }
+    }
+}

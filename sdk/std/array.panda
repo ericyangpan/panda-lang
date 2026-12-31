@@ -26,6 +26,23 @@ fn append_all[T](mut _ items: Array[T], _ values: Array[T])
 fn first[T](_ items: Array[T]) -> Option[T]
   items.get(0)
 
+## A full range can share the original storage.
+fn slice[T](_ items: Array[T], from start: Int, to end: Int) -> Array[T]
+  fails Bounds
+
+  let rows = try items.view(start..end)
+  let size = rows.length()
+  if size == items.length()
+    items
+  else
+    mut result: Array[T] = match Array[T](capacity: size)
+      Ok(buffer) -> take buffer
+      # A grown array can exceed the initial reservation limit.
+      Err(_) -> []
+    for row in rows
+      result.write_next!(row, size)
+    result
+
 ## The old value can become unique immediately after a successful exchange.
 fn replace[T](mut _ items: Array[T], _ index: Int, _ value: T) -> T
   fails Bounds

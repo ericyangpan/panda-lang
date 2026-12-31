@@ -1,0 +1,44 @@
+fn part[T](_ items: Array[T], _ start: Int, _ end: Int) -> Array[T]
+  fails Bounds
+
+  try items.slice(from: start, to: end)
+
+fn reset(mut _ items: Array[String]) -> Int
+  items.fill!("new")
+  1
+
+fn main()
+  fails Bounds, InputError
+  uses Console
+
+  let points = [Int.min, -1, 0, 1, 2, 3, 4, 5, 4294967296, Int.max]
+  for values in [Array[Int](), [10, 20, 30, 40]]
+    for start in points
+      for end in points
+        match part(values, start, end)
+          Err(Bounds) -> do print(-1)
+          Ok(rows) ->
+            do print(rows.length())
+            for row in rows
+              do print(row)
+
+  let word = try do read_stdin()
+  mut words = ["first", word, "last"]
+  let tail = try words.slice(from: reset(mut words), to: 3)
+  for item in tail
+    do print(item)
+  do print(try words.first().require(Bounds))
+
+  mut nested = [["before"], [word], ["last"]]
+  mut all = try part(nested, 0, nested.length())
+  mut middle = try part(nested, 1, 2)
+  try all.set!(1, ["full"])
+  mut child = try middle.first().require(Bounds)
+  try child.set!(0, "part")
+  try middle.set!(0, child)
+  do print(try (try nested.get(1).require(Bounds)).first().require(Bounds))
+  nested.clear!()
+  do print(try (try all.get(1).require(Bounds)).first().require(Bounds))
+  do print(try (try middle.first().require(Bounds)).first().require(Bounds))
+  let units = try [(), (), ()].slice(from: 1, to: 3)
+  do print(units.length())
