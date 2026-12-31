@@ -5,8 +5,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "tools"))
+from distribute import build
 
 
 def checkout(path):
@@ -44,12 +48,9 @@ def main():
     receipt.unlink(missing_ok=True)
     website = package(args.website, "panda-lang-website")
     tooling = package(args.tooling, "panda-lang-tooling")
-    subprocess.run(
-        ["cargo", "build", "--release", "--locked", "--bin", "panda", "--target-dir", target],
-        cwd=ROOT,
-        check=True,
-    )
-    panda = target / "release" / ("panda.exe" if os.name == "nt" else "panda")
+    # Verification can run alongside packaging. Never overwrite its compiler.
+    compiler = build(target / "docs-compiler", install=None)
+    panda = Path(compiler["compiler"])
     roots = [ROOT / directory for directory in ("examples", "sdk", "benchmarks")]
     command = [panda, "verify-docs", website]
     if args.sync:
@@ -57,11 +58,13 @@ def main():
     env = dict(os.environ, PANDA_TOOLING=str(tooling), PANDA_SOURCES=os.pathsep.join(map(str, roots)))
     subprocess.run(command, cwd=ROOT, env=env, check=True)
 
+    if sha256(panda.read_bytes()).hexdigest() != compiler["sha256"]:
+        raise SystemExit("The compiler changed during verification. Run the check again.")
     report = {
         "compiler": checkout(ROOT),
         "website": checkout(website),
         "tooling": checkout(tooling),
-        "compilerBinarySha256": sha256(panda.read_bytes()).hexdigest(),
+        "compilerBinarySha256": compiler["sha256"],
         "verification": json.loads((website / "verification.json").read_bytes()),
     }
     receipt.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

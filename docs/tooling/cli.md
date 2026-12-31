@@ -105,7 +105,7 @@ Keep trusted checkouts of `panda-lang`, `panda-lang-tooling` and `panda-lang-web
 python3 tools/check-docs.py
 ```
 
-The script builds this checkout with the locked Rust dependencies. It also checks the editor parser against this repository's examples, SDK and benchmarks. Use `--website` and `--tooling` to select other checkouts. A successful run records the three Git revisions, working tree flags, compiler binary digest and verification inputs in `target/docs-verification.json`. A dirty checkout must be reviewed before treating its Git revision as reproducible.
+The script uses the [distribution builder](installation.md#build-paths) to compile this checkout in `target/docs-compiler/` with locked Rust dependencies. The regular `target/release/panda` stays untouched. It also checks the editor parser against this repository's examples, SDK and benchmarks. Use `--website` and `--tooling` to select other checkouts. A successful run records the three Git revisions, working tree flags, compiler binary digest and verification inputs in `target/docs-verification.json`. A dirty checkout must be reviewed before treating its Git revision as reproducible.
 
 For an intentional language change, run `python3 tools/check-docs.py --sync`, review the reported differences, update affected examples, translations and syntax tests, and repeat the check without `--sync`. The public integration job reads the sibling repositories without a write token.
 
