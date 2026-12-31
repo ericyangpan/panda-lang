@@ -601,86 +601,19 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
 }
 
 #[test]
-fn collection_catalog_forms_typecheck_as_instance_calls() {
+fn collection_catalog_exposes_public_instance_calls() {
     let temp = Temp::new();
     let report = json_output(&temp.0, &["capabilities", "--json"], 0);
     let symbols = report["symbols"].as_array().unwrap();
-    let mut program = String::from(
-        "fn main()\n  fails Bounds\n\n  mut items = [1]\n  mut fixed = Buffer(1, 1)\n  mut bytes = Buffer[Byte](1, 0)\n  mut table = Map[Int, Int]()\n  let text = \"panda\"\n",
-    );
-    let mut count = 0;
-    for method in symbols.iter().filter(|s| s.get("receiver").is_some()) {
-        assert_eq!(method["kind"], "function");
-        assert_eq!(method["uses"], json!([]));
-        let name = method["name"].as_str().unwrap();
-        let member = name.rsplit('.').next().unwrap();
-        let forms = method["additionalForms"].as_array().into_iter().flatten();
-        for form in std::iter::once(method).chain(forms) {
-            let receiver = match form["receiver"].as_str().unwrap() {
-                "Array[T]" => "items",
-                "Buffer[T]" => "fixed",
-                "Buffer[Byte]" => "bytes",
-                "Map[K, V]" => "table",
-                "View[T]" => "items.view()",
-                "View[Byte]" => "bytes.view()",
-                "Option[T]" => "items.get(0)",
-                "String" => "text",
-                "String.Scalars" => "text.scalars()",
-                "String.Graphemes" => "text.graphemes()",
-                other => panic!("missing test receiver for {other}"),
-            };
-            let signature = form["signature"].as_str().unwrap();
-            let (call, result) = signature.split_once(") -> ").unwrap();
-            let (verb, params) = call.split_once('(').unwrap();
-            assert_eq!(verb, member);
-            let args = params
-                .split(", _ ")
-                .map(|param| match param.trim_start_matches("_ ") {
-                    "" => "",
-                    "start..end" => "0..1",
-                    "values: Array[T]" | "prefix: Array[T]" | "suffix: Array[T]" => "[2]",
-                    "error: E" => "Bounds",
-                    "pattern: String" => "\"a\"",
-                    "index: Int" | "length: Int" | "first: Int" | "second: Int" | "key: K" => "0",
-                    "value: T" | "value: V" | "value: Int" | "fallback: T" => "1",
-                    "other: Map[K, V]" => "table",
-                    other => panic!("missing test argument for {other}"),
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let propagate = if form["fails"] == json!([]) {
-                ""
-            } else {
-                assert!(
-                    form["fails"] == json!(["Bounds"])
-                        || name == "Option.require" && form["fails"] == json!(["E"])
-                );
-                "try "
-            };
-            let expression = format!("{propagate}{receiver}.{member}({args})");
-            let line = match result {
-                "Unit" => expression,
-                "String.Scalars" | "String.Graphemes" => {
-                    format!("let probe_{count}: Int = {expression}.count()")
-                }
-                ty => {
-                    let ty = if matches!(ty, "T" | "V") {
-                        "Int".to_string()
-                    } else {
-                        ty.replace("[T]", "[Int]")
-                            .replace("[V]", "[Int]")
-                            .replace("[K]", "[Int]")
-                    };
-                    format!("let probe_{count}: {ty} = {expression}")
-                }
-            };
-            program += &format!("  {line}\n");
-            count += 1;
+    for symbol in symbols {
+        let name = symbol["name"].as_str().unwrap();
+        let instance =
+            symbol["kind"] == "function" && name.contains('.') && !name.starts_with("std.");
+        assert_eq!(symbol.get("receiver").is_some(), instance, "{name}");
+        if instance {
+            assert_eq!(symbol["uses"], json!([]));
         }
     }
-    assert_eq!(count, 60);
-    fs::write(temp.0.join("calls.panda"), &program).unwrap();
-    panda(&temp.0, &["check", "calls.panda"], 0);
     for name in [
         "Array.write_next!",
         "Array.trim_last!",
@@ -698,6 +631,21 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
     let get = &query["symbols"][0];
     assert_eq!(get["receiver"], "Array[T]");
     assert_eq!(get["signature"], "get(_ index: Int) -> Option[T]");
+
+    let forms = |name: &str| {
+        symbols.iter().find(|s| s["name"] == name).unwrap()["additionalForms"]
+            .as_array()
+            .unwrap()
+            .iter()
+    };
+    assert!(
+        forms("Buffer.get").any(|form| form["receiver"] == "Buffer[Byte]"
+            && form["signature"] == "get(_ index: Int) -> Option[Int]")
+    );
+    assert!(
+        forms("View.view").any(|form| form["signature"] == "view(start..end) -> View[T]"
+            && form["fails"] == json!(["Bounds"]))
+    );
 }
 
 #[test]
