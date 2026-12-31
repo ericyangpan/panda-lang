@@ -139,6 +139,21 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.panda) and the [stock report](../../examples/0.19/stock_report/src/main.panda).
 
+## Searching sorted arrays
+
+`collections.lower_bound(items, value)` and `collections.upper_bound(items, value)` take an `Array[T]` and a `T` as positional arguments, with `T: Ordered`. The array must already be sorted by `T.before?`, the ordering used by [`collections.sorted`](#ordering-and-deduplication). The searches skip validation. Results for unsorted input are unspecified.
+
+Both return a zero-based insertion index as an `Int`. A tie means neither value comes before the other.
+
+| Call | First index where | Result for `items = [1, 3, 3, 7]`, `value = 3` |
+| --- | --- | --- |
+| `collections.lower_bound(items, value)` | `T.before?(item, value)` is false | `1`, before the ties |
+| `collections.upper_bound(items, value)` | `T.before?(value, item)` is true | `3`, after the ties |
+
+If no index qualifies, the result is `items.length()`. Both return `0` for an empty array. When the value has no ties, the two indices agree. For example, searching the same array for `5` gives `3` in both cases.
+
+Each binary search leaves the array unchanged, uses O(log n) comparisons and O(1) extra space, and has no declared effects or failures. The search itself allocates no heap storage. A custom `before?` can allocate, so `forbids HeapAlloc` also checks the comparator.
+
 ## Set operations
 
 The [set functions](../../sdk/std/collections.panda) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.

@@ -737,3 +737,166 @@ fn main()
         }
     }
 }
+
+#[test]
+fn search_bounds_match_linear_counts_and_custom_orderings_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.collections
+  Ordered
+  lower_bound
+  upper_bound
+use std.json
+
+type Entry
+  rank: Int
+  name: String
+
+extend type Entry as Ordered
+  fn before?(_ left: Entry, _ right: Entry)
+    left.rank > right.rank
+
+fn positions[T: Ordered](_ items: Array[T], _ value: T)
+  uses Console
+
+  do print(lower_bound(items, value))
+  do print(upper_bound(items, value))
+
+fn main()
+  fails InputError, json.DecodeError
+  uses Console
+
+  let batches = try json.decode[Array[Array[Int]]](try do read_stdin())
+  for items in batches
+    for value in [Int.min, -2, -1, 0, 1, 2, Int.max]
+      do positions(items, value)
+  do print(lower_bound[Int]([], 7))
+  do print(upper_bound[Int]([], 7))
+  do positions([0d, 1d, 1.00d, 4d], 1.0d)
+  do positions(["", "a", "a\0", "é", "é", "é", "🐼"], "é")
+  let rows = [Entry(rank: 9, name: "a"), Entry(rank: 3, name: "b"), Entry(rank: 3, name: "c"), Entry(rank: 1, name: "d")]
+  do positions(rows, Entry(rank: 3, name: "other"))
+  do positions(rows, Entry(rank: 7, name: "missing"))
+"#,
+    );
+    // Enumerate sorted arrays with zero, one or two of each key.
+    let mut cases = vec![];
+    for mut seed in 0..3usize.pow(4) {
+        let mut items = vec![];
+        for key in [i64::MIN, -1, 1, i64::MAX] {
+            items.extend(std::iter::repeat_n(key, seed % 3));
+            seed /= 3;
+        }
+        cases.push(items);
+    }
+    cases.push(vec![0; 4096]);
+    cases.push((-1024..=1024).collect());
+    let mut expected = String::new();
+    for items in &cases {
+        for value in [i64::MIN, -2, -1, 0, 1, 2, i64::MAX] {
+            let lower = items.iter().filter(|&&item| item < value).count();
+            let upper = items.iter().filter(|&&item| item <= value).count();
+            writeln!(expected, "{lower}\n{upper}").unwrap();
+        }
+    }
+    expected.push_str("0\n0\n1\n3\n4\n6\n1\n3\n1\n1\n");
+    program.verify(&serde_json::to_vec(&cases).unwrap(), &expected, None);
+}
+
+#[test]
+fn search_bounds_require_positional_arguments_and_an_ordered_element_type() {
+    for op in ["lower_bound", "upper_bound"] {
+        let call = format!("collections.{op}");
+        for (args, code, at) in [
+            ("([1])", Code::ARITY, op),
+            ("([1], value: 1)", Code::LABEL, "value"),
+            ("([1], true)", Code::TYPE, "true"),
+            ("([true], true)", Code::TYPE, "["),
+            ("[Float]([1.5], 1.5)", Code::TYPE, call.as_str()),
+            ("(items.view(), 1)", Code::TYPE, "items.view"),
+            ("[Int, Int]([1], 1)", Code::ARITY, call.as_str()),
+        ] {
+            let source = format!(
+                "use std.collections\nfn main()\n  let items = [1]\n  discard {call}{args}"
+            );
+            let error = check(&source).unwrap_err();
+            assert_eq!(error.code, code, "{op}{args}: {error:?}");
+            assert_eq!(&source[error.span.start..error.span.end], at, "{op}{args}");
+        }
+        let source = format!(
+            "use std.collections\nfn bad[T](_ items: Array[T], _ value: T) -> Int\n  collections.{op}(items, value)"
+        );
+        let error = check(&source).unwrap_err();
+        assert_eq!(error.code, Code::TYPE);
+        assert!(error.message.contains("std.collections.Ordered"));
+        assert_eq!(&source[error.span.start..error.span.end], "items");
+    }
+    let source =
+        "use std.collections\nfn main()\n  discard collections.insertion_index([1], 1, false)";
+    assert_eq!(check(source).unwrap_err().code, Code::IMPORT);
+}
+
+#[test]
+fn search_bounds_only_charge_the_comparator_and_use_logarithmic_comparisons() {
+    let source = r#"use std.collections
+
+type Entry
+  rank: Int
+
+extend type Entry as collections.Ordered
+  fn before?(_ left: Entry, _ right: Entry)
+    let scratch = Array(1, left.rank)
+    scratch.length() == 1 and left.rank < right.rank
+
+fn probe[T: collections.Ordered](_ items: Array[T], _ value: T)
+  forbids HeapAlloc
+
+  discard collections.lower_bound(items, value)
+  discard collections.upper_bound(items, value)
+
+fn main()
+  uses Console
+
+  probe([1, 2], 1)
+  probe([1d, 2d], 1d)
+  probe(["a", "b"], "a")
+  let value = Entry(rank: 1)
+  let rows = Array(4096, value)
+  do print(collections.lower_bound(rows, value))
+  do print(collections.upper_bound(rows, value))
+"#;
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "bounds.panda", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"0\n4096\n");
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        let scratch = sites
+            .iter()
+            .find(|site| {
+                site["location"]["startByte"] == source.find("Array(1, left.rank)").unwrap()
+            })
+            .unwrap();
+        let comparisons = scratch["executions"].as_u64().unwrap();
+        // Each search halves 4096 candidates at most 13 times.
+        assert!((1..=26).contains(&comparisons), "{comparisons}");
+    }
+    for op in ["lower_bound", "upper_bound"] {
+        let restricted = format!(
+            "{source}\nfn restricted(_ rows: Array[Entry], _ value: Entry) -> Int\n  forbids HeapAlloc\n\n  collections.{op}(rows, value)"
+        );
+        let error = check(&restricted).unwrap_err();
+        assert_eq!(error.code, Code::ALLOCATION);
+        assert_eq!(&restricted[error.span.start..error.span.end], "Array");
+        assert_eq!(
+            error.json("bounds.panda")["callPath"],
+            serde_json::json!([
+                "restricted",
+                format!("std.collections.{op}"),
+                "Entry as std.collections.Ordered.before?"
+            ])
+        );
+    }
+}

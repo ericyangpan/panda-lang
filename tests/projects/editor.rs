@@ -590,6 +590,8 @@ fn main()
   discard collections.subset?([1], [2])
   discard collections.disjoint?([1], [2])
   discard collections.symmetric_difference([1], [2])
+  discard collections.lower_bound([1], 2)
+  discard collections.upper_bound([1], 2)
 "#;
     let column = "  discard collections.".len();
     let answers = session(vec![
@@ -603,6 +605,8 @@ fn main()
         ask(7, "hover", &uri, 7, column + 2),
         ask(8, "hover", &uri, 8, column + 2),
         ask(9, "hover", &uri, 9, column + 2),
+        ask(10, "hover", &uri, 10, column + 2),
+        ask(11, "hover", &uri, 11, column + 2),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
@@ -647,6 +651,16 @@ fn main()
             "symmetric_difference",
             "symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
+        (
+            10,
+            "lower_bound",
+            "lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int  [items sorted by T.before?]",
+        ),
+        (
+            11,
+            "upper_bound",
+            "upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int  [items sorted by T.before?]",
+        ),
     ] {
         let hover = &result(&answers, id)["contents"]["value"];
         assert_eq!(hover, detail);
@@ -654,7 +668,7 @@ fn main()
         assert_eq!(matches.next().unwrap()["detail"], detail);
         assert!(matches.next().is_none());
     }
-    for private in ["ordered?", "key_set", "disjoint_keys?"] {
+    for private in ["ordered?", "insertion_index", "key_set", "disjoint_keys?"] {
         assert!(!completions.iter().any(|c| c["label"] == private));
     }
 }

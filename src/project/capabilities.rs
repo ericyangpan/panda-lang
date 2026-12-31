@@ -142,6 +142,22 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             "sorted?[T: Ordered](_ items: Array[T]) -> Bool",
         ),
         Item {
+            constraints: vec!["items sorted by T.before?"],
+            ..item(
+                "std.collections.lower_bound",
+                "function",
+                "lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int",
+            )
+        },
+        Item {
+            constraints: vec!["items sorted by T.before?"],
+            ..item(
+                "std.collections.upper_bound",
+                "function",
+                "upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int",
+            )
+        },
+        Item {
             constraints: vec!["T is a Map key"],
             ..item(
                 "std.collections.frequencies",

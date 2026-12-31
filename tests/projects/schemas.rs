@@ -829,7 +829,9 @@ fn main()
   let rows = [3, 3, 2]
   discard collections.sorted?(rows)
   discard collections.frequencies(rows)
-  discard collections.sorted(rows)
+  let ordered = collections.sorted(rows)
+  discard collections.lower_bound(ordered, 3)
+  discard collections.upper_bound(ordered, 3)
   discard collections.unique(rows)
   discard collections.union(rows, rows)
   discard collections.intersection(rows, rows)
@@ -841,6 +843,16 @@ fn main()
     fs::write(app.join("src/main.panda"), source).unwrap();
     for (name, returns, constraints) in [
         ("std.collections.sorted?", "Bool", json!([])),
+        (
+            "std.collections.lower_bound",
+            "Int",
+            json!(["items sorted by T.before?"]),
+        ),
+        (
+            "std.collections.upper_bound",
+            "Int",
+            json!(["items sorted by T.before?"]),
+        ),
         ("std.collections.subset?", "Bool", json!(["T is a Map key"])),
         (
             "std.collections.disjoint?",
@@ -885,8 +897,16 @@ fn main()
         assert_eq!(contract["returns"], returns);
         assert_eq!(contract["parameters"][0]["type"], "Array[T]");
         assert_eq!(contract["typeParameters"], json!(["T"]));
-        if name == "std.collections.sorted?" {
+        if matches!(
+            name,
+            "std.collections.sorted?"
+                | "std.collections.lower_bound"
+                | "std.collections.upper_bound"
+        ) {
             assert_eq!(contract["bounds"]["T"], "std.collections.Ordered");
+        }
+        if name.ends_with("_bound") {
+            assert_eq!(contract["parameters"][1]["type"], "T");
         }
         if returns == "Array[T]"
             || matches!(

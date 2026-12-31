@@ -61,6 +61,37 @@ fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
 fn sorted?[T: Ordered](_ items: Array[T])
   ordered?(items.view())
 
+# The unexamined range is [start, end). Its width always fits in Int.
+fn insertion_index[T: Ordered](_ items: View[T], _ value: T, _ after_ties: Bool) -> Int
+  mut start = 0
+  mut end = items.length()
+  while start < end
+    let width = match end - start
+      Ok(count) -> count
+      Err(_) -> invariant_failed()
+    let half = match width // 2
+      Ok(count) -> count
+      Err(_) -> invariant_failed()
+    let middle = advance(start, half, end)
+    let item = at(items, middle)
+    let skip = if after_ties
+      T.before?(value, item) == false
+    else
+      T.before?(item, value)
+    if skip
+      start = advance(middle, 1, end)
+    else
+      end = middle
+  start
+
+## Return the insertion index before any ties in a sorted array.
+fn lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int
+  insertion_index(items.view(), value, false)
+
+## Return the insertion index after any ties in a sorted array.
+fn upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int
+  insertion_index(items.view(), value, true)
+
 ## Bottom-up stable merge. Equal elements from the left run come first.
 fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
   if ordered?(items.view())
