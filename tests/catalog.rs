@@ -119,7 +119,7 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str)]) -> String 
 
 fn check_call(symbol: &Value, form: &Value) {
     let name = symbol["name"].as_str().unwrap();
-    let (owner, member) = name.rsplit_once('.').unwrap();
+    let (owner, member) = name.rsplit_once('.').unwrap_or(("", name));
     let signature = form["signature"].as_str().unwrap();
     let (head, tail) = signature.split_once('(').unwrap();
     let (params, result) = tail.split_once(") -> ").unwrap();
@@ -141,6 +141,15 @@ fn check_call(symbol: &Value, form: &Value) {
         let access = if member.ends_with('!') { "mut " } else { "" };
         inputs.push(format!("{access}_ item: {}", instantiate(input)));
         format!("{expr}.{member}")
+    } else if owner.is_empty() {
+        // The prelude needs no import. In print[T], T describes the
+        // accepted argument types and is inferred from the value.
+        assert_eq!(
+            head.strip_suffix("[T]").unwrap_or(head),
+            member,
+            "{signature}"
+        );
+        member.to_owned()
     } else {
         let alias = owner.strip_prefix("std.").unwrap();
         let types = match head.strip_prefix(member) {
@@ -194,6 +203,18 @@ fn check_call(symbol: &Value, form: &Value) {
     let external = if uses.is_empty() { "" } else { "do " };
     let prefix = format!("{header}  let answer{annotation} = {propagate}{external}{callee}");
     let source = check_arguments(name, &prefix, &parameters);
+    if let Some(module) = owner.strip_prefix("std.") {
+        // A member import brings only the requested names into scope.
+        // Include the module's failure types used by the caller as well.
+        let namespace = format!("{owner}.");
+        let mut members = vec![member];
+        members.extend(fails.iter().filter_map(|ty| ty.strip_prefix(&namespace)));
+        members.sort_unstable();
+        let (_, body) = source.split_once("\n\n").unwrap();
+        let body = body.replace(&format!("{module}."), "");
+        let grouped = format!("use {owner}\n  {}\n\n{body}", members.join("\n  "));
+        check(&grouped).unwrap_or_else(|e| panic!("{grouped}\n{}", e.render(name, &grouped)));
+    }
     if inferred {
         let invalid = source.replace("let answer =", "let answer: Bool =");
         assert_eq!(
@@ -224,13 +245,13 @@ fn check_call(symbol: &Value, form: &Value) {
 }
 
 #[test]
-fn standard_function_catalog_calls_typecheck_with_their_published_contracts() {
-    let report = capabilities(Some("std"));
+fn free_function_catalog_calls_typecheck_with_their_published_contracts() {
+    let report = capabilities(None);
     let functions = report.json["symbols"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|symbol| symbol["kind"] == "function")
+        .filter(|symbol| symbol["kind"] == "function" && symbol.get("receiver").is_none())
         .collect::<Vec<_>>();
     assert!(!functions.is_empty());
     for function in functions {
