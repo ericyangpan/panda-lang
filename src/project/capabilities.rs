@@ -441,8 +441,25 @@ pub fn capabilities(filter: Option<&str>) -> Answer {
     if symbols.is_empty() {
         text += "\nNo matching compiler capabilities.";
     }
-    let json = json!({"version":1,"ok":true,"compiler":compiler,
+    let mut json = json!({"version":1,"ok":true,"compiler":compiler,
         "targets":["wasm","native"], "filter":filter, "symbols":symbols,
         "limits":{"collectionLength":ir::MAX_LENGTH,"diagnostics":crate::check::MAX_DIAGNOSTICS, "inputBytes":crate::INPUT_LIMIT}});
+    if filter.is_none() {
+        use crate::lexer;
+        let mut symbols: Vec<_> = lexer::SYMBOLS.chars().map(|c| c.to_string()).collect();
+        symbols.extend(lexer::COMPOUND_SYMBOLS.iter().map(|s| s.to_string()));
+        symbols.sort_unstable();
+        let mut reserved = crate::parser::RESERVED_WORDS.to_vec();
+        reserved.sort_unstable();
+        json["language"] = json!({
+            "sourceExtension": super::names::SOURCE_SUFFIX,
+            "reservedWords": reserved,
+            "symbols": symbols,
+            "lineComment": lexer::LINE_COMMENT,
+            "stringDelimiter": lexer::STRING_DELIMITER,
+            "escapeCodes": lexer::ESCAPES.iter().map(|&(key, _)| key).collect::<Vec<_>>(),
+            "identifierSuffixes": lexer::WORD_SUFFIXES,
+        });
+    }
     Answer { text, json }
 }

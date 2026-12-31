@@ -37,6 +37,22 @@ pub struct Token<'s> {
     pub span: Span,
 }
 
+pub(crate) const LINE_COMMENT: char = '#';
+pub(crate) const STRING_DELIMITER: char = '"';
+pub(crate) const WORD_SUFFIXES: &[char] = &['?', '!'];
+pub(crate) const SYMBOLS: &str = "|$@()[],:+-*/%<>=.";
+pub(crate) const COMPOUND_SYMBOLS: &[&str] = &[
+    "..=", "..", "//", "->", "=>", "|>", "-=", "+=", "*=", "==", "<=", ">=",
+];
+pub(crate) const ESCAPES: &[(char, char)] = &[
+    ('"', '"'),
+    ('\\', '\\'),
+    ('n', '\n'),
+    ('t', '\t'),
+    ('r', '\r'),
+    ('0', '\0'),
+];
+
 /// '#' begins a comment only between tokens. Keep the literal spelling
 /// (including escapes) in the lexer so formatting never rewrites data.
 pub(crate) fn split_comment(line: &str) -> (&str, Option<&str>) {
@@ -44,11 +60,11 @@ pub(crate) fn split_comment(line: &str) -> (&str, Option<&str>) {
     let mut chars = line.char_indices();
     while let Some((i, ch)) = chars.next() {
         match ch {
-            '"' => quoted = !quoted,
+            STRING_DELIMITER => quoted = !quoted,
             '\\' if quoted => {
                 chars.next();
             }
-            '#' if !quoted => return (&line[..i], Some(&line[i + 1..])),
+            LINE_COMMENT if !quoted => return (&line[..i], Some(&line[i + 1..])),
             _ => {}
         }
     }
@@ -56,14 +72,10 @@ pub(crate) fn split_comment(line: &str) -> (&str, Option<&str>) {
 }
 
 fn escape(ch: char) -> Option<char> {
-    Some(match ch {
-        '"' | '\\' => ch,
-        'n' => '\n',
-        't' => '\t',
-        'r' => '\r',
-        '0' => '\0',
-        _ => return None,
-    })
+    ESCAPES
+        .iter()
+        .find(|(key, _)| ch == *key)
+        .map(|&(_, value)| value)
 }
 
 pub(crate) fn unquote(raw: &str) -> String {
@@ -136,10 +148,10 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
             }
             let kind = match ch {
                 ' ' => continue,
-                '"' => {
+                STRING_DELIMITER => {
                     let end = loop {
                         match chars.next() {
-                            Some((i, '"')) => break i + 1,
+                            Some((i, STRING_DELIMITER)) => break i + 1,
                             Some((i, '\\')) => {
                                 let at = base + i;
                                 let Some((_, c)) = chars.next() else {
@@ -208,29 +220,23 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                 }
                 c if c == '_' || is_xid_start(c) => {
                     while chars.next_if(|(_, c)| is_xid_continue(*c)).is_some() {}
-                    chars.next_if(|(_, c)| matches!(c, '?' | '!'));
+                    chars.next_if(|(_, c)| WORD_SUFFIXES.contains(c));
                     let name = &code[i..chars.peek().map_or(code.len(), |p| p.0)];
                     if let Some((index, c)) = crate::identifier::ignorable(name) {
                         return Err(invisible(start + index, c));
                     }
                     Word(name)
                 }
-                '|' | '$' | '@' | '(' | ')' | '[' | ']' | ',' | ':' | '+' | '-' | '*' | '/'
-                | '%' | '<' | '>' | '=' | '.' => {
-                    chars.next_if(|(_, c)| {
-                        matches!(
-                            (ch, *c),
-                            ('.', '.')
-                                | ('/', '/')
-                                | ('-' | '=' | '|', '>')
-                                | ('-' | '+' | '*' | '=', '=')
-                                | ('<' | '>', '=')
-                        )
-                    });
-                    if ch == '.' && code[i..].starts_with("..=") {
-                        chars.next();
+                c if SYMBOLS.contains(c) => {
+                    // Longest spelling first, e.g. "..=" before "..".
+                    if let Some(symbol) =
+                        COMPOUND_SYMBOLS.iter().find(|s| code[i..].starts_with(**s))
+                    {
+                        chars.nth(symbol.len() - 2);
+                        Symbol(&code[i..i + symbol.len()])
+                    } else {
+                        Symbol(&code[i..i + 1])
                     }
-                    Symbol(&code[i..chars.peek().map_or(code.len(), |p| p.0)])
                 }
                 _ => {
                     if crate::identifier::ignorable(&code[i..i + ch.len_utf8()]).is_some() {
@@ -280,6 +286,23 @@ fn invisible(start: usize, c: char) -> crate::Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::{Kind::*, *};
+
+    #[test]
+    fn exported_symbols_and_escapes_round_trip() {
+        for symbol in SYMBOLS
+            .split_terminator("")
+            .filter(|s| !s.is_empty())
+            .chain(COMPOUND_SYMBOLS.iter().copied())
+        {
+            assert!(symbol.is_ascii());
+            assert_eq!(lex(symbol).unwrap()[0].kind, Symbol(symbol));
+        }
+        for &(key, value) in ESCAPES {
+            let quoted = format!("\"\\{key}\"");
+            assert_eq!(lex(&quoted).unwrap()[0].kind, Quoted(&quoted));
+            assert_eq!(unquote(&quoted), value.to_string());
+        }
+    }
 
     #[test]
     fn layout_ignores_comments_and_blank_lines() {

@@ -8,7 +8,7 @@ use std::path::Path;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
-const SOURCE_SUFFIX: &str = ".panda";
+pub(super) const SOURCE_SUFFIX: &str = ".panda";
 const MAX_FILENAME_BYTES: usize = 255;
 
 pub(super) fn has_source_extension(path: &Path) -> bool {

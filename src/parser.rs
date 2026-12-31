@@ -15,71 +15,27 @@ fn clause_error(span: Span, clause: &str, reason: &str, message: String) -> crat
     }))
 }
 
-pub(crate) fn reserved(word: &str) -> bool {
-    matches!(
-        word,
-        "fn" | "mut"
-            | "pub"
-            | "pkg"
-            | "use"
-            | "let"
-            | "const"
-            | "discard"
-            | "take"
-            | "type"
-            | "extend"
-            | "interface"
-            | "Self"
-            | "within"
-            | "as"
-            | "if"
-            | "else"
-            | "while"
-            | "for"
-            | "loop"
-            | "break"
-            | "continue"
-            | "in"
-            | "Array"
-            | "Buffer"
-            | "View"
-            | "Result"
-            | "Map"
-            | "Byte"
-            | "Option"
-            | "Some"
-            | "None"
-            | "match"
-            | "do"
-            | "try"
-            | "effects"
-            | "errors"
-            | "restrictions"
-            | "forbids"
-            | "alias"
-            | "derive"
-            | "where"
-            | "Invalid"
-            | "uses"
-            | "fails"
-            | "fail"
-            | "and"
-            | "or"
-            | "true"
-            | "false"
-            | "Int"
-            | "Float"
-            | "Decimal"
-            | "HalfEven"
-            | "String"
-            | "Bool"
-            | "Unit"
-            | "Ok"
-            | "Err"
-            | "Console"
-            | "HeapAlloc"
-            | "_"
-    )
+// The CLI inventory and parser must agree, including reserved built-ins.
+macro_rules! reserved_words {
+    ($($word:literal),+ $(,)?) => {
+        pub(crate) const RESERVED_WORDS: &[&str] = &[$($word),+];
+
+        pub(crate) fn reserved(word: &str) -> bool {
+            matches!(word, $($word)|+)
+        }
+    };
+}
+
+reserved_words! {
+    "fn", "mut", "pub", "pkg", "use", "let", "const",
+    "discard", "take", "type", "extend", "interface", "Self", "within",
+    "as", "if", "else", "while", "for", "loop", "break",
+    "continue", "in", "Array", "Buffer", "View", "Result", "Map",
+    "Byte", "Option", "Some", "None", "match", "do", "try",
+    "effects", "errors", "restrictions", "forbids", "alias", "derive", "where",
+    "Invalid", "uses", "fails", "fail", "and", "or", "true",
+    "false", "Int", "Float", "Decimal", "HalfEven", "String", "Bool",
+    "Unit", "Ok", "Err", "Console", "HeapAlloc", "_",
 }
 
 pub fn parse(source: &str) -> Result<Module> {

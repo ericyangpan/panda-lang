@@ -9,6 +9,19 @@
     "compiler": {"type": "string", "minLength": 1},
     "filter": {"type": ["string", "null"]},
     "targets": {"$ref": "#/$defs/strings", "minItems": 1},
+    "language": {
+      "type": "object",
+      "required": ["sourceExtension", "reservedWords", "symbols", "lineComment", "stringDelimiter", "escapeCodes", "identifierSuffixes"],
+      "properties": {
+        "sourceExtension": {"type": "string", "minLength": 2},
+        "reservedWords": {"$ref": "#/$defs/strings", "minItems": 1},
+        "symbols": {"$ref": "#/$defs/strings", "minItems": 1},
+        "lineComment": {"type": "string", "minLength": 1},
+        "stringDelimiter": {"type": "string", "minLength": 1},
+        "escapeCodes": {"$ref": "#/$defs/strings"},
+        "identifierSuffixes": {"$ref": "#/$defs/strings"}
+      }
+    },
     "limits": {
       "type": "object",
       "required": ["collectionLength", "diagnostics", "inputBytes"],

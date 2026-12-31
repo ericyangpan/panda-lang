@@ -524,6 +524,16 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     let temp = Temp::new();
     let report = json_output(&temp.0, &["capabilities", "--json"], 0);
     assert_eq!(report["compiler"], env!("CARGO_PKG_VERSION"));
+    let language = &report["language"];
+    assert_eq!(language["sourceExtension"], ".panda");
+    for (field, value) in [
+        ("reservedWords", "fails"),
+        ("symbols", "..="),
+        ("escapeCodes", "n"),
+        ("identifierSuffixes", "?"),
+    ] {
+        assert!(language[field].as_array().unwrap().contains(&json!(value)));
+    }
     let symbols = report["symbols"].as_array().unwrap();
     assert!(
         symbols

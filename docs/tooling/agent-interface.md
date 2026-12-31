@@ -46,6 +46,8 @@ Each diagnostic has one registered pair of `code` and `kind`. For example, `E030
 
 `panda capabilities [name] --json` works outside a project. Match an exact identity (`Buffer` or `std.fs.read`) or a whole namespace (`std.text`). An empty `symbols` list means no match in this catalog. The import resolver uses the same standard names. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays the call labels. Positional parameter names are illustrative. `limits` gives the maximum collection length, input byte count and diagnostic count. The catalog lists all standard imports, selected prelude items and built-in effects. Runtime grants, local declarations and arbitrary methods require separate checks.
 
+The unfiltered catalog includes an optional `language` object for editor grammars. `sourceExtension` includes the leading dot. `reservedWords` includes reserved built-ins and `symbols` lists punctuation and operators. `lineComment`, `stringDelimiter`, `escapeCodes` and `identifierSuffixes` describe token spellings. Filtered queries omit this object.
+
 For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(_ index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods.
 
 `panda inspect` resolves project declarations first. When an exact built-in identity has no indexed declaration, the diagnostic names its catalog query. For example, use `panda capabilities std.text.trim --json` for the text operation. A misspelled identity remains an unknown symbol.
