@@ -24,36 +24,35 @@ Panda is a statically typed, general-purpose language for people to read, agents
 
 ## Design principles
 
-| Principle | Consequence |
+These six principles guide the design of Panda. The [compiler profile](../release-1.0.md) records which guarantees each version implements.
+
+| Core principle | Design test |
 | --- | --- |
-| Optimize for reasoning, not typing. | Give agents explicit contracts and precise diagnostics. Readers can check the intent at the use site. |
-| Every feature must earn its place. | Require a concrete use case, a checkable rule or a measurable benefit. |
-| One concept, one idiom. One keyword, one responsibility. | The declaration selects the call form. Adding a shorthand also adds a permanent parsing and review decision. |
-| Make computation visible, and side effects explicit. | Calls have parentheses. Field access reads data. Mutation and external calls have independent markers. |
-| The view defines the unit. | The selected view determines which elements a traversal yields. Access uses methods, with no subscript syntax. |
-| Length means the number of elements you iterate. | `length()` is O(1) and equals the number of elements in one complete traversal of the same unchanged value. Text requires an explicit view. |
-| Collections report absence. Callers decide whether absence is failure. | A lookup with `get` returns an `Option`. Use `require` on that value to supply the error for a missing element. |
-| Expressions by default. | A value-producing construct covers every normal exit. |
-| Explicit contracts, local inference. | Infer local values inside the boundaries set by signatures. |
-| Exact by default. Approximate by choice. | Integer and decimal arithmetic preserve exact results or report failure. Choose floor division, explicit rounding or floating-point arithmetic when appropriate. |
-| Errors describe facts. Callers decide recovery. | Report the failed condition. Callers decide whether to propagate, translate or recover. |
-| Separate what must be checked independently. | Give independently verifiable failures distinct type identities. Combine them in transparent error sets. |
-| Names express intent. Types express guarantees. | A predicate name promises a Boolean success value. A command can also report a Boolean result. |
-| Nothing important happens silently. | A discarded non-Unit result requires an explicit decision. |
-| Safe defaults. Explicit expansion. | Bindings and fields start immutable. Visibility starts at the module. External effects start empty. |
-| Make semantics explicit. Make costs observable. | Value independence survives optimization. Tools distinguish observed costs from static guarantees. |
-| Optimize automatically. Guarantee explicitly. | A proof must hold before optional optimization. |
-| Keep the language strict. Make the tools smart. | Diagnostics explain the mismatch. Repairs preserve contracts, permissions and evaluation order. |
-| Correctness is mandatory. Quality is configurable. | Language errors block compilation. Projects can run quality checks separately. Lint itself has pass and fail outcomes. |
-| One language, one style. One language, one project model. | A canonical formatter and package layout require no per-project dialect. |
-| One source of truth, multiple representations. | Derive documentation, diagnostics, machine interfaces and reports from the same declarations. |
-| One release, one verified ecosystem. | Verify the [compiler, documentation and editor bundles](../tooling/ecosystem.md) together at pinned revisions. |
-| Generate what can be derived. Declare what cannot. | Extract mechanical facts and require explicit information where behavior is underdetermined. |
-| Derive mechanics. Declare intent. | Only an explicit `derive` body requests a compiler-generated interface implementation. |
-| One language, multiple execution contexts. | Reuse Panda syntax and types while enforcing the permissions of each execution stage. |
-| Own the semantics. Reuse the machinery. | Panda defines the intermediate language and emits Wasm directly. LLVM is the long-term native code generator. |
-| Every transformation must preserve meaning. | Check representation invariants and compare observable behavior across transformations and targets. |
-| Panda should be good enough to build Panda. | A compiler written in Panda must eventually rebuild itself. |
+| A small language with powerful composition. | Build new behavior from ordinary types, functions and libraries. Introduce complexity only where a program needs the extra control. Check each abstraction in isolation, in a container and across a module boundary. |
+| Optimize for reasoning, not typing. | A reader should be able to identify each declaration and understand a call from its signature and use. Diagnostics should tell an agent which obligation failed and where it came from. |
+| Explicit contracts, local inference. | Authors declare public requirements and implementation intent. The compiler infers local types and checks the obligations of each body against its declaration. A caller should be able to determine eligibility from the published contract. |
+| Value semantics by default. | Ordinary values are independent. Mutation requires permission along the whole access path. Borrowing, transfer and exclusive storage give programs finer control when they need it. |
+| Make computation visible, and side effects explicit. | Field reads access data. Calls have parentheses. Mark writes, recoverable failure propagation and external interaction independently. Environments grant authority. |
+| Every transformation must preserve meaning. | Derivation, specialization, optimization and code generation must preserve selected implementations, results, evaluation order, failure and commit behavior, effects and promised cost bounds. |
+
+### Applying the principles
+
+- **Every feature must earn its place.** Prefer composition. A new rule needs a concrete use case and a guarantee or measurable benefit that existing mechanisms cannot reliably deliver. [Standard library authors](../roadmap.md#development-versions) should be able to express the same public contracts as other library authors.
+- **One concept, one idiom. One keyword, one responsibility.** The declaration selects the call form. The same role can occur in several positions. For example, `mut` grants write access on a binding, a field or a parameter. Preserve a distinction if it changes evaluation order, as a [pipeline snapshot](core.md#expressions-closures-and-pipelines) can.
+- **Names express intent. Types express guarantees.** Resolve a name within its scope and explicit view before checking a use. A predicate promises Boolean success. A command can also report a Boolean result. See [calls](core.md#signatures-and-calls) and [names](namespaces.md#name-resolution).
+- **Safe defaults. Explicit expansion.** Bindings and fields start immutable. Visibility starts at the module. External requirements start empty. The absence of a cost restriction gives no cost guarantee.
+- **Expressions by default.** A value-producing construct covers every normal exit. [Control flow](control-flow.md) defines which results must agree.
+- **Nothing important happens silently.** Callers decide how to handle [absence and failures](errors.md). Track independently checkable failures separately. Make discards explicit and preserve pending result obligations. [Exact arithmetic](arithmetic.md) reports loss of precision. A [collection view](types.md#collections-and-text) determines its counting unit.
+- **Declare the contract. Infer the obligations.** Keep constraints close to what they constrain. Require explicit [implementation intent](interfaces.md). [Derivation](derivation.md) supplies mechanics and checks every field under the same contracts.
+- **Make semantics explicit. Make costs observable.** Distinguish measured cost from an explicit [resource guarantee](memory.md#storage-cost-contracts). Prove a declared guarantee before optional optimization.
+
+### Tooling and release criteria
+
+- **Keep the language strict. Make the tools smart.** Language errors block compilation. Projects can run quality checks separately. The [verification commands](../tooling/verification.md) apply fixed rules to each selected stage. Safe repairs preserve contracts, permissions and evaluation order.
+- **One language, one style. One language, one project model.** The [formatter](style.md) and [project layout](../compiler/projects.md) have canonical rules.
+- **One source of truth, multiple representations.** Generate documentation, diagnostics and machine-readable views from checked declarations. Each [execution context](../compiler/module-interfaces.md#one-language-multiple-execution-contexts) has its own authority.
+- **One release, one verified ecosystem.** Verify the [compiler, documentation and editor bundles](../tooling/ecosystem.md) together at pinned revisions. Check behavior against independent expectations.
+- **Own the semantics. Reuse the machinery.** Panda defines [PIL](../compiler/pil.md) and emits Wasm directly. LLVM is the long-term native code generator. [Self-hosting](../compiler/bootstrap.md) is a separate goal.
 
 ## Migration from 0.4
 

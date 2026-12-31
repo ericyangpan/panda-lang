@@ -220,22 +220,14 @@ The [Panda layout scanner](examples/README.md#10-layout-scanner) reads a source 
 
 ## Design principles
 
-**A small language with powerful composition.** Prefer ordinary types, functions and library code. A new rule should enforce a guarantee that existing mechanisms cannot reliably provide or remove a measurable cost.
+1. **A small language with powerful composition.**
+2. **Optimize for reasoning, not typing.**
+3. **Explicit contracts, local inference.**
+4. **Value semantics by default.**
+5. **Make computation visible, and side effects explicit.**
+6. **Every transformation must preserve meaning.**
 
-**Optimize for reasoning, not typing.** A few more words can make identity, mutation, external interactions and failure paths visible at the declaration and call site.
-
-| Principle | Consequence |
-| --- | --- |
-| One concept, one idiom | Functions and methods have one call form each. Both require parentheses. |
-| Visible computation | Field access never invokes a user-defined getter. Operators are restricted to pure computations. |
-| Explicit effects | `mut` and `!` authorize writes. `uses` and `do` describe external interactions. |
-| Expressions by default | Every normally completing path of a value-producing branch or loop yields a compatible type. |
-| Value semantics | Updating one ordinary value preserves all other observable values. Storage may be shared or reused. |
-| Progressive control | Ordinary applications use automatic storage management. Performance-sensitive code can opt into stronger constraints as these become available. |
-| Tooling for agents | Diagnostics locate contract changes and distinguish mechanical edits from decisions that require review. |
-| Specify properties. Discover counterexamples. | State the behavior to preserve. The testing tools should search for violations and return inputs that reproduce them. |
-| Recover from expected failures. Expose broken assumptions. | Callers handle declared failures. Failed assertions identify a violated assumption at the check that detected it. |
-| Make semantics explicit. Make costs observable. | Storage choices preserve the declared behavior. Tools distinguish possible costs, measured costs and verified bounds. |
+The [language design](docs/language/core-scope.md#design-principles) describes how these six principles guide language rules, compiler checks and the standard library.
 
 ## Language and compiler guides
 
