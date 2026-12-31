@@ -1,0 +1,35 @@
+fn ascii_digits?(_ text: String)
+  forbids HeapAlloc
+
+  let bytes = text.bytes()
+  for byte in bytes
+    if byte < 48 or byte > 57
+      break false
+  else
+    bytes.length() > 0
+
+fn ascii_letters?(_ text: String)
+  forbids HeapAlloc
+
+  let bytes = text.bytes()
+  for byte in bytes
+    if byte >= 65 and byte <= 90
+      continue
+    if byte < 97 or byte > 122
+      break false
+  else
+    bytes.length() > 0
+
+fn ascii_alphanumeric?(_ text: String)
+  forbids HeapAlloc
+
+  let bytes = text.bytes()
+  for byte in bytes
+    if byte >= 48 and byte <= 57
+      continue
+    if byte >= 65 and byte <= 90
+      continue
+    if byte < 97 or byte > 122
+      break false
+  else
+    bytes.length() > 0

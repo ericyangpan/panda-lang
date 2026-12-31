@@ -62,6 +62,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     let mut arrays = BTreeMap::new();
     let mut options = BTreeMap::new();
     let mut math = BTreeMap::new();
+    let mut text = BTreeMap::new();
     let mut maps = module
         .records
         .iter()
@@ -121,6 +122,11 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     {
                         math.entry(op.to_string()).or_insert(name.span);
                     }
+                    if let Some(op @ ("ascii_digits?" | "ascii_letters?" | "ascii_alphanumeric?")) =
+                        name.text.strip_prefix("std.text.")
+                    {
+                        text.entry(op.to_string()).or_insert(name.span);
+                    }
                     if name.text == "Map" {
                         maps.get_or_insert(name.span);
                     }
@@ -135,12 +141,17 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     let mut result = Cow::Borrowed(module);
-    if let Some(&at) = math.values().next() {
-        let source = include_str!("../../sdk/std/math.panda");
+    for (owner, functions, source) in [
+        ("math", math, include_str!("../../sdk/std/math.panda")),
+        ("text", text, include_str!("../../sdk/std/text.panda")),
+    ] {
+        let Some(&at) = functions.values().next() else {
+            continue;
+        };
         let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
-        select(&mut sdk.functions, &math, false);
+        select(&mut sdk.functions, &functions, false);
         for mut f in sdk.functions {
-            f.name.text = format!("std.math.{}", f.name.text);
+            f.name.text = format!("std.{owner}.{}", f.name.text);
             result.to_mut().functions.push(f);
         }
     }
@@ -225,6 +236,7 @@ const ORDERED: &str = "std.collections.Ordered";
 pub(super) fn bundled(f: &ast::Function) -> bool {
     f.name.text.starts_with("$std.")
         || f.name.text.starts_with("std.math.")
+        || f.name.text.starts_with("std.text.")
         || f.name.text.starts_with("std.collections.")
         || f.implementation.as_ref().is_some_and(|i| i.text == ORDERED)
             && f.owner

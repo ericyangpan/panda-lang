@@ -167,6 +167,9 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `text.trim_start(s)`, `text.trim_end(s)` | Remove Unicode whitespace at the selected end only. |
 | `text.blank?(s)` | True for empty strings and strings containing only Unicode `White_Space` characters. |
 | `text.ascii?(s)` | True for empty strings and strings containing only U+0000 through U+007F. |
+| `text.ascii_digits?(s)` | True for a nonempty string of digits `0`–`9`. |
+| `text.ascii_letters?(s)` | True for a nonempty string of letters `A`–`Z` or `a`–`z`. |
+| `text.ascii_alphanumeric?(s)` | True for a nonempty string containing only ASCII letters or digits, in any combination. |
 | `text.lower_ascii(s)`, `text.upper_ascii(s)` | Transform ASCII letters and preserve every other code point. |
 | `text.starts_with?(s, prefix)`, `text.ends_with?(s, suffix)` | Match the exact sequence. |
 | `text.remove_prefix(s, prefix)`, `text.remove_suffix(s, suffix)` | Remove one exact match at the indicated end. An empty or unmatched pattern leaves `s` unchanged. |
@@ -192,7 +195,7 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 
 Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a result exceeding 16 MiB of UTF-8. `text.lines` and `text.split` count the combined bytes of the returned pieces, excluding separators. `text.join` counts the inserted separators. `text.replace` counts bytes after substitution. Splitting and joining preserve embedded NULs.
 
-`text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. Both `text.blank?` and `text.ascii?` can be called under `forbids HeapAlloc`.
+`text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. `text.blank?`, `text.ascii?` and the three [ASCII class predicates](../../sdk/std/text.panda) permit `forbids HeapAlloc`. The class predicates reject signs, whitespace, embedded NULs and non-ASCII characters anywhere in the string.
 
 `text.remove_prefix` and `text.remove_suffix` take two positional `String` arguments. Both are infallible and can allocate their `String` result. They compare exact UTF-8 bytes, including NUL, without normalizing Unicode. For example, `text.remove_prefix("ababcd", "ab")` returns `"abcd"` and `text.remove_suffix("tea.tar.tar", ".tar")` returns `"tea.tar"`.
 

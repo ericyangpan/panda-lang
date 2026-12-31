@@ -1,5 +1,5 @@
 use super::Program;
-use panda_lang::{Code, INPUT_LIMIT, check, project::capabilities};
+use panda_lang::{Code, INPUT_LIMIT, check, project::capabilities, trace};
 use serde_json::json;
 
 #[test]
@@ -34,6 +34,107 @@ fn main()
             input.trim()
         );
         program.verify(input.as_bytes(), &expected, None);
+    }
+}
+
+#[test]
+fn ascii_classes_require_a_nonempty_whole_match_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let input = try do read_stdin()
+  for value in try text.split(input, by: "🐼🐼")
+    do print(text.ascii_digits?(value))
+    do print(text.ascii_letters?(value))
+    do print(text.ascii_alphanumeric?(value))
+"#,
+    );
+    let mut cases: Vec<_> = (0..=127u8)
+        .map(|byte| char::from(byte).to_string())
+        .collect();
+    cases.extend(
+        [
+            "", "009", "AZaz", "A9z", "+1", "1_2", "x-y", " 12", "a\n", "1\x009", "a\0b", "１２",
+            "٣", "Aé", "e\u{301}", "中", "a🐼b",
+        ]
+        .map(String::from),
+    );
+    cases.push("9".repeat(65_536));
+    cases.push(format!("{}\0", "A".repeat(65_536)));
+    let mut expected = String::new();
+    for value in &cases {
+        for matches in [
+            value.as_bytes().iter().all(u8::is_ascii_digit),
+            value.as_bytes().iter().all(u8::is_ascii_alphabetic),
+            value.as_bytes().iter().all(u8::is_ascii_alphanumeric),
+        ] {
+            expected.push_str(if !value.is_empty() && matches {
+                "true\n"
+            } else {
+                "false\n"
+            });
+        }
+    }
+    program.verify(cases.join("🐼🐼").as_bytes(), &expected, None);
+}
+
+#[test]
+fn ascii_classes_link_only_the_requested_pure_predicate() {
+    for name in ["ascii_digits?", "ascii_letters?", "ascii_alphanumeric?"] {
+        let id = format!("std.text.{name}");
+        let answer = capabilities(Some(&id));
+        let item = &answer.json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(item["signature"], format!("{name}(_ text: String) -> Bool"));
+        assert_eq!(item["fails"], json!([]));
+        assert_eq!(item["uses"], json!([]));
+        assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+
+        let source =
+            format!("use {id}\nfn probe(_ s: String) -> Bool\n  forbids HeapAlloc\n\n  {name}(s)");
+        let checked = check(&source).unwrap();
+        assert!(checked.hosts.is_empty());
+        assert_eq!(checked.functions.len(), 2);
+        for (args, code) in [
+            ("", Code::ARITY),
+            ("s, s", Code::ARITY),
+            ("42", Code::TYPE),
+            ("text: s", Code::LABEL),
+        ] {
+            let invalid = source.replace("(s)", &format!("({args})"));
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
+        }
+        let propagated = source.replace(&format!("  {name}("), &format!("  try {name}("));
+        assert_eq!(check(&propagated).unwrap_err().code, Code::PROPAGATION);
+    }
+}
+
+#[test]
+fn ascii_classes_scan_without_heap_storage() {
+    let source = r#"use std.text
+
+fn main()
+  uses Console
+
+  do print(text.ascii_digits?("0123456789"))
+  do print(text.ascii_letters?("aAzZ"))
+  do print(text.ascii_alphanumeric?("a0Z9"))
+  do print(text.ascii_alphanumeric?("AB\0CD"))
+"#;
+    for optimized in [false, true] {
+        let mut output = Vec::new();
+        let report = trace(source, "ascii.panda", optimized)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, b"true\ntrue\ntrue\nfalse\n");
+        for counter in ["allocations", "poolHits", "copiedBytes", "heapBytes"] {
+            assert_eq!(report["memory"][counter], 0, "{counter}");
+        }
     }
 }
 

@@ -380,6 +380,17 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
     for name in ["Int", "Float", "Decimal", "Bool", "String", "Unit"] {
         out.push(item(name, "type", name));
     }
+    for name in [
+        "std.text.ascii_digits?",
+        "std.text.ascii_letters?",
+        "std.text.ascii_alphanumeric?",
+    ] {
+        let short = name.rsplit('.').next().unwrap();
+        out.push(Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(name, "function", format!("{short}(_ text: String) -> Bool"))
+        });
+    }
     methods::add(&mut out);
     for &(name, _) in BUILTIN_ERRORS {
         out.push(item(name, "type", name.rsplit('.').next().unwrap()));
