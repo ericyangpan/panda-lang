@@ -201,7 +201,12 @@ impl Session {
             }
             return Some(json!([]));
         }
-        let offset = if method == "textDocument/documentSymbol" {
+        let offset = if matches!(
+            method,
+            "textDocument/documentSymbol"
+                | "textDocument/semanticTokens/full"
+                | "panda/standardCalls"
+        ) {
             0
         } else {
             byte(&doc.text, &params["position"])?
@@ -218,6 +223,17 @@ impl Session {
             let file = p.sources.iter().find(|s| same_source(s, &path))?;
             Some((p.method_index(true, false).ok()?, file))
         });
+        if matches!(
+            method,
+            "textDocument/semanticTokens/full" | "panda/standardCalls"
+        ) {
+            let calls_only = method == "panda/standardCalls";
+            return Some(match analysis {
+                Some((index, source)) => semantic::full(&index, source, calls_only),
+                None if calls_only => json!([]),
+                None => json!({"data":[]}),
+            });
+        }
         if method == "textDocument/completion" {
             if let Some(start) = member
                 && let Some((index, file)) = &analysis

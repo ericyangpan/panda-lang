@@ -85,6 +85,180 @@ fn result(responses: &[Value], id: i32) -> &Value {
     &message["result"]
 }
 
+fn full_tokens(id: i32, uri: &str) -> Value {
+    json!({"id":id,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":uri}}})
+}
+
+// Decode the wire format as a client would, using the server's legend.
+fn tokens(answers: &[Value], id: i32) -> Value {
+    let provider = &answers[0]["result"]["capabilities"]["semanticTokensProvider"];
+    assert_eq!(provider["full"], true);
+    let legend = &provider["legend"];
+    assert_eq!(
+        legend["tokenModifiers"],
+        json!(["declaration", "readonly", "defaultLibrary"])
+    );
+    let data: Vec<usize> = serde_json::from_value(result(answers, id)["data"].clone()).unwrap();
+    let mut decoded = vec![];
+    let (mut line, mut column) = (0, 0);
+    let (rows, rest) = data.as_chunks::<5>();
+    assert!(rest.is_empty());
+    for &[lines, offset, width, ty, flags] in rows {
+        line += lines;
+        column = if lines == 0 { column + offset } else { offset };
+        decoded.push(json!([
+            line,
+            column,
+            width,
+            legend["tokenTypes"][ty],
+            flags
+        ]));
+    }
+    Value::Array(decoded)
+}
+
+#[test]
+fn semantic_tokens_use_resolved_owners_and_utf16_deltas() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("semantic.panda"));
+    let text = r#"use std.text
+const limit = 3
+
+type Bag
+  n: Int
+
+extend Bag
+  fn contains?(_ n: Int) => @n == n
+
+fn 读() -> Int
+  limit
+
+fn main()
+  discard "🐼".contains?(text.trim("x"))
+  discard Bag(n: 3).contains?(读())
+"#;
+    let answers = session(vec![
+        open(&uri, &text.replace('\n', "\r\n")),
+        full_tokens(1, &uri),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(
+        tokens(&answers, 1),
+        json!([
+            [1, 6, 5, "variable", 3],
+            [3, 5, 3, "struct", 1],
+            [7, 5, 9, "method", 1],
+            [9, 3, 1, "function", 1],
+            [10, 2, 5, "variable", 2],
+            [12, 3, 4, "function", 1],
+            [13, 15, 9, "method", 4],
+            [13, 30, 4, "function", 4],
+            [14, 10, 3, "struct", 0],
+            [14, 20, 9, "method", 0],
+            [14, 30, 1, "function", 0],
+        ])
+    );
+}
+
+#[test]
+fn semantic_tokens_follow_edits_and_exclude_generated_sources() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("sdk.panda"));
+    let answers = session(vec![
+        open(
+            &uri,
+            "use std.json\n\nfn main()\n  fails json.DecodeError\n\n  discard try json.decode[Int](\"3\")\n",
+        ),
+        full_tokens(1, &uri),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"fn main(\n"}]}}),
+        full_tokens(2, &uri),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":"fn e\u{301}() -> Int\n  3\n\nfn main()\n  discard é()\n"}]}}),
+        full_tokens(3, &uri),
+        json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":uri}}}),
+        full_tokens(4, &uri),
+    ]);
+    assert_eq!(
+        tokens(&answers, 1),
+        json!([
+            [2, 3, 4, "function", 1],
+            [3, 13, 11, "type", 4],
+            [5, 19, 6, "function", 4],
+        ])
+    );
+    assert_eq!(tokens(&answers, 2), json!([]));
+    assert_eq!(
+        tokens(&answers, 3),
+        json!([
+            [0, 3, 2, "function", 1],
+            [3, 3, 4, "function", 1],
+            [4, 10, 1, "function", 0],
+        ])
+    );
+    let closed = answers.iter().find(|r| r["id"] == 4).unwrap();
+    assert_eq!(closed["error"]["code"], -32602);
+}
+
+#[test]
+fn standard_calls_require_checked_invocations_and_report_catalog_names() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("calls.panda"));
+    let text = r#"use std.text.trim
+use std.text.repeat
+
+type Bag
+  n: Int
+
+extend Bag
+  fn get() -> Int => @n
+
+fn main()
+  fails InputError
+  uses Console
+
+  discard Bag(n: 4).get()
+  discard "std.text.repeat"
+  discard [1, 2].get(1)
+  discard "🐼".contains?(trim("x"))
+  do print(try do read_stdin())
+"#;
+    let request = |id: i32| json!({"id":id,"method":"panda/standardCalls","params":{"textDocument":{"uri":uri}}});
+    let answers = session(vec![
+        request(1),
+        open(&uri, text),
+        request(2),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"fn main()\n  discard [1].get(true)\n"}]}}),
+        request(3),
+        json!({"id":4,"method":"panda/standardCalls","params":{}}),
+    ]);
+    assert_eq!(
+        answers[0]["result"]["capabilities"]["experimental"]["pandaStandardCallsProvider"],
+        true
+    );
+    for id in [1, 4] {
+        let error = answers.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(error["error"]["code"], -32602);
+    }
+    let call = |name: &str, line: usize, start: usize, end: usize| {
+        json!({
+            "name":name,"range":{
+                "start":{"line":line,"character":start},
+                "end":{"line":line,"character":end}
+            }
+        })
+    };
+    assert_eq!(
+        result(&answers, 2),
+        &json!([
+            call("Array.get", 15, 17, 20),
+            call("String.contains?", 16, 15, 24),
+            call("std.text.trim", 16, 25, 29),
+            call("print", 17, 5, 10),
+            call("read_stdin", 17, 18, 28),
+        ])
+    );
+    assert_eq!(result(&answers, 3), &json!([]));
+}
+
 #[test]
 fn unsaved_unicode_edits_reject_stale_versions_and_clear_diagnostics() {
     let temp = Temp::new();
@@ -146,6 +320,7 @@ fn unsaved_project_uses_shared_resolution_without_touching_files() {
         ask(3, "hover", &entry, 3, 19),
         ask(4, "documentSymbol", &callee, 0, 0),
         ask(5, "completion", &entry, 3, 17),
+        full_tokens(6, &entry),
         json!({"method":"textDocument/didClose","params":{"textDocument":{"uri":callee}}}),
     ]);
     assert_eq!(
@@ -165,6 +340,14 @@ fn unsaved_project_uses_shared_resolution_without_touching_files() {
     );
     assert_eq!(result(&answers, 4)[0]["kind"], 12);
     assert_eq!(result(&answers, 5)[0]["label"], "calculate");
+    assert_eq!(
+        tokens(&answers, 6),
+        json!([
+            [0, 3, 4, "function", 1],
+            [3, 15, 9, "function", 0],
+            [4, 5, 5, "function", 4]
+        ])
+    );
     let last = &answers[answers.len() - 2]["params"];
     assert_eq!(last["uri"], entry);
     assert_eq!(last["diagnostics"][0]["code"], "E0301");

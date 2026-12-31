@@ -2,6 +2,7 @@
 //! in the current in-memory analysis. No lock refresh, execution or edits.
 mod navigation;
 mod protocol;
+mod semantic;
 
 use super::{Lock, Problem, Project, Source, has_manifest, names};
 use crate::Span;
@@ -243,6 +244,8 @@ pub fn language_server(mut input: impl BufRead, mut out: impl Write) -> io::Resu
                     "textDocumentSync":{"openClose":true,"change":2,"save":true},
                     "hoverProvider":true,"completionProvider":{"triggerCharacters":["."]},
                     "definitionProvider":true,"referencesProvider":true,"documentSymbolProvider":true,
+                    "semanticTokensProvider":semantic::provider(),
+                    "experimental":{"pandaStandardCallsProvider":true},
                     "documentFormattingProvider":true
                 },"serverInfo":{"name":"panda","version":env!("CARGO_PKG_VERSION")}})
             }
@@ -263,6 +266,8 @@ pub fn language_server(mut input: impl BufRead, mut out: impl Write) -> io::Resu
             | "textDocument/definition"
             | "textDocument/references"
             | "textDocument/documentSymbol"
+            | "textDocument/semanticTokens/full"
+            | "panda/standardCalls"
             | "textDocument/formatting" => {
                 let Some(value) = session.query(method, params) else {
                     error(&mut out, id, -32602, "Invalid params")?;
