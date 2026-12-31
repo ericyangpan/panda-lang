@@ -19,6 +19,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | Quality | `fix` | Apply proven-safe repairs for lint and compiler diagnostics. |
 | Quality | `test` | Run tests and report results. Select a property seed or [replay one case](testing.md#counterexamples-and-replay). |
 | Quality | `verify` | Run the locked project checks and tests together. |
+| Quality | `verify-docs` | Run the official website and editor integration checks using this compiler. |
 | Project | `pkg` | Manage dependencies, the lockfile, precompiled libraries and generated source. |
 | Project | `doc` | Generate public API documentation for a package. |
 | Analysis | `lsp` | Serve diagnostics and code navigation over standard input and output. |
@@ -91,6 +92,8 @@ Scripts that require a fresh directory must check that precondition before using
 The [verification specification](verification.md#command-responsibilities) defines rule ownership, [edit safety](verification.md#safe-edits) and [stage outcomes](verification.md#aggregate-verification). The formatter defines layout once. Lint compares against it without writing. Use `check` for language errors and `lint` for convention violations. If a language error [blocks semantic lint rules](verification.md#when-a-program-fails-to-check), lint reports the available naming and layout findings and exits with status 1. Only `fix` can apply a repair that changes code tokens.
 
 `panda verify` runs `check`, `lint` and `test` against the same locked inputs. It never formats or repairs the project. Developers, agents and CI use the same command. Add `--host batch` or `--host serve` for [worker checks](verification.md#aggregate-verification) during `check`.
+
+`panda verify-docs [<website>] [--sync]` is a maintainer command. Run it only with trusted website and tooling checkouts. It executes the website's `scripts/verify-docs.js` using Node.js and passes the path of this compiler through `PANDA`. The website defaults to the current directory. Its sibling `panda-lang-tooling` supplies the grammar and editor checks. Set `PANDA_TOOLING` to an absolute path for a different layout. Install the locked Node dependencies in both checkouts first. Verification fails on stale artifacts or failed examples. The explicit `--sync` option refreshes generated files. Expected outputs and translations require review.
 
 ## Symbol and project analysis
 

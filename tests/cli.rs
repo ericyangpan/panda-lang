@@ -148,6 +148,37 @@ fn command_line_errors_and_paths() {
 }
 
 const SQUARE: &str = include_str!("../examples/0.1/square.panda");
+
+#[test]
+fn verify_docs_runs_only_the_explicit_website_and_preserves_failures() {
+    let p = Project::new("fn main() => ()");
+    p.reject(&["verify-docs"], "panda-lang-website");
+    p.reject(&["verify-docs", "--unknown"], "unknown option");
+    let site = p.0.join("example site");
+    fs::create_dir_all(site.join("scripts")).unwrap();
+    fs::write(
+        site.join("package.json"),
+        r#"{"name":"panda-lang-website"}"#,
+    )
+    .unwrap();
+    fs::write(
+        site.join("scripts/verify-docs.js"),
+        r#"
+      const child = require('node:child_process')
+      const version = child.execFileSync(process.env.PANDA, ['--version'])
+      if (!version.toString().startsWith('panda ')) process.exit(2)
+      console.log(process.argv[2] || 'checked')
+    "#,
+    )
+    .unwrap();
+    p.success(&["verify-docs", "example site"], "checked\n");
+    p.success(&["verify-docs", "example site", "--sync"], "--sync\n");
+    fs::write(site.join("scripts/verify-docs.js"), "process.exit(7)").unwrap();
+    assert_eq!(
+        p.panda(&["verify-docs", "example site"]).status.code(),
+        Some(1)
+    );
+}
 const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.panda");
 const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.panda");
 

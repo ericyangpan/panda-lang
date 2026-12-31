@@ -211,6 +211,36 @@ fn print_line(line: impl std::fmt::Display) -> Result<()> {
     writeln!(io::stdout().lock(), "{line}").map_err(|e| Problem::input(Path::new("stdout"), e))
 }
 
+// This explicit developer command launches code in the named trusted checkout.
+// Normal project discovery and verification never execute website scripts.
+fn verify_docs(input: &Path, sync: bool) -> Result<bool> {
+    let marker = std::fs::read(input.join("package.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let script = "scripts/verify-docs.js";
+    if !marker.is_some_and(|pkg| pkg["name"] == "panda-lang-website")
+        || !input.join(script).is_file()
+    {
+        return Err(Problem::input(
+            input,
+            "expected a trusted panda-lang-website checkout",
+        ));
+    }
+    let executable = std::env::current_exe().map_err(|e| Problem::input(input, e))?;
+    let mut command = Command::new("node");
+    command
+        .current_dir(input)
+        .env("PANDA", executable)
+        .arg(script);
+    if sync {
+        command.arg("--sync");
+    }
+    let status = command
+        .status()
+        .map_err(|e| Problem::input(input, format!("could not start Node.js: {e}")))?;
+    Ok(status.success())
+}
+
 fn perform(request: Request) -> Result<bool> {
     let Request {
         action,
@@ -238,6 +268,7 @@ fn perform(request: Request) -> Result<bool> {
             .ok_or_else(|| Problem::input(&input, "expected a package name"))
     };
     match action {
+        Action::VerifyDocs { sync } => return verify_docs(&input, sync),
         Action::Init { library, name } => {
             project::init_with_name(&input, library, name.as_deref())?
         }

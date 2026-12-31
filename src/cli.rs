@@ -24,6 +24,7 @@ Quality
   fix        Apply verified repairs
   test       Run the package tests
   verify     Check, lint and test a locked project
+  verify-docs  Run the trusted website and editor integration checks
 
 Project
   pkg        Manage dependencies, lockfiles, packages and generated source
@@ -67,6 +68,9 @@ fn help(command: &str) -> Result<(), String> {
             "fix [<file.panda>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
         }
         "test" => "test [<directory>] [--locked] [--seed <u64> | --replay <name=values>] [--json]",
+        "verify-docs" => {
+            "verify-docs [<website>] [--sync]\nRun the trusted Panda website's Node.js verification script with this compiler. Defaults to the current directory. --sync also refreshes generated artifacts."
+        }
         "verify" => {
             "verify [<directory>] [--host batch|serve] [--json]\nRequires an exact Panda.lock. Check a worker entry without running main. Never updates project files."
         }
@@ -170,6 +174,9 @@ pub enum Action {
     },
     Test(panda_lang::project::TestMode),
     Verify(Option<panda_lang::project::WorkerHost>),
+    VerifyDocs {
+        sync: bool,
+    },
     Lint,
     Doc {
         output: Option<PathBuf>,
@@ -399,6 +406,9 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 _ => TestMode::default(),
             })
         }
+        "verify-docs" => Action::VerifyDocs {
+            sync: flags.remove("--sync"),
+        },
         "verify" => {
             use panda_lang::project::WorkerHost;
             json = flags.remove("--json");
@@ -553,9 +563,11 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         return Err(format!("unknown option '{option}' for {command}"));
     }
     let input = match action {
-        Action::Lsp | Action::Capabilities(_) | Action::Init { .. } | Action::Verify(_) => {
-            input.unwrap_or_else(|| PathBuf::from("."))
-        }
+        Action::Lsp
+        | Action::Capabilities(_)
+        | Action::Init { .. }
+        | Action::Verify(_)
+        | Action::VerifyDocs { .. } => input.unwrap_or_else(|| PathBuf::from(".")),
         Action::Bind { .. } => input.ok_or("missing binding plan")?,
         Action::Add { .. } | Action::AddGit { .. } | Action::Update { .. } | Action::Remove => {
             input.ok_or("missing package name")?
