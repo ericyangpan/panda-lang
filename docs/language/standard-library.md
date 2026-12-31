@@ -231,6 +231,8 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.count(s, pattern)` | Count nonoverlapping occurrences of a nonempty literal from left to right. The scan permits `forbids HeapAlloc`. |
 | `try text.repeat(s, times: n)` | Repeat `s` exactly `n` times. A negative count or a result larger than 16 MiB fails with `text.TextError`. Zero yields an empty string. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
+| `try text.parse_int_radix(s, base: b)` | Parse an optional `+` or `-` followed by one or more ASCII digits in base 2–36. Letters are case-insensitive. Leading zeros are allowed. No spaces, separators or special prefixes. Parsing permits `forbids HeapAlloc`. |
+| `try text.from_int_radix(n, base: b)` | Format an `Int` in base 2–36 using lowercase digits, a minus sign for negative values and no padding or prefix. For example, `try text.from_int_radix(-255, base: 16)` returns `"-ff"`. |
 | `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
 | `try time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |

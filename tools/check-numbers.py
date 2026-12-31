@@ -1,4 +1,4 @@
-"""Check fixed-point arithmetic and integer functions against Python fractions and math."""
+"""Check fixed-point arithmetic, integer functions and base conversions against Python."""
 
 import argparse
 from fractions import Fraction
@@ -114,8 +114,21 @@ def samples(seed, count):
         yield number(), number(), int_rng.randrange(-limit, limit), int_rng.randrange(-limit, limit)
 
 
-def program(pairs):
-    yield "use std.math\n\nfn sample(_ x: Decimal, _ y: Decimal, _ left: Int, _ right: Int)\n  uses Console\n"
+def radix_cases():
+    low, high = -(1 << 63), (1 << 63) - 1
+    for base in range(2, 37):
+        for n in (low - 1, low, -base, 0, base - 1, 2**53 + 1, high, high + 1):
+            digits, magnitude = "", abs(n)
+            while magnitude:
+                magnitude, digit = divmod(magnitude, base)
+                digits = "0123456789abcdefghijklmnopqrstuvwxyz"[digit] + digits
+            digits = digits or "0"
+            token = ("-" if n < 0 else "+") + "00" + digits.upper()
+            yield base, token, ("-" if n < 0 else "") + digits
+
+
+def program(pairs, radices):
+    yield "use std.math\nuse std.text\n\nfn sample(_ x: Decimal, _ y: Decimal, _ left: Int, _ right: Int)\n  uses Console\n"
     for expression, errors in EXPRESSIONS:
         yield f"  match {expression}"
         yield "    Ok(n) -> do print(n)"
@@ -150,11 +163,24 @@ def program(pairs):
     Ok(value) -> do print(value)
     Err(Bounds) -> do print("Bounds")
 
+fn convert(_ base: Int, _ token: String)
+  fails text.TextError
+  uses Console
+
+  match text.parse_int_radix(token, base: base)
+    Ok(n) ->
+      do print(n)
+      do print(try text.from_int_radix(n, base: base))
+    Err(text.TextError) -> do print("TextError")
+
 fn main()
+  fails text.TextError
   uses Console
 """
     for a, b, left, right in pairs:
         yield f"  do sample({a}d, {b}d, {left}, {right})"
+    for base, token, _ in radices:
+        yield f'  try do convert({base}, "{token}")'
 
 
 def main():
@@ -170,11 +196,19 @@ def main():
         "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm", "pow",
         "midpoint", "clamp"
     ]
-    oracle = [v for pair in pairs for v in expected(*pair)]
+    checks = [(labels[i], pair, v) for pair in pairs for i, v in enumerate(expected(*pair))]
+    radices = list(radix_cases())
+    for base, token, formatted in radices:
+        value = int(token, base)
+        fits = -(1 << 63) <= value < (1 << 63)
+        checks.append(("parse_int_radix", (token, base), str(value) if fits else "TextError"))
+        if fits:
+            checks.append(("from_int_radix", (value, base), formatted))
+    oracle = ("\n".join(v for _, _, v in checks) + "\n").encode()
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")
     with tempfile.TemporaryDirectory() as work:
         code = Path(work, "numbers.panda")
-        code.write_text("\n".join(program(pairs)) + "\n", encoding="utf-8")
+        code.write_text("\n".join(program(pairs, radices)) + "\n", encoding="utf-8")
         wasm = code.with_suffix(".wasm")
         native = code.with_suffix(".exe")
         for target, path in [("wasm", wasm), ("native", native)]:
@@ -183,16 +217,15 @@ def main():
             result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if result.returncode or result.stderr:
                 raise SystemExit(f"{cmd[0]} failed, {result.stderr.decode()}")
-            if result.stdout != ("\n".join(oracle) + "\n").encode():
+            if result.stdout != oracle:
                 lines = result.stdout.decode().splitlines()
-                for i, (actual, reference) in enumerate(zip(lines, oracle)):
+                for actual, (name, inputs, reference) in zip(lines, checks):
                     if actual != reference:
-                        n, op = divmod(i, len(labels))
                         raise SystemExit(
-                            f"{cmd[0]} {labels[op]} {pairs[n]} expected {reference}, got {actual}"
+                            f"{cmd[0]} {name} {inputs} expected {reference}, got {actual}"
                         )
                 raise SystemExit(f"{cmd[0]} unexpected line endings or length {len(lines)}")
-            print(f"{cmd[0]} passed {len(oracle)} checks, seed {args.seed}")
+            print(f"{cmd[0]} passed {len(checks)} checks, seed {args.seed}")
 
 
 if __name__ == "__main__":

@@ -72,6 +72,29 @@ function replaceOne(x, y, z, last) {
   return at < 0 ? x : x.slice(0, at) + z + x.slice(at + y.length);
 }
 
+function parseIntRadix(x, base) {
+  if (base < 2n || base > 36n) return fail(textError);
+  const negative = x[0] === "-";
+  let i = negative || x[0] === "+" ? 1 : 0;
+  if (i === x.length) return fail(textError);
+  // Skip padding before accumulating at most 64 significant binary digits.
+  while (x[i] === "0") i++;
+  const max = negative ? 9223372036854775808n : 9223372036854775807n;
+  let value = 0n;
+  for (; i < x.length; i++) {
+    const c = x.charCodeAt(i);
+    let digit;
+    if (c >= 48 && c <= 57) digit = c - 48;
+    else if (c >= 65 && c <= 90) digit = c - 65 + 10;
+    else if (c >= 97 && c <= 122) digit = c - 97 + 10;
+    else return fail(textError);
+    if (digit >= base) return fail(textError);
+    value = value * base + BigInt(digit);
+    if (value > max) return fail(textError);
+  }
+  return number(negative ? -value : value);
+}
+
 function pathParts(path) {
   let end = path.length;
   while (end && slash(path[end - 1])) end--;
@@ -224,7 +247,10 @@ export function standard(text, memory, grants, args) {
       const value = BigInt(digits) * (x[0] === "-" ? -1n : 1n);
       return BigInt.asIntN(64, value) === value ? number(value) : fail(textError);
     },
+    "std.text.parse_int_radix": (x,_y,_z,_a,base) => parseIntRadix(x,base),
     "std.text.from_int": (x,y,z,a) => String(a),
+    "std.text.from_int_radix": (_x,_y,_z,a,base) =>
+      base < 2n || base > 36n ? fail(textError) : a.toString(Number(base)),
     "std.text.from_float": (x,y,z,a) => floatText(float(a)),
     "std.text.from_decimal": (x,y,z,a,b) => decimalText(a,b),
     "std.path.name": x => pathParts(x)[0],

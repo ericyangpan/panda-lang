@@ -85,8 +85,10 @@ standard! {
     Upper => "std.text.upper_ascii", [Text], Text, None, None;
     Compare => "std.text.compare", [Text, Text], Int, None, None;
     Parse => "std.text.parse_int", [Text], Int, Some(TEXT_ERROR), None;
+    ParseRadix => "std.text.parse_int_radix", [Text, Int => "base"], Int, Some(TEXT_ERROR), None;
     FromUtf8 => "std.text.from_utf8", [Bytes], Text, Some(TEXT_ERROR), None;
     IntText => "std.text.from_int", [Int], Text, None, None;
+    IntTextRadix => "std.text.from_int_radix", [Int, Int => "base"], Text, Some(TEXT_ERROR), None;
     FloatText => "std.text.from_float", [Float], Text, None, None;
     DecimalText => "std.text.from_decimal", [Decimal], Text, None, None;
     PathName => "std.path.name", [Text], Text, None, None;
@@ -230,6 +232,31 @@ fn replaced(op: Op, input: &str, pattern: &str, replacement: &str) -> Result<Out
     }
     out.push_str(rest);
     Ok(Output::text(out))
+}
+
+fn radix(base: i64) -> Result<u32, i32> {
+    if !(2..=36).contains(&base) {
+        return Err(TEXT_ERROR);
+    }
+    Ok(base as u32)
+}
+
+fn int_text_radix(value: i64, base: u32) -> String {
+    let base = u64::from(base);
+    let mut n = value.unsigned_abs();
+    let mut digits = Vec::with_capacity(65);
+    loop {
+        digits.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % base) as usize]);
+        n /= base;
+        if n == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        digits.push(b'-');
+    }
+    digits.reverse();
+    String::from_utf8(digits).expect("ASCII digits")
 }
 
 const MILLIS_PER_DAY: i64 = 86_400_000;
@@ -468,6 +495,7 @@ pub fn invoke(
         Upper => text(x.to_ascii_uppercase()),
         Compare => number(x.cmp(y) as i64),
         Parse => number(x.parse().map_err(|_| TEXT_ERROR)?),
+        ParseRadix => number(i64::from_str_radix(x, radix(b)?).map_err(|_| TEXT_ERROR)?),
         FromUtf8 => {
             if bytes.len() > INPUT_LIMIT {
                 return Err(TEXT_ERROR);
@@ -479,6 +507,7 @@ pub fn invoke(
             )
         }
         IntText => text(a.to_string()),
+        IntTextRadix => text(int_text_radix(a, radix(b)?)),
         FloatText => text(crate::numbers::float_text(f64::from_bits(a as u64))),
         DecimalText => text(
             crate::decimal::Decimal::unpack(a, b)

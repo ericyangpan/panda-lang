@@ -592,3 +592,87 @@ fn text_operations_keep_argument_labels_and_failure_contracts() {
     let code = "use std.text\nfn main()\n  discard try text.count(\"x\", \"x\")";
     assert_eq!(check(code).unwrap_err().code, Code::PROPAGATION);
 }
+
+#[test]
+fn text_int_radix_checks_base_label_failures_and_allocation() {
+    for (name, input, result, value, wrong) in [
+        ("parse_int_radix", "String", "Int", r#""ff""#, "1"),
+        ("from_int_radix", "Int", "String", "255", r#""1""#),
+    ] {
+        let id = format!("std.text.{name}");
+        let catalog = capabilities(Some(&id));
+        let item = &catalog.json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(
+            item["signature"],
+            format!("{name}(_ arg1: {input}, base: Int) -> {result}")
+        );
+        assert_eq!(item["fails"], json!(["std.text.TextError"]));
+        assert_eq!(item["uses"], json!([]));
+        let source = format!(
+            "use {id}\nuse std.text.TextError\nfn main()\n  fails TextError\n\n  let n: {result} = try {name}({value}, base: 16)"
+        );
+        check(&source).unwrap();
+        let blocked = source.replace("fails TextError", "fails TextError\n  forbids HeapAlloc");
+        if result == "Int" {
+            assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+            check(&blocked).unwrap();
+        } else {
+            assert_eq!(item["forbids"], json!([]));
+            assert_eq!(check(&blocked).unwrap_err().code, Code::ALLOCATION);
+        }
+        for (args, code) in [
+            (value.to_owned(), Code::ARITY),
+            (format!("{value}, 16"), Code::LABEL),
+            (format!("{value}, radix: 16"), Code::LABEL),
+            (format!("{value}, base: true"), Code::TYPE),
+            (format!("{wrong}, base: 16"), Code::TYPE),
+        ] {
+            let invalid = source.replace(&format!("{value}, base: 16"), &args);
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
+        }
+        let invalid = source.replace("  fails TextError\n", "");
+        assert_eq!(check(&invalid).unwrap_err().code, Code::PROPAGATION);
+    }
+}
+
+#[test]
+fn text_int_radix_keeps_signed_limits_and_rejects_invalid_input_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  do print(try text.parse_int_radix(try do read_stdin(), base: 16))
+  do print(try text.parse_int_radix("-8000000000000000", base: 16))
+  do print(try text.parse_int_radix("+000Zz", base: 36))
+  do print(try text.parse_int_radix("-000", base: 2))
+  do print(try text.parse_int_radix("20000000000001", base: 16))
+  do print(try text.from_int_radix(Int.min, base: 2))
+  do print(try text.from_int_radix(Int.max, base: 16))
+  do print(try text.from_int_radix(-1295, base: 36))
+  do print(try text.from_int_radix(0, base: 8))
+  for base in [Int.min, -2, 0, 1, 37, 4294967298, Int.max]
+    match text.parse_int_radix("1", base: base)
+      Ok(n) -> do print(n)
+      Err(text.TextError) -> ()
+    match text.from_int_radix(1, base: base)
+      Ok(s) -> do print(s)
+      Err(text.TextError) -> ()
+  for token in ["", "+", "-", "+-1", " 7", "7\n", "3\0", "１２", "−1", "1_0", "1.0", "0x10", "g", "8000000000000000", "-8000000000000001"]
+    match text.parse_int_radix(token, base: 16)
+      Ok(n) -> do print(n)
+      Err(text.TextError) -> ()
+  do print(try text.from_int_radix(try text.parse_int_radix("101010", base: 2), base: 16))
+  discard try text.parse_int_radix("2", base: 2)
+"#,
+    );
+    let input = format!("+{}7FfFfFfFfFfFfFfF", "0".repeat(65536));
+    let expected = format!(
+        "9223372036854775807\n-9223372036854775808\n1295\n0\n9007199254740993\n-1{}\n7fffffffffffffff\n-zz\n0\n2a\n",
+        "0".repeat(63)
+    );
+    program.verify(input.as_bytes(), &expected, Some("std.text.TextError"));
+}
