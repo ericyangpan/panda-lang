@@ -346,6 +346,46 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
 }
 
 #[test]
+fn fix_removes_unused_collection_imports_without_changing_the_program() {
+    let temp = Temp::new();
+    let path = temp.0.join("script.panda");
+    let empty = "fn main()\n  ()\n";
+    let lookup = "fn main()\n  discard lower_bound([1], 1)\n";
+    for (imports, body, kept) in [
+        ("use std.collections\n\n", empty, ""),
+        ("use std.collections\n  Ordered\n  sorted\n\n", empty, ""),
+        (
+            "use std.collections\n  Ordered\n  lower_bound\n  sorted\n\n",
+            lookup,
+            "use std.collections\n  lower_bound\n\n",
+        ),
+    ] {
+        let source = format!("{imports}{body}");
+        let expected = format!("{kept}{body}");
+        let before = panda_lang::compile(&source).unwrap();
+        assert_eq!(before, panda_lang::compile(&expected).unwrap());
+        fs::write(&path, &source).unwrap();
+        let preview = json_output(&temp.0, &["fix", "script.panda", "--dry-run", "--json"], 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        let applied = json_output(&temp.0, &["fix", "script.panda", "--json"], 0);
+        assert_eq!(applied["edits"], preview["edits"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+
+    let app = temp.package("app", false);
+    let main = app.join("src/main.panda");
+    fs::write(&main, format!("use std.collections\n\n{empty}")).unwrap();
+    let build = || {
+        panda(&app, &["build", "-o", "program.wasm"], 0);
+        fs::read(app.join("program.wasm")).unwrap()
+    };
+    let before = build();
+    panda(&app, &["fix"], 0);
+    assert_eq!(fs::read_to_string(main).unwrap(), empty);
+    assert_eq!(before, build());
+}
+
+#[test]
 fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

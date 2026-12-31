@@ -9,7 +9,10 @@ use crate::{
     ir, ownership,
     parser::{self, Unit},
 };
-use std::{cell::Cell, collections::BTreeMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, BTreeSet},
+};
 
 pub(super) struct Linked {
     pub module: ast::Module,
@@ -109,8 +112,7 @@ fn declarations(owner: &str, unit: &Unit) -> Result<Symbols> {
 
 mod examples;
 
-/// These declarations have a trusted implementation in the selected host.
-/// Their names still enter scope only through explicit per-file imports.
+/// Standard declarations enter scope only through explicit per-file imports.
 fn standard() -> BTreeMap<String, Symbols> {
     use Declaration::*;
     let mut table = BTreeMap::<String, Symbols>::new();
@@ -146,13 +148,42 @@ fn std_import(unit: &Unit, module: &str) -> Option<Span> {
         .map(|p| p[1].span)
 }
 
+// Namespace imports expose all public names. Only resolved uses should
+// contribute declarations and bodies to the checked program.
+#[derive(Default)]
+struct Bundles {
+    collections: BTreeMap<String, Span>,
+    json: Option<Span>,
+}
+
+impl Bundles {
+    fn collect(&mut self, scope: &Scope<'_>, unit: &Unit) {
+        if scope.uses_json.get() && self.json.is_none() {
+            self.json = std_import(unit, "json");
+        }
+        let members = scope.used_collections.take();
+        if !members.is_empty()
+            && let Some(at) = std_import(unit, "collections")
+        {
+            for name in members {
+                self.collections.entry(name).or_insert(at);
+            }
+        }
+    }
+
+    fn link(self, module: &mut ast::Module) -> Result<()> {
+        crate::check::collections_sdk(module, self.collections)?;
+        crate::derive::prepare(module, self.json)
+    }
+}
+
 pub(crate) fn standalone(unit: Unit) -> Result<ast::Module> {
     Ok(script(unit, None)?.module)
 }
 
 fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linked> {
     let mut unused_modules = vec![];
-    let mut json = None;
+    let mut bundles = Bundles::default();
     crate::stack::run(unit.module.deep, || {
         let table = if unit.imports.is_empty() {
             BTreeMap::new()
@@ -206,9 +237,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
         }
         let mut scope = Scope::new(symbols, modules, refs)?;
         scope.module("", &mut unit)?;
-        if scope.uses_json.get() {
-            json = std_import(&unit, "json");
-        }
+        bundles.collect(&scope, &unit);
         unused_modules.extend(
             scope
                 .modules
@@ -218,9 +247,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
         );
         Ok(())
     })?;
-    let collections = std_import(&unit, "collections");
-    crate::check::collections_sdk(&mut unit.module, collections)?;
-    crate::derive::prepare(&mut unit.module, json)?;
+    bundles.link(&mut unit.module)?;
     Ok(Linked {
         module: unit.module,
         unused_modules,
@@ -312,9 +339,10 @@ struct Scope<'a> {
     modules: BTreeMap<String, Namespace<'a>>,
     refs: Option<&'a mut Vec<Reference>>,
     caller: String,
-    projections: std::collections::BTreeSet<String>,
+    projections: BTreeSet<String>,
     parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
+    used_collections: RefCell<BTreeSet<String>>,
     symbols: Symbols,
     variants: BTreeMap<String, Variant>,
 }
@@ -364,6 +392,7 @@ impl<'a> Scope<'a> {
             projections: Default::default(),
             parameters: BTreeMap::new(),
             uses_json: Cell::new(false),
+            used_collections: RefCell::default(),
         })
     }
 
@@ -411,6 +440,8 @@ impl<'a> Scope<'a> {
     fn standard_use(&self, symbol: &Symbol) {
         if symbol.id.starts_with("std.json.") {
             self.uses_json.set(true);
+        } else if let Some(name) = symbol.id.strip_prefix("std.collections.") {
+            self.used_collections.borrow_mut().insert(name.to_owned());
         }
     }
 
@@ -1043,8 +1074,7 @@ impl Project {
             units.push(unit);
         }
         let mut module = ast::Module::default();
-        let mut collections = None;
-        let mut json = None;
+        let mut bundles = Bundles::default();
         let mut unused_modules = vec![];
         for (source, mut unit) in self.sources.iter().zip(units) {
             let id = source.module_id();
@@ -1139,10 +1169,7 @@ impl Project {
             crate::stack::run(unit.module.deep, || {
                 let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
                 scope.module(&id, &mut unit)?;
-                collections = collections.or_else(|| std_import(&unit, "collections"));
-                if scope.uses_json.get() && json.is_none() {
-                    json = std_import(&unit, "json");
-                }
+                bundles.collect(&scope, &unit);
                 for namespace in scope.modules.values().filter(|m| !m.used.get()) {
                     unused_modules.push(namespace.name.clone());
                 }
@@ -1180,8 +1207,7 @@ impl Project {
                 visibility(&i.owner.text).min(visibility(&i.interface.text)),
             );
         }
-        crate::check::collections_sdk(&mut module, collections)?;
-        crate::derive::prepare(&mut module, json)?;
+        bundles.link(&mut module)?;
         Ok(Linked {
             module,
             unused_modules,

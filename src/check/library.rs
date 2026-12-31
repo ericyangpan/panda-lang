@@ -279,14 +279,34 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
 }
 
 /// Link the interface before resolving any explicit application implementations.
-pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Result<()> {
-    let Some(at) = at else { return Ok(()) };
+pub(crate) fn collections_sdk(
+    module: &mut ast::Module,
+    mut roots: BTreeMap<String, Span>,
+) -> Result<()> {
+    let Some(&at) = roots.values().min_by_key(|span| span.start) else {
+        return Ok(());
+    };
     let mut sdk = crate::parser::parse_mapped(
         include_str!("../../sdk/std/collections.panda"),
         false,
         |_| at,
     )?
     .module;
+    // Ordered is also usable on its own as a bound or implementation.
+    let ordered = roots.contains_key("Ordered")
+        || sdk.functions.iter().any(|f| {
+            roots.contains_key(&f.name.text) && f.bounds.values().any(|b| b.text == "Ordered")
+        });
+    if ordered {
+        for f in &sdk.functions {
+            if f.owner.is_some() || f.name.text.ends_with("_before?") {
+                roots.insert(f.name.text.clone(), at);
+            }
+        }
+    } else {
+        sdk.interfaces.clear();
+    }
+    select(&mut sdk.functions, &roots, false);
     module.generated_from.get_or_insert(module.functions.len());
     for i in &mut sdk.interfaces {
         i.name.text = ORDERED.into();
@@ -349,6 +369,47 @@ pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collection_selection_separates_ordering_from_map_operations() {
+        let selected = |name: &str| {
+            let mut module = ast::Module::default();
+            let roots = BTreeMap::from([(name.to_owned(), Span { start: 0, end: 1 })]);
+            collections_sdk(&mut module, roots).unwrap();
+            module
+        };
+        let lookup = selected("lower_bound");
+        assert_eq!(lookup.interfaces.len(), 1);
+        assert!(
+            lookup
+                .functions
+                .iter()
+                .any(|f| f.name.text == "$std.collections.insertion_index")
+        );
+        assert!(!lookup.functions.iter().any(|f| matches!(
+            f.name.text.as_str(),
+            "std.collections.upper_bound"
+                | "std.collections.sorted"
+                | "std.collections.unique"
+                | "$std.collections.merge"
+        )));
+        let sets = selected("union");
+        assert!(sets.interfaces.is_empty() && sets.implementations.is_empty());
+        assert!(
+            sets.functions
+                .iter()
+                .any(|f| f.name.text == "std.collections.unique")
+        );
+        assert!(
+            sets.functions
+                .iter()
+                .any(|f| f.name.text == "$std.collections.key_set")
+        );
+        let order = selected("Ordered");
+        assert_eq!(order.interfaces.len(), 1);
+        assert_eq!(order.implementations.len(), 3);
+        assert!(order.functions.iter().all(|f| f.name.text == "before?"));
+    }
 
     #[test]
     fn sdk_selection_follows_cycles_once_in_source_order_and_respects_receivers() {
