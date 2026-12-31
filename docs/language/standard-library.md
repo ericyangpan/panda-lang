@@ -241,6 +241,8 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `time.weekday(ms)` | Return the ISO weekday of the UTC date as an `Int`, from Monday (1) through Sunday (7). |
 | `path.name(s)`, `path.parent(s)` | Inspect the last component or parent prefix. Ignore trailing separators. |
 | `path.stem(s)`, `path.extension(s)` | Split the last component at its final non-leading dot. The stem excludes the dot and the extension. |
+| `try path.with_name(s, name)` | Replace the entire file name, including any extension. |
+| `try path.with_stem(s, stem)` | Replace the stem and keep the final extension and its dot, if present. |
 | `try path.with_extension(s, ext)` | Replace or append the last extension, preserving the original directory prefix. An empty `ext` removes the last extension and its dot. |
 | `try path.join(base, child)` | Join a nonempty relative child, using slash separators. NUL, absolute children, drive prefixes or an oversized result fail with `path.PathError`. |
 | `math.min(a, b)`, `math.max(a, b)` | Choose between two integers. |
@@ -280,10 +282,16 @@ Run `python3 tools/check-time.py --panda target/release/panda` to compare the em
 
 `path.stem` and `path.extension` operate on `path.name(s)`. The names `.`, `..` and `.env` are their own stems and have empty extensions. A final dot starts an empty extension, so `path.stem("a.")` returns `"a"`. For `"dir/a.tar.gz/"`, the stem is `"a.tar"` and the extension is `"gz"`.
 
-`path.with_extension` requires a file name after the last separator. Both the original and the resulting name must be nonempty and distinct from `.` and `..`. For example, removing the extension of `"..foo"` would leave `"."`, so the call fails with `path.PathError`. The same error applies to NUL in either argument, a dot, slash or backslash in `ext`, or a result exceeding 16 MiB of UTF-8.
+`path.with_name`, `path.with_stem` and `path.with_extension` preserve the directory prefix exactly. Each takes two positional strings and can allocate its result. They fail with `path.PathError` if the original or resulting file name is empty, `.` or `..`, either argument contains NUL, the replacement contains a slash or backslash, or the result exceeds 16 MiB of UTF-8. A trailing separator leaves no file name to edit.
+
+A replacement name or stem may contain dots but cannot be empty, `.`, `..` or start with a drive prefix such as `C:`. A replacement extension may be empty but cannot contain a dot. Removing the extension of `"..foo"` fails because it would leave `"."`.
 
 | Call | Result |
 | --- | --- |
+| `try path.with_name("dir\\data//a.tar.gz", ".env")` | `"dir\\data//.env"` |
+| `try path.with_stem("a.tar.gz", "b.v2")` | `"b.v2.gz"` |
+| `try path.with_stem(".env", "config")` | `"config"` |
+| `try path.with_stem("file.", "name")` | `"name."` |
 | `try path.with_extension("dir\\data//a.tar.gz", "xz")` | `"dir\\data//a.tar.xz"` |
 | `try path.with_extension(".env", "local")` | `".env.local"` |
 | `try path.with_extension("a.tar.gz", "")` | `"a.tar"` |

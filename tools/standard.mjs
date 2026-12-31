@@ -108,6 +108,27 @@ function splitExtension(name) {
   return dot > 0 && name !== ".." ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
 }
 
+const drivePrefix = part => /^[\x00-\x7f]:/.test(part);
+const invalidName = name => !name || name === "." || name === "..";
+
+function editPath(path, replacement, part) {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+  const prefix = path.slice(0, cut), name = path.slice(cut);
+  if (invalidName(name) || path.includes("\0") || /[\0\/\\]/.test(replacement)) return fail(pathError);
+  let base = replacement, dot = "", suffix = "";
+  if (part === "extension") {
+    [base] = splitExtension(name);
+    if (replacement.includes(".") || (!replacement && invalidName(base))) return fail(pathError);
+    if (replacement) dot = ".";
+    suffix = replacement;
+  } else {
+    if (invalidName(replacement) || drivePrefix(replacement)) return fail(pathError);
+    if (part === "stem") suffix = name.slice(splitExtension(name)[0].length);
+  }
+  if (Buffer.byteLength(prefix) + Buffer.byteLength(base) + dot.length + Buffer.byteLength(suffix) > limit) return fail(pathError);
+  return prefix + base + dot + suffix;
+}
+
 function list(path, grants) {
   if (path !== grants.get("--allow-list")) return fail(file);
   let dir;
@@ -257,18 +278,11 @@ export function standard(text, memory, grants, args) {
     "std.path.parent": x => pathParts(x)[1],
     "std.path.stem": x => splitExtension(pathParts(x)[0])[0],
     "std.path.extension": x => splitExtension(pathParts(x)[0])[1],
-    "std.path.with_extension": (x,y) => {
-      if (slash(x.at(-1)) || x.includes("\0") || /[\0.\/\\]/.test(y)) return fail(pathError);
-      const name = pathParts(x)[0];
-      if (!name || name === "." || name === "..") return fail(pathError);
-      const [stem] = splitExtension(name);
-      if (!y && (stem === "." || stem === "..")) return fail(pathError);
-      const base = x.slice(0, x.length - name.length + stem.length);
-      if (Buffer.byteLength(base) + (y ? 1 : 0) + Buffer.byteLength(y) > limit) return fail(pathError);
-      return y ? base + "." + y : base;
-    },
+    "std.path.with_name": (x,y) => editPath(x, y, "name"),
+    "std.path.with_stem": (x,y) => editPath(x, y, "stem"),
+    "std.path.with_extension": (x,y) => editPath(x, y, "extension"),
     "std.path.join": (x,y) => {
-      if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || (/^[\x00-\x7f]:/.test(y)) ||
+      if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || drivePrefix(y) ||
           Buffer.byteLength(x) + Buffer.byteLength(y) + 1 > limit) return fail(pathError);
       return (x + (x && !slash(x.at(-1)) ? "/" : "") + y).replaceAll("\\", "/");
     },

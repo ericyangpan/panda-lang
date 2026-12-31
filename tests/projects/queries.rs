@@ -42,6 +42,8 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
         "std.math.min",
         "std.path.stem",
         "std.path.with_extension",
+        "std.path.with_name",
+        "std.path.with_stem",
         "std.text.trim",
         "std.text.blank?",
         "Map.keys",

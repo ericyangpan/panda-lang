@@ -95,6 +95,8 @@ standard! {
     Parent => "std.path.parent", [Text], Text, None, None;
     Stem => "std.path.stem", [Text], Text, None, None;
     Extension => "std.path.extension", [Text], Text, None, None;
+    WithName => "std.path.with_name", [Text, Text], Text, Some(PATH_ERROR), None;
+    WithStem => "std.path.with_stem", [Text, Text], Text, Some(PATH_ERROR), None;
     WithExtension => "std.path.with_extension", [Text, Text], Text, Some(PATH_ERROR), None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
     HttpMethod => "std.http.method", [], Text, Some(HTTP_ERROR), Some("Http");
@@ -334,25 +336,46 @@ fn split_extension(name: &str) -> (&str, &str) {
         .unwrap_or((name, ""))
 }
 
-fn with_extension(path: &str, extension: &str) -> Result<String, i32> {
+fn drive_prefix(part: &str) -> bool {
+    part.as_bytes().get(1) == Some(&b':')
+}
+
+fn edit_path(op: Op, path: &str, replacement: &str) -> Result<String, i32> {
     // A trailing separator leaves no file name to edit.
     let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
     if matches!(name, "" | "." | "..")
         || path.contains('\0')
-        || extension.contains(['\0', '.', '/', '\\'])
+        || replacement.contains(['\0', '/', '\\'])
     {
         return Err(PATH_ERROR);
     }
-    let (stem, _) = split_extension(name);
-    if extension.is_empty() && matches!(stem, "." | "..") {
+    let prefix = &path[..path.len() - name.len()];
+    let (base, dot, suffix) = if op == Op::WithExtension {
+        let (stem, _) = split_extension(name);
+        if replacement.contains('.') || (replacement.is_empty() && matches!(stem, "." | "..")) {
+            return Err(PATH_ERROR);
+        }
+        (
+            stem,
+            if replacement.is_empty() { "" } else { "." },
+            replacement,
+        )
+    } else {
+        if matches!(replacement, "" | "." | "..") || drive_prefix(replacement) {
+            return Err(PATH_ERROR);
+        }
+        let suffix = if op == Op::WithStem {
+            // Keep the original dot even when the extension is empty.
+            &name[split_extension(name).0.len()..]
+        } else {
+            ""
+        };
+        (replacement, "", suffix)
+    };
+    if prefix.len() + base.len() + dot.len() + suffix.len() > INPUT_LIMIT {
         return Err(PATH_ERROR);
     }
-    let base = &path[..path.len() - name.len() + stem.len()];
-    let dot = if extension.is_empty() { "" } else { "." };
-    if base.len() + dot.len() + extension.len() > INPUT_LIMIT {
-        return Err(PATH_ERROR);
-    }
-    Ok(format!("{base}{dot}{extension}"))
+    Ok(format!("{prefix}{base}{dot}{suffix}"))
 }
 
 fn entries(grants: &Grants, path: &str) -> Option<Output> {
@@ -527,13 +550,13 @@ pub fn invoke(
         }
         Stem => text(split_extension(basename()).0.to_owned()),
         Extension => text(split_extension(basename()).1.to_owned()),
-        WithExtension => text(with_extension(x, y)?),
+        WithName | WithStem | WithExtension => text(edit_path(op, x, y)?),
         PathJoin => {
             if x.contains('\0')
                 || y.contains('\0')
                 || y.is_empty()
                 || y.starts_with(['/', '\\'])
-                || y.as_bytes().get(1) == Some(&b':')
+                || drive_prefix(y)
                 || x.len() + y.len() + 1 > INPUT_LIMIT
             {
                 return Err(PATH_ERROR);

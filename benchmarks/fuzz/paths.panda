@@ -5,7 +5,7 @@ use std.text
 type Request
   pub init
   pub value: String
-  pub extension: String
+  pub replacement: String
 
 extend type Request as json.Decodable
   derive
@@ -14,17 +14,25 @@ type Report
   pub name: String
   pub stem: String
   pub extension: String
-  pub edited: Option[String]
+  pub with_name: Option[String]
+  pub with_stem: Option[String]
+  pub with_extension: Option[String]
 
 extend Report as json.Encodable
   derive
 
-fn evaluate(_ request: Request) -> Report
-  let value = request.value
-  let edited: Option[String] = match path.with_extension(value, request.extension)
+fn checked(_ result: Result[String, path.PathError]) -> Option[String]
+  match result
     Ok(output) -> Some(output)
     Err(_) -> None
-  Report(name: path.name(value), stem: path.stem(value), extension: path.extension(value), edited: edited)
+
+fn evaluate(_ request: Request) -> Report
+  let value = request.value
+  let replacement = request.replacement
+  let name = checked(path.with_name(value, replacement))
+  let stem = checked(path.with_stem(value, replacement))
+  let extension = checked(path.with_extension(value, replacement))
+  Report(name: path.name(value), stem: path.stem(value), extension: path.extension(value), with_name: name, with_stem: stem, with_extension: extension)
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

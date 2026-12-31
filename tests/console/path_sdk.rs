@@ -4,52 +4,63 @@ use serde_json::json;
 
 #[test]
 fn path_contracts_are_pure_allocating_and_positional() {
-    for (name, signature, fails) in [
-        ("stem", "stem(_ arg1: String) -> String", json!([])),
-        (
-            "with_extension",
-            "with_extension(_ arg1: String, _ arg2: String) -> String",
-            json!(["std.path.PathError"]),
-        ),
-    ] {
+    for name in ["stem", "with_extension", "with_name", "with_stem"] {
         let id = format!("std.path.{name}");
         let catalog = capabilities(Some(&id));
         let item = &catalog.json["symbols"][0];
+        let (args, fails) = if name == "stem" {
+            ("_ arg1: String", json!([]))
+        } else {
+            (
+                "_ arg1: String, _ arg2: String",
+                json!(["std.path.PathError"]),
+            )
+        };
         assert_eq!(item["name"], id);
-        assert_eq!(item["signature"], signature);
+        assert_eq!(item["signature"], format!("{name}({args}) -> String"));
         assert_eq!(item["fails"], fails);
         assert_eq!(item["uses"], json!([]));
         assert_eq!(item["forbids"], json!([]));
     }
-    let source = r#"use std.path
+    for (name, label) in [
+        ("with_extension", "ext"),
+        ("with_name", "name"),
+        ("with_stem", "stem"),
+    ] {
+        let source = format!(
+            r#"use std.path
   PathError
   stem
-  with_extension
+  {name}
 
 fn rename(_ s: String) -> String
   fails PathError
 
-  try with_extension(s, stem(s))
-"#;
-    check(source).unwrap();
-    for (call, code) in [
-        ("stem(1)", Code::TYPE),
-        ("stem(s, s)", Code::ARITY),
-        ("try with_extension(s)", Code::ARITY),
-        ("try with_extension(s, 1)", Code::TYPE),
-        ("try with_extension(s, ext: s)", Code::LABEL),
-    ] {
-        let invalid = source.replace("try with_extension(s, stem(s))", call);
-        assert_eq!(check(&invalid).unwrap_err().code, code, "{call}");
-    }
-    let invalid = source.replace("  fails PathError\n", "");
-    assert_eq!(check(&invalid).unwrap_err().code, Code::PROPAGATION);
-    for call in ["stem(s)", "try with_extension(s, s)"] {
-        let invalid = source.replace(
-            "\n  try with_extension(s, stem(s))",
-            &format!("  forbids HeapAlloc\n\n  {call}"),
+  try {name}(s, stem(s))
+"#
         );
-        assert_eq!(check(&invalid).unwrap_err().code, Code::ALLOCATION);
+        check(&source).unwrap();
+        let original = format!("try {name}(s, stem(s))");
+        for (call, code) in [
+            ("stem(1)".to_owned(), Code::TYPE),
+            ("stem(s, s)".to_owned(), Code::ARITY),
+            (format!("try {name}(s)"), Code::ARITY),
+            (format!("try {name}(1, s)"), Code::TYPE),
+            (format!("try {name}(s, 1)"), Code::TYPE),
+            (format!("try {name}(s, {label}: s)"), Code::LABEL),
+        ] {
+            let invalid = source.replace(&original, &call);
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{call}");
+        }
+        let invalid = source.replace("  fails PathError\n", "");
+        assert_eq!(check(&invalid).unwrap_err().code, Code::PROPAGATION);
+        for call in ["stem(s)".to_owned(), format!("try {name}(s, s)")] {
+            let invalid = source.replace(
+                &format!("\n  {original}"),
+                &format!("  forbids HeapAlloc\n\n  {call}"),
+            );
+            assert_eq!(check(&invalid).unwrap_err().code, Code::ALLOCATION);
+        }
     }
 }
 
@@ -121,6 +132,72 @@ fn main()
 }
 
 #[test]
+fn path_renames_only_replace_one_component_on_every_host() {
+    let program = Program::new(
+        r#"use std.path
+use std.text
+
+fn show(_ result: Result[String, path.PathError])
+  uses Console
+
+  match result
+    Ok(output) -> do print(output)
+    Err(_) -> do print("invalid")
+
+fn main()
+  fails InputError, text.TextError, path.PathError
+  uses Console
+
+  for value in try text.split(try do read_stdin(), by: "|")
+    do show(path.with_name(value, ".new.猫"))
+    do show(path.with_stem(value, ".new.猫"))
+  for bad in ["", ".", "..", "../x", "..\\x", "/x", "\\x", "x/y", "x\\y", "C:x", "x\0y"]
+    match path.with_name("dir/a.txt", bad)
+      Ok(wrong) -> do print(wrong)
+      Err(_) -> ()
+    match path.with_stem("dir/a.txt", bad)
+      Ok(wrong) -> do print(wrong)
+      Err(_) -> ()
+  do print(try path.with_name(".env", "README"))
+  do print(try path.with_stem(".env", "README"))
+  do print(try path.with_stem("dir/.env.local", "é🐼"))
+  discard try path.with_stem("dir/.", "ok")
+"#,
+    );
+    let cases = [
+        ("", "invalid", "invalid"),
+        ("/\\", "invalid", "invalid"),
+        ("a/.", "invalid", "invalid"),
+        ("a\\..", "invalid", "invalid"),
+        ("dir/f.txt/", "invalid", "invalid"),
+        ("dir\\f.txt\\", "invalid", "invalid"),
+        ("bad\0/file.md", "invalid", "invalid"),
+        ("file.md\0", "invalid", "invalid"),
+        ("README", ".new.猫", ".new.猫"),
+        (".env", ".new.猫", ".new.猫"),
+        (".env.local", ".new.猫", ".new.猫.local"),
+        ("name.", ".new.猫", ".new.猫."),
+        ("a..b", ".new.猫", ".new.猫.b"),
+        ("..foo", ".new.猫", ".new.猫.foo"),
+        ("dots.dir/f", "dots.dir/.new.猫", "dots.dir/.new.猫"),
+        (".././a.tar.gz", ".././.new.猫", ".././.new.猫.gz"),
+        ("C:\\🐼//é.旧", "C:\\🐼//.new.猫", "C:\\🐼//.new.猫.旧"),
+    ];
+    let mut input = vec![];
+    let mut expected = String::new();
+    for (value, name, stem) in cases {
+        input.push(value);
+        expected.push_str(&format!("{name}\n{stem}\n"));
+    }
+    expected.push_str("README\nREADME\ndir/é🐼.local\n");
+    program.verify(
+        input.join("|").as_bytes(),
+        &expected,
+        Some("std.path.PathError"),
+    );
+}
+
+#[test]
 fn path_extension_limits_count_utf8_result_bytes_on_every_host() {
     let program = Program::new(
         r#"use std.path
@@ -146,11 +223,18 @@ fn main()
   do size(path.with_extension(full, ""))
   do size(path.with_extension("猫", block))
   do size(path.with_extension("/猫", block))
+  do size(path.with_name("猫/f.txt", block))
+  do size(path.with_name("/猫/f.txt", block))
+  do size(path.with_name(full, "a"))
+  do size(path.with_stem("f.猫", block))
+  do size(path.with_stem("/f.猫", block))
+  do size(path.with_stem(full, "a"))
 "#,
     );
     let block = INPUT_LIMIT - 4;
     let expected = format!(
-        "{INPUT_LIMIT}\n{block}\noversized\n{INPUT_LIMIT}\n{block}\n{INPUT_LIMIT}\noversized\n"
+        "{INPUT_LIMIT}\n{block}\noversized\n{INPUT_LIMIT}\n{block}\n{INPUT_LIMIT}\noversized\n\
+         {INPUT_LIMIT}\noversized\n1\n{INPUT_LIMIT}\noversized\n5\n"
     );
     program.verify(b"", &expected, None);
 }

@@ -49,7 +49,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
 | `std.math` | `abs`, `clamp`, `even?`, `gcd`, `lcm`, `max`, `maximum`, `midpoint`, `min`, `minimum`, `odd?`, `pow`, `product`, `sign`, `sqrt`, `sum` |
 | `std.net` | `NetworkError`, `request` |
-| `std.path` | `PathError`, `extension`, `join`, `name`, `parent`, `stem`, `with_extension` |
+| `std.path` | `PathError`, `extension`, `join`, `name`, `parent`, `stem`, `with_extension`, `with_name`, `with_stem` |
 | `std.text` | `TextError`, `ascii?`, `ascii_alphanumeric?`, `ascii_digits?`, `ascii_letters?`, `blank?`, `compare`, `concat`, `count`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_int_radix`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_int`, `parse_int_radix`, `remove_prefix`, `remove_suffix`, `repeat`, `replace`, `replace_first`, `replace_last`, `split`, `starts_with?`, `trim`, `trim_end`, `trim_start`, `upper_ascii` |
 | `std.time` | `ClockError`, `parse_utc`, `unix_days`, `unix_millis`, `utc`, `weekday` |
 

@@ -356,34 +356,45 @@ PATH_EDGES = [
     ("a..", ""), ("a.", "x"), ("...", ""), ("..foo", ""), ("...foo", ""),
     ("d/..foo", ""), ("d\\...foo", ""), ("....", ""), ("a\0/b", "x"), ("a.b\0", ""),
     ("a.txt", "\0"), ("file", ".txt"), ("file", "tar.gz"), ("a", "b/c"), ("a", "b\\c"),
+    ("a.b", "."), ("a.b", ".."), ("a.b", "../secret"), ("a.b", "C:x"), ("a.b", "🐼:x"),
+    ("dir/.env.local", ".cfg"), ("dir/a.tar.gz", "b.v2"), ("a.", "file."), ("a..", "..."),
 ]
 
 
 def paths(seed, index):
     rng = random.Random(f"paths/{seed}/{index}")
     if index < len(PATH_EDGES):
-        value, extension = PATH_EDGES[index]
+        value, replacement = PATH_EDGES[index]
     else:
         parts = STRINGS + [".", "..", "...", ".env", ".env.local", "a.", "a..b", "file.tar.gz"]
         value = "".join(rng.choice(parts) + rng.choice(["/", "\\", "/\\", "//"])
                         for _ in range(rng.randrange(5))) + rng.choice(parts)
         invalid = rng.choice(["a/b", "a\\b", ".x", "\0"])
-        extension = rng.choice(["", "txt", "🐼", rng.choice(parts), invalid])
+        replacement = rng.choice(["", "txt", "🐼", rng.choice(parts), invalid])
 
     # Split into components without interpreting drive prefixes or dot directories.
     name = re.split(r"[/\\]", value.rstrip("/\\"))[-1]
     fields = name.split(".")
     suffix = fields.pop() if "." in name[1:] and name != ".." else ""
     stem = ".".join(fields)
-    edited = None
-    if (name not in ("", ".", "..") and not value.endswith(("/", "\\")) and "\0" not in value
-            and not set(extension).intersection("\0./\\")):
-        new_name = stem + ("." + extension if extension else "")
+
+    def edit(new_name):
         candidate = value[:-len(name)] + new_name
-        if new_name not in (".", "..") and len(candidate.encode()) <= TEXT_LIMIT:
-            edited = candidate
-    request = dict(value=value, extension=extension)
-    reply = dict(name=name, stem=stem, extension=suffix, edited=edited)
+        if new_name not in ("", ".", "..") and len(candidate.encode()) <= TEXT_LIMIT:
+            return candidate
+
+    with_name = with_stem = with_extension = None
+    if (name not in ("", ".", "..") and not value.endswith(("/", "\\")) and "\0" not in value
+            and not set(replacement).intersection("\0/\\")):
+        if "." not in replacement:
+            with_extension = edit(stem + ("." + replacement if replacement else ""))
+        if (replacement not in ("", ".", "..")
+                and not re.match(r"[\x00-\x7f]:", replacement)):
+            with_name = edit(replacement)
+            with_stem = edit(replacement + name[len(stem):])
+    request = dict(value=value, replacement=replacement)
+    reply = dict(name=name, stem=stem, extension=suffix, with_name=with_name,
+                 with_stem=with_stem, with_extension=with_extension)
     return wire(request, index % 2 == 0), wire(reply), len(reply)
 
 

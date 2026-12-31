@@ -479,6 +479,8 @@ fn main()
 
   discard path.stem("file")
   discard try path.with_extension("file", "txt")
+  discard try path.with_name("file", "data.json")
+  discard try path.with_stem("file", "data")
 "#;
     let column = "  discard path.".len();
     let answers = session(vec![
@@ -486,6 +488,8 @@ fn main()
         ask(1, "hover", &uri, 4, column + 1),
         ask(2, "hover", &uri, 5, column + 5),
         ask(3, "completion", &uri, 4, column),
+        ask(4, "hover", &uri, 6, column + 5),
+        ask(5, "hover", &uri, 7, column + 5),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
@@ -495,6 +499,16 @@ fn main()
             2,
             "with_extension",
             "with_extension(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+        ),
+        (
+            4,
+            "with_name",
+            "with_name(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+        ),
+        (
+            5,
+            "with_stem",
+            "with_stem(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);
