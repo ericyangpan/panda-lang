@@ -138,7 +138,15 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             }
             continue;
         }
-        if project && let Some((span, visibility)) = parser.visibility() {
+        if let Some((span, visibility)) = parser.visibility() {
+            let main =
+                parser.peek() == Word("fn") && parser.tokens[parser.pos + 1].kind == Word("main");
+            if !project && !main {
+                return Err(span.error(format!(
+                    "top-level '{}' requires a package. Omit it in a single-file script",
+                    visibility.prefix().trim_end()
+                )));
+            }
             if !matches!(
                 parser.peek(),
                 Word(
@@ -167,13 +175,17 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         if parser.eat(Word("fn")).is_some() {
             let f = parser.function(None, false, false)?;
             if f.name.text == "main" {
-                if access.contains_key(&f.name.span.start)
-                    || !f.params.is_empty()
-                    || !f.generics.is_empty()
-                    || f.result != Type::Unit
-                {
-                    return Err(f.name.span.issue(crate::Code::ENTRY,
-                        "expected private 'fn main()' with Unit success and optional fails and uses"));
+                if access.contains_key(&f.name.span.start) {
+                    return Err(f.name.span.issue(
+                        crate::Code::ENTRY,
+                        "the entry must be private. Declare 'fn main()' without 'pub' or 'pkg'",
+                    ));
+                }
+                if !f.params.is_empty() || !f.generics.is_empty() || f.result != Type::Unit {
+                    return Err(f.name.span.issue(
+                        crate::Code::ENTRY,
+                        "expected private 'fn main()' with Unit success and optional fails, uses and forbids",
+                    ));
                 }
                 entry = Some(functions.len());
             }
@@ -1464,7 +1476,41 @@ impl<'s> Parser<'s> {
             let name = self.name()?;
             value = self.member(start, value, name, depth)?;
         }
+        if self.peek() == Symbol("[")
+            && let Some(error) = self.subscript(self.pos)
+        {
+            return Err(error);
+        }
         Ok(value)
+    }
+
+    // Only inspect failed calls or a bracket after a complete value. Keep
+    // the original type diagnostic for malformed calls such as f[0](x).
+    fn subscript(&self, start: usize) -> Option<crate::Diagnostic> {
+        let mut depth = 0;
+        for (index, token) in self.tokens.iter().enumerate().skip(start) {
+            match token.kind {
+                Symbol("[") => depth += 1,
+                Symbol("]") => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let message = match self.tokens.get(index + 1)?.kind {
+                            Symbol("(") => return None,
+                            Symbol("=" | "-=" | "+=" | "*=") => {
+                                "Panda has no subscript assignment. Use set!(...) on a mutable array or map"
+                            }
+                            _ => {
+                                "Panda has no subscripts. Array and map reads use get(...) and return Option. A call must follow type arguments"
+                            }
+                        };
+                        return Some(self.tokens[start].span.through(token.span).error(message));
+                    }
+                }
+                Newline | Eof => break,
+                _ => {}
+            }
+        }
+        None
     }
 
     fn member(&mut self, start: Span, receiver: Expr, name: Name, depth: usize) -> Result<Expr> {
@@ -1484,7 +1530,14 @@ impl<'s> Parser<'s> {
 
     fn call(&mut self, receiver: Option<Box<Expr>>, name: Name, depth: usize) -> Result<Kind> {
         let type_args = if self.peek() == Symbol("[") {
-            self.type_arguments()?
+            let start = self.pos;
+            let args = self.type_arguments();
+            if (args.is_err() || self.peek() != Symbol("("))
+                && let Some(error) = self.subscript(start)
+            {
+                return Err(error);
+            }
+            args?
         } else {
             vec![]
         };

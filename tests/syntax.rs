@@ -4,6 +4,38 @@ use panda_lang::{
 };
 
 #[test]
+fn subscripts_explain_collection_access_without_masking_generic_calls() {
+    for expr in [
+        "items[0]",
+        "items[i]",
+        "data.items[i + 1]",
+        "rows()[i]",
+        "[1, 2][0]",
+        "table[\"key\"]",
+        "items[keys[0]]",
+    ] {
+        let source = format!("fn main()\n  discard {expr}\n");
+        let issue = parse(&source).unwrap_err();
+        assert_eq!(issue.code, panda_lang::Code::SYNTAX, "{expr}");
+        assert!(
+            issue.message.contains("subscript")
+                && issue.message.contains("get(")
+                && issue.message.contains("Option"),
+            "{expr}: {issue:?}"
+        );
+        assert_eq!(&source[issue.span.start..issue.span.start + 1], "[");
+    }
+    let issue = parse("fn main()\n  items[i] = 1\n").unwrap_err();
+    assert!(issue.message.contains("set!("));
+    let issue = parse("fn main()\n  discard identity[Int]\n").unwrap_err();
+    assert!(issue.message.contains("type arguments"), "{issue:?}");
+    let issue = parse("fn main()\n  discard identity[0](1)\n").unwrap_err();
+    assert!(issue.message.contains("expected a type"), "{issue:?}");
+    parse("fn main()\n  discard identity[Array[Option[Int]]]([Some(1)])\n").unwrap();
+    parse("fn main()\n  discard f[Int[0..=10]](1)\n").unwrap();
+}
+
+#[test]
 fn functions_contracts_and_entry_are_distinct() {
     let source = "fn offset(_ n: Int, _ ready: Bool) -> Int
   fails Overflow

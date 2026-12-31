@@ -2,6 +2,36 @@ use panda_lang::{Code, check, compile};
 use std::{fs, process::Command};
 
 #[test]
+fn script_visibility_points_to_the_declaration_instead_of_executable_code() {
+    for qualifier in ["pub", "pkg"] {
+        let source = format!("{qualifier} fn main() => ()\n");
+        let entry = check(&source).unwrap_err();
+        assert_eq!(entry.code, Code::ENTRY);
+        assert!(entry.message.contains("private") && entry.message.contains("main"));
+        for declaration in [
+            "fn ready?() => true",
+            "type Item\n  tag: Int",
+            "alias Id = Int",
+        ] {
+            let source = format!("{qualifier} {declaration}\nfn main() => ()\n");
+            let issue = check(&source).unwrap_err();
+            assert_eq!(issue.code, Code::SYNTAX, "{source}\n{issue:?}");
+            assert_eq!(&source[issue.span.start..issue.span.end], qualifier);
+            assert!(issue.message.contains("package") && issue.message.contains("single-file"));
+        }
+    }
+    check("fn main()\n  forbids HeapAlloc\n\n  ()\n").unwrap();
+    let issue = check("fn main() -> Int => 0\n").unwrap_err();
+    assert!(issue.message.contains("forbids"));
+    assert!(
+        check("do print(1)\n")
+            .unwrap_err()
+            .message
+            .contains("top-level execution")
+    );
+}
+
+#[test]
 fn entry_contract_is_checked_before_execution() {
     for (source, code) in [
         ("do print(1)", "E0205"),
