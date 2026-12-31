@@ -125,6 +125,53 @@ fn unique[T](_ items: Array[T]) -> Array[T]
   else
     key_set(items.view()).keys()
 
+## Stop as soon as a key appears twice.
+fn unique?[T](_ items: Array[T])
+  if items.length() < 2
+    true
+  else
+    mut seen = Map[T, Bool]()
+    for item in items.view()
+      match seen.insert_or_find!(item, true)
+        Some(_) -> break false
+        None -> ()
+    else
+      true
+
+## Read marked rows in insertion order, reusing the keys when all qualify.
+fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T]
+  let size = table.length()
+  if count == size
+    table.keys()
+  else
+    mut result = match Array[T](capacity: count)
+      Ok(items) -> take items
+      Err(_) -> Array[T](capacity: 4)
+    if count > 0
+      mut index = 0
+      for keep in table.values.view()
+        if keep
+          result.append!(at(table.keys.view(), index))
+        index = advance(index, 1, size)
+    take result
+
+## Insert keys on the first occurrence and mark them on the second.
+fn duplicates[T](_ items: Array[T]) -> Array[T]
+  if items.length() < 2
+    Array[T](capacity: 0)
+  else
+    mut repeated = Map[T, Bool]()
+    mut count = 0
+    for item in items.view()
+      match repeated.insert_or_find!(item, false)
+        None -> ()
+        Some(index) ->
+          if at(repeated.values.view(), index) == false
+            match repeated.values.set!(index, true)
+              Ok(_) -> count = advance(count, 1, repeated.length())
+              Err(_) -> invariant_failed()
+    selected_keys(repeated, count)
+
 ## Keep the first occurrence across both inputs without concatenating them.
 fn union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
   if left.length() == 0
@@ -192,22 +239,9 @@ fn symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
               match exclusive.values.set!(index, false)
                 Ok(_) -> shared = advance(shared, 1, boundary)
                 Err(_) -> invariant_failed()
-      if shared == 0
-        exclusive.keys()
-      else
-        let size = exclusive.length()
-        let capacity = match size - shared
-          Ok(count) -> count
-          Err(_) -> invariant_failed()
-        mut result = match Array[T](capacity: capacity)
-          Ok(items) -> take items
-          Err(_) -> Array[T](capacity: 4)
-        mut index = 0
-        for keep in exclusive.values.view()
-          if keep
-            result.append!(at(exclusive.keys.view(), index))
-          index = advance(index, 1, size)
-        take result
+      match exclusive.length() - shared
+        Ok(count) -> selected_keys(exclusive, count)
+        Err(_) -> invariant_failed()
 
 ## Equal sets qualify. Repeated keys on the left need only one match.
 fn subset?[T](_ left: Array[T], _ right: Array[T])

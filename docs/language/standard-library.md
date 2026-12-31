@@ -137,7 +137,11 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 `collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). `collections.frequencies(items)` accepts the same keys and returns a `Map[T, Int]` in first occurrence order. For example, `collections.frequencies(["b", "a", "b"])` yields `"b"` with count 2, then `"a"` with count 1. Empty input yields an empty map. Counting takes one pass and stores one entry per distinct key. Each count is bounded by the array length.
 
-All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.panda) and the [stock report](../../examples/0.19/stock_report/src/main.panda).
+`collections.unique?(items)` checks whether every key appears at most once. It returns `true` for empty and single-element arrays and stops at the first repeated key.
+
+`collections.duplicates(items)` returns each repeated key once, in order of first appearance. For example, `collections.duplicates(["a", "b", "b", "a", "c"])` returns `["a", "b"]`. It returns an empty array when all keys are distinct. Both functions accept the same map keys as `unique` and can allocate one index entry per distinct key.
+
+All six operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.panda) and the [stock report](../../examples/0.19/stock_report/src/main.panda).
 
 ## Searching sorted arrays
 

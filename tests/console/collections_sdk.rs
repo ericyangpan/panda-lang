@@ -9,6 +9,8 @@ fn frequencies_and_ordering_match_independent_models_on_all_hosts() {
   Ordered
   frequencies
   sorted?
+  unique?
+  duplicates
 use std.json
 
 fn count[T](_ items: Array[T]) -> Map[T, Int]
@@ -16,6 +18,12 @@ fn count[T](_ items: Array[T]) -> Map[T, Int]
 
 fn ascending?[T: Ordered](_ items: Array[T])
   sorted?(items)
+
+fn repeated[T](_ items: Array[T]) -> Array[T]
+  duplicates(items)
+
+fn distinct?[T](_ items: Array[T])
+  unique?(items)
 
 fn main()
   fails InputError, json.DecodeError, Bounds
@@ -28,6 +36,9 @@ fn main()
     for item in counts
       do print(item)
       do print(try counts.get(item).require(Bounds))
+    do print(distinct?(items))
+    for item in repeated(items)
+      do print(item)
     if ascending?(items)
       do print("yes")
     else
@@ -46,6 +57,9 @@ fn main()
             cases.push(items);
         }
     }
+    cases.push(vec![49, 61, 66, 61, 66, 49, 66]);
+    cases.push((0..257).collect());
+    cases.push((0..257).chain((0..257).rev().step_by(3)).collect());
     cases.push(vec![-7; 4096]);
     cases.push((0..1024).map(|i| i % 257 * 4096).collect());
     let mut expected = String::new();
@@ -57,9 +71,17 @@ fn main()
             }
         }
         writeln!(expected, "{}", keys.len()).unwrap();
+        let mut repeated = vec![];
         for key in keys {
             let count = items.iter().filter(|&x| x == key).count();
             writeln!(expected, "{key}\n{count}").unwrap();
+            if count > 1 {
+                repeated.push(key);
+            }
+        }
+        writeln!(expected, "{}", repeated.is_empty()).unwrap();
+        for key in repeated {
+            writeln!(expected, "{key}").unwrap();
         }
         expected.push_str(if items.is_sorted() { "yes\n" } else { "no\n" });
     }
@@ -108,6 +130,15 @@ fn main()
   do print(multiplicity([true, false, false], false))
   do print(multiplicity([Id("a"), Id("b"), Id("a")], Id("a")))
   do print(multiplicity[Int]([], 7))
+  do print(collections.unique?(["é", "é", "", "a\0", "a"]))
+  do print(try json.encode(collections.duplicates(names)))
+  do print(try json.encode(collections.duplicates[Bool]([])))
+  do print(try json.encode(collections.duplicates([true, false, false, true])))
+  do print(collections.unique?([On, Off]))
+  do print((try collections.duplicates([On, Off, On]).first().require(Bounds)) == On)
+  let ids = [Id("a"), Id("b"), Id("b"), Id("a")]
+  do print(collections.unique?(ids))
+  do print((try collections.duplicates(ids).first().require(Bounds)) == Id("a"))
   let first = Entry(rank: 2, name: "b")
   let tie = Entry(rank: 2, name: "a")
   let last = Entry(rank: 1, name: "c")
@@ -121,6 +152,14 @@ fn main()
 2
 2
 0
+true
+["🐼","é"]
+[]
+[true,false]
+true
+true
+false
+true
 true
 false
 true
@@ -154,6 +193,8 @@ fn unsupported_map_keys_report_the_public_call_after_specialization() {
         for op in [
             "frequencies",
             "unique",
+            "unique?",
+            "duplicates",
             "union",
             "intersection",
             "difference",
@@ -161,7 +202,7 @@ fn unsupported_map_keys_report_the_public_call_after_specialization() {
             "subset?",
             "disjoint?",
         ] {
-            let args = if matches!(op, "frequencies" | "unique") {
+            let args = if matches!(op, "frequencies" | "unique" | "unique?" | "duplicates") {
                 "items"
             } else {
                 "items, items"
@@ -215,6 +256,15 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             "collections.frequencies",
         ),
         ("collections.sorted?(items: [1])", Code::LABEL, "items"),
+        ("collections.unique?([1], [1])", Code::ARITY, "unique?"),
+        ("collections.duplicates(items: [1])", Code::LABEL, "items"),
+        ("do collections.unique?([1])", Code::PURE, "do"),
+        ("try collections.duplicates([1])", Code::PROPAGATION, "try"),
+        (
+            "collections.selected_keys([1], 1)",
+            Code::IMPORT,
+            "selected_keys",
+        ),
         ("collections.union([1], [\"x\"])", Code::TYPE, "\"x\""),
         (
             "collections.difference(left: [1], [2])",
@@ -269,7 +319,7 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
     let error = check(source).unwrap_err();
     assert!(error.message.contains("std.collections.Ordered"));
     assert_eq!(&source[error.span.start..error.span.end], "items");
-    for name in ["sorted?", "frequencies"] {
+    for name in ["sorted?", "frequencies", "unique?", "duplicates"] {
         let source = format!("fn main()\n  discard {name}([1])");
         assert_eq!(check(&source).unwrap_err().code, Code::UNKNOWN);
     }
@@ -447,6 +497,67 @@ fn main()
         assert!(copied > 0);
         // Both maps grow alike. Only counting writes once per duplicate.
         assert_eq!(count_writes, writes + 6 * keys.len() as u64);
+    }
+}
+
+#[test]
+fn unique_predicate_stops_early_and_duplicates_marks_each_repeated_key_once() {
+    let source = r#"use std.collections
+
+fn main()
+  fails InputError, Bounds
+  uses Console
+
+  let key = try do read_stdin()
+  do print(collections.unique?[String]([]))
+  do print(collections.unique?([key]))
+  do print(collections.unique?([key, key, "b", "c", "d"]))
+  mut input = [key, "b", "b", key, "b"]
+  mut both = collections.duplicates(input)
+  input.append!("c")
+  let partial = collections.duplicates(input)
+  try both.set!(0, "changed")
+  do print(try input.first().require(Bounds))
+  try input.set!(0, "edited")
+  do print(try partial.first().require(Bounds))
+  do print(try partial.last().require(Bounds))
+  do print(both.length())
+  do print(partial.length())
+"#;
+    let expected = "true\ntrue\nfalse\na\na\nb\n2\n2\n";
+    Program::new(source).verify(b"a", expected, None);
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "duplicates.panda", last_use)
+            .unwrap()
+            .execute_with_input(b"a".as_slice(), &mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        // Three writes insert a key. The first duplicate marks one row.
+        // Only the partial result needs a fourth block and two output writes.
+        for ((offset, _), (op, blocks, writes)) in source.match_indices("collections.").zip([
+            ("unique?", 0, 0),
+            ("unique?", 0, 0),
+            ("unique?", 3, 3),
+            ("duplicates", 3, 8),
+            ("duplicates", 4, 13),
+        ]) {
+            let site = sites
+                .iter()
+                .find(|s| s["location"]["startByte"] == offset)
+                .unwrap();
+            assert_eq!(site["operation"], op);
+            assert_eq!(site["executions"], 1);
+            assert_eq!(site["copiedBytes"], 0);
+            assert_eq!(
+                site["allocations"].as_u64().unwrap() + site["poolHits"].as_u64().unwrap(),
+                blocks
+            );
+            assert_eq!(site["inPlaceWrites"], writes);
+        }
     }
 }
 

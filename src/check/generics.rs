@@ -230,6 +230,8 @@ impl Application<'_> {
         associated::project(checker.types, self.decl, &mut self.sub, site)?;
         if let Some(
             op @ ("unique"
+            | "unique?"
+            | "duplicates"
             | "frequencies"
             | "union"
             | "intersection"

@@ -18,6 +18,8 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
         "unique" | "key_set" => Some("unique"),
+        "unique?" => Some("unique?"),
+        "duplicates" | "selected_keys" => Some("duplicates"),
         "union" => Some("union"),
         "intersection" => Some("intersection"),
         "difference" => Some("difference"),
@@ -265,6 +267,7 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
         "merge" => Some("$std.collections.merge"),
         "unique" => Some("std.collections.unique"),
         "key_set" => Some("$std.collections.key_set"),
+        "selected_keys" => Some("$std.collections.selected_keys"),
         "disjoint_keys?" => Some("$std.collections.disjoint_keys?"),
         "compare_text" => Some("std.text.compare"),
         _ => codec::intrinsic(key),
@@ -320,6 +323,7 @@ pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Res
                     | "insertion_index"
                     | "merge"
                     | "key_set"
+                    | "selected_keys"
                     | "disjoint_keys?"
             ) {
                 "$std.collections"

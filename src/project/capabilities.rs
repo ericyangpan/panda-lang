@@ -176,6 +176,22 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         Item {
             constraints: vec!["T is a Map key"],
             ..item(
+                "std.collections.unique?",
+                "function",
+                "unique?[T](_ items: Array[T]) -> Bool",
+            )
+        },
+        Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
+                "std.collections.duplicates",
+                "function",
+                "duplicates[T](_ items: Array[T]) -> Array[T]",
+            )
+        },
+        Item {
+            constraints: vec!["T is a Map key"],
+            ..item(
                 "std.collections.union",
                 "function",
                 "union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",

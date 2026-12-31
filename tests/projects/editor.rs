@@ -592,6 +592,8 @@ fn main()
   discard collections.symmetric_difference([1], [2])
   discard collections.lower_bound([1], 2)
   discard collections.upper_bound([1], 2)
+  discard collections.unique?([1])
+  discard collections.duplicates([1])
 "#;
     let column = "  discard collections.".len();
     let answers = session(vec![
@@ -607,6 +609,8 @@ fn main()
         ask(9, "hover", &uri, 9, column + 2),
         ask(10, "hover", &uri, 10, column + 2),
         ask(11, "hover", &uri, 11, column + 2),
+        ask(12, "hover", &uri, 12, column + 2),
+        ask(13, "hover", &uri, 13, column + 2),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
@@ -661,6 +665,16 @@ fn main()
             "upper_bound",
             "upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int  [items sorted by T.before?]",
         ),
+        (
+            12,
+            "unique?",
+            "unique?[T](_ items: Array[T]) -> Bool  [T is a Map key]",
+        ),
+        (
+            13,
+            "duplicates",
+            "duplicates[T](_ items: Array[T]) -> Array[T]  [T is a Map key]",
+        ),
     ] {
         let hover = &result(&answers, id)["contents"]["value"];
         assert_eq!(hover, detail);
@@ -668,7 +682,13 @@ fn main()
         assert_eq!(matches.next().unwrap()["detail"], detail);
         assert!(matches.next().is_none());
     }
-    for private in ["ordered?", "insertion_index", "key_set", "disjoint_keys?"] {
+    for private in [
+        "ordered?",
+        "insertion_index",
+        "key_set",
+        "selected_keys",
+        "disjoint_keys?",
+    ] {
         assert!(!completions.iter().any(|c| c["label"] == private));
     }
 }

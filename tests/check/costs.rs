@@ -187,6 +187,18 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "collection construction",
             "std.collections.unique",
         ),
+        (
+            "discard collections.unique?(items)",
+            "collections.unique?",
+            "collection construction",
+            "std.collections.unique?",
+        ),
+        (
+            "discard collections.duplicates(items)",
+            "collections.duplicates",
+            "collection construction",
+            "std.collections.duplicates",
+        ),
     ] {
         let report = forbidden(
             &format!("{declarations}  {call}\n"),

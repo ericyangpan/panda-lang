@@ -833,6 +833,8 @@ fn main()
   discard collections.lower_bound(ordered, 3)
   discard collections.upper_bound(ordered, 3)
   discard collections.unique(rows)
+  discard collections.unique?(rows)
+  discard collections.duplicates(rows)
   discard collections.union(rows, rows)
   discard collections.intersection(rows, rows)
   discard collections.difference(rows, rows)
@@ -852,6 +854,12 @@ fn main()
             "std.collections.upper_bound",
             "Int",
             json!(["items sorted by T.before?"]),
+        ),
+        ("std.collections.unique?", "Bool", json!(["T is a Map key"])),
+        (
+            "std.collections.duplicates",
+            "Array[T]",
+            json!(["T is a Map key"]),
         ),
         ("std.collections.subset?", "Bool", json!(["T is a Map key"])),
         (
@@ -895,7 +903,6 @@ fn main()
         let inspect = json_output(&app, &["inspect", name, "--json"], 0);
         let contract = &inspect["symbol"]["contract"];
         assert_eq!(contract["returns"], returns);
-        assert_eq!(contract["parameters"][0]["type"], "Array[T]");
         assert_eq!(contract["typeParameters"], json!(["T"]));
         if matches!(
             name,
@@ -905,16 +912,23 @@ fn main()
         ) {
             assert_eq!(contract["bounds"]["T"], "std.collections.Ordered");
         }
-        if name.ends_with("_bound") {
-            assert_eq!(contract["parameters"][1]["type"], "T");
-        }
-        if returns == "Array[T]"
-            || matches!(
-                name,
-                "std.collections.subset?" | "std.collections.disjoint?"
-            )
-        {
-            assert_eq!(contract["parameters"][1]["type"], "Array[T]");
+        let arity = match name {
+            "std.collections.sorted?"
+            | "std.collections.frequencies"
+            | "std.collections.unique?"
+            | "std.collections.duplicates" => 1,
+            _ => 2,
+        };
+        let params = contract["parameters"].as_array().unwrap();
+        assert_eq!(params.len(), arity);
+        assert_eq!(params[0]["type"], "Array[T]");
+        if arity == 2 {
+            let expected = if name.ends_with("_bound") {
+                "T"
+            } else {
+                "Array[T]"
+            };
+            assert_eq!(params[1]["type"], expected);
         }
         assert_eq!(inspect["bodyRequirements"]["effects"], json!([]));
         let callers = json_output(&app, &["inspect", name, "--callers", "--json"], 0);
@@ -927,6 +941,8 @@ fn main()
     for op in [
         "sorted",
         "unique",
+        "unique?",
+        "duplicates",
         "frequencies",
         "union",
         "intersection",
