@@ -5,7 +5,6 @@ from itertools import combinations
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -13,44 +12,15 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "tools"))
+import git_checkout
 from distribute import HEX, build, unique_keys
 
 
 def checkout(path, name, strict):
-    if not (path / ".git").exists():
-        if strict:
-            raise SystemExit(f"{name} must be a Git checkout root")
-        return None
-    # Git hooks can export a different repository or index to their children.
-    env = os.environ.copy()
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
-        env.pop(key, None)
-    if strict:
-        root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=path, env=env)
-        if not path.samefile(os.fsdecode(root).rstrip("\r\n")):
-            raise SystemExit(f"{name} must be a Git checkout root")
-
-    head = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-        cwd=path,
-        env=env,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    # A new repository can be verified locally before its first commit.
-    if head.returncode not in (0, 1):
-        head.check_returncode()
-    revision = head.stdout.strip() or None
-    if strict and not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", revision or ""):
-        raise SystemExit(f"{name} must have a committed HEAD")
-    status = subprocess.check_output(
-        ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none"],
-        cwd=path,
-        env=env,
-    )
-    if strict and status:
-        raise SystemExit(f"{name} must be clean, including untracked files")
-    return {"revision": revision, "dirty": bool(status)}
+    try:
+        return git_checkout.checkout(path, name, strict)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
 
 
 def snapshot(repos, strict):

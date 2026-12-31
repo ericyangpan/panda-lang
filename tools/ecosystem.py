@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import distribute as dist
+import git_checkout
 from distribute import file_hash, require
 from verify_vsix import verify_vsix
 
@@ -58,17 +59,17 @@ def version():
 
 
 def revision(path):
-    require(path.samefile(captured("git", "rev-parse", "--show-toplevel", cwd=path)),
-            f"expected checkout root: {path.name}")
-    head = captured("git", "rev-parse", "--verify", "HEAD^{commit}", cwd=path)
+    head = git_checkout.checkout(path, path.name, strict=True)["revision"]
     require(SHA.fullmatch(head), "expected full Git commit")
-    require(not captured("git", "status", "--porcelain=v1", "--untracked-files=all",
-                         "--ignore-submodules=none", cwd=path), f"dirty checkout: {path.name}")
     return head
 
 
 def pins():
-    selected = read(PINS)
+    dist.plain(PINS)
+    committed = subprocess.check_output(
+        ["git", "show", "HEAD:.github/ecosystem.json"], cwd=ROOT, env=git_checkout.git_environment())
+    require(PINS.read_bytes() == committed, "ecosystem pins differ from the committed version")
+    selected = load(committed)
     require(set(selected) == {"website", "tooling", "archives"}, "unexpected ecosystem pin fields")
     for key in ("website", "tooling"):
         require(SHA.fullmatch(selected[key]), f"pin {key} to a full commit")

@@ -111,6 +111,17 @@ class CheckDocs(unittest.TestCase):
         self.assertEqual(env["PANDA_SOURCES"].split(os.pathsep),
                          [str(self.compiler / name) for name in ("examples", "sdk", "benchmarks")])
 
+    def test_strict_rejects_hidden_edits(self):
+        self.init()
+        for name, flag in (("website", "assume-unchanged"), ("tooling", "skip-worktree")):
+            repo = self.repos[name]
+            git(repo, "update-index", "--" + flag, "package.json")
+            (repo / "package.json").write_text(json.dumps({"name": repo.name, "edited": True}))
+            self.assertEqual(git(repo, "status", "--porcelain"), "")
+            self.rejected(name + ".*" + flag, "--strict")
+            git(repo, "update-index", "--no-" + flag, "package.json")
+            git(repo, "restore", "package.json")
+
     def test_linked_worktree_with_inherited_git_environment(self):
         self.init()
         linked = self.tooling.with_name("linked tools")

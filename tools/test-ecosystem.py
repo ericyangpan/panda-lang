@@ -4,9 +4,11 @@ import copy
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
@@ -22,6 +24,30 @@ class CandidateTests(unittest.TestCase):
         cls.host = next((cls.candidate / "evidence").glob("host-*.json"))
         cls.report = eco.read(cls.host)
         cls.kit = cls.candidate / "kits" / f"panda-{eco.version()}-{cls.report['installation']['host']}.zip"
+
+    def test_uncommitted_pins_even_when_hidden_from_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pins = root / ".github/ecosystem.json"
+            pins.parent.mkdir()
+            shutil.copyfile(eco.PINS, pins)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=Panda Test", "-c", "user.email=test@example.invalid",
+                     *args], cwd=root, env=eco.git_checkout.git_environment())
+
+            git("init", "-q")
+            git("add", ".github/ecosystem.json")
+            git("commit", "-qm", "test: pin companions")
+            git("update-index", "--assume-unchanged", ".github/ecosystem.json")
+            eco.dump(pins, {**eco.pins(), "website": "0" * 40})
+            self.assertEqual(git("status", "--porcelain"), b"")
+            with patch.object(eco, "PINS", pins), patch.object(eco, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "pins differ"):
+                    eco.pins()
+                with self.assertRaisesRegex(ValueError, "assume-unchanged"):
+                    eco.revision(root)
 
     def test_scope_and_sources(self):
         eco.check(self.candidate, self.refs, self.local)
