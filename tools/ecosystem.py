@@ -11,10 +11,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,13 +127,26 @@ def validate_host(report, kit, refs, expected):
     require(corpus["compiler"] == installation["compiler"] == label, "host compiler version mismatch")
     require(kit.name == f"panda-{label}-{host}.zip", "kit filename does not match the host")
     dist.plain(kit)
+    require(kit.stat().st_size <= dist.LIMIT, "oversized kit")
     require(file_hash(kit) == installation["kitSha256"], "kit digest mismatch")
     binary = "bin/panda.exe" if system == "windows" else "bin/panda"
     with ZipFile(kit) as archive:
+        members = archive.infolist()
+        require(len(members) <= 4097 and sum(item.file_size for item in members) <= dist.LIMIT
+                and all(stat.S_ISREG(item.external_attr >> 16) and item.compress_type == ZIP_DEFLATED
+                        and not item.flag_bits & 1 and item.orig_filename == item.filename
+                        for item in members), "unsupported kit entries")
+        require(archive.getinfo(dist.MANIFEST).file_size <= 4 << 20, "oversized kit manifest")
         manifest = load(archive.read(dist.MANIFEST))
-        names = set(manifest["files"]) | {dist.MANIFEST}
-        require(manifest["format"] == 1 and manifest["host"] == host and manifest["version"] == label
-                and names == set(archive.namelist()) and len(names) == len(archive.namelist()),
+        # The executable is host-specific. Re-derive every other byte from
+        # this checkout, even if all producers omitted the same resource.
+        trusted = {**expected["resources"], binary: installation["compilerSha256"]}
+        names = set(trusted) | {dist.MANIFEST}
+        require(set(manifest) == {"format", "host", "version", "files"}
+                and type(manifest["format"]) is int and manifest["format"] == 1
+                and manifest["host"] == host and manifest["version"] == label
+                and manifest["files"] == trusted and names == set(archive.namelist())
+                and len(names) == len(members),
                 "archive inventory mismatch")
         for name, digest in manifest["files"].items():
             require(sha256(archive.read(name)).hexdigest() == digest, "changed resource " + name)
@@ -142,6 +156,14 @@ def validate_host(report, kit, refs, expected):
             "kit license differs from source")
     require(dist.HEX.fullmatch(corpus["referenceSha256"]), "missing reference build")
     require(corpus["hostRuns"] == expected["hostRuns"] > 0, "incomplete release corpus")
+    native_zlib = system != "windows"
+    require(corpus.get("zlib") == ("native passed" if native_zlib else "unsupported target rejected"),
+            "missing zlib platform check")
+    modules = len(expected["wasm"])
+    require(corpus.get("pathChecks") == {
+        "compilers": 2, "native": modules + int(native_zlib),
+        "wasm": modules * 2, "libraryFiles": len(expected["packages"]),
+    }, "incomplete build path checks")
     for field, group in (("wasmSha256", "wasm"), ("packageSha256", "packages")):
         values = corpus[field]
         require(values and sorted(values) == expected[group] and
@@ -150,7 +172,9 @@ def validate_host(report, kit, refs, expected):
 
 
 def corpus_inventory():
-    return load(captured(*PYTHON, CORPUS, "--inventory"))
+    expected = load(captured(*PYTHON, CORPUS, "--inventory"))
+    expected["resources"] = {name: dist.digest(data) for name, data in dist.resources().items()}
+    return expected
 
 
 def build_host(args):
@@ -284,6 +308,7 @@ def shipping_data(folder, refs, local):
     hosts = {}
     platforms = set()
     kits = set()
+    dist.plain(folder / "kits", True)
     for path in sorted(evidence.glob("host-*.json")):
         report = read(path)
         kit = report["installation"]

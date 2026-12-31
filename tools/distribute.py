@@ -229,7 +229,7 @@ def offline_guide(name, data, tracked, shipped):
     return "".join(result).encode()
 
 
-def inputs(panda):
+def resources():
     # Only tracked resources enter a kit. Never walk build trees or vendor caches.
     paths = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0"))
     names = {p for p in paths if p.startswith(("docs/", "examples/", "benchmarks/", "schemas/", "sdk/"))}
@@ -240,13 +240,17 @@ def inputs(panda):
     sources[KIT_LICENSE] = "LICENSE"
     require(set(sources.values()) <= paths, "untracked distribution input")
     tracked, shipped = locations(paths), locations(sources)
-    files = {BIN: panda.read_bytes()}
+    files = {}
     for name, source in sorted(sources.items()):
         path = ROOT / source
         require(path.is_file() and not linked(path), f"missing or linked input {source}")
         data = path.read_bytes()
         files[name] = offline_guide(name, data, tracked, shipped) if name.endswith(".md") else data
     return files
+
+
+def inputs(panda):
+    return {BIN: panda.read_bytes(), **resources()}
 
 
 def bundle(version, files):

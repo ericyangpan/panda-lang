@@ -1,11 +1,13 @@
 """Reject inconsistent source pins, incomplete reports and post-build changes."""
 import argparse
 import copy
+import json
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,7 +33,8 @@ class CandidateTests(unittest.TestCase):
 
     def test_missing_corpus_cannot_agree_by_omission(self):
         for field, new in (("wasmSha256", {}), ("packageSha256", {}), ("hostRuns", 0),
-                           ("referenceSha256", ""), ("compiler", "0.0.0"), ("platform", "other")):
+                           ("referenceSha256", ""), ("compiler", "0.0.0"), ("platform", "other"),
+                           ("zlib", "failed"), ("pathChecks", {})):
             data = copy.deepcopy(self.report)
             data["corpus"][field] = new
             with self.subTest(field=field), self.assertRaises(ValueError):
@@ -54,6 +57,24 @@ class CandidateTests(unittest.TestCase):
             data["installation"][key] = "0" * 64
             with self.subTest(digest=key), self.assertRaises(ValueError):
                 eco.validate_host(data, self.kit, self.refs, self.expected)
+
+    def test_consistent_but_incomplete_archive(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / self.kit.name
+            with ZipFile(self.kit) as archive:
+                payload = {p: archive.read(p) for p in archive.namelist()
+                           if p.startswith("bin/") or p == "docs/LICENSE"}
+                original = eco.load(archive.read(eco.dist.MANIFEST))
+            # Produce a valid ZIP with a matching digest but no SDK or examples.
+            original["files"] = {name: eco.dist.digest(body) for name, body in payload.items()}
+            with ZipFile(target, "w") as partial, ZipFile(self.kit) as source:
+                for name, body in payload.items():
+                    partial.writestr(source.getinfo(name), body)
+                partial.writestr(source.getinfo(eco.dist.MANIFEST), json.dumps(original))
+            report = copy.deepcopy(self.report)
+            report["installation"]["kitSha256"] = eco.file_hash(target)
+            with self.assertRaisesRegex(ValueError, "archive inventory mismatch"):
+                eco.validate_host(report, target, self.refs, self.expected)
 
     def test_failed_assembly_never_clobbers_an_existing_output(self):
         with tempfile.TemporaryDirectory() as temp:
