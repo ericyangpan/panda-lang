@@ -223,7 +223,12 @@ fn increment[K](mut _ table: Map[K, Int], _ key: K)
         Err(_) -> invariant_failed()
 
 fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
-  discard table.replace!(key, value)
+  match table.insert_or_find!(key, value)
+    None -> ()
+    Some(index) ->
+      match table.values.set!(index, value)
+        Ok(_) -> ()
+        Err(_) -> invariant_failed()
 
 ## Return the stored value without writing on a hit, including a stored None.
 fn get_or_insert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> V

@@ -683,3 +683,55 @@ fn optional_lookups_keep_full_width_rows_usable_across_collections() {
         assert!(error.message.contains("128-scalar"), "{error:?}");
     }
 }
+
+#[test]
+fn private_collection_reads_preserve_the_public_nesting_limit() {
+    let source = format!(
+        "alias Item = {}String{}\n\n{}",
+        "Option[".repeat(64),
+        "]".repeat(64),
+        r#"fn probe[T](_ rows: Array[T])
+  discard rows.get(0)
+
+fn main()
+  uses Console
+
+  let absent: Item = None
+  let nested: Item = Some(None)
+  mut items = [absent, nested]
+  let original = items
+  items.rotate!(1)
+  for item in items
+    do print(item.some?())
+  for item in original
+    do print(item.some?())
+  mut table = Map[Int, Item]()
+  table.set!(1, nested)
+  let before = table
+  table.set!(1, absent)
+  for item in before.values()
+    do print(item.some?())
+  for item in table.values()
+    do print(item.some?())
+"#,
+    );
+    Program::new(&source).verify(b"", "true\nfalse\nfalse\ntrue\ntrue\nfalse\n", None);
+    // The private 65th tag must never escape as a source-level Option.
+    for call in [
+        "items.get(0)",
+        "items.first()",
+        "table.value_at(0)",
+        "table.get(1)",
+        "table.replace!(1, absent)",
+    ] {
+        let invalid = format!("{source}  discard {call}\n");
+        let error = check(&invalid).unwrap_err();
+        assert_eq!(error.code, Code::TYPE);
+        assert!(error.message.contains("nesting limit"), "{error:?}");
+        assert!(error.span.start >= source.len(), "{call}: {error:?}");
+    }
+    // The generic body is checked again after the private lookup was interned.
+    let error = check(&format!("{source}  probe(items)\n")).unwrap_err();
+    assert!(error.message.contains("nesting limit"), "{error:?}");
+    assert_eq!(&source[error.span.start..error.span.end], "get");
+}

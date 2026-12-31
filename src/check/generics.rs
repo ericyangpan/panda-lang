@@ -270,7 +270,15 @@ impl Application<'_> {
         }
         let id = checker.lifted.base + checker.lifted.functions.len();
         let declared = associated::effects(checker.types, self.decl, &self.sub)?;
-        let specialized = signature(checker.types, self.decl, id, &self.sub, declared)?;
+        let specialized =
+            signature(checker.types, self.decl, id, &self.sub, declared).map_err(|mut error| {
+                // An SDK signature can be shared by unrelated calls. Its
+                // synthetic span is not the use requesting this specialization.
+                if library::bundled(self.decl) && error.span == self.decl.name.span {
+                    error.span = site;
+                }
+                error
+            })?;
         checker.lifted.instantiated.insert(key, specialized.clone());
         checker.lifted.functions.push(None);
         checker.lifted.queue.push_back(Instance {

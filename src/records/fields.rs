@@ -99,7 +99,7 @@ impl<'a> Types<'a> {
         self.record_args.insert(id, (template, args));
         if self.ready {
             let mut states = vec![State::Pending; self.records.len()];
-            self.layout(&mut states, id, 0, at)?;
+            self.layout(&mut states, id, MAX_LAYOUT_DEPTH, at)?;
         }
         Ok(id)
     }

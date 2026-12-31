@@ -355,9 +355,7 @@ impl Checker<'_, '_> {
             }
             "length" => (Collection::Length, vec![input], Int, false),
             "get" => {
-                let read =
-                    self.types
-                        .instantiate(crate::records::OPTION, vec![element], name.span)?;
+                let read = self.types.read_option(element, name.span, self.library)?;
                 (Collection::Read, vec![input, index], read, false)
             }
             "view" => {

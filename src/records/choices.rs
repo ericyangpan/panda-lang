@@ -8,6 +8,8 @@ pub(crate) struct Choice {
     pub args: Vec<Type>,
     /// Start of each variant's field range, with a final sentinel.
     pub starts: Vec<usize>,
+    /// Only a compiler-internal collection read may use one extra tag.
+    temporary: bool,
 }
 
 pub(super) fn option() -> ast::Enum {
@@ -33,6 +35,20 @@ pub(super) fn option() -> ast::Enum {
 
 impl Types<'_> {
     pub fn instantiate(&mut self, template: usize, args: Vec<Type>, at: Span) -> Result<Type> {
+        self.instantiate_choice(template, args, at, false)
+    }
+
+    pub fn read_option(&mut self, item: Type, at: Span, internal: bool) -> Result<Type> {
+        self.instantiate_choice(OPTION, vec![item], at, internal)
+    }
+
+    fn instantiate_choice(
+        &mut self,
+        template: usize,
+        args: Vec<Type>,
+        at: Span,
+        internal_read: bool,
+    ) -> Result<Type> {
         let decl = &self.templates[template];
         if args.len() != decl.generics.len() {
             return Err(at.issue(
@@ -46,9 +62,13 @@ impl Types<'_> {
             ));
         }
         if let Some(id) = self.instances.get(&(template, args.clone())) {
+            // Reusing a specialization must not make a deeper public type valid.
+            if !internal_read && self.choices[id].temporary {
+                return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
+            }
             return Ok(Type::Choice(*id));
         }
-        if self.building.len() >= 64 || self.building.contains(&template) {
+        if self.building.len() >= MAX_LAYOUT_DEPTH || self.building.contains(&template) {
             return Err(at.issue(
                 Code::TYPE,
                 "recursive enum requires infinite storage or exceeds nesting limit",
@@ -122,19 +142,27 @@ impl Types<'_> {
             fields,
             scalars: vec![],
         });
-        self.instances.insert((template, args.clone()), id);
+        let key = (template, args.clone());
         self.choices.insert(
             id,
             Choice {
                 template,
                 args,
                 starts,
+                temporary: false,
             },
         );
         if self.ready {
             let mut states = vec![State::Pending; self.records.len()];
-            self.layout(&mut states, id, 0, at)?;
+            // Reading a row inside a library body must work for every valid
+            // element even when the operation exposes no Option to its caller.
+            let budget = MAX_LAYOUT_DEPTH + usize::from(internal_read);
+            let height = self.layout(&mut states, id, budget, at)?;
+            if height > MAX_LAYOUT_DEPTH {
+                self.choices.get_mut(&id).unwrap().temporary = true;
+            }
         }
+        self.instances.insert(key, id);
         Ok(Type::Choice(id))
     }
 }

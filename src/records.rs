@@ -16,6 +16,7 @@ pub(crate) use choices::Choice;
 pub(crate) use domains::Domain;
 
 pub(crate) const OPTION: usize = 0;
+const MAX_LAYOUT_DEPTH: usize = 64;
 pub(crate) const BOUNDS_TAG: i32 = 2;
 pub(crate) const BOUNDS_SET: usize = 1;
 pub(crate) const INPUT_TAG: i32 = 3;
@@ -282,7 +283,7 @@ impl<'a> Types<'a> {
                     },
                     |r| r.name.span,
                 );
-            types.layout(&mut states, i, 0, at)?;
+            types.layout(&mut states, i, MAX_LAYOUT_DEPTH, at)?;
         }
         types.ready = true;
         // The first result type is shared by all checked arithmetic operators.
@@ -659,10 +660,16 @@ impl<'a> Types<'a> {
         }
     }
 
-    fn layout(&mut self, states: &mut [State], id: usize, depth: usize, at: Span) -> Result<usize> {
+    fn layout(
+        &mut self,
+        states: &mut [State],
+        id: usize,
+        remaining: usize,
+        at: Span,
+    ) -> Result<usize> {
         match states[id] {
             State::Done(height) => {
-                if depth + height > 64 {
+                if height > remaining {
                     return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
                 }
                 return Ok(height);
@@ -672,7 +679,7 @@ impl<'a> Types<'a> {
             }
             State::Pending => states[id] = State::Visiting,
         }
-        if depth >= 64 {
+        if remaining == 0 {
             return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
         }
         // A lookup wraps an already checked value in Option. Its own tag
@@ -686,7 +693,7 @@ impl<'a> Types<'a> {
             member.offset = scalars.len();
             match member.ty {
                 Type::Record(child) | Type::Choice(child) => {
-                    height = height.max(1 + self.layout(states, child, depth + 1, at)?);
+                    height = height.max(1 + self.layout(states, child, remaining - 1, at)?);
                     scalars.extend_from_slice(&self.records[child].scalars);
                 }
                 Type::Unit => {}
