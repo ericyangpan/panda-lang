@@ -618,6 +618,124 @@ fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contrac
 }
 
 #[test]
+fn lint_distinguishes_member_imports_from_namespace_calls_in_scripts() {
+    let temp = Temp::new();
+    let path = temp.0.join("script.panda");
+    let imports =
+        "use std.collections\nuse std.collections\n  Ordered\n  lower_bound\n  duplicates\n\n";
+    let body = r#"fn index[T: collections.Ordered](_ values: Array[T], _ item: T) -> Int
+  collections.lower_bound(values, item)
+
+fn main()
+  discard index([1], 1)
+  discard collections.duplicates([1])
+  discard duplicates([1])
+"#;
+    let source = format!("{imports}{body}");
+    fs::write(&path, &source).unwrap();
+    let lint = json_output(&temp.0, &["lint", "script.panda", "--json"], 1);
+    assert_eq!(
+        field(&lint["diagnostics"], "message"),
+        [
+            "unused import 'std.collections.Ordered'",
+            "unused import 'std.collections.lower_bound'",
+        ]
+    );
+    let preview = json_output(&temp.0, &["fix", "script.panda", "--dry-run", "--json"], 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    let applied = json_output(&temp.0, &["fix", "script.panda", "--json"], 0);
+    assert_eq!(preview["edits"], applied["edits"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("use std.collections\nuse std.collections\n  duplicates\n\n{body}")
+    );
+    panda(&temp.0, &["lint", "script.panda"], 0);
+}
+
+#[test]
+fn lint_distinguishes_member_imports_from_qualified_project_references() {
+    let api = r#"pub effects Output = Console
+pub const limit = 42
+pub type State
+  Ready
+  Waiting
+pub type Item
+  pub init
+  pub value: Int
+pub fn read(_ item: Item) -> Int => item.value
+"#;
+    let imports = "use api\nuse api\n  Output\n  limit\n  State\n  Item\n  read\n\n";
+    let body = r#"fn main()
+  uses api.Output
+
+  let item: api.Item = api.Item(value: api.limit)
+  let state: api.State = Ready
+  match state
+    Ready -> do print(api.read(item))
+    Waiting -> ()
+"#;
+    let source = format!("{imports}{body}");
+    let (_temp, project) = program(&[("api", api), ("main", &source)]);
+    let app = project.directory();
+    let refs = |id| {
+        let report = json_output(app, &["inspect", id, "--refs", "--json"], 0);
+        report["references"].clone()
+    };
+    assert_eq!(field(&refs("api.read"), "kind"), ["import", "call"]);
+    let lint = json_output(app, &["lint", "--json"], 1);
+    assert_eq!(
+        field(&lint["diagnostics"], "message"),
+        [
+            "unused import 'demo.api.Output'",
+            "unused import 'demo.api.limit'",
+            "unused import 'demo.api.Item'",
+            "unused import 'demo.api.read'",
+        ]
+    );
+    panda(app, &["fix"], 0);
+    assert_eq!(
+        fs::read_to_string(app.join("src/main.panda")).unwrap(),
+        format!("use api\nuse api\n  State\n\n{body}")
+    );
+    assert_eq!(field(&refs("api.read"), "kind"), ["call"]);
+    panda(app, &["lint"], 0);
+    assert_eq!(panda(app, &["run"], 0).stdout, b"42\n");
+}
+
+#[test]
+fn lint_counts_a_domain_import_used_only_in_an_invalid_pattern() {
+    let identity = "pub type Email = String where valid?(@)\n\nfn valid?(_ text: String) => text.contains?(\"@\")\n";
+    let source = r#"use identity
+use identity.Email
+
+fn main()
+  match identity.Email("invalid")
+    Ok(_) -> ()
+    Err(Invalid[Email]) -> ()
+"#;
+    let (_temp, project) = program(&[("identity", identity), ("main", source)]);
+    let app = project.directory();
+    let main = app.join("src/main.panda");
+    let refs = json_output(app, &["inspect", "identity.Email", "--refs", "--json"], 0);
+    assert_eq!(
+        field(&refs["references"], "kind"),
+        ["import", "constructor", "type"]
+    );
+    panda(app, &["lint"], 0);
+    panda(app, &["fix"], 0);
+    assert_eq!(fs::read_to_string(&main).unwrap(), source);
+
+    let qualified = source.replace("Invalid[Email]", "Invalid[identity.Email]");
+    fs::write(&main, &qualified).unwrap();
+    panda(app, &["fix"], 0);
+    assert_eq!(
+        fs::read_to_string(&main).unwrap(),
+        qualified.replace("use identity.Email\n", "")
+    );
+    panda(app, &["lint"], 0);
+}
+
+#[test]
 fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

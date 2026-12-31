@@ -17,6 +17,7 @@ use std::{
 pub(super) struct Linked {
     pub module: ast::Module,
     pub unused_modules: Vec<Name>,
+    pub qualified_refs: BTreeMap<usize, String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -185,6 +186,7 @@ pub(crate) fn standalone(unit: Unit) -> Result<ast::Module> {
 
 fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linked> {
     let mut unused_modules = vec![];
+    let mut qualified_refs = BTreeMap::new();
     let mut bundles = Bundles::default();
     crate::stack::run(unit.module.deep, || {
         let table = if unit.imports.is_empty() {
@@ -240,6 +242,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
         let mut scope = Scope::new(symbols, modules, refs)?;
         scope.module("", &mut unit)?;
         bundles.collect(&scope, &unit);
+        qualified_refs.extend(scope.qualified_refs.into_inner());
         unused_modules.extend(
             scope
                 .modules
@@ -253,6 +256,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
     Ok(Linked {
         module: unit.module,
         unused_modules,
+        qualified_refs,
     })
 }
 
@@ -345,6 +349,7 @@ struct Scope<'a> {
     parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
     used_collections: RefCell<BTreeSet<String>>,
+    qualified_refs: RefCell<BTreeMap<usize, String>>,
     symbols: Symbols,
     variants: BTreeMap<String, Variant>,
 }
@@ -395,6 +400,7 @@ impl<'a> Scope<'a> {
             parameters: BTreeMap::new(),
             uses_json: Cell::new(false),
             used_collections: RefCell::default(),
+            qualified_refs: RefCell::default(),
         })
     }
 
@@ -407,6 +413,13 @@ impl<'a> Scope<'a> {
             return Err(at.issue(Code::IMPORT, format!("unknown member '{prefix}.{name}'")));
         };
         visible(symbol, module.minimum, at)?;
+        // A namespace and a direct import can expose the same declaration.
+        // Record which binding was used before both names become canonical.
+        if self.refs.is_some() && self.symbols.get(name).is_some_and(|s| s.id == symbol.id) {
+            self.qualified_refs
+                .borrow_mut()
+                .insert(at.start, symbol.id.clone());
+        }
         self.standard_use(symbol);
         Ok(symbol)
     }
@@ -483,14 +496,11 @@ impl<'a> Scope<'a> {
             self.standard_use(sym);
             name.text.clone_from(&sym.id);
         }
-        if name.text.starts_with("std.") && crate::records::builtin_error(&name.text) {
+        if name.invalid_target().is_some()
+            || name.text.starts_with("std.") && crate::records::builtin_error(&name.text)
+        {
             if let Some(refs) = &mut self.refs {
-                refs.push(Reference {
-                    from: self.caller.clone(),
-                    to: name.text.clone(),
-                    kind: "type",
-                    span: name.span,
-                });
+                super::index::reference(refs, &self.caller, name, "type");
             }
             return;
         }
@@ -1078,6 +1088,7 @@ impl Project {
         let mut module = ast::Module::default();
         let mut bundles = Bundles::default();
         let mut unused_modules = vec![];
+        let mut qualified_refs = BTreeMap::new();
         for (source, mut unit) in self.sources.iter().zip(units) {
             let id = source.module_id();
             let mut symbols = table[&id].clone();
@@ -1172,6 +1183,7 @@ impl Project {
                 let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
                 scope.module(&id, &mut unit)?;
                 bundles.collect(&scope, &unit);
+                qualified_refs.extend(scope.qualified_refs.into_inner());
                 for namespace in scope.modules.values().filter(|m| !m.used.get()) {
                     unused_modules.push(namespace.name.clone());
                 }
@@ -1213,6 +1225,7 @@ impl Project {
         Ok(Linked {
             module,
             unused_modules,
+            qualified_refs,
         })
     }
 

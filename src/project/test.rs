@@ -93,6 +93,7 @@ impl Project {
             let linked = super::link::Linked {
                 module,
                 unused_modules: Vec::new(),
+                qualified_refs: Default::default(),
             };
             checked = self.lower(&linked, true).map_err(example_error)?;
             module = linked.module;

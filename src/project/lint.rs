@@ -400,7 +400,9 @@ impl Project {
         for (id, refs) in &index.incoming {
             let used: BTreeSet<_> = refs
                 .iter()
-                .filter(|r| r.kind != "import")
+                .filter(|r| {
+                    r.kind != "import" && index.qualified_refs.get(&r.span.start) != Some(id)
+                })
                 .map(|r| self.locate(r.span).0.base)
                 .collect();
             for r in refs.iter().filter(|r| r.kind == "import") {
