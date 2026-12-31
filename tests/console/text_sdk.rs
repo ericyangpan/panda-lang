@@ -253,6 +253,96 @@ fn text_removal_takes_two_positional_strings_and_can_allocate() {
 }
 
 #[test]
+fn text_replace_first_and_last_select_one_literal_match_on_every_host() {
+    let program = Program::new(
+        r#"use std.text
+
+fn show(_ s: String, _ pattern: String, _ replacement: String)
+  uses Console
+
+  match text.replace_first(s, pattern, with: replacement)
+    Ok(value) -> do print(value)
+    Err(_) -> do print("empty pattern")
+  match text.replace_last(s, pattern, with: replacement)
+    Ok(value) -> do print(value)
+    Err(_) -> do print("empty pattern")
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let sample = try do read_stdin()
+  do show("ababa", "aba", "X")
+  do show("🐼🐼🐼", "🐼🐼", "é")
+  do show(sample, "🐼\0", "$&$$$`$'$1\0")
+  do show(sample, "🐼\0", "")
+  do show(sample, sample, "")
+  do show("", "x", "y")
+  do show("a", "aa", "x")
+  do show("é", "é", "x")
+  do show("A", "a", "x")
+  do show("", "", "x")
+  do show(sample, "", "")
+  do print(try text.replace_last(try text.replace_first("aba", "a", with: "aa"), "a", with: "X"))
+  do print(sample)
+  discard try text.replace_first(sample, "", with: "x")
+"#,
+    );
+    let sample = "a🐼\0b🐼\0c";
+    let expected = concat!(
+        "Xba\nabX\né🐼\n🐼é\n",
+        "a$&$$$`$'$1\0b🐼\0c\na🐼\0b$&$$$`$'$1\0c\n",
+        "ab🐼\0c\na🐼\0bc\n",
+        "\n\n\n\na\na\ne\u{301}\ne\u{301}\nA\nA\n",
+        "empty pattern\nempty pattern\nempty pattern\nempty pattern\n",
+        "aabX\na🐼\0b🐼\0c\n",
+    );
+    program.verify(sample.as_bytes(), expected, Some("std.text.TextError"));
+}
+
+#[test]
+fn text_replace_calls_share_labels_failures_and_allocation_costs() {
+    for name in ["replace", "replace_first", "replace_last"] {
+        let id = format!("std.text.{name}");
+        let answer = capabilities(Some(&id));
+        let item = &answer.json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(
+            item["signature"],
+            format!("{name}(_ arg1: String, _ arg2: String, with: String) -> String")
+        );
+        assert_eq!(item["fails"], json!(["std.text.TextError"]));
+        assert_eq!(item["uses"], json!([]));
+        assert_eq!(item["forbids"], json!([]));
+        let source = format!(
+            "use std.text\n  TextError\n  {name}\nfn edit(_ s: String) -> String\n  fails TextError\n\n  try {name}(s, s, with: s)"
+        );
+        check(&source).unwrap();
+        let blocked = source.replace(
+            "  fails TextError",
+            "  fails TextError\n  forbids HeapAlloc",
+        );
+        assert_eq!(check(&blocked).unwrap_err().code, Code::ALLOCATION);
+        let unhandled = source.replace("  fails TextError\n", "");
+        assert_eq!(check(&unhandled).unwrap_err().code, Code::PROPAGATION);
+        for (args, code) in [
+            ("s, s", Code::ARITY),
+            ("s, s, with: s, s", Code::ARITY),
+            ("1, s, with: s", Code::TYPE),
+            ("s, 1, with: s", Code::TYPE),
+            ("s, s, with: 1", Code::TYPE),
+            ("input: s, s, with: s", Code::LABEL),
+            ("s, pattern: s, with: s", Code::LABEL),
+            ("s, s, s", Code::LABEL),
+            ("s, s, by: s", Code::LABEL),
+        ] {
+            let invalid = source.replace("(s, s, with: s)", &format!("({args})"));
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
+        }
+    }
+}
+
+#[test]
 fn text_transfer_limits_count_pieces_and_utf8_bytes_on_all_hosts() {
     let program = Program::new(
         r#"use std.text
@@ -288,6 +378,10 @@ fn main()
   do print(limit.bytes().length())
   do size(text.concat(limit, "\0"))
   do size(text.replace(limit, "é", with: "🐼"))
+  do size(text.replace_first(limit, "é", with: "XY"))
+  do size(text.replace_last(limit, "é", with: "XY"))
+  do size(text.replace_first(limit, "é", with: "é\0"))
+  do size(text.replace_last(limit, "é", with: "é\0"))
   do size(text.join(blocks, with: "\0"))
   do print(try text.join(["still", "ready"], with: "-"))
 "#,
@@ -296,7 +390,7 @@ fn main()
     // After replacing the last scalar, each block occupies 65,536 bytes.
     let input = format!("{}🐼", "\n".repeat(65_534));
     let expected = format!(
-        "65535\n65535\ntoo many\ntoo many\ntoo large\n{INPUT_LIMIT}\ntoo large\ntoo large\ntoo large\nstill-ready\n"
+        "65535\n65535\ntoo many\ntoo many\ntoo large\n{INPUT_LIMIT}\ntoo large\ntoo large\n{INPUT_LIMIT}\n{INPUT_LIMIT}\ntoo large\ntoo large\ntoo large\nstill-ready\n"
     );
     program.verify(input.as_bytes(), &expected, None);
 }
@@ -389,14 +483,21 @@ assert.deepEqual(invoke("lines", lines + "X"), error);
 assert.deepEqual(invoke("split", lines, "\r\n"), [2n, 0]);
 assert.deepEqual(invoke("split", lines, "\n"), error);
 assert.deepEqual(invoke("replace", lines, "\r\n", "\n"), error);
-assert.deepEqual(invoke("replace", half + "X" + half + "X", "X", ""), [BigInt(limit), 0]);
+const twice = half + "X" + half + "X";
+assert.deepEqual(invoke("replace", twice, "X", ""), [BigInt(limit), 0]);
+for (const name of ["replace_first", "replace_last"]) {
+  assert.deepEqual(invoke(name, twice, "X", ""), error);
+  assert.deepEqual(invoke(name, "a", "b", twice), [1n, 0]);
+}
 const large = half + half + "X";
 assert.deepEqual(invoke("remove_prefix", "X" + large, "X"), [BigInt(limit + 1), 0]);
 assert.deepEqual(invoke("remove_suffix", "X" + large, "X"), [BigInt(limit + 1), 0]);
-assert.deepEqual(invoke("replace", large, "q", ""), error);
-assert.deepEqual(invoke("replace", large, "X", "Y"), error);
-assert.deepEqual(invoke("replace", large, "q", "qq"), error);
-assert.deepEqual(invoke("replace", large, "X", ""), [BigInt(limit), 0]);
+for (const name of ["replace", "replace_first", "replace_last"]) {
+  assert.deepEqual(invoke(name, large, "q", ""), error);
+  assert.deepEqual(invoke(name, large, "X", "Y"), error);
+  assert.deepEqual(invoke(name, large, "q", "qq"), error);
+  assert.deepEqual(invoke(name, large, "X", ""), [BigInt(limit), 0]);
+}
 "#;
     let out = std::process::Command::new("node")
         .current_dir(env!("CARGO_MANIFEST_DIR"))

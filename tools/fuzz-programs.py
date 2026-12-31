@@ -343,6 +343,8 @@ def text(seed, index):
                  count=value.count(pattern) if pattern else None,
                  pieces=value.split(pattern) if pattern else None,
                  replaced=value.replace(pattern, replacement) if pattern else None,
+                 replaced_first=value.replace(pattern, replacement, 1) if pattern else None,
+                 replaced_last=replacement.join(value.rsplit(pattern, 1)) if pattern else None,
                  repeated=repeated)
     return wire(request, index % 2 == 0), wire(reply), len(forms) + len(reply) - 1
 

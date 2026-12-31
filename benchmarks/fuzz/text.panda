@@ -34,6 +34,8 @@ type Report
   pub count: Option[Int]
   pub pieces: Option[Array[String]]
   pub replaced: Option[String]
+  pub replaced_first: Option[String]
+  pub replaced_last: Option[String]
   pub repeated: Option[String]
 
 extend Report as json.Encodable
@@ -69,8 +71,10 @@ fn evaluate(_ request: Request) -> Report
   let count = checked(text.count(value, pattern))
   let pieces = checked(text.split(value, by: pattern))
   let replaced = checked(text.replace(value, pattern, with: request.replacement))
+  let first = checked(text.replace_first(value, pattern, with: request.replacement))
+  let last = checked(text.replace_last(value, pattern, with: request.replacement))
   let repeated = checked(text.repeat(value, times: request.times))
-  Report(forms: try forms(value), starts: starts, ends: ends, without_prefix: without_prefix, without_suffix: without_suffix, order: order, count: count, pieces: pieces, replaced: replaced, repeated: repeated)
+  Report(forms: try forms(value), starts: starts, ends: ends, without_prefix: without_prefix, without_suffix: without_suffix, order: order, count: count, pieces: pieces, replaced: replaced, replaced_first: first, replaced_last: last, repeated: repeated)
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

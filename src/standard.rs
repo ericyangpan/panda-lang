@@ -73,6 +73,8 @@ standard! {
     Join => "std.text.join", [Strings, Text => "with"], Text, Some(TEXT_ERROR), None;
     Concat => "std.text.concat", [Text, Text], Text, Some(TEXT_ERROR), None;
     Replace => "std.text.replace", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
+    ReplaceFirst => "std.text.replace_first", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
+    ReplaceLast => "std.text.replace_last", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
     Count => "std.text.count", [Text, Text], Int, Some(TEXT_ERROR), None;
     Repeat => "std.text.repeat", [Text, Int => "times"], Text, Some(TEXT_ERROR), None;
     Starts => "std.text.starts_with?", [Text, Text], Bool, None, None;
@@ -193,9 +195,25 @@ fn joined(parts: &Parts, separator: &str) -> Result<Output, i32> {
     Ok(Output::text(values.join(separator)))
 }
 
-fn replaced(input: &str, pattern: &str, replacement: &str) -> Result<Output, i32> {
+fn replaced(op: Op, input: &str, pattern: &str, replacement: &str) -> Result<Output, i32> {
     if pattern.is_empty() {
         return Err(TEXT_ERROR);
+    }
+    if op != Op::Replace {
+        // A rightmost match can overlap one found by a left-to-right scan.
+        let found = if op == Op::ReplaceLast {
+            input.rsplit_once(pattern)
+        } else {
+            input.split_once(pattern)
+        };
+        let (head, insert, tail) = match found {
+            Some((head, tail)) => (head, replacement, tail),
+            None => (input, "", ""),
+        };
+        if head.len() + insert.len() + tail.len() > INPUT_LIMIT {
+            return Err(TEXT_ERROR);
+        }
+        return Ok(Output::text([head, insert, tail].concat()));
     }
     let mut out = String::new();
     let mut rest = input;
@@ -424,7 +442,7 @@ pub fn invoke(
             }
             text(x.to_owned() + y)
         }
-        Replace => replaced(x, y, z)?,
+        Replace | ReplaceFirst | ReplaceLast => replaced(op, x, y, z)?,
         Count => {
             if y.is_empty() {
                 return Err(TEXT_ERROR);
@@ -532,13 +550,24 @@ fn text_limits_count_output_bytes_after_splitting_and_replacing() {
     assert_eq!(pieces(input.lines()).unwrap().number, 2);
     assert_eq!(pieces(input.split("\r\n")).unwrap().number, 2);
     assert_eq!(pieces(input.split('\n')).err(), Some(TEXT_ERROR));
-    assert_eq!(replaced(&input, "\r\n", "\n").err(), Some(TEXT_ERROR));
+    for op in [Op::Replace, Op::ReplaceFirst, Op::ReplaceLast] {
+        assert_eq!(replaced(op, &input, "\r\n", "\n").err(), Some(TEXT_ERROR));
+        assert_eq!(replaced(op, &input, "absent", "").err(), Some(TEXT_ERROR));
+        assert_eq!(
+            replaced(op, &input, "\r\n", "").unwrap().number,
+            INPUT_LIMIT as i64
+        );
+    }
     input.push('X');
     assert_eq!(pieces(input.lines()).err(), Some(TEXT_ERROR));
 
     let input = format!("{half}X{half}X");
     assert_eq!(
-        replaced(&input, "X", "").unwrap().number,
+        replaced(Op::Replace, &input, "X", "").unwrap().number,
         INPUT_LIMIT as i64
     );
+    for op in [Op::ReplaceFirst, Op::ReplaceLast] {
+        assert_eq!(replaced(op, &input, "X", "").err(), Some(TEXT_ERROR));
+        assert_eq!(replaced(op, "a", "b", &input).unwrap().number, 1);
+    }
 }

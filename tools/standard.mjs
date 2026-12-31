@@ -63,6 +63,15 @@ function replace(x, y, z) {
   return x.replaceAll(y, () => z);
 }
 
+function replaceOne(x, y, z, last) {
+  if (!y) return fail(textError);
+  const at = last ? x.lastIndexOf(y) : x.indexOf(y);
+  let size = Buffer.byteLength(x);
+  if (at >= 0) size += Buffer.byteLength(z) - Buffer.byteLength(y);
+  if (size > limit) return fail(textError);
+  return at < 0 ? x : x.slice(0, at) + z + x.slice(at + y.length);
+}
+
 function pathParts(path) {
   let end = path.length;
   while (end && slash(path[end - 1])) end--;
@@ -187,6 +196,8 @@ export function standard(text, memory, grants, args) {
     },
     "std.text.concat": (x,y) => Buffer.byteLength(x) + Buffer.byteLength(y) > limit ? fail(textError) : x + y,
     "std.text.replace": replace,
+    "std.text.replace_first": (x,y,z) => replaceOne(x,y,z,false),
+    "std.text.replace_last": (x,y,z) => replaceOne(x,y,z,true),
     "std.text.count": (x,y) => {
       if (!y) return fail(textError);
       let count = 0;

@@ -225,7 +225,9 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.lines(s)` | Split LF and CRLF lines. A terminal line ending adds no extra empty line. |
 | `try text.split(s, by: ",")` | Split on a nonempty literal and keep empty pieces. |
 | `try text.join(parts, with: ",")` | Insert the separator between strings. |
-| `try text.concat(a, b)`, `try text.replace(s, old, with: new)` | Concatenate or replace nonoverlapping literal occurrences. The pattern must be nonempty. |
+| `try text.concat(a, b)` | Concatenate two strings. |
+| `try text.replace(s, old, with: new)` | Replace all nonoverlapping matches from left to right. |
+| `try text.replace_first(s, old, with: new)`, `try text.replace_last(s, old, with: new)` | Replace only the leftmost or rightmost match, including when matches overlap. |
 | `try text.count(s, pattern)` | Count nonoverlapping occurrences of a nonempty literal from left to right. The scan permits `forbids HeapAlloc`. |
 | `try text.repeat(s, times: n)` | Repeat `s` exactly `n` times. A negative count or a result larger than 16 MiB fails with `text.TextError`. Zero yields an empty string. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
@@ -243,7 +245,11 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try math.abs(n)` | Return the integer magnitude. `Int.min` fails with `Overflow`. |
 | `try math.sqrt(f)` | Return a binary64 square root. A nonfinite result fails with `NonFinite`. |
 
-Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a result exceeding 16 MiB of UTF-8. `text.lines` and `text.split` count the combined bytes of the returned pieces, excluding separators. `text.join` counts the inserted separators. `text.replace` counts bytes after substitution. Splitting and joining preserve embedded NULs.
+Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a result exceeding 16 MiB of UTF-8. `text.lines` and `text.split` count the combined bytes of the returned pieces, excluding separators. `text.join` counts the inserted separators. Splitting and joining preserve embedded NULs.
+
+All three replacement functions match exact UTF-8 sequences, including NUL, without Unicode normalization. Both `old` and `new` are literal strings, so `"$&"` inserts a dollar sign and an ampersand. An empty `old` fails with `text.TextError`. An empty `new` deletes the selected matches. If there is no match, the result is the original string. Each function can allocate and checks the 16 MiB limit on the final result.
+
+For example, `try text.replace_first("ababa", "aba", with: "X")` returns `"Xba"`. The same call to `text.replace_last` returns `"abX"` because the rightmost match starts at the third character.
 
 `text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. `text.blank?`, `text.ascii?` and the three [ASCII class predicates](../../sdk/std/text.panda) permit `forbids HeapAlloc`. The class predicates reject signs, whitespace, embedded NULs and non-ASCII characters anywhere in the string.
 
