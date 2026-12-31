@@ -99,6 +99,10 @@ func main() {
 			events[i] = event{cities[i%len(cities)], int64(i) - 1, i%3 == 0}
 		}
 		encodeBatch(events, iterations)
+	case mode == "encode-events":
+		var events []event
+		checked(json.Unmarshal(s, &events))
+		encodeBatch(events, iterations)
 	case mode == "integers":
 		var values []int64
 		checked(json.Unmarshal(s, &values))

@@ -47,7 +47,7 @@ if (process.argv[2] === "decode") {
   for (let i = 0; i < events.length; ++i)
     events[i] = { city: cities[i % cities.length], count: i - 1, live: i % 3 === 0 };
   encodeBatch(events, iterations);
-} else if (process.argv[2] === "integers") {
+} else if (process.argv[2] === "integers" || process.argv[2] === "encode-events") {
   encodeBatch(JSON.parse(s), iterations);
 } else if (s === "") {
   console.log(0);

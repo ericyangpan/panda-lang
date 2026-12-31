@@ -103,6 +103,9 @@ fn main() {
             });
         }
         encode_batch(&events, iterations);
+    } else if mode.as_deref() == Some("encode-events") {
+        let events: Vec<Event> = serde_json::from_str(&s).unwrap();
+        encode_batch(&events, iterations);
     } else if mode.as_deref() == Some("integers") {
         let values: Vec<i64> = serde_json::from_str(&s).unwrap();
         encode_batch(&values, iterations);

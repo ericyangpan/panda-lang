@@ -16,8 +16,26 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "benchmarks/runtime"
 EXE = ".exe" if os.name == "nt" else ""
-JSON_MODES = {"jsonDecode": "decode", "jsonDecodeShuffled": "decode", "jsonEncode": "encode",
-              "jsonIntegers": "integers"}
+JSON_MODES = {
+    "jsonDecode": "decode",
+    "jsonDecodeShuffled": "decode",
+    "jsonEncode": "encode",
+    "jsonIntegers": "integers",
+    "jsonLongTextDecode": "decode",
+    "jsonLongTextEncode": "encode-events",
+    "jsonEscapesDecode": "decode",
+    "jsonEscapesEncode": "encode-events",
+}
+
+
+def decode_result(rows, iterations):
+    checksum = sum(len(row["city"].encode()) + row["count"] + int(row["live"]) for row in rows)
+    return f"{checksum * iterations}\n".encode()
+
+
+def encode_result(encoded, iterations):
+    prefix = f"{len(encoded) * (iterations - 1)}\n".encode() if iterations > 1 else b""
+    return prefix + encoded + b"\n"
 
 
 def cases(scale, iterations):
@@ -40,11 +58,10 @@ def cases(scale, iterations):
     cities = ["Zürich", "北京", 'A "quoted" city', "São Paulo", "Bogotá", "Lima\nNorte"]
     items = [{"city": cities[i % len(cities)], "count": i - 1, "live": i % 3 == 0}
              for i in range(scale * 512)]
-    expected = json.dumps(items, ensure_ascii=False, separators=(",", ":")) + "\n"
+    encoded = json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode()
     wire = json.dumps(items, ensure_ascii=False).encode()
-    yield "json", len(items), wire, expected.encode()
-    checksum = sum(len(x["city"].encode()) + x["count"] + int(x["live"]) for x in items)
-    score = f"{checksum * iterations}\n".encode()
+    yield "json", len(items), wire, encoded + b"\n"
+    score = decode_result(items, iterations)
     yield "jsonDecode", len(items), wire, score
     # Applications receive other producers' field orders and escaping choices.
     # Keep the logical records and checksum identical in this second input.
@@ -52,9 +69,7 @@ def cases(scale, iterations):
     shuffled = [dict(order.sample(list(row.items()), len(row))) for row in items]
     mixed = json.dumps(shuffled, ensure_ascii=True, separators=(",", ":")).encode()
     yield "jsonDecodeShuffled", len(items), mixed, score
-    encoded = expected.encode()
-    prefix = f"{(len(encoded) - 1) * (iterations - 1)}\n".encode() if iterations > 1 else b""
-    yield "jsonEncode", len(items), str(len(items)).encode(), prefix + encoded
+    yield "jsonEncode", len(items), str(len(items)).encode(), encode_result(encoded, iterations)
     # Lexicographic, non-index keys preserve the same order in all four
     # implementations, including encoders that sort map keys.
     grouped = {f"region/{i // 4:04d}-熊猫": items[i:i + 4] for i in range(0, len(items), 4)}
@@ -70,8 +85,10 @@ def cases(scale, iterations):
         rows = [{"city": text + item["city"], "count": item["count"], "live": item["live"]}
                 for item in items[::16]]
         wire = json.dumps(rows, ensure_ascii=False).encode()
-        expected = json.dumps(rows, ensure_ascii=False, separators=(",", ":")) + "\n"
-        yield scenario, len(rows), wire, expected.encode()
+        encoded = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
+        yield scenario, len(rows), wire, encoded + b"\n"
+        yield scenario + "Decode", len(rows), wire, decode_result(rows, iterations)
+        yield scenario + "Encode", len(rows), wire, encode_result(encoded, iterations)
     # Use exactly representable JSON integers in all hosts, including Node.
     limit = (1 << 53) - 1
     stream = random.Random(414)
@@ -80,8 +97,7 @@ def cases(scale, iterations):
         bound = 10 ** (i % 15 + 1) - 1
         values.append(stream.randint(-bound, bound))
     wire = json.dumps(values, separators=(",", ":")).encode()
-    prefix = f"{len(wire) * (iterations - 1)}\n".encode() if iterations > 1 else b""
-    yield "jsonIntegers", len(values), wire, prefix + wire + b"\n"
+    yield "jsonIntegers", len(values), wire, encode_result(wire, iterations)
 
 
 def invoke(args, data=b"", expected=b"", *, profile=False, env=None):

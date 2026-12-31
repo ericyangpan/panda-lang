@@ -43,19 +43,27 @@ Each result is the wall time for a fresh process from launch through exit, inclu
 | `jsonIntegers` | 1,024 integers | Decode a signed array once and encode it repeatedly, including values at both ends of the JavaScript safe integer range. |
 | `jsonGroups` | 512 records | Decode and encode 128 named groups, each with an array of four typed records |
 | `jsonLongText` | 32 records | Decode and encode long UTF-8 strings spanning several scripts and emoji |
+| `jsonLongTextDecode` | 32 records | Decode the long UTF-8 array and checksum all fields on every iteration |
+| `jsonLongTextEncode` | 32 records | Decode the long UTF-8 array once and encode it on every iteration |
 | `jsonEscapes` | 32 records | Decode and encode strings with dense quotes, backslashes, whitespace and control escapes |
+| `jsonEscapesDecode` | 32 records | Decode the densely escaped array and checksum all fields on every iteration |
+| `jsonEscapesEncode` | 32 records | Decode the densely escaped array once and encode it on every iteration |
 
 The `jsonIntegers` input starts with zero, −1, 1 and ±(2⁵³ − 1). The remaining values sample signed ranges with one through fifteen decimal digits. The final JSON array must match the compact input byte for byte. When the iteration count exceeds one, the program also reports the total bytes from the earlier encodings. The time includes the initial decode.
 
 `jsonGroups` uses escaped Unicode object keys in ascending order. Panda keeps insertion order, Rust uses a `BTreeMap`, Go sorts map keys while encoding and TypeScript preserves the order of these non-index names. The result must include every nested field in compact UTF-8.
 
-`--json-only` selects startup, the four round trips and the split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. To amortize process startup over ten codec operations per sample, run the following command.
+`--json-only` selects startup, four round trips and eight split cases. `--baseline <compiler>` builds the same source with a second Panda compiler and interleaves its native executable with the other runners. Both compiler digests are recorded. The following command runs ten iterations per sample for each split case.
 
 ```sh
 python3 tools/benchmark.py --panda target/release/panda --json-only --scale 16 --json-iterations 10 --warmups 3 --samples 17
 ```
 
-Only the split cases repeat. Decoding reads stdin once, materializes fresh records on every iteration and checksums all their fields. Encoding constructs one array, sums the byte lengths of the first N − 1 encodings and prints the entire final encoding. The Python oracle checks the sum and the exact bytes. Timings cover the whole process including I/O, checksums and setup. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch. The array, group, long text and escape scenarios each perform one round trip.
+`json`, `jsonGroups`, `jsonLongText` and `jsonEscapes` each perform one round trip regardless of `--json-iterations`. For `jsonLongText` and `jsonEscapes`, the round trip and both split cases use identical input bytes. The `stdinSha256` values in the report identify matching inputs.
+
+Each split decoder reads stdin once, materializes fresh records on every iteration and sums the UTF-8 city lengths, signed counts and Boolean flags across all iterations. `jsonEncode` constructs one array from a row count. The other split encoders decode their array once from stdin. For N iterations, each encoder prints the total UTF-8 bytes of the first N − 1 encodings when N exceeds one, then prints the final compact JSON once. The Python oracle checks the totals and exact output bytes.
+
+Timings include process startup, I/O, checksums and setup, including any initial decode. Divide a split timing by the scenario's `iterations` to obtain amortized time per batch.
 
 Available scales are 1, 4 and 16. Rust and Go explicitly clone the record vector for the snapshot. TypeScript slices its array and replaces a whole element. Panda uses value semantics. The programs have equivalent results on the corpus and different validation and allocation strategies. The TypeScript and Go decoders do not implement Panda's full error contract. Process timings include runtime initialization and cannot establish a universal language speed ratio.
 
