@@ -4,7 +4,7 @@
 
 ## Function contracts
 
-Functions are pure by default. Local mutation and allocation are separate from external interaction. Time, external randomness, files, the console, networking, environment variables and shared mutable state require explicit capabilities. `uses` bounds what the function may call. `do` marks the immediate external operation. Neither one grants runtime access. Combine propagation and effects in the order `try do`.
+**Functions have no external effects by default.** A function without `uses` may still write through an explicit `mut` parameter or a `!` receiver, fail under `fails` or allocate unless a restriction forbids it. Omitting `uses` alone cannot justify reordering, merging or dropping calls. Time, external randomness, files, the console, networking, environment variables and shared mutable state require explicit capabilities. `uses` bounds what the function may call. `do` marks the immediate external operation. Neither one grants runtime access. Combine propagation and effects in the order `try do`.
 
 | Call | Meaning |
 | --- | --- |
@@ -13,7 +13,7 @@ Functions are pure by default. Local mutation and allocation are separate from e
 | `items.sort!()` | Modify the receiver |
 | `try do connection.refresh!()` | Modify the receiver, interact externally and propagate failure |
 
-`do` has no loop or asynchronous meaning. Reject a missing marker, a marker on a known pure call and a missing capability as distinct problems. Handling a failure does not undo an external effect.
+`do` has no loop or asynchronous meaning. Reject a missing marker, a marker on a call without external requirements and a missing capability as distinct problems. Handling a failure does not undo an external effect.
 
 ## Capability identities
 
@@ -65,7 +65,7 @@ Assume the helper translates transport failures into `PaymentError`. The same `P
 | --- | --- |
 | `checkout` calls an HTTP helper under `uses Payment` | Reject the uncovered `Network` call. |
 | `Stripe.charge` reads a file as well as posting a charge | Reject the undeclared effect or the widened implementation exceeding `within Network`. |
-| `Stripe.name` reads the clock | Reject the implementation of a pure method. |
+| `Stripe.name` reads the clock | Reject the implementation because `name` declares no external requirements. |
 | The host denies a network endpoint | The declaration cannot override that denial. |
 
 ## Associated effects

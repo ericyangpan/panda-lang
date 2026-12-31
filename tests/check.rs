@@ -640,6 +640,40 @@ fn predicates_and_single_expression_bodies_obey_their_contracts() {
 }
 
 #[test]
+fn constant_expressions_keep_numeric_rules_and_literal_storage_limits() {
+    check(
+        r#"const fraction = 1.5 + 1
+const price = 1.25d + whole
+const whole = 2
+const rate = price / 2d
+const exact = rate == 1.625d
+const values = [-1, 2, Int.max]
+const label = "Panda" == "Panda"
+const empty = ()
+
+fn amount() -> Decimal
+  const local = rate * whole
+  local
+"#,
+    )
+    .unwrap();
+    for expression in [
+        "1 / 2",
+        "1d / 3d",
+        "Some(1)",
+        "[1.25]",
+        "[\"text\"]",
+        "[value]",
+        "Tag(1)",
+        "value + 0.5",
+        "0.5 + 0.5d",
+    ] {
+        let source = format!("type Tag = Int\nconst value = 2\nconst invalid = {expression}\n");
+        assert!(check(&source).is_err(), "{source}");
+    }
+}
+
+#[test]
 fn constants_require_known_values_and_never_run_initializers() {
     for (source, reason) in [
         ("const x = y\nconst y = x", "cyclic"),

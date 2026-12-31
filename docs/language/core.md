@@ -19,7 +19,17 @@ The two values are independent. The compiler may borrow, share storage, move a l
 
 ### Compile-time constants
 
-A module or local `const` can use integer, Boolean, string, unit and integer-array literals, another constant, or a checked integer operation or comparison on constant inputs. Module constants allow forward references. Local constants follow lexical scope. A dynamic binding, function call, cycle or arithmetic failure is rejected during checking, even for an unused declaration. Reading a module constant does not run an initializer.
+Module constants may refer to later declarations. Local constants follow lexical scope. Reading a constant runs no initializer. The [constant evaluator](../../src/constant.rs) accepts the following forms.
+
+| Value | Available at compile time |
+| --- | --- |
+| `Int` | Literals, `Int.min`, `Int.max`, checked arithmetic, `//`, `%` and numeric comparisons |
+| `Float` | Literals, `+`, `-`, `*`, `/` and numeric comparisons under the ordinary floating-point rules. An exactly representable integer literal may mix with `Float`. A named `Int` needs explicit conversion, and calls are outside constant evaluation. |
+| `Decimal` | Literals such as `1.25d`, exact arithmetic and numeric comparisons with `Decimal` or `Int` |
+| `Bool` and `String` | Literals and equality within the same type |
+| `Unit` and `Array[Int]` | `()` and integer-array literals such as `[-1, 2, Int.max]` |
+
+Constants may reference other constants of these types. A variable, function or constructor call, cyclic reference or failed checked calculation is rejected even in an unused declaration. For example, `1.25d + 2` is valid. `1 / 2` fails exact integer division. `Some(1)`, `["text"]` and an array of named constants are outside this subset. See the [acceptance cases](../../tests/check.rs) and [execution tests](../../tests/cli.rs).
 
 ```panda
 const limit = base * 2
@@ -93,7 +103,7 @@ let eligible = fn(n: Int) => n > minimum
 let result = raw |> normalize($) |> parse(text: $)
 ```
 
-- A single-expression body uses `=>` for named or anonymous `fn`. A block yields its final expression. [Control flow](control-flow.md) defines branch joins and loop exits.
+- A named or anonymous `fn` may use `=>` for a single expression. An indented block yields its final expression and may also contain just one expression. [Control flow](control-flow.md) defines branch joins and loop exits.
 - Anonymous functions name their parameters explicitly. Infer parameter and return types locally from the expression and contextual function type. Capture values by default. A later reassignment of `minimum` cannot change an existing capture. Other capture modes remain open.
 - Each pipeline stage specifies its input with `$` exactly once, as an argument or receiver. Evaluate the input once. Keep labels, `try`, `do` and mutation markers visible. Neither a pipeline nor a closure implicitly inserts an argument. `_` has no pipeline or implicit closure parameter meaning.
 - Consume every non-`Unit` result by returning, binding, passing, matching or explicitly discarding it. `discard try do send(message: text)` discards a successful payload and propagates failure. `discard` neither catches a failure nor supplies permission. A bare `_` assignment is not a discard form. See [results as values](errors.md).

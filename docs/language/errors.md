@@ -2,7 +2,7 @@
 
 ## Contracts · Accepted
 
-A function declares its success result with `-> T`, its recoverable errors with `fails` and its external capabilities with `uses`, in that order. Normal completion yields a success value without an explicit `Ok`. `fail error` exits the current function. `try` extracts success or returns the failure to the caller. The enclosing contract must cover every propagated error. No exception stack unwinding is required.
+A function declares its success result with `-> T`, its recoverable errors with `fails`, its external capabilities with `uses` and its resource restrictions with `forbids`, in that order. Normal completion yields a success value without an explicit `Ok`. `fail error` exits the current function. `try` extracts success or returns the failure to the caller. The enclosing contract must cover every propagated error. No exception stack unwinding is required.
 
 The 1.0 profile accepts built-in failures, [`Invalid[T]`](validation-errors.md) and user-defined error enums with named, payload-free variants. Use an ordinary payload enum for domain data that must carry more information. A trailing `?` on a function name promises a Boolean success value.
 
@@ -48,7 +48,7 @@ fn main()
 
 **Absence is a value. Failure is a contract. Results are data.** A successful lookup may yield `None`. A `Result[T, E]` retains a completed success or failure. Use `Some(value)` and `None` for `Option[T]` and match `Ok(value)` and `Err(error)` for `Result[T, E]`. Both types are built in. The [single-payload label rule](control-flow.md#enum-patterns) also applies to user-defined enums.
 
-The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. A normal return can itself carry a failed result.
+The built-in result type supports immutable local bindings, parameters and returns. Each outstanding result still requires handling. `discard` alone cannot settle that obligation. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. A normal return can itself carry a failed result.
 
 ```panda
 type ReadError
@@ -89,7 +89,7 @@ Here `try` in `forward` propagates only `ReadError`. The output is `Unavailable`
 
 [`item.ok?()` and `item.err?()`](standard-library.md#result-status) handle a result like a match with `Ok(_)` and `Err(_)` arms. Both require the success payload to be safe to ignore. In the example above, `stored.err?()` checks for overflow. Calling `forward(ready, n).err?()` would leave the nested result unhandled and is rejected.
 
-The compiler tracks a `Result` obligation per binding. A record field, an enum payload or a collection slot cannot hold an outstanding obligation. Match the result before storing the value. For example, `Map[String, Array[Result[Int, Overflow]]]` produces `E0301` on `Result` with `constraint = storableValue`, `container = Array` and `position = element`. These fields describe the innermost unsupported use.
+A record field, an enum payload or a collection slot cannot hold an outstanding obligation. Match the result before storing the value. For example, `Map[String, Array[Result[Int, Overflow]]]` produces `E0301` on `Result` with `constraint = storableValue`, `container = Array` and `position = element`. These fields describe the innermost unsupported use.
 
 ## Composition and diagnostics
 

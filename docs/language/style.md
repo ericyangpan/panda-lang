@@ -33,7 +33,7 @@ fn main()
 - Write UTF-8 source in files with portable ASCII names and the lowercase extension `.panda`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
-- Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
+- Put each optional contract clause on its own line at body depth, in the order `fails`, `uses`, `forbids`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
 - Always include call parentheses. Compare the field `rect.width` with the method `rect.area()`. Write `mut` and `take` on both parameters and corresponding arguments. Use `do` for an effectful call and `try do` to propagate its failure.
 
 See [function contracts](../compiler/contracts.md) and [ownership](../compiler/ownership.md) for the checks behind these forms.
@@ -73,6 +73,8 @@ A name starts with `_` or a Unicode `XID_Start` character and continues with `XI
 The suffixes affect the function contract. The `?` suffix declares `Bool` success. Omit the return annotation on a predicate. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
 
 ## Organization conventions
+
+These are authoring recommendations. Both `fn ready() => ()` and an indented body are valid. Prefer `=>` for a short expression without a separate contract clause or body comment. The formatter preserves the chosen body form and an explicit `-> Unit`. A predicate already declares `Bool` through `?`, so an extra `-> Bool` is a syntax error.
 
 - Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place the program entry in `src/main.panda` for packages. No executable statements are allowed at module scope.
 - Leave one blank line between top-level declarations, between methods and after the last contract clause. With no clauses, begin the body directly below the signature. Omit `-> Unit` when the success type is `Unit`.

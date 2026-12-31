@@ -1164,6 +1164,8 @@ fn constants_are_shared_by_both_backends_without_a_global_initializer() {
 const base = 21
 const text = \"🐼\"
 const values = [21, 42]
+const price = 1.25d + 2
+const half = 1.5 / 3
 
 fn main()
   uses Console
@@ -1172,11 +1174,13 @@ fn main()
   if ready
     do print(text)
     do print(answer)
+    do print(price)
+    do print(half)
   mut copy = values
   copy.fill!(0)
   for n in values
     do print(n)",
-        "🐼\n42\n21\n42\n",
+        "🐼\n42\n3.25\n0.5\n21\n42\n",
     );
 }
 
