@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.25.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
+**Panda 0.25.1** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -22,7 +22,7 @@ The program prints `144`. Multiplication is pure, but the square of a signed 64-
 
 **[Target profile for Panda 1.0](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 
-The [versioned reference](https://panda.yangpan.com/v/0.25.0/docs/) and [中文文档](https://panda.yangpan.com/v/0.25.0/zh/docs/) cover this development version. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
+Use the [documentation index](https://panda.yangpan.com/versions.json) to match the [English](https://panda.yangpan.com/docs/) or [Chinese](https://panda.yangpan.com/zh/docs/) reference to `panda --version`. The [local guides](docs/language/core-scope.md) describe this checkout. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
 
 ## Quick start
 
