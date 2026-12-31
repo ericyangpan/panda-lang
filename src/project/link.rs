@@ -141,10 +141,15 @@ fn standard() -> BTreeMap<String, Symbols> {
     table
 }
 
-fn std_import(unit: &Unit, module: &str) -> Option<Span> {
+fn std_import(unit: &Unit, module: &str, member: Option<&str>) -> Option<Span> {
     unit.imports
         .iter()
-        .find(|p| p.len() >= 2 && p[0].text == "std" && p[1].text == module)
+        .find(|p| {
+            p.len() >= 2
+                && p[0].text == "std"
+                && p[1].text == module
+                && member.is_none_or(|m| p.get(2).is_none_or(|n| n.text == m))
+        })
         .map(|p| p[1].span)
 }
 
@@ -159,13 +164,10 @@ struct Bundles {
 impl Bundles {
     fn collect(&mut self, scope: &Scope<'_>, unit: &Unit) {
         if scope.uses_json.get() && self.json.is_none() {
-            self.json = std_import(unit, "json");
+            self.json = std_import(unit, "json", None);
         }
-        let members = scope.used_collections.take();
-        if !members.is_empty()
-            && let Some(at) = std_import(unit, "collections")
-        {
-            for name in members {
+        for name in scope.used_collections.take() {
+            if let Some(at) = std_import(unit, "collections", Some(&name)) {
                 self.collections.entry(name).or_insert(at);
             }
         }

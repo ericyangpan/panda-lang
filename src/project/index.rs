@@ -654,6 +654,12 @@ impl Project {
                     let mut sites = vec![];
                     let mut counts = BTreeMap::new();
                     let mut needs = Requirements::default();
+                    // A synthetic body has no source range in the application.
+                    // Report its operations at the import of this member.
+                    let origin = symbols
+                        .get(id)
+                        .filter(|_| id.starts_with("std."))
+                        .map(|s| s.span);
                     for expr in &mut function.body {
                         expr.visit_mut(&mut |e| {
                             if let ir::Kind::Call{target,..}=e.kind {
@@ -667,13 +673,13 @@ impl Project {
                                 };
                                 if let Some((name,effects))=callee {
                                     needs.effects.extend(effects.iter().cloned());
-                                    needs.calls.push(json!({"name":name,"effects":effects,"location":self.location(e.span)}));
+                                    needs.calls.push(json!({"name":name,"effects":effects,"location":self.location(origin.unwrap_or(e.span))}));
                                 }
                             }
                             if memory && let Some(op) = storage_op(e, &managed, &program.library) {
                                 *counts.entry(op).or_insert(0usize) += 1;
                                 sites
-                                    .push(json!({"operation":op,"location":self.location(e.span)}));
+                                    .push(json!({"operation":op,"location":self.location(origin.unwrap_or(e.span))}));
                             }
                         });
                     }

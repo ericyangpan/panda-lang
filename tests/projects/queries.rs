@@ -143,6 +143,58 @@ fn main()
 }
 
 #[test]
+fn inspect_locates_collection_members_at_their_respective_imports() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for (file, text) in [
+        (
+            "a",
+            "use std.collections.duplicates\nfn copies() -> Array[Int] => duplicates([1, 1])\n",
+        ),
+        (
+            "b",
+            "use std.collections\n  Ordered\nfn earlier?[T: Ordered](_ a: T, _ b: T) => T.before?(a, b)\n",
+        ),
+        (
+            "c",
+            "use std.collections\n  lower_bound\nfn rank() -> Int => lower_bound([1, 2], 2)\n",
+        ),
+        (
+            "d",
+            "use std.collections\nfn counts() -> Map[Int, Int] => collections.frequencies([1])\n",
+        ),
+    ] {
+        fs::write(app.join(format!("src/{file}.panda")), text).unwrap();
+    }
+    fs::write(app.join("src/main.panda"), "fn main()\n  ()\n").unwrap();
+    for (member, file) in [
+        ("duplicates", "a"),
+        ("Ordered", "b"),
+        ("Ordered.before?", "b"),
+        ("lower_bound", "c"),
+        ("frequencies", "d"),
+    ] {
+        let name = format!("std.collections.{member}");
+        let report = json_output(&app, &["inspect", &name, "--json"], 0);
+        let location = &report["symbol"]["location"];
+        assert_eq!(
+            Path::new(location["file"].as_str().unwrap())
+                .file_stem()
+                .unwrap(),
+            file
+        );
+        assert_eq!(location["startByte"], 8);
+        assert_eq!(location["endByte"], 19);
+        if member == "frequencies" {
+            let memory = json_output(&app, &["inspect", &name, "--memory", "--json"], 0);
+            let sites = memory["memory"]["sites"].as_array().unwrap();
+            assert!(!sites.is_empty());
+            assert!(sites.iter().all(|site| site["location"] == *location));
+        }
+    }
+}
+
+#[test]
 fn inspect_reports_importable_sdk_declarations_as_public_without_exporting_them() {
     let tmp = Temp::new();
     let app = tmp.package("example", false);

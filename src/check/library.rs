@@ -293,14 +293,22 @@ pub(crate) fn collections_sdk(
     )?
     .module;
     // Ordered is also usable on its own as a bound or implementation.
-    let ordered = roots.contains_key("Ordered")
-        || sdk.functions.iter().any(|f| {
-            roots.contains_key(&f.name.text) && f.bounds.values().any(|b| b.text == "Ordered")
-        });
-    if ordered {
+    let ordered = roots.get("Ordered").copied().or_else(|| {
+        sdk.functions
+            .iter()
+            .filter(|f| f.bounds.values().any(|b| b.text == "Ordered"))
+            .filter_map(|f| roots.get(&f.name.text))
+            .min_by_key(|span| span.start)
+            .copied()
+    });
+    if let Some(origin) = ordered {
+        for i in &mut sdk.interfaces {
+            i.name.text = ORDERED.into();
+            i.name.span = origin;
+        }
         for f in &sdk.functions {
             if f.owner.is_some() || f.name.text.ends_with("_before?") {
-                roots.insert(f.name.text.clone(), at);
+                roots.insert(f.name.text.clone(), origin);
             }
         }
     } else {
@@ -308,12 +316,12 @@ pub(crate) fn collections_sdk(
     }
     select(&mut sdk.functions, &roots, false);
     module.generated_from.get_or_insert(module.functions.len());
-    for i in &mut sdk.interfaces {
-        i.name.text = ORDERED.into();
-    }
     for f in &mut sdk.functions {
+        // Members of the same bundle can come from different files.
+        f.name.span = roots.get(&f.name.text).copied().unwrap_or(at);
         if let Some(owner) = &mut f.owner {
             owner.text = ORDERED.into();
+            owner.span = f.name.span;
         } else if f.name.text.ends_with("_before?") {
             let primitive = match f.params[0].ty {
                 ast::Type::Int => "Int",
@@ -323,11 +331,11 @@ pub(crate) fn collections_sdk(
             };
             let owner = Name {
                 text: primitive.into(),
-                span: at,
+                span: f.name.span,
             };
             let interface = Name {
                 text: ORDERED.into(),
-                span: at,
+                span: f.name.span,
             };
             sdk.implementations.push(ast::Implementation {
                 derive: None,
