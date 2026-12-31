@@ -68,6 +68,10 @@ def check_guides(files):
     for name, data in files.items():
         if name.endswith(".md"):
             assert dist.offline_guide(name, data, shipped, shipped) == data
+    assert dist.offline_guide("README.md", b"[LICENSE](LICENSE)", {"LICENSE"}, shipped) == (
+        b"[LICENSE](docs/LICENSE)")
+    assert dist.offline_guide("docs/tooling/guide.md", b"[MIT](../../LICENSE#notice)",
+                              {"LICENSE"}, shipped) == b"[MIT](../LICENSE#notice)"
     name = "docs/guide.md"
     shipped = dist.locations({name, "examples/hello.panda"})
     tracked = shipped | {"tests/check.rs"}
@@ -83,6 +87,19 @@ def check_guides(files):
         assert "unresolved link" in str(error)
     else:
         raise AssertionError("untracked source link survived packaging")
+
+
+def check_license_inputs(compiler):
+    tracked = dist.TOOLS | {"README.md"}
+    for names, message in [(tracked, "untracked distribution input"),
+                           (tracked | {"LICENSE", "docs/LICENSE"}, "conflicting path")]:
+        with patch.object(dist.subprocess, "check_output", return_value="\0".join(names).encode()):
+            try:
+                dist.inputs(compiler)
+            except ValueError as error:
+                assert message in str(error)
+            else:
+                raise AssertionError("invalid license input survived packaging")
 
 
 def exercise(root, compiler):
@@ -109,12 +126,25 @@ def exercise(root, compiler):
             assert "docs/guide.md" in str(error) and spelling not in str(error)
         else:
             raise AssertionError("local path in a kit resource survived packaging")
+    check_license_inputs(compiler)
     release = tool("create", "--panda", compiler, "--out", root / "one")
     other = tool("create", "--panda", compiler, "--out", root / "two")
     new = release["version"]
     assert release["sha256"] == other["sha256"]
     current = [release["archive"], "--sha256", release["sha256"]]
     tool("create", "--panda", compiler, "--out", root / "one", fail=True)
+    package = dist.unpack(Path(current[0]).read_bytes())
+    check_guides(package[1])
+    license_bytes = (dist.ROOT / "LICENSE").read_bytes()
+    assert "LICENSE" not in package[1] and package[1]["docs/LICENSE"] == license_bytes
+    assert package[0]["files"]["docs/LICENSE"] == dist.digest(license_bytes)
+    fresh = ["--prefix", root / "fresh"]
+    info = tool("install", *current, *fresh)
+    assert info["active"] == new and tool("status", *fresh) == info
+    notice = Path(info["resources"]) / "docs/LICENSE"
+    assert notice.read_bytes() == license_bytes
+    notice.write_bytes(b"modified")
+    tool("status", *fresh, fail=True)
     prefix = root / "开发 Panda"
     dest = ["--prefix", prefix]
     tool("install", current[0], "--sha256", "0" * 64, *dest, fail=True)
@@ -136,12 +166,12 @@ def exercise(root, compiler):
     archived.write_bytes(previous)
     original = [archived, "--sha256", dist.digest(previous)]
     info = tool("install", *original, *dest)
+    legacy = Path(info["resources"])
+    assert not (legacy / "docs/LICENSE").exists()
     exe = Path(info["executable"])
     assert dist.binary_version(exe) == old
     tool("install", *current, *dest, fail=True)
     tool("rollback", *dest, fail=True)
-    package = dist.unpack(Path(current[0]).read_bytes())
-    check_guides(package[1])
     with patch.object(dist.os, "replace", side_effect=OSError("busy")):
         try:
             dist.switch(prefix, update=package)
@@ -152,6 +182,8 @@ def exercise(root, compiler):
     assert dist.binary_version(exe) == old and tool("status", *dest)["active"] == old
     info = tool("upgrade", *current, *dest)
     assert info["active"] == new and info["versions"] == [old, new]
+    assert (Path(info["resources"]) / "docs/LICENSE").read_bytes() == license_bytes
+    assert not (legacy / "docs/LICENSE").exists()
     assert dist.binary_version(exe) == new
     tool("upgrade", *current, *dest, fail=True)
     tool("upgrade", *original, *dest, fail=True)

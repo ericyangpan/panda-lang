@@ -20,6 +20,7 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 BIN = "bin/panda" + (".exe" if os.name == "nt" else "")
 MANIFEST = "Panda.dist.json"
+KIT_LICENSE = "docs/LICENSE"
 LIMIT = 128 << 20
 HOSTS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
 ARCHES = {"amd64": "x86_64", "x86_64": "x86_64", "arm64": "arm64", "aarch64": "arm64"}
@@ -202,6 +203,9 @@ def offline_guide(name, data, tracked, shipped):
         path = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(url.path)))
         if path in shipped:
             return match[0]
+        if path == "LICENSE" and KIT_LICENSE in shipped:
+            target = posixpath.relpath(KIT_LICENSE, posixpath.dirname(name))
+            return match[0].replace(f"]({href})", f"]({url._replace(path=target).geturl()})")
         require(path in tracked and (path.startswith(("src/", "tests/", ".github/", "tools/"))
                                     or path in {"Cargo.toml", "Cargo.lock"}),
                 f"unresolved link in {name}: {href}")
@@ -230,12 +234,16 @@ def inputs(panda):
     paths = set(subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0"))
     names = {p for p in paths if p.startswith(("docs/", "examples/", "benchmarks/", "schemas/", "sdk/"))}
     names |= TOOLS | {"README.md"}
-    require(names <= paths, "untracked distribution input")
-    tracked, shipped = locations(paths), locations(names)
+    # Keep the license under docs/ so existing format-1 installers accept it.
+    require(KIT_LICENSE not in names, f"conflicting path {KIT_LICENSE!r}")
+    sources = {name: name for name in names}
+    sources[KIT_LICENSE] = "LICENSE"
+    require(set(sources.values()) <= paths, "untracked distribution input")
+    tracked, shipped = locations(paths), locations(sources)
     files = {BIN: panda.read_bytes()}
-    for name in sorted(names):
-        path = ROOT / name
-        require(path.is_file() and not linked(path), f"missing or linked input {name}")
+    for name, source in sorted(sources.items()):
+        path = ROOT / source
+        require(path.is_file() and not linked(path), f"missing or linked input {source}")
         data = path.read_bytes()
         files[name] = offline_guide(name, data, tracked, shipped) if name.endswith(".md") else data
     return files

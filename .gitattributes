@@ -8,3 +8,12 @@ Panda.toml text eol=lf
 *.c text eol=lf
 *.json text eol=lf
 *.yml text eol=lf
+
+# Keep offline archives identical across checkouts.
+LICENSE text eol=lf
+*.py text eol=lf
+*.mjs text eol=lf
+*.go text eol=lf
+*.mts text eol=lf
+Cargo.toml text eol=lf
+Cargo.lock text eol=lf
