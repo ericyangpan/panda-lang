@@ -131,7 +131,7 @@ try from.withdraw!(amount: amount)
 try to.deposit!(amount: amount)
 ```
 
-If the second call fails on a frozen account, the outer function could debit without crediting. Guarantees on both individual calls are insufficient for the whole operation. The [transfer example](../../examples/design/transfer.pnd) computes both balances before either write.
+If the second call fails on a frozen account, the outer function could debit without crediting. Guarantees on both individual calls are insufficient for the whole operation. The [transfer example](../../examples/design/transfer.panda) computes both balances before either write.
 
 | Situation | Target behavior |
 | --- | --- |

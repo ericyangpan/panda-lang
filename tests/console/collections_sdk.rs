@@ -130,7 +130,7 @@ true
     Program::new(source).verify(b"", expected, None);
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "collections.pnd", last_use)
+        let report = trace(source, "collections.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -188,7 +188,7 @@ fn main()
                 &source[error.span.start..error.span.end],
                 format!("collections.{op}")
             );
-            let data = error.json("key.pnd");
+            let data = error.json("key.panda");
             assert_eq!(data["requested"], ty);
             assert_eq!(data["constraint"], "mapKey");
             assert_eq!(data["enclosingFunction"]["name"], "distinct");
@@ -302,7 +302,7 @@ fn main()
   discard collections.frequencies([1, 2, 3, 1])
 "#;
     for last_use in [true, false] {
-        let report = trace(source, "collections.pnd", last_use)
+        let report = trace(source, "collections.panda", last_use)
             .unwrap()
             .execute(std::io::sink())
             .unwrap();
@@ -324,7 +324,7 @@ fn main()
     let error = check("use std.collections\nfn count(_ items: Array[Int])\n  forbids HeapAlloc\n\n  discard collections.frequencies(items)").unwrap_err();
     assert_eq!(error.code, Code::ALLOCATION);
     assert_eq!(
-        error.json("cost.pnd")["callPath"][1],
+        error.json("cost.panda")["callPath"][1],
         "std.collections.frequencies"
     );
 }
@@ -340,7 +340,7 @@ fn dependency_generics_resolve_the_callers_ordering_and_key_type_on_all_hosts() 
     create(&lib, true).unwrap();
     create(&app, false).unwrap();
     fs::write(
-        lib.join("src/summary.pnd"),
+        lib.join("src/summary.panda"),
         r#"use std.collections
   Ordered
   frequencies
@@ -363,7 +363,7 @@ pub fn ordered?[T: Ordered](_ items: Array[T])
     )
     .unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         r#"use reports
 use std.collections.Ordered
 
@@ -425,7 +425,7 @@ fn main()
     program.verify(input.as_bytes(), &expected, None);
     for last_use in [true, false] {
         let mut output = Vec::new();
-        let report = trace(source, "collections.pnd", last_use)
+        let report = trace(source, "collections.panda", last_use)
             .unwrap()
             .execute_with_input(input.as_bytes(), &mut output)
             .unwrap();
@@ -599,7 +599,7 @@ fn main()
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "sets.pnd", last_use)
+        let report = trace(source, "sets.panda", last_use)
             .unwrap()
             .execute_with_input("🐼".as_bytes(), &mut output)
             .unwrap();
@@ -659,7 +659,7 @@ fn main()
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "sets.pnd", last_use)
+        let report = trace(source, "sets.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -706,7 +706,7 @@ fn main()
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "predicates.pnd", last_use)
+        let report = trace(source, "predicates.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();

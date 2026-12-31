@@ -50,7 +50,7 @@ def expected(width, levels, base):
 
 def generate(directory, width, levels):
     package(directory, "signals", [], {
-        "model.pnd": """use std.json
+        "model.panda": """use std.json
 
 pub type Reading
   pub init
@@ -60,13 +60,13 @@ pub type Reading
 extend Reading as json.Encodable
   derive
 """,
-        "methods.pnd": """extend Reading
+        "methods.panda": """extend Reading
   pub fn adjusted(by: Int) -> Reading
     fails Overflow
 
     Reading(id: @id, total: try (@total + by))
 """,
-        "pairs.pnd": """pub fn pair[T](_ first: T, _ second: T) -> Array[T]
+        "pairs.panda": """pub fn pair[T](_ first: T, _ second: T) -> Array[T]
   [first, second]
 
 pub fn select[T](_ items: Array[T], at: Int) -> T
@@ -74,7 +74,7 @@ pub fn select[T](_ items: Array[T], at: Int) -> T
 
   try items.get(at).require(Bounds)
 """,
-        "baseline.pnd": "pub fn baseline() -> Int => 7\n",
+        "baseline.panda": "pub fn baseline() -> Int => 7\n",
     })
     for level in range(levels):
         for lane in range(width):
@@ -91,7 +91,7 @@ pub fn select[T](_ items: Array[T], at: Int) -> T
                 imports = "use signals.baseline"
                 data = "let values = pair(baseline(), baseline())"
             package(directory, name, deps, {
-                "read.pnd": f"""use signals.Reading
+                "read.panda": f"""use signals.Reading
 use signals.pair
 use policy.local_bias
 {imports}
@@ -103,7 +103,7 @@ pub fn read_{name}() -> Reading
   let point = Reading(id: {identifier}, total: try combine(values))
   try point.adjusted(by: local_bias())
 """,
-                "sum.pnd": """use signals.select
+                "sum.panda": """use signals.select
 
 fn combine(_ values: Array[Int]) -> Int
   fails Bounds, Overflow
@@ -112,17 +112,17 @@ fn combine(_ values: Array[Int]) -> Int
   let right = try select(values, at: 1)
   try (left + right)
 """,
-                "bias.pnd": f"""use policy.local_bias
+                "bias.panda": f"""use policy.local_bias
 
 pub fn bias_{name}() -> Int => local_bias()
 """,
-                "policy/local.pnd": f"pkg fn local_bias() -> Int => {weight(level, lane)}\n",
+                "policy/local.panda": f"pkg fn local_bias() -> Int => {weight(level, lane)}\n",
             })
     top = [station(levels - 1, lane) for lane in range(width)]
     imports = "".join(f"use {name}.read_{name}\n" for name in top)
     calls = "".join(f"  readings.append!(try read_{name}())\n" for name in top)
     package(directory, "report", [*top, "signals"], {
-        "readings.pnd": f"""use signals.Reading
+        "readings.panda": f"""use signals.Reading
 {imports}
 fn latest() -> Array[Reading]
   fails Bounds, Overflow
@@ -130,7 +130,7 @@ fn latest() -> Array[Reading]
   mut readings: Array[Reading] = []
 {calls}  readings
 """,
-        "main.pnd": """use std.json
+        "main.panda": """use std.json
 
 fn main()
   fails Bounds, Overflow, json.EncodeError
@@ -138,7 +138,7 @@ fn main()
 
   do print(try json.encode(try latest()))
 """,
-        "tests.pnd": f"""fn test_all_lanes()
+        "tests.panda": f"""fn test_all_lanes()
   match latest()
     Ok(readings) -> assert(readings.length() == {width})
     Err(_) -> assert(false)
@@ -150,7 +150,7 @@ fn main()
 def exercise(args, root):
     original = root / "workspace"
     app = generate(original, args.width, args.levels)
-    sources = list(original.rglob("*.pnd"))
+    sources = list(original.rglob("*.panda"))
     total = args.width * args.levels + 2
     result = {"width": args.width, "levels": args.levels, "packages": total,
               "sources": len(sources),
@@ -198,7 +198,7 @@ def exercise(args, root):
     portable = root / "portable"
     cli("export", "pkg", "pack", "--source", "-o", portable)
     require((portable / "Panda.lock").read_bytes() == initial_lock, "relocation changed lock")
-    changed = original / "signals/src/baseline.pnd"
+    changed = original / "signals/src/baseline.panda"
     write(changed, "pub fn baseline() -> Int => 19\n")
     cli("rejectStale", "build", "--locked", "-o", "report.wasm", fail=True)
     require(wasm.read_bytes() == original_bytes and check_lock() == initial_lock,

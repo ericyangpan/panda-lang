@@ -4,17 +4,17 @@
 
 ## Packages and modules
 
-A package is a build, dependency and versioning unit with `Panda.toml` and `Panda.lock`. The target mapping is one source directory per module. The root module is `src/`. Every direct `.pnd` file contributes to that directory's declarations. Subdirectories are separate modules. No `module` or `namespace` header is required.
+A package is a build, dependency and versioning unit with `Panda.toml` and `Panda.lock`. The target mapping is one source directory per module. The root module is `src/`. Every direct `.panda` file contributes to that directory's declarations. Subdirectories are separate modules. No `module` or `namespace` header is required.
 
 ```text
 src/
-  main.pnd
+  main.panda
   payment/
-    payment.pnd
-    stripe.pnd
-    tests.pnd
+    payment.panda
+    stripe.panda
+    tests.panda
     audit/
-      entry.pnd
+      entry.panda
 ```
 
 The three files in `payment/` share private declarations. `payment.audit` has no privileged access to them. Moving a declaration between those three files preserves its qualified identity. Moving it into `audit/` changes its module. An ordinary `extend` or `extend type` belongs to the defining module. An extension cannot acquire another module's private fields. The eligibility rules for cross-module interface implementations are open.

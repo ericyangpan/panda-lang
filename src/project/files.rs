@@ -416,8 +416,8 @@ mod tests {
     #[test]
     fn late_sibling_collision_rolls_back_on_case_sensitive_volumes() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("main.pnd");
-        let alias = dir.path().join("MAIN.PND");
+        let path = dir.path().join("main.panda");
+        let alias = dir.path().join("MAIN.PANDA");
         fs::write(&path, "before").unwrap();
         if alias.exists() {
             return;

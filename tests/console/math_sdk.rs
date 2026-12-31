@@ -208,7 +208,7 @@ fn main()
 "#;
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "math.pnd", last_use)
+        let report = trace(source, "math.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -433,7 +433,7 @@ fn main()
     Program::new(&source).verify(b"", &expected, None);
     for optimized in [false, true] {
         let mut output = Vec::new();
-        let profile = trace(&source, "math.pnd", optimized)
+        let profile = trace(&source, "math.panda", optimized)
             .unwrap()
             .execute(&mut output)
             .unwrap();

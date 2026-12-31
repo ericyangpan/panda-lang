@@ -13,16 +13,16 @@ fn entry_and_private_declarations_survive_sibling_moves() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let src = root.join("src");
-    let entry = src.join("main.pnd");
-    let sibling = src.join("helpers.pnd");
+    let entry = src.join("main.panda");
+    let sibling = src.join("helpers.panda");
     let interface = "type Token\n  n: Int\n\nfn local() -> Token => Token(n: 8)\n";
     let body = "extend Token\n  fn count() -> Int => @n\n\nfn main()\n  uses Console\n\n  do print(local().count())\n";
     fs::write(&sibling, interface).unwrap();
     fs::write(&entry, body).unwrap();
     let run = || assert_eq!(panda(&root, &["run", "--locked"], 0).stdout, b"8\n");
     run();
-    fs::rename(&entry, src.join("application.pnd")).unwrap();
-    fs::rename(&sibling, src.join("z.pnd")).unwrap();
+    fs::rename(&entry, src.join("application.panda")).unwrap();
+    fs::rename(&sibling, src.join("z.panda")).unwrap();
     run();
     let view = json_output(&root, &["inspect", "local", "--json"], 0);
     assert_eq!(view["symbol"]["name"], "demo.local");
@@ -38,9 +38,9 @@ fn entry_and_private_declarations_survive_sibling_moves() {
         duplicate["related"][0]["location"]["file"]
     );
     fs::remove_file(&entry).unwrap();
-    fs::rename(src.join("z.pnd"), module_path(&root, "tools")).unwrap();
+    fs::rename(src.join("z.panda"), module_path(&root, "tools")).unwrap();
     check_error(&root, "E0204");
-    fs::write(src.join("application.pnd"), "use tools.local\n").unwrap();
+    fs::write(src.join("application.panda"), "use tools.local\n").unwrap();
     check_error(&root, "E0203");
     fs::write(module_path(&root, "tools"), "fn main() => ()\n").unwrap();
     check_error(&root, "E0205");
@@ -54,13 +54,13 @@ fn deeply_nested_modules_allow_groups_and_qualified_members_per_file() {
     let module = src.join("tools/stats");
     fs::create_dir_all(&module).unwrap();
     fs::write(
-        module.join("data.pnd"),
+        module.join("data.panda"),
         "pkg type Sample\n  count: Int\n\npkg const total = 9\n",
     )
     .unwrap();
-    fs::write(module.join("view.pnd"),"extend Sample\n  pkg fn number() -> Int => @count\n\npkg fn sample() -> Sample => Sample(count: total)\n").unwrap();
-    fs::write(src.join("main.pnd"),"use tools.stats\n\nfn read(_ x: stats.Sample) -> Int => x.number()\n\nfn main()\n  uses Console\n\n  do print(read(stats.sample()))\n  do print(stats.total)\n  do print(value())\n").unwrap();
-    let other = src.join("other.pnd");
+    fs::write(module.join("view.panda"),"extend Sample\n  pkg fn number() -> Int => @count\n\npkg fn sample() -> Sample => Sample(count: total)\n").unwrap();
+    fs::write(src.join("main.panda"),"use tools.stats\n\nfn read(_ x: stats.Sample) -> Int => x.number()\n\nfn main()\n  uses Console\n\n  do print(read(stats.sample()))\n  do print(stats.total)\n  do print(value())\n").unwrap();
+    let other = src.join("other.panda");
     fs::write(&other, "use tools.stats\n  sample\n  total\n\nfn value() -> Int\n  if total == 9\n    sample().number()\n  else\n    0\n").unwrap();
     assert_eq!(panda(&root, &["run"], 0).stdout, b"9\n9\n9\n");
     panda(&root, &["verify"], 0);
@@ -88,13 +88,13 @@ fn package_symbols_and_private_methods_do_not_escape_the_package() {
     let account = module_path(&lib, "account");
     fs::write(&account, "pub type Wallet\n  balance: Int\n\nfn secret() -> Int => 42\n\npkg fn amount() -> Int => secret()\n\npub fn wallet() -> Wallet => Wallet(balance: amount())\n").unwrap();
     fs::write(
-        account.with_file_name("methods.pnd"),
+        account.with_file_name("methods.panda"),
         "extend Wallet\n  pkg fn peek() -> Int => @balance\n  pub fn read() -> Int => @.peek()\n",
     )
     .unwrap();
-    fs::write(lib.join("src/api.pnd"), "use account\n  amount\n  wallet\n\npub fn read() -> Int => wallet().peek()\npub fn total() -> Int => amount()\n").unwrap();
+    fs::write(lib.join("src/api.panda"), "use account\n  amount\n  wallet\n\npub fn read() -> Int => wallet().peek()\npub fn total() -> Int => amount()\n").unwrap();
     edit_dependency(&app, "bank", Some(("../bank", "*"))).unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, "use bank\n  read\n  total\nuse bank.account\n\nfn main()\n  uses Console\n\n  do print(read())\n  do print(total())\n  do print(account.wallet().read())\n").unwrap();
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"42\n42\n42\n");
     for access in [
@@ -108,7 +108,7 @@ fn package_symbols_and_private_methods_do_not_escape_the_package() {
     }
     let child = account.parent().unwrap().join("child");
     fs::create_dir(&child).unwrap();
-    fs::write(child.join("item.pnd"), "use account.secret\n").unwrap();
+    fs::write(child.join("item.panda"), "use account.secret\n").unwrap();
     check_error(&lib, "E0203");
     assert!(Project::open(&app, Lock::Locked).is_err());
     fs::write(
@@ -129,7 +129,7 @@ fn fix_removes_empty_groups_without_adding_names_or_losing_comments() {
         "pub fn one() -> Int => 1\npub fn two() -> Int => 2\n",
     )
     .unwrap();
-    let file = app.join("src/main.pnd");
+    let file = app.join("src/main.panda");
     for (body, expected) in [
         (
             "  do print(one())",
@@ -192,7 +192,7 @@ fn account_factories_and_package_access_work_on_every_host() {
     assert_eq!(account["contract"]["init"], "private");
     assert_eq!(account["contract"]["fields"].as_array().unwrap().len(), 1);
     assert_eq!(account["contract"]["fields"][0]["name"], "owner");
-    let file = app.join("src/application.pnd");
+    let file = app.join("src/application.panda");
     for (expr, code) in [
         ("discard Account(owner: \"Ada\")", "E0203"),
         ("discard a.balance", "E0203"),
@@ -219,7 +219,7 @@ fn construction_checks_hidden_defaults_and_preserves_public_contracts() {
     let data = module_path(&app, "data");
     let record = "const base = 3\npub type Item\n  pub init\n  pub mut a: Int = base * 2\n  secret: Int = 4\n  pub id: Int\n  pkg mut b: Int = 10\n";
     fs::write(&data, record).unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, "use data.Item\nfn main()\n  uses Console\n\n  mut i = Item(id: 30)\n  do print(i.a)\n  i.b = 2\n  do print(i.b)\n").unwrap();
     assert_eq!(panda(&app, &["run"], 0).stdout, b"6\n2\n");
     let contract =
@@ -263,7 +263,7 @@ fn generic_variants_cross_their_declared_module_boundary() {
     let root = temp.package("demo", false);
     let data = module_path(&root, "data");
     fs::write(&data, "pkg type Entry[T]\n  Found(_ item: T)\n  Empty\n").unwrap();
-    let main = root.join("src/main.pnd");
+    let main = root.join("src/main.panda");
     fs::write(&main,"use data.Entry\n\nfn label(_ item: Entry[String]) -> String\n  match item\n    Found(value) -> value\n    Empty -> \"empty\"\n\nfn main()\n  uses Console\n\n  do print(label(Found(\"ready\")))\n  do print(label(Empty))\n").unwrap();
     assert_eq!(panda(&root, &["run"], 0).stdout, b"ready\nempty\n");
     panda(&root, &["verify"], 0);
@@ -299,7 +299,7 @@ pkg fn announce[T](_ value: T) -> T
 "#,
     )
     .unwrap();
-    let main = root.join("src/main.pnd");
+    let main = root.join("src/main.panda");
     let program = r#"use data
   Box
   announce
@@ -360,11 +360,11 @@ pub fn reset[T](mut _ items: Array[T], mut _ table: Map[T, Int]) -> Bool
   table.clear!()
   separate
 "#;
-    fs::write(lib.join("src/cache.pnd"), api).unwrap();
+    fs::write(lib.join("src/cache.panda"), api).unwrap();
     panda(&lib, &["pkg", "pack", "--source", "-o", "../exported"], 0);
     fs::remove_dir_all(lib).unwrap();
     let app = temp.package("demo", false);
-    fs::write(app.join("src/main.pnd"), main).unwrap();
+    fs::write(app.join("src/main.panda"), main).unwrap();
     edit_dependency(&app, "cache", Some(("../exported", "*"))).unwrap();
     (temp, app)
 }
@@ -413,7 +413,7 @@ fn main()
         json!(["Console"])
     );
 
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, source.replacen("try cache.power", "cache.power", 1)).unwrap();
     check_error(&app, "E0601");
     fs::write(
@@ -492,7 +492,7 @@ fn sealed(mut _ items: Array[Color], mut _ table: Map[Color, Int]) -> Bool
 
   cache.reset(mut items, mut table)
 "#;
-    fs::write(app.join("src/main.pnd"), format!("{source}{restricted}")).unwrap();
+    fs::write(app.join("src/main.panda"), format!("{source}{restricted}")).unwrap();
     assert_eq!(
         check_error(&app, "E0807")["callPath"],
         json!(["demo.sealed", "cache.reset"])
@@ -504,7 +504,7 @@ fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     fs::write(module_path(&root,"math"),"pub errors Division = InexactDivision, Overflow, DivisionByZero\n\npub fn quotient(_ n: Int) -> Int\n  fails Division\n\n  try (n / 2)\n").unwrap();
-    fs::write(root.join("src/main.pnd"),"use math\n\npub errors All = math.Division, PrecisionLoss, Overflow\n\npub fn half(_ x: Int) -> Float\n  fails All\n\n  try Float(try math.quotient(x))\n\nfn main()\n  fails All\n  uses Console\n\n  do print(try half(8))\n").unwrap();
+    fs::write(root.join("src/main.panda"),"use math\n\npub errors All = math.Division, PrecisionLoss, Overflow\n\npub fn half(_ x: Int) -> Float\n  fails All\n\n  try Float(try math.quotient(x))\n\nfn main()\n  fails All\n  uses Console\n\n  do print(try half(8))\n").unwrap();
     let expected = serde_json::json!([
         "DivisionByZero",
         "InexactDivision",
@@ -525,7 +525,7 @@ fn public_domains_have_distinct_contracts_and_cross_module_validation() {
     let definition = module_path(&root, "identity");
     fs::write(&definition,"pub alias Pixel = Int[0..=255]\n\npub type Email = String where valid?(@)\n\nfn valid?(_ text: String) => text.contains?(\"@\")\n").unwrap();
     fs::write(
-        root.join("src/main.pnd"),
+        root.join("src/main.panda"),
         r#"use identity
 
 fn parse(_ raw: String) -> identity.Email
@@ -565,7 +565,7 @@ fn restrictions_are_part_of_published_contracts_and_explain_unknown_calls() {
     let published = "pub restrictions Fast = HeapAlloc\n\npub fn size(_ input: String) -> Int\n  forbids Fast\n\n  input.bytes().length()\n";
     fs::write(&api, published).unwrap();
     fs::write(
-        root.join("src/main.pnd"),
+        root.join("src/main.panda"),
         r#"use api
 
 fn helper(_ text: String) -> Int => api.size(text)
@@ -629,7 +629,7 @@ pub fn example() -> User => User(name: "panda")
     )
     .unwrap();
     edit_dependency(&app, "model", Some(("../model", "*"))).unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(
         &main,
         r#"use model.item.example
@@ -676,7 +676,7 @@ pub fn from_text[T: Factory](_ text: String) -> T => T.make(text)
     )
     .unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         r#"use build
   Factory
   from_text
@@ -731,7 +731,7 @@ pub fn first[C: Source](_ source: C) -> C.Item
 "#,
     )
     .unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let source = r#"use data
   Source
   first
@@ -799,7 +799,7 @@ pub fn fetch[S: Source](_ source: S) -> Int
 "#,
     )
     .unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let source = r#"use data
   Source
   fetch
@@ -871,7 +871,7 @@ fn main()
 fn capability_names_obey_the_module_boundary_even_through_aliases() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let private = r#"interface Payment
   within Network
 
@@ -900,7 +900,7 @@ fn standard_imports_are_explicit_file_local_and_support_grouped_error_patterns()
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let src = app.join("src");
-    let main = src.join("main.pnd");
+    let main = src.join("main.panda");
     let code = r#"use std.fs
 
 fn main()
@@ -918,7 +918,7 @@ fn main()
         panda(&app, &["run", "--allow-read", "config.json"], 0).stdout,
         "熊猫\n".as_bytes()
     );
-    let helper = src.join("helper.pnd");
+    let helper = src.join("helper.panda");
     fs::write(&helper,"fn missing() -> String\n  fails fs.FileError\n  uses FileSystem.Read\n\n  try do fs.read(\"config.json\")\n").unwrap();
     check_error(&app, "E0204");
     fs::remove_file(&helper).unwrap();
@@ -944,7 +944,7 @@ fn type_only_imports_in_function_bodies_keep_precise_references() {
         "pub type Token\n  pub value: Int\n\npub fn make() -> Token => Token(value: 5)\n",
     )
     .unwrap();
-    let file = app.join("src/main.pnd");
+    let file = app.join("src/main.panda");
     for body in [
         "let result = identity[Token](make())",
         "let result: Token = make()",
@@ -975,7 +975,7 @@ fn prelude_and_visible_imports_share_the_module_binding_rules() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let src = root.join("src");
-    fs::write(src.join("sibling.pnd"), "fn helper() -> Int => 1\n").unwrap();
+    fs::write(src.join("sibling.panda"), "fn helper() -> Int => 1\n").unwrap();
     fs::write(module_path(&root, "print"), "pkg fn emit() => ()\n").unwrap();
     fs::write(module_path(&root, "values"), "pkg fn count() -> Int => 2\n").unwrap();
     for text in [
@@ -986,22 +986,22 @@ fn prelude_and_visible_imports_share_the_module_binding_rules() {
         "use values.count\nfn f()\n  let count = 3",
         "use std.fs\nfn f(_ fs: String) => ()",
     ] {
-        fs::write(src.join("main.pnd"), text).unwrap();
+        fs::write(src.join("main.panda"), text).unwrap();
         let issue = check_error(&root, "E0202");
         if let Some(name) = text.find("helper") {
             assert_eq!(issue["primary"]["startByte"], name);
             let file = issue["related"][0]["location"]["file"].as_str().unwrap();
-            assert!(file.ends_with("sibling.pnd"));
+            assert!(file.ends_with("sibling.panda"));
         }
     }
     // Module members are qualified. An import in another file is invisible.
     fs::write(
-        src.join("other.pnd"),
+        src.join("other.panda"),
         "use values.count\nfn via_import() -> Int => count()\n",
     )
     .unwrap();
     fs::write(
-        src.join("main.pnd"),
+        src.join("main.panda"),
         "use values\nfn f() -> Int\n  let count = values.count()\n  count\n",
     )
     .unwrap();
@@ -1013,7 +1013,7 @@ fn generic_records_preserve_declaration_visibility_and_parameter_identity() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let data = module_path(&root, "data");
-    let main = root.join("src/main.pnd");
+    let main = root.join("src/main.panda");
     let record = "pkg type Box[T]\n  pkg init\n  pkg value: T\n  hidden: Int = 1\n";
     fs::write(&data, record).unwrap();
     fs::write(&main, "use data.Box\n\nfn main()\n  uses Console\n\n  let b: Box[String] = Box(value: \"ok\")\n  do print(b.value)\n").unwrap();
@@ -1051,7 +1051,7 @@ fn generic_extensions_have_distinct_receiver_and_method_arguments() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let data = module_path(&root, "data");
-    let main = root.join("src/main.pnd");
+    let main = root.join("src/main.panda");
     fs::write(
         &data,
         r#"pkg type Item[T]

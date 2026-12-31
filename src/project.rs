@@ -115,7 +115,7 @@ pub use artifact::Artifact;
 pub use output::Output;
 
 fn resolve_source_path(path: &Path) -> Result<PathBuf> {
-    let invalid = || Problem::input(path, "expected a source file with the .pnd extension");
+    let invalid = || Problem::input(path, "expected a source file with the .panda extension");
     if !has_source_extension(path) {
         return Err(invalid());
     }
@@ -147,11 +147,14 @@ fn resolve_source_path(path: &Path) -> Result<PathBuf> {
         return Err(Problem::input(path, "expected a regular file"));
     }
     for file in [path, resolved.as_path()] {
-        let stem = file
-            .file_stem()
-            .and_then(|n| n.to_str())
+        let stem = names::source_stem(file)
             .filter(|stem| stem.is_ascii())
-            .ok_or_else(|| Problem::input(path, "expected a portable ASCII source filename"))?;
+            .ok_or_else(|| {
+                Problem::input(
+                    path,
+                    "expected a portable ASCII source filename of at most 255 bytes",
+                )
+            })?;
         names::check_artifact_stem(path, stem, "source filename stem")?;
     }
     Ok(resolved)
@@ -261,7 +264,7 @@ impl Project {
                 .sources
                 .iter()
                 .filter(|s| s.package == self.name)
-                .min_by_key(|s| (!s.module.is_empty(), !s.path.ends_with("main.pnd")))
+                .min_by_key(|s| (!s.module.is_empty(), !s.path.ends_with("main.panda")))
         {
             e.span = Span {
                 start: file.base,

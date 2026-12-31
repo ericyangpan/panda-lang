@@ -148,9 +148,9 @@ mod tests {
     fn only_well_formed_metadata_for_a_planned_entry_is_ignored() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        let files = Tree::from([("first.pnd".into(), "test".into())]);
-        let entries = BTreeMap::from([("first.pnd".into(), "first.pnd".into())]);
-        fs::write(root.join("first.pnd"), "test").unwrap();
+        let files = Tree::from([("first.panda".into(), "test".into())]);
+        let entries = BTreeMap::from([("first.panda".into(), "first.panda".into())]);
+        fs::write(root.join("first.panda"), "test").unwrap();
         let mut sidecar = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
         sidecar.resize(24, 0);
         sidecar.extend_from_slice(&1u16.to_be_bytes());
@@ -158,15 +158,15 @@ mod tests {
             sidecar.extend_from_slice(&field.to_be_bytes());
         }
         sidecar.resize(70, 0);
-        let path = root.join("._first.pnd");
+        let path = root.join("._first.panda");
         fs::write(&path, &sidecar).unwrap();
         verify_contents(root, &files, &entries).unwrap();
-        let wrong_case = BTreeMap::from([("first.pnd".into(), "FIRST.pnd".into())]);
+        let wrong_case = BTreeMap::from([("first.panda".into(), "FIRST.panda".into())]);
         assert!(!paired_metadata(root, &path, &wrong_case).unwrap());
         fs::write(&path, &sidecar[..69]).unwrap();
         assert!(verify_contents(root, &files, &entries).is_err());
         fs::write(&path, &sidecar).unwrap();
-        fs::write(root.join("._other.pnd"), &sidecar).unwrap();
+        fs::write(root.join("._other.panda"), &sidecar).unwrap();
         assert!(verify_contents(root, &files, &entries).is_err());
     }
 
@@ -174,7 +174,7 @@ mod tests {
     fn only_a_verified_complete_tree_can_occupy_the_new_slot() {
         let temp = tempfile::tempdir().unwrap();
         let destination = temp.path().join("copy");
-        let files = Tree::from([("src/main.pnd".into(), "fn main()\n  ()\n".into())]);
+        let files = Tree::from([("src/main.panda".into(), "fn main()\n  ()\n".into())]);
         for change in ["replace", "remove", "extra", "conflict"] {
             let result = install(
                 &destination,
@@ -183,7 +183,7 @@ mod tests {
                 || Ok(()),
                 |staged| {
                     assert!(!destination.exists());
-                    let file = staged.join("src/main.pnd");
+                    let file = staged.join("src/main.panda");
                     match change {
                         "replace" => fs::write(file, "different").unwrap(),
                         "remove" => fs::remove_file(file).unwrap(),
@@ -200,6 +200,6 @@ mod tests {
             assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
         }
         install(&destination, &files, None, || Ok(()), |_| Ok(())).unwrap();
-        assert!(destination.join("src/main.pnd").is_file());
+        assert!(destination.join("src/main.panda").is_file());
     }
 }

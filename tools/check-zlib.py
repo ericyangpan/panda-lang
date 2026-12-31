@@ -48,7 +48,7 @@ def check_cli(panda, work):
     copytree(ROOT / "sdk/zlib", work / "adapter")
     subprocess.run([panda, "init", "exchange"], cwd=work, check=True)
     app = work / "exchange"
-    (app / "src/main.pnd").write_text("\n".join(source(streams)) + "\n", encoding="utf-8")
+    (app / "src/main.panda").write_text("\n".join(source(streams)) + "\n", encoding="utf-8")
     subprocess.run([panda, "pkg", "add", "zlib", "--path", "../adapter"], cwd=app, check=True)
     subprocess.run([panda, "build", "--locked", "--target", "native", "-o", "app"], cwd=app, check=True)
     output = subprocess.check_output([app / "app"], cwd=app, text=True)

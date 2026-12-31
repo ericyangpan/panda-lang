@@ -15,7 +15,7 @@ panda verify target/hello --json
 panda run target/hello --locked
 ```
 
-Use a new directory for `init`. The example prints `144`. To package a library and consume its compiled form from a second project, follow the [portable library example](compiler/module-interfaces.md#portable-libraries). To read external input try the [configuration reader](../examples/0.8/config/src/main.pnd).
+Use a new directory for `init`. The example prints `144`. To package a library and consume its compiled form from a second project, follow the [portable library example](compiler/module-interfaces.md#portable-libraries). To read external input try the [configuration reader](../examples/0.8/config/src/main.panda).
 
 ```sh
 (cd examples/0.8/config && panda run --locked --allow-read config.json)
@@ -33,7 +33,7 @@ The output is `{"host":"local","port":8080,"enabled":true}`. Running from the pa
 | Native zlib | macOS or Linux, C11 `cc`, `zlib.h`, system zlib 1.2.9 through 1.x | The [adapter](compiler/module-interfaces.md#native-zlib) is rejected on Wasm and Windows. No implicit substitution. |
 | `panda pkg generate` | Locked project, explicit generator input, bounded embedded Wasm | The [generation profile](compiler/module-interfaces.md#bounded-source-generation) restricts imports, input, execution and output. Builds do not run generators. |
 
-[CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pndi` interface and `.pndo` object. The native compiler binaries and zlib support vary by host. The report also counts path scans of the two compilers, native executables, Wasm builds and library artifacts.
+[CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pandai` interface and `.pandao` object. The native compiler binaries and zlib support vary by host. The report also counts path scans of the two compilers, native executables, Wasm builds and library artifacts.
 
 The Windows checks require a real directory junction. A compatibility layer or a cross-build alone cannot validate native filesystem behavior. For `std.fs.create`, use a trusted directory on a volume supporting hard links. The three application hosts share [input limits, per-run grants and failure behavior](language/programs.md#host-backed-standard-modules). `Network` accepts a host-supplied mock response or one exact HTTP(S) URL. Live GET requires system `curl`.
 
@@ -153,7 +153,7 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | Public API | Names, parameter labels and order, access modes, result types, visibility, error sets, capability requirements, cost promises and derived JSON shape are observable. Review `panda diff` and `panda diff --effects` before changing a published package. Use [the migration table](language/core-scope.md#migration-from-04) for 0.x source. |
 | Projects | Explicit entries, one directory per module, local SemVer dependencies, `Panda.toml` and `Panda.lock` format 1 follow the [project guide](compiler/projects.md). Changed dependencies require `panda pkg lock`. A locked operation rejects drift without updating the lock. |
 | CLI and JSON | Use the [documented commands](tooling/cli.md) and [version 1 schemas](tooling/agent-interface.md#json-schemas). Preserve report fields, command exit semantics, diagnostic identities and zero-based half-open UTF-8 byte ranges. Incompatible report changes require a new schema version. Human wording, lint findings, optional optimization choices and memory measurements can evolve. |
-| `.pndi` and `.pndo` | A portable library needs the pair from one build with the exact matching compiler version, target `panda-pil` and ABI `pil-values-1`. Repack it and refresh consumer locks when upgrading the compiler. Retain the producer sources. A digest checks content identity and cannot establish publisher trust. |
+| `.pandai` and `.pandao` | A portable library needs the pair from one build with the exact matching compiler version, target `panda-pil` and ABI `pil-values-1`. Repack it and refresh consumer locks when upgrading the compiler. Retain the producer sources. A digest checks content identity and cannot establish publisher trust. |
 | Executable artifacts | Rebuild native artifacts for each host. Pair Wasm with the matching Panda host. Byte identity applies to identical locked Wasm inputs and settings on a pinned revision. Native object layout, cross-version Wasm bytes and the platform ABI are outside the source guarantee. |
 
 ### Experimental and deferred work

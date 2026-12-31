@@ -138,7 +138,7 @@ def main():
           f"{len(OUTSIDE)} out-of-range millisecond values", flush=True)
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")
     with tempfile.TemporaryDirectory(prefix="panda-time-") as work:
-        source = Path(work, "clock.pnd")
+        source = Path(work, "clock.panda")
         source.write_bytes(PROGRAM.encode())
         wasm = source.with_suffix(".wasm")
         native = source.with_suffix(".exe" if os.name == "nt" else "")

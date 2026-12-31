@@ -7,12 +7,12 @@ fn measured(source: &str, expected: &str) -> BTreeMap<String, u64> {
 
 fn measure_with(source: &str, expected: &str, last_use: bool) -> BTreeMap<String, u64> {
     let wasm = compile_configured(source, true, last_use)
-        .unwrap_or_else(|err| panic!("{}", err.render("memory.pnd", source)));
+        .unwrap_or_else(|err| panic!("{}", err.render("memory.panda", source)));
     let mut out = vec![];
     let metrics = execute_profiled(&wasm, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), expected);
     let mut traced = vec![];
-    let trace = panda_lang::trace(source, "memory.pnd", last_use)
+    let trace = panda_lang::trace(source, "memory.panda", last_use)
         .unwrap()
         .execute(&mut traced)
         .unwrap();
@@ -170,7 +170,7 @@ fn main()
         let m = measure_with(&saved, "8\n-1\n", last_use);
         assert_eq!(m["copiedBytes"], 131072);
         measure_with(
-            include_str!("fixtures/transfer_on_success.pnd"),
+            include_str!("fixtures/transfer_on_success.panda"),
             "7\n0\n1\n8\n7\n1\n8\n10\n11\n10\n12\n",
             last_use,
         );
@@ -179,7 +179,7 @@ fn main()
 
 #[test]
 fn ordinary_arguments_have_independent_rollback_and_loan_plans() {
-    let source = include_str!("fixtures/direct_mutation.pnd");
+    let source = include_str!("fixtures/direct_mutation.panda");
     for last_use in [true, false] {
         let m = measure_with(source, "1\n2\n7\n8\n2\n9\n", last_use);
         // Two rollback snapshots for the first parameter of change, and
@@ -552,7 +552,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
             "segment" => assert!(matches!(text, "text.scalars" | "text.graphemes"), "{text}"),
             op => assert!(text.ends_with(op), "{text} {op}"),
         }
-        assert_eq!(location["file"], "memory.pnd");
+        assert_eq!(location["file"], "memory.panda");
     }
 }
 
@@ -576,7 +576,7 @@ fn main()
   if false
     let skipped = Buffer(7, 2)
     do print(skipped.length())";
-    let trace = panda_lang::trace(source, "memory.pnd", true)
+    let trace = panda_lang::trace(source, "memory.panda", true)
         .unwrap()
         .execute(Vec::new())
         .unwrap();
@@ -658,10 +658,10 @@ fn growth_moves_initialized_rows_and_detaches_snapshots_in_one_pass() {
         // and detach together. None of the inner arrays is copied.
         assert_eq!(m["copiedBytes"], (512 - 4) * 8);
     }
-    let m = measured(include_str!("../examples/0.11/exchange.pnd"), "1\n2\n3\n");
+    let m = measured(include_str!("../examples/0.11/exchange.panda"), "1\n2\n3\n");
     assert_eq!(m["copiedBytes"], 0);
     measured(
-        include_str!("fixtures/array_growth.pnd"),
+        include_str!("fixtures/array_growth.panda"),
         "999\n1000\n1001\nabc\nabc\nabc\nabc\nright\nright\n3\n3\n5\n5\n5\n",
     );
 }
@@ -670,7 +670,7 @@ fn growth_moves_initialized_rows_and_detaches_snapshots_in_one_pass() {
 fn bulk_append_and_reversal_copy_only_observed_prefixes() {
     for enabled in [true, false] {
         let m = measure_with(
-            include_str!("fixtures/bulk_arrays.pnd"),
+            include_str!("fixtures/bulk_arrays.panda"),
             "🛶\n3\n4096\n8192\n2\n7\n11\n514\n0\n",
             enabled,
         );
@@ -972,13 +972,13 @@ fn compact_detach_preserves_the_logical_length_on_fill_set_and_thaw() {
 fn compound_array_rows_own_exactly_their_initialized_fields() {
     for enabled in [true, false] {
         let m = measure_with(
-            include_str!("../examples/0.11/orders.pnd"),
+            include_str!("../examples/0.11/orders.panda"),
             "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
             enabled,
         );
         assert_eq!(m["copiedBytes"], 2 * 6 * 8);
         let m = measure_with(
-            include_str!("fixtures/nested_arrays.pnd"),
+            include_str!("fixtures/nested_arrays.panda"),
             "10\n0\n🌍\n77\n1.5\n2.75\n1\n2\n",
             enabled,
         );
@@ -1032,7 +1032,7 @@ fn text_handles_stay_live_across_array_detach_and_failing_writes() {
     do print(word)"#;
     for optimize in [true, false] {
         let mut output = vec![];
-        let report = panda_lang::trace(source, "memory.pnd", optimize)
+        let report = panda_lang::trace(source, "memory.panda", optimize)
             .unwrap()
             .execute_with_input("🐼".as_bytes(), &mut output)
             .unwrap();
@@ -1076,7 +1076,7 @@ fn map_remove_detaches_only_shared_columns_once_and_never_on_a_miss() {
         );
         for last_use in [false, true] {
             let mut output = vec![];
-            let report = panda_lang::trace(&source, "memory.pnd", last_use)
+            let report = panda_lang::trace(&source, "memory.panda", last_use)
                 .unwrap()
                 .execute(&mut output)
                 .unwrap();
@@ -1137,7 +1137,7 @@ fn map_clear_detaches_only_shared_columns_and_skips_empty_tables() {
         );
         for last_use in [false, true] {
             let mut output = vec![];
-            let report = panda_lang::trace(&source, "memory.pnd", last_use)
+            let report = panda_lang::trace(&source, "memory.panda", last_use)
                 .unwrap()
                 .execute(&mut output)
                 .unwrap();
@@ -1196,12 +1196,12 @@ fn map_clear_reuses_all_three_columns_after_growth() {
 fn nested_maps_keep_old_children_alive_during_rehash_and_rollback() {
     for last_use in [false, true] {
         measure_with(
-            include_str!("fixtures/map_values.pnd"),
+            include_str!("fixtures/map_values.panda"),
             "first\nsecond\n2\n2.5\nmin\nmin\nchanged\ncollision\nmax\nmax\n102\n",
             last_use,
         );
         measure_with(
-            include_str!("../examples/0.11/order_index.pnd"),
+            include_str!("../examples/0.11/order_index.panda"),
             "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
             last_use,
         );
@@ -1241,7 +1241,7 @@ fn main()
     );
     for optimize in [true, false] {
         let mut output = vec![];
-        let report = panda_lang::trace(&source, "memory.pnd", optimize)
+        let report = panda_lang::trace(&source, "memory.panda", optimize)
             .unwrap()
             .execute_with_input("🌍\0".as_bytes(), &mut output)
             .unwrap();
@@ -1319,7 +1319,7 @@ fn main()
     Err(_) -> do print(1)"#;
     for optimize in [true, false] {
         let mut output = vec![];
-        let report = panda_lang::trace(source, "memory.pnd", optimize)
+        let report = panda_lang::trace(source, "memory.panda", optimize)
             .unwrap()
             .execute_with_input("e\u{301}　🐼".as_bytes(), &mut output)
             .unwrap();
@@ -1362,7 +1362,7 @@ fn main()
     for optimize in [false, true] {
         for (input, expected) in [("a@b", "1\n"), ("熊猫@🐼", "2\n"), ("bad", "0\n")] {
             let mut out = vec![];
-            let report = panda_lang::trace(source, "memory.pnd", optimize)
+            let report = panda_lang::trace(source, "memory.panda", optimize)
                 .unwrap()
                 .execute_with_input(input.as_bytes(), &mut out)
                 .unwrap();
@@ -1411,7 +1411,7 @@ fn main()
 fn reservations_do_not_copy_uninitialized_storage_or_retain_unused_initializers() {
     for optimize in [true, false] {
         let m = measure_with(
-            include_str!("fixtures/dynamic_storage.pnd"),
+            include_str!("fixtures/dynamic_storage.panda"),
             "ok\nok\nok\nnew\nok\nok\n0\n1\n0\n-1\n0\n255\n-1\n-1\n0\n",
             optimize,
         );
@@ -1565,7 +1565,10 @@ fn main()
 
 #[test]
 fn varying_capacities_use_bounded_size_classes_and_report_physical_heap_bytes() {
-    let m = measured(include_str!("fixtures/variable_capacity.pnd"), "8390656\n");
+    let m = measured(
+        include_str!("fixtures/variable_capacity.panda"),
+        "8390656\n",
+    );
     let payload = (1..=64).sum::<u64>() + (3..=8).map(|n| (9..=16).sum::<u64>() << n).sum::<u64>();
     assert_eq!(m["peakLiveBytes"], 4096 * 8);
     assert_eq!(m["allocations"], 64 + 6 * 8);
@@ -1578,7 +1581,7 @@ fn varying_capacities_use_bounded_size_classes_and_report_physical_heap_bytes() 
 fn the_last_record_must_fit_as_a_complete_row_in_rounded_storage() {
     // 25 triples reserve 75 words, rounded to 80. Row 26 fits, row 27
     // needs 81 words. Only the first 26 rows are moved during growth.
-    let m = measured(include_str!("fixtures/odd_rows.pnd"), "26\n42\n☕\n903\n");
+    let m = measured(include_str!("fixtures/odd_rows.panda"), "26\n42\n☕\n903\n");
     assert_eq!(m["copiedBytes"], 26 * 3 * 8);
 }
 
@@ -1634,19 +1637,19 @@ fn main()
 fn typed_views_hold_children_and_detach_only_initialized_rows() {
     for last_use in [true, false] {
         let bounds = measure_with(
-            include_str!("fixtures/typed_bounds.pnd"),
+            include_str!("fixtures/typed_bounds.panda"),
             "1\n0\n2\n3\n4\ninitial\nfresh\nfresh\nfresh\nafter\n3\n7\n7\n1.5\n1.5\n",
             last_use,
         );
         assert_eq!(bounds["copiedBytes"], 0);
-        let source = include_str!("fixtures/typed_storage.pnd");
+        let source = include_str!("fixtures/typed_storage.panda");
         measure_with(
             source,
             "γ\n2.75\n🐼\n22\n11\n22\n11\none\nnew\nnew\none\ntwo\n",
             last_use,
         );
         let mut output = vec![];
-        let trace = panda_lang::trace(source, "memory.pnd", last_use)
+        let trace = panda_lang::trace(source, "memory.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -1722,7 +1725,7 @@ fn main()
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
-        let trace = panda_lang::trace(source, "memory.pnd", last_use)
+        let trace = panda_lang::trace(source, "memory.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -1752,7 +1755,7 @@ fn main()
 fn shared_arguments_hold_snapshots_only_as_long_as_the_call_needs_them() {
     for last_use in [true, false] {
         let metrics = measure_with(
-            include_str!("fixtures/shared_inputs.pnd"),
+            include_str!("fixtures/shared_inputs.panda"),
             "23\n90\n1\n2\n7\n7\n10\n",
             last_use,
         );
@@ -1829,7 +1832,7 @@ fn simple_indices_borrow_and_last_reads_release_nested_owners() {
         assert_eq!(reads["retains"], 0);
         assert_eq!(reads["releases"], 2);
         let m = measure_with(
-            include_str!("fixtures/index_order.pnd"),
+            include_str!("fixtures/index_order.panda"),
             "7\n99\n11\n",
             last_use,
         );

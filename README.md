@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.22.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Here is [a complete program](examples/0.1/square.pnd).
+**Panda 0.22.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -31,21 +31,21 @@ python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
 panda capabilities std.text.split --json
 panda capabilities Array.get --json
-panda check examples/0.1/square.pnd
-panda lint examples/0.1/square.pnd
-panda check --json examples/design/transfer.pnd
-panda run examples/0.1/square.pnd
-panda run examples/0.2/readings.pnd
+panda check examples/0.1/square.panda
+panda lint examples/0.1/square.panda
+panda check --json examples/design/transfer.panda
+panda run examples/0.1/square.panda
+panda run examples/0.2/readings.panda
 printf '熊猫 ERROR\n' | panda run --locked examples/0.5/log_check
-panda build examples/0.1/square.pnd -o target/square.wasm
-panda run --profile memory examples/0.3/exclusive.pnd
+panda build examples/0.1/square.panda -o target/square.wasm
+panda run --profile memory examples/0.3/exclusive.panda
 ```
 
 Plain `check` and `build` are silent on success. `check --json` prints a [structured report](docs/tooling/agent-interface.md) with a [versioned JSON schema](docs/tooling/agent-interface.md#json-schemas). By default, `build` puts package artifacts in `target/wasm/` or `target/native/`. Single files use `target/standalone/wasm/` or `target/standalone/native/` beside the source. `run` uses an embedded Wasm host. Run trusted programs only. The [console host](docs/compiler/first-programs.md) supports printing `Int`, `Float`, `Decimal`, `Bool` and `String` values and reading up to 16 MiB of UTF-8 at a time. It imposes no execution deadline.
 
 ## Editor support
 
-Configure an [LSP client](docs/tooling/editor.md) to run `panda lsp` for `.pnd` files. It checks unsaved documents, reports independent errors, shows resolved signatures and API comments, locates declarations and references, suggests names and formats a document on request.
+Configure an [LSP client](docs/tooling/editor.md) to run `panda lsp` for `.panda` files. It checks unsaved documents, reports independent errors, shows resolved signatures and API comments, locates declarations and references, suggests names and formats a document on request.
 
 ## Filtering logs
 
@@ -76,7 +76,7 @@ panda run examples/0.19/stock_report --locked < examples/0.19/stock_report/scans
 
 The [dispatch planner](examples/README.md#020-dispatch) inserts deliveries into a route, restores the waiting list after an invalid insertion and undoes successful bookings in reverse order.
 
-The [orders application](examples/0.12/orders/src/main.pnd) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md) and [cross-language measurements](docs/compiler/performance.md#cross-language-measurements) for typed arrays, string-keyed maps and individual codec operations.
+The [orders application](examples/0.12/orders/src/main.panda) groups orders by customer and sums their decimal amounts. It accepts a filename or standard input and an optional status filter. See the [standard library reference](docs/language/standard-library.md) and [cross-language measurements](docs/compiler/performance.md#cross-language-measurements) for typed arrays, string-keyed maps and individual codec operations.
 
 ```sh
 panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
@@ -87,22 +87,22 @@ panda run examples/0.12/orders -- - paid < examples/0.12/orders/orders.json
 `panda batch` runs independent input lines with ordered output. `panda serve` starts a loopback HTTP service with a separate Wasm instance per request. Both use [bounded workers](docs/language/concurrency.md).
 
 ```sh
-printf '10\n-23\n' | panda batch benchmarks/agent/reference/square.pnd --workers 2
+printf '10\n-23\n' | panda batch benchmarks/agent/reference/square.panda --workers 2
 panda verify examples/0.15/word_service --host serve
 panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080
 ```
 
 ## Network and native adapters
 
-The [status client](examples/0.14/fetch/src/main.pnd) reads JSON from a [granted HTTP(S) endpoint](docs/language/programs.md#host-backed-standard-modules). The [SQLite application](docs/compiler/foreign-bindings.md#sqlite-example) counts labels using a checked C adapter. Both programs run on WebAssembly and native targets. The runtime requires an explicit grant for each external resource.
+The [status client](examples/0.14/fetch/src/main.panda) reads JSON from a [granted HTTP(S) endpoint](docs/language/programs.md#host-backed-standard-modules). The [SQLite application](docs/compiler/foreign-bindings.md#sqlite-example) counts labels using a checked C adapter. Both programs run on WebAssembly and native targets. The runtime requires an explicit grant for each external resource.
 
 ## Collections and numbers
 
-The [order index](examples/0.11/order_index.pnd) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.pnd) and [ordered maps](sdk/std/map.pnd) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).
+The [order index](examples/0.11/order_index.panda) groups records by customer in a `Map[String, Array[Order]]`. The standard library implements [array growth](sdk/std/array.panda) and [ordered maps](sdk/std/map.panda) in Panda. The compiler and runtime own the checked storage operations. See [collection semantics](docs/language/types.md#collections-and-text) and [storage measurements](docs/compiler/memory-report.md).
 
 [Set operations](docs/language/standard-library.md#set-operations) preserve first occurrence order. Use [`swap!` and `reverse!`](docs/language/standard-library.md#reordering-arrays) for indexed edits, or [`get_or_insert!` and `merge!`](docs/language/standard-library.md#updating-maps) to update keyed records. The [integer helpers](docs/language/standard-library.md#integer-signs-parity-and-common-factors) cover all signed 64-bit inputs and report overflow on unrepresentable results.
 
-The [word counter](examples/0.7/word_count/src/main.pnd) uses a map and matches `Some` and `None` on lookup. The [calculator](examples/0.7/calculator/src/main.pnd) demonstrates checked arithmetic, exact decimal division and explicit rounding. Run their [properties and documentation examples](docs/tooling/testing.md) with the same runner as fixed tests.
+The [word counter](examples/0.7/word_count/src/main.panda) uses a map and matches `Some` and `None` on lookup. The [calculator](examples/0.7/calculator/src/main.panda) demonstrates checked arithmetic, exact decimal division and explicit rounding. Run their [properties and documentation examples](docs/tooling/testing.md) with the same runner as fixed tests.
 
 ```sh
 printf '熊猫 panda 熊猫\n' | panda run examples/0.7/word_count --locked
@@ -115,7 +115,7 @@ panda verify examples/0.7/word_count
 
 ## Interfaces, capabilities and JSON
 
-The [configuration reader](examples/0.8/config/src/main.pnd) validates a port, fills in a missing default and prints a compact object. It reads from memory in a test and from a file in the application. The host grants access to an exact relative path in its current directory. The [payment example](examples/0.8/mock_payment/src/main.pnd) uses an offline response.
+The [configuration reader](examples/0.8/config/src/main.panda) validates a port, fills in a missing default and prints a compact object. It reads from memory in a test and from a file in the application. The host grants access to an exact relative path in its current directory. The [payment example](examples/0.8/mock_payment/src/main.panda) uses an offline response.
 
 ```sh
 panda verify examples/0.8/config
@@ -130,7 +130,7 @@ Use [interface values and generic bounds](docs/language/interfaces.md) to select
 
 [Git dependencies](docs/compiler/projects.md#pinned-git-dependencies) use an explicit commit. Restore a checkout with `panda pkg fetch --locked`. `panda pkg pack --source demo -o demo-source` exports a [relocatable source project](docs/compiler/projects.md#source-packages) with all resolved dependencies for offline builds.
 
-`panda pkg pack` emits a [public module interface and portable implementation](docs/compiler/module-interfaces.md#portable-libraries) from a locked library. Consumers use `panda pkg add` and ordinary imports even without the producer's source. The compiler verifies both files. A [native SDK package](docs/compiler/module-interfaces.md#native-zlib) exposes system zlib on macOS and Linux. The [generator](docs/compiler/module-interfaces.md#bounded-source-generation) runs only on an explicit request and checks the whole project before installing its output.
+For a locked library, `panda pkg pack` emits [`Panda.pandai` and `Panda.pandao`](docs/compiler/module-interfaces.md#portable-libraries). The interface describes the public API. The object contains its portable implementation. Consumers use `panda pkg add` and ordinary imports even without the producer's source. The compiler verifies both files. A [native SDK package](docs/compiler/module-interfaces.md#native-zlib) exposes system zlib on macOS and Linux. The [generator](docs/compiler/module-interfaces.md#bounded-source-generation) runs only on an explicit request and checks the whole project before installing its output.
 
 ```sh
 panda pkg generate examples/0.9/features --input options.json --json
@@ -141,7 +141,7 @@ panda inspect main --project examples/0.9/compression --locked --json
 
 ## Projects and agent tools
 
-The [account library](examples/0.6/bank/src/accounts/account.pnd) uses directory modules and a type-level factory. The [statement app](examples/0.6/statement/src/application.pnd) checks its public API from another package. See the [migration table](docs/language/core-scope.md#migration-from-04) for bindings, labels, module identities, construction and tests.
+The [account library](examples/0.6/bank/src/accounts/account.panda) uses directory modules and a type-level factory. The [statement app](examples/0.6/statement/src/application.panda) checks its public API from another package. See the [migration table](docs/language/core-scope.md#migration-from-04) for bindings, labels, module identities, construction and tests.
 
 ```sh
 panda verify examples/0.6/bank
@@ -150,7 +150,7 @@ panda doc examples/0.6/bank
 panda run examples/0.6/statement --locked
 ```
 
-Try the [report project](examples/0.4/report/src/main.pnd) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
+Try the [report project](examples/0.4/report/src/main.panda) from this repository. It checks a local dependency and rolls back a batch when any reading fails.
 
 ```sh
 panda build examples/0.4/report --locked
@@ -171,7 +171,7 @@ Run `panda fmt` for layout alone or `panda fix` for all verified repairs. Previe
 For native builds, put `rustc` and the platform linker on PATH. Native output runs on the build host.
 
 ```sh
-panda build examples/0.3/views.pnd --target native -o target/views
+panda build examples/0.3/views.panda --target native -o target/views
 ./target/views
 ```
 

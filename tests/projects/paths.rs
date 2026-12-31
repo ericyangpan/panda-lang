@@ -32,12 +32,12 @@ fn source_extension_aliases_fail_discovery_before_any_writes() {
     let adopt = temp.0.join("adopt");
     fs::create_dir_all(adopt.join("src")).unwrap();
     for name in [
-        "MAIN.PND",
-        "math.Pnd",
-        "extra.pNd",
-        "extra.pnD",
-        ".PND",
-        ".pnd",
+        "MAIN.PANDA",
+        "math.Panda",
+        "extra.paNda",
+        "extra.pandA",
+        ".PANDA",
+        ".panda",
     ] {
         let file = adopt.join("src").join(name);
         fs::write(&file, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
@@ -56,7 +56,7 @@ fn source_extension_aliases_fail_discovery_before_any_writes() {
         }
         fs::remove_file(other).unwrap();
     }
-    for name in ["alternate.pd", "alternate.panda", "notes.md"] {
+    for name in ["alternate.pd", "alternate.pnd", "notes.md"] {
         fs::write(adopt.join("src").join(name), "untouched").unwrap();
     }
     panda(&adopt, &["init"], 0);
@@ -71,13 +71,13 @@ fn parent_spelling_is_checked_before_adoption_reading_or_editing() {
     rejected(&temp.0, &["init", "empty/sub"]);
     let app = temp.package("Demo", false);
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "fn main()\n  uses Console\n\n  do   print(4)",
     )
     .unwrap();
     for cmd in ["check", "fmt", "fix", "build", "lint", "run"] {
         rejected(&temp.0, &[cmd, "demo"]);
-        rejected(&temp.0, &[cmd, "Demo/SRC/main.pnd"]);
+        rejected(&temp.0, &[cmd, "Demo/SRC/main.panda"]);
     }
 }
 
@@ -169,11 +169,11 @@ pub(super) fn output_project(temp: &Temp, name: &str) -> PathBuf {
     let app = temp.package(name, false);
     // The generated math module uses pub and cannot be compiled standalone.
     fs::write(
-        app.join("standalone.pnd"),
+        app.join("standalone.panda"),
         "fn main()\n  uses Console\n\n  do print(42)\n",
     )
     .unwrap();
-    panda(&app, &["check", "standalone.pnd"], 0);
+    panda(&app, &["check", "standalone.panda"], 0);
     panda(&app, &["check"], 0);
     app
 }
@@ -185,10 +185,10 @@ fn reject_outputs(app: &Path, output: &str) {
         &["doc", "-o", output][..],
         &["build", "-o", output],
         &["build", "--target", "native", "-o", output],
-        &["build", "standalone.pnd", "-o", output],
+        &["build", "standalone.panda", "-o", output],
         &[
             "build",
-            "standalone.pnd",
+            "standalone.panda",
             "--target",
             "native",
             "-o",
@@ -319,12 +319,12 @@ fn standalone_defaults_check_both_artifact_names_and_build_directory_slots() {
     let temp = Temp::new();
     let root = &temp.0;
     fs::write(
-        root.join("demo.pnd"),
+        root.join("demo.panda"),
         "fn main()\n  uses Console\n\n  do print(7)\n",
     )
     .unwrap();
     for name in ["target", "TARGET"] {
-        rejected(root, &["build", "demo.pnd", "-o", name]);
+        rejected(root, &["build", "demo.panda", "-o", name]);
     }
     fs::create_dir(root.join("target")).unwrap();
     for (target, ext) in [("native", std::env::consts::EXE_SUFFIX), ("wasm", ".wasm")] {
@@ -334,7 +334,7 @@ fn standalone_defaults_check_both_artifact_names_and_build_directory_slots() {
             "previous",
         )
         .unwrap();
-        rejected(root, &["build", "demo.pnd", "--target", target]);
+        rejected(root, &["build", "demo.panda", "--target", target]);
     }
 }
 
@@ -424,7 +424,7 @@ fn nested_initialization_preserves_the_parent_layout() {
 fn discovery_skips_only_structurally_valid_apple_double_metadata() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let sidecar = app.join("src/math/._square.pnd");
+    let sidecar = app.join("src/math/._square.panda");
     let mut metadata = vec![0, 5, 0x16, 7, 0, 2, 0, 0];
     metadata.extend_from_slice(b"Mac OS X        ");
     metadata.extend_from_slice(&1u16.to_be_bytes());
@@ -437,7 +437,7 @@ fn discovery_skips_only_structurally_valid_apple_double_metadata() {
         panda(&app, &[cmd], 0);
         assert_eq!(fs::read(&sidecar).unwrap(), metadata);
     }
-    rejected(&app, &["check", "src/math/._square.pnd"]);
+    rejected(&app, &["check", "src/math/._square.panda"]);
     for invalid in [
         &metadata[..69],
         &metadata[..8],
@@ -458,25 +458,29 @@ fn default_artifacts_are_disjoint_across_scopes_and_targets() {
     fs::create_dir(app.join("target")).unwrap();
     fs::write(app.join("target/demo.wasm"), "old output").unwrap();
     fs::write(
-        app.join("demo.pnd"),
+        app.join("demo.panda"),
         "fn main()\n  uses Console\n\n  do print(2)\n",
     )
     .unwrap();
     fs::write(
-        app.join("demo.wasm.pnd"),
+        app.join("demo.wasm.panda"),
         "fn main()\n  uses Console\n\n  do print(3)\n",
     )
     .unwrap();
     panda(&app, &["build"], 0);
     let package = fs::read(app.join("target/wasm/demo.wasm")).unwrap();
-    panda(&app, &["build", "demo.pnd"], 0);
+    panda(&app, &["build", "demo.panda"], 0);
     let file = fs::read(app.join("target/standalone/wasm/demo.wasm")).unwrap();
     assert_ne!(package, file);
     let exe = std::env::consts::EXE_SUFFIX;
     for (src, path, expected) in [
         (".", "target/native/demo", "144\n"),
-        ("demo.pnd", "target/standalone/native/demo", "2\n"),
-        ("demo.wasm.pnd", "target/standalone/native/demo.wasm", "3\n"),
+        ("demo.panda", "target/standalone/native/demo", "2\n"),
+        (
+            "demo.wasm.panda",
+            "target/standalone/native/demo.wasm",
+            "3\n",
+        ),
     ] {
         panda(&app, &["build", src, "--target", "native"], 0);
         let binary = app.join(format!("{path}{exe}"));
@@ -513,7 +517,7 @@ fn intermediate_build_directories_cannot_become_files_or_packages() {
         rejected(&app, &["init", name, "--lib"]);
     }
     fs::write(app.join("target/standalone/wasm"), "keep").unwrap();
-    rejected(&app, &["build", "standalone.pnd"]);
+    rejected(&app, &["build", "standalone.panda"]);
     fs::create_dir(app.join("target/WASM")).unwrap();
     rejected(&app, &["build"]);
 }
@@ -531,7 +535,7 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
         let temp = Temp::new();
         let root = &temp.0;
         fs::write(
-            root.join("demo.pnd"),
+            root.join("demo.panda"),
             "fn main()\n  uses Console\n\n  do print(7)\n",
         )
         .unwrap();
@@ -548,16 +552,16 @@ fn explicit_and_default_paths_reject_links_at_every_build_directory() {
         } else {
             "wasm"
         };
-        panda(root, &["build", "demo.pnd", "--target", kind], 1);
+        panda(root, &["build", "demo.panda", "--target", kind], 1);
         for suffix in ["demo.wasm", "fresh"] {
             let path = format!("{component}/{suffix}");
-            let error = panda(root, &["build", "demo.pnd", "-o", &path], 1);
+            let error = panda(root, &["build", "demo.panda", "-o", &path], 1);
             assert!(String::from_utf8_lossy(&error.stderr).contains("build directory"));
         }
         assert_eq!(snapshot(&foreign), before);
         // Ordinary explicit paths outside Panda's build tree still follow host rules.
         symlink(&foreign, root.join("export")).unwrap();
-        panda(root, &["build", "demo.pnd", "-o", "export/ok"], 0);
+        panda(root, &["build", "demo.panda", "-o", "export/ok"], 0);
     }
     let temp = Temp::new();
     let app = temp.package("demo", false);
@@ -575,7 +579,7 @@ fn directory_roles_do_not_depend_on_the_writer() {
     let app = output_project(&temp, "demo");
     fs::create_dir(app.join("scripts")).unwrap();
     fs::write(
-        app.join("scripts/run.pnd"),
+        app.join("scripts/run.panda"),
         "fn main()\n  uses Console\n\n  do print(1)\n",
     )
     .unwrap();
@@ -592,11 +596,15 @@ fn directory_roles_do_not_depend_on_the_writer() {
             rejected(&app, &["init", &slot, "--lib"]);
         }
     }
-    for name in ["src/child.pnd", "src/child.PND", "src/../src/child.PnD"] {
+    for name in [
+        "src/child.panda",
+        "src/child.PANDA",
+        "src/../src/child.PanDa",
+    ] {
         rejected(&app, &["init", name, "--lib", "--name", "child"]);
     }
     panda(&app, &["verify"], 0);
-    panda(&app, &["build", "scripts/run.pnd"], 0);
+    panda(&app, &["build", "scripts/run.panda"], 0);
 }
 
 #[test]
@@ -634,7 +642,7 @@ fn bad_ancestors_cannot_redirect_writes_or_create_directories() {
     fs::create_dir(&foreign).unwrap();
     fs::write(foreign.join("keep"), "keep").unwrap();
     fs::write(
-        foreign.join("loose.pnd"),
+        foreign.join("loose.panda"),
         "fn main()\n  uses Console\n\n  do print(7)\n",
     )
     .unwrap();
@@ -647,7 +655,7 @@ fn bad_ancestors_cannot_redirect_writes_or_create_directories() {
         for cmd in ["build", "doc"] {
             rejected(&app, &[cmd, "-o", &dest]);
         }
-        rejected(&app, &["build", &format!("{slot}/loose.pnd")]);
+        rejected(&app, &["build", &format!("{slot}/loose.panda")]);
         assert_eq!(snapshot(&foreign), before);
         fs::remove_file(path).unwrap();
     }
@@ -662,7 +670,7 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
     let consumer = temp.package("consumer", false);
     let app = output_project(&temp, "demo");
     fs::write(
-        foreign.join("loose.pnd"),
+        foreign.join("loose.panda"),
         "fn main()\n  uses Console\n\n  do  print(1)",
     )
     .unwrap();
@@ -670,7 +678,7 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
     let before = snapshot(&foreign);
     fs::create_dir(app.join("scripts")).unwrap();
     fs::write(
-        app.join("scripts/run.pnd"),
+        app.join("scripts/run.panda"),
         "fn main()\n  uses Console\n\n  do print(1)\n",
     )
     .unwrap();
@@ -687,7 +695,7 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
         }
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         symlink(&foreign, &link).unwrap();
-        let source = format!("{slot}/loose.pnd");
+        let source = format!("{slot}/loose.panda");
         for cmd in ["check", "lint", "run", "build", "fmt", "fix"] {
             panda(&app, &[cmd, &source], 1);
             panda(&app, &[cmd, slot], 1);
@@ -709,9 +717,9 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
         fs::remove_file(link).unwrap();
     }
     symlink(&foreign, app.join("external")).unwrap();
-    panda(&app, &["fmt", "external/loose.pnd"], 0);
+    panda(&app, &["fmt", "external/loose.panda"], 0);
     assert_eq!(
-        fs::read(foreign.join("loose.pnd")).unwrap(),
+        fs::read(foreign.join("loose.panda")).unwrap(),
         b"fn main()\n  uses Console\n\n  do print(1)\n"
     );
     panda(
@@ -726,10 +734,10 @@ fn reserved_links_are_rejected_on_input_and_dependency_paths() {
 fn unix_socket_cannot_be_a_standalone_source() {
     use std::os::unix::net::UnixListener;
     let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("input.pnd");
+    let source = temp.path().join("input.panda");
     let _socket = UnixListener::bind(&source).unwrap();
     for cmd in ["check", "lint", "fmt", "fix", "run", "build"] {
-        let result = panda(temp.path(), &[cmd, "input.pnd"], 1);
+        let result = panda(temp.path(), &[cmd, "input.panda"], 1);
         assert!(String::from_utf8_lossy(&result.stderr).contains("regular file"));
     }
     assert!(!temp.path().join("target").exists());
@@ -740,9 +748,14 @@ fn standalone_output_apis_validate_inputs_before_creating_directories() {
     use panda_lang::project::{Artifact, Output};
     let temp = Temp::new();
     let root = &temp.0;
-    for name in ["missing.pnd", "wrong.pd", "气温.pnd", "double.pnd.pnd"] {
+    for name in [
+        "missing.panda",
+        "wrong.pd",
+        "气温.panda",
+        "double.panda.panda",
+    ] {
         let path = root.join(name);
-        if name != "missing.pnd" {
+        if name != "missing.panda" {
             fs::write(&path, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
         }
         assert!(Artifact::Standalone(&path).output(None, false).is_err());
@@ -806,8 +819,8 @@ fn hard_links_in_an_edit_batch_are_preserved_before_the_first_write() {
         let error = rejected(&app, &[cmd]);
         assert!(
             error.contains("same file")
-                && error.contains("alpha.pnd")
-                && error.contains("beta.pnd")
+                && error.contains("alpha.panda")
+                && error.contains("beta.panda")
         );
         assert_eq!(rejected(&app, &[cmd, "--dry-run"]), error);
         for path in [&first, &second] {
@@ -817,7 +830,7 @@ fn hard_links_in_an_edit_batch_are_preserved_before_the_first_write() {
 
     // Shared inputs do not prevent an unrelated edit.
     fs::write(&first, "fn x() -> Int\n  1\n").unwrap();
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     for cmd in ["fmt", "fix"] {
         fs::write(&main, "fn main()\n  uses Console\n\n  do   print(1)").unwrap();
         panda(&app, &[cmd], 0);
@@ -853,9 +866,9 @@ fn hard_links_to_project_inputs_block_lock_refreshes_across_commands() {
     let lock = app.join("Panda.lock");
     for input in [
         app.join("Panda.toml"),
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         dep.join("Panda.toml"),
-        dep.join("src/math/square.pnd"),
+        dep.join("src/math/square.panda"),
     ] {
         fs::remove_file(&lock).unwrap();
         fs::hard_link(&input, &lock).unwrap();
@@ -877,7 +890,7 @@ fn hard_links_to_project_inputs_block_lock_refreshes_across_commands() {
 fn a_reserved_package_root_has_the_same_role_from_inside_and_outside() {
     for slot in [
         "src",
-        "src/child.pnd",
+        "src/child.panda",
         "target",
         "target/wasm",
         "target/standalone/native",

@@ -24,8 +24,8 @@ use std::{
     sync::Arc,
 };
 
-pub(super) const INTERFACE: &str = "Panda.pndi";
-pub(super) const OBJECT: &str = "Panda.pndo";
+pub(super) const INTERFACE: &str = "Panda.pandai";
+pub(super) const OBJECT: &str = "Panda.pandao";
 const FORMAT: u32 = 1;
 const TARGET: &str = "panda-pil";
 const ABI: &str = "pil-values-1";

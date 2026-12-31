@@ -88,7 +88,7 @@ const rows = [];
 const expected = reference();
 try {
   for (const mode of modes) {
-    const src = join(scratch, "workload.pnd");
+    const src = join(scratch, "workload.panda");
     const wasm = join(scratch, "workload.wasm");
     const native = join(scratch, "workload" + exe);
     writeFileSync(src, program(mode));

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 fn forbidden(source: &str, primary: &str, operation: &str, path: &[&str]) -> Value {
     let error = check(source).unwrap_err();
-    let report = error.json("cost.pnd");
+    let report = error.json("cost.panda");
     assert_eq!(error.code, Code::ALLOCATION, "{report}");
     let start = source.rfind(primary).unwrap();
     assert_eq!(error.span.start, start, "{report}");
@@ -319,8 +319,8 @@ fn restricted(_ items: Array[Int]) -> Array[Int]
 fn main() => ()
 "#;
     let helper = "use std.collections.unique\n\nfn gather(_ items: Array[Int]) -> Array[Int] => unique(items)\n";
-    fs::write(app.join("src/main.pnd"), main).unwrap();
-    let path = app.join("src/worker.pnd");
+    fs::write(app.join("src/main.panda"), main).unwrap();
+    let path = app.join("src/worker.panda");
     fs::write(&path, helper).unwrap();
     let report = || {
         let mut errors = diagnostics(&app, Lock::Locked).unwrap();
@@ -337,7 +337,7 @@ fn main() => ()
         issue["primary"]["file"]
             .as_str()
             .unwrap()
-            .ends_with("worker.pnd")
+            .ends_with("worker.panda")
     );
     assert_eq!(
         issue["callPath"],

@@ -80,13 +80,13 @@ fn a_parent_switch_during_validation_cancels_artifacts_edits_and_removals() {
         fs::create_dir(&second).unwrap();
         link(&via, &first);
         let original = "fn main()\n  uses Console\n\n  do   print(1)";
-        fs::write(first.join("code.pnd"), original).unwrap();
+        fs::write(first.join("code.panda"), original).unwrap();
         fs::write(first.join("report"), "old").unwrap();
-        for name in ["code.pnd", "report"] {
+        for name in ["code.panda", "report"] {
             fs::write(second.join(name), "preserve").unwrap();
         }
         let path = via.join("report");
-        let source = via.join("code.pnd");
+        let source = via.join("code.panda");
         let alternate = second.clone();
         during_hash(
             move || retarget(&via, &alternate),
@@ -105,11 +105,11 @@ fn a_parent_switch_during_validation_cancels_artifacts_edits_and_removals() {
             },
         );
         assert_eq!(
-            fs::read_to_string(first.join("code.pnd")).unwrap(),
+            fs::read_to_string(first.join("code.panda")).unwrap(),
             original
         );
         assert_eq!(fs::read(first.join("report")).unwrap(), b"old");
-        for name in ["code.pnd", "report"] {
+        for name in ["code.panda", "report"] {
             assert_eq!(fs::read(second.join(name)).unwrap(), b"preserve");
         }
     }
@@ -244,7 +244,7 @@ fn graph_inputs_stay_guarded_through_the_last_write() {
     edit_dependency(&app, "sensor", Some(("../sensor", "*"))).unwrap();
     let dest = tmp.path().join("output");
     fs::write(&dest, "old").unwrap();
-    let source = app.join("src/main.pnd");
+    let source = app.join("src/main.panda");
     let text = "fn main()\n  uses Console\n\n  do   print(42)";
     for mode in ["build", "doc", "standalone", "fmt", "fix"] {
         fs::write(&source, text).unwrap();

@@ -30,8 +30,8 @@ def main():
         adapter = work / "approved"
         project = ROOT / "examples/0.14/frequencies"
         wasm, native = work / "freq.wasm", work / "freq"
-        run(panda, "pkg", "bind", sdk / "Panda.pndo", "-o", api)
-        for name in ["Panda.pndo", "Panda.pndi"]:
+        run(panda, "pkg", "bind", sdk / "Panda.pandao", "-o", api)
+        for name in ["Panda.pandao", "Panda.pandai"]:
             if (sdk / name).read_bytes() != (api / name).read_bytes():
                 raise RuntimeError(f"binding needs regeneration: {name}")
         run("cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", api / "adapter.c",

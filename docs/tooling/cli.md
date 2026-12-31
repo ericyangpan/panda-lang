@@ -28,13 +28,13 @@ Each command has one responsibility. Options select a view, an output format or 
 
 Help groups the top-level commands by task. Command-specific help lists the accepted inputs and options.
 
-Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build`, `batch`, `serve` and `run` require a portable ASCII filename and the exact lowercase extension `.pnd` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. Stems must fit in 250 bytes and be valid default artifact names on every target. For example, `ReadData.pnd` passes filename validation but fails style lint, while `demo.pnd.pnd` fails validation for every command. Other extensions, including `.pd`, `.panda` and `.PND`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.pnd` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.pnd` in the package root.
+Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build`, `batch`, `serve` and `run` require a portable ASCII filename and the exact lowercase extension `.panda` on both the supplied path and the resolved file. The supplied filename must match its directory entry exactly. A standalone source must resolve to a regular file. Read-only operations can follow a file link, while `fmt` and `fix` require the source itself to be a regular file. The complete source filename must fit in 255 bytes. This leaves 249 ASCII characters for the stem, which must also be a valid default artifact name on every target. For example, `ReadData.panda` passes filename validation but fails style lint, while `demo.panda.panda` fails validation for every command. Other extensions, including `.pd`, `.pnd` and `.PANDA`, produce an input error (`E0001`, exit 1) before execution or editing. Project directories have no extension requirement. Project discovery accepts `.panda` files under `src/`, rejects case variants of the extension and ignores unrelated extensions. Only `pkg generate` executes the standalone `generate.panda` in the package root.
 
-The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.pnd` file also reserves its build tree. Every named directory component is checked before traversal, including components before `..`. The same roles apply to single-file inputs, project and dependency paths, explicit outputs and nested initialization. An ordinary directory link may be traversed, but a link at a reserved directory is rejected. A file cannot occupy a reserved directory slot even before that directory exists.
+The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.panda` file also reserves its build tree. Every named directory component is checked before traversal, including components before `..`. The same roles apply to single-file inputs, project and dependency paths, explicit outputs and nested initialization. An ordinary directory link may be traversed, but a link at a reserved directory is rejected. A file cannot occupy a reserved directory slot even before that directory exists.
 
 ### Output paths
 
-`build` and `doc` apply the same [portable filename rules](../compiler/projects.md#package-and-application-names) to default and explicit destinations. The full output filename, including its extension, must fit in 255 UTF-8 bytes. `Panda.toml`, `Panda.lock`, `Panda.pndi`, `Panda.pndo` and all names ending in `.pnd` are reserved, including `.pnd` itself, case variants and canonical equivalents such as `Panda.locK`. Existing outputs must be regular files distinct from the inputs, including their hard links.
+`build` and `doc` apply the same [portable filename rules](../compiler/projects.md#package-and-application-names) to default and explicit destinations. The full output filename, including its extension, must fit in 255 UTF-8 bytes. `Panda.toml`, `Panda.lock`, `Panda.pandai`, `Panda.pandao` and all names ending in `.panda` are reserved, including `.panda` itself, case variants and canonical equivalents such as `Panda.locK`. Existing outputs must be regular files distinct from the inputs, including their hard links.
 
 Every named directory component and existing filename must match its spelling on disk. For example, `doc -o TARGET/demo.wasm` fails when the directory is `target`. A sibling differing only in case or Unicode normalization blocks creation on every host. On macOS, HFS+, exFAT and MS-DOS volumes can return a decomposed spelling such as `e` followed by U+0301 for `é`. Panda accepts this spelling only when the supplied path resolves to the unique matching entry. Case changes and aliases such as `K` for `K` remain invalid. After changing an application name from `Demo` to `demo`, move the old `target/wasm/Demo.wasm` aside or select a different file with `-o`. An exact match permits replacement.
 
@@ -52,7 +52,7 @@ Builds capture output and lockfile revisions before compilation. A compiler erro
 
 If publication fails, Panda attempts to undo its own writes in reverse order, including a lock refresh. It leaves a reused lockfile alone and removes only empty directories it created whose identities still match. External tools may change files independently, and readers may observe intermediate states of a multi-file edit.
 
-Default destinations depend on the input and the target. For a package with application name `demo` and a separate file `demo.pnd` in the same directory, the paths are distinct.
+Default destinations depend on the input and the target. For a package with application name `demo` and a separate file `demo.panda` in the same directory, the paths are distinct.
 
 | Input | WebAssembly | Native |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Select a new Git commit | `panda pkg update numbers --rev <commit>` |
 | Remove a dependency | `panda pkg remove numbers` |
 | Refresh the lockfile | `panda pkg lock` |
-| Generate an isolated C binding | `panda pkg bind meter.pndo -o meter` |
+| Generate an isolated C binding | `panda pkg bind meter.pandao -o meter` |
 | Package a locked portable library | `panda pkg pack numbers -o numbers-bin` |
 | [Export a complete source project](../compiler/projects.md#source-packages) | `panda pkg pack --source demo -o demo-source` |
 | [Generate checked source](../compiler/module-interfaces.md#bounded-source-generation) | `panda pkg generate demo --input options.json --json` |
@@ -115,7 +115,7 @@ Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <
 
 An option has the same meaning on every command that accepts it. Support depends on the operation.
 
-An option that takes a value requires a nonempty argument that does not start with `-`. A missing value is a usage error (exit 2) and leaves files unchanged. For paths starting with a dash, use `panda build -o ./-demo.wasm` for an option value or `panda check -- -demo.pnd` for a positional argument.
+An option that takes a value requires a nonempty argument that does not start with `-`. A missing value is a usage error (exit 2) and leaves files unchanged. For paths starting with a dash, use `panda build -o ./-demo.wasm` for an option value or `panda check -- -demo.panda` for a positional argument.
 
 | Option | Meaning |
 | --- | --- |

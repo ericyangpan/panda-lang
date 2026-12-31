@@ -193,7 +193,7 @@ fn scaffold(
         (".gitignore", ignore.as_str()),
         (
             ".gitattributes",
-            "*.pnd text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
+            "*.panda text eol=lf\nPanda.lock text eol=lf\nPanda.toml text eol=lf\n",
         ),
     ] {
         let path = root.join(file);
@@ -228,9 +228,9 @@ fn scaffold(
             dirs.create(&math).map_err(|e| Problem::input(&math, e))?;
             tree.inputs.directories.insert(math.clone());
         }
-        files.push((math.join("square.pnd"), MATH));
+        files.push((math.join("square.panda"), MATH));
         if !library {
-            files.push((src.join("main.pnd"), MAIN));
+            files.push((src.join("main.panda"), MAIN));
         }
     }
     let changes: Vec<_> = files
@@ -268,7 +268,7 @@ mod tests {
             let root = temp.path().join("demo");
             let src = root.join("src");
             fs::create_dir_all(&src).unwrap();
-            let source = src.join("custom.pnd");
+            let source = src.join("custom.panda");
             if matches!(action, "remove" | "replace" | "edit") {
                 fs::write(&source, MATH).unwrap();
             }

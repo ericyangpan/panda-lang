@@ -1,5 +1,5 @@
 # Generated from the locked Unicode properties by the seed comparison test.
-# Each range begins at entry // 8. See identifier.pnd for its low bits.
+# Each range begins at entry // 8. See identifier.panda for its low bits.
 fn identifier_ranges() -> Array[Int]
   mut ranges = Array[Int](capacity: 1950)
   ranges.append_all!([1024, 1362, 1368, 1388, 1392, 1450, 1456, 1465, 1472, 1490])

@@ -15,13 +15,13 @@ fn native_emitter_rejects_an_invalid_transformation() {
     args[0].ty = Ty::Value(Type::Bool);
     let error = native::emit(&module).expect_err("corrupted literal reached native lowering");
     assert_eq!(error.code.0, "E0703");
-    assert_eq!(error.json("demo.pnd")["pass"], "native");
+    assert_eq!(error.json("demo.panda")["pass"], "native");
 }
 
 fn reject(module: &panda_lang::ir::Module, part: &str) {
     let e = native::emit(module).expect_err("invalid PIL reached the native emitter");
     assert_eq!(e.code.0, "E0703");
-    assert_eq!(e.json("demo.pnd")["pass"], "native");
+    assert_eq!(e.json("demo.panda")["pass"], "native");
     assert!(e.message.contains(part), "{}", e.message);
 }
 
@@ -104,7 +104,7 @@ fn a_pass_cannot_forge_managed_array_elements() {
 
 #[test]
 fn a_pass_cannot_bypass_rollback_after_earlier_writes() {
-    let mut module = check(include_str!("fixtures/direct_mutation.pnd")).unwrap();
+    let mut module = check(include_str!("fixtures/direct_mutation.panda")).unwrap();
     let change = module
         .functions
         .iter_mut()

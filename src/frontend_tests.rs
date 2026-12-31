@@ -33,7 +33,7 @@ fn panda_frontend_unicode_ranges_match_the_locked_properties() {
 
     let mut code = String::from(
         "# Generated from the locked Unicode properties by the seed comparison test.\n\
-         # Each range begins at entry // 8. See identifier.pnd for its low bits.\n\
+         # Each range begins at entry // 8. See identifier.panda for its low bits.\n\
          fn identifier_ranges() -> Array[Int]\n",
     );
     writeln!(
@@ -46,7 +46,7 @@ fn panda_frontend_unicode_ranges_match_the_locked_properties() {
         writeln!(code, "  ranges.append_all!({chunk:?})").unwrap();
     }
     code.push_str("  take ranges\n");
-    let path = frontend().join("src/ranges.pnd");
+    let path = frontend().join("src/ranges.panda");
     if std::env::var("PANDA_UPDATE_UNICODE").as_deref() == Ok("1") {
         fs::write(&path, &code).unwrap();
     }
@@ -109,8 +109,8 @@ fn panda_frontend_lexes_its_own_source_and_matches_seed_spans() {
     );
     corpus.push_str(&deep);
     corpus.push_str(&format!("{}  # 256 tokens\n", "+ ".repeat(256)));
-    corpus.push_str(include_str!("../sdk/std/collections.pnd"));
-    corpus.push_str(include_str!("../examples/0.12/orders/src/main.pnd"));
+    corpus.push_str(include_str!("../sdk/std/collections.panda"));
+    corpus.push_str(include_str!("../examples/0.12/orders/src/main.panda"));
     // Compare every source file in the bootstrap package, including Unicode data.
     let mut paths = fs::read_dir(frontend().join("src"))
         .unwrap()
@@ -119,7 +119,7 @@ fn panda_frontend_lexes_its_own_source_and_matches_seed_spans() {
     paths.sort();
     for path in paths
         .iter()
-        .filter(|p| p.extension().is_some_and(|ext| ext == "pnd"))
+        .filter(|p| p.extension().is_some_and(|ext| ext == "panda"))
     {
         corpus.push('\n');
         corpus.push_str(&fs::read_to_string(path).unwrap());
@@ -347,8 +347,8 @@ fn panda_frontend_keeps_file_boundaries_and_reports_local_offsets() {
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
-    let first = path("first.pnd");
-    let second = path("来源 B.pnd");
+    let first = path("first.panda");
+    let second = path("来源 B.panda");
     let output = path("result.wasm");
     // There is no newline between these two files. Each gets its own EOF.
     fs::write(&first, "const a = b + 1").unwrap();

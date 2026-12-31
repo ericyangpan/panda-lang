@@ -44,7 +44,7 @@ def contract_ok(panda, app, task):
 
 
 def evaluate(panda, app, task, source):
-    (app / "src/main.pnd").write_bytes(source)
+    (app / "src/main.panda").write_bytes(source)
     response = invoke(panda, app, "check", "--locked", "--json")
     if response.returncode not in (0, 1):
         raise RuntimeError(response.stderr.decode(errors="replace"))
@@ -97,11 +97,11 @@ def attempts(task, directory):
     if directory is None:
         if "starter" in task:
             yield task["starter"].encode(), None
-        yield (ROOT / "reference" / (task["id"] + ".pnd")).read_bytes(), None
+        yield (ROOT / "reference" / (task["id"] + ".panda")).read_bytes(), None
         return
-    for i, path in enumerate(sorted((directory / task["id"]).glob("*.pnd")), 1):
-        if path.name != f"{i:02}.pnd" or i > 99:
-            raise ValueError(f"expected contiguous attempts starting at 01.pnd in {path.parent}")
+    for i, path in enumerate(sorted((directory / task["id"]).glob("*.panda")), 1):
+        if path.name != f"{i:02}.panda" or i > 99:
+            raise ValueError(f"expected contiguous attempts starting at 01.panda in {path.parent}")
         tokens = None
         sidecar = path.with_suffix(".json")
         if sidecar.exists():
@@ -152,7 +152,7 @@ def summarize(items):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", type=Path, default=Path("target/release/panda"))
-    parser.add_argument("--attempts", type=Path, help="Root containing <task>/01.pnd, 02.pnd, ...")
+    parser.add_argument("--attempts", type=Path, help="Root containing <task>/01.panda, 02.panda, ...")
     parser.add_argument("--task", choices=[t["id"] for t in TASKS])
     parser.add_argument("--prompts", action="store_true")
     args = parser.parse_args()
@@ -166,7 +166,7 @@ def main():
         app = Path(temp)
         (app / "Panda.toml").write_text('[package]\nname = "trial"\nversion = "0.1.0"\n', encoding="utf8")
         (app / "src").mkdir()
-        (app / "src/main.pnd").write_bytes(b"fn main()\n  discard 0\n")
+        (app / "src/main.panda").write_bytes(b"fn main()\n  discard 0\n")
         invoke(panda, app, "pkg", "lock").check_returncode()
         compiler = invoke(panda, app, "--version").stdout.decode().strip()
         items = [score(panda, app, task, args.attempts) for task in tasks]

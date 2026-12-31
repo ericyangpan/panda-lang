@@ -58,7 +58,7 @@ fn main()
     Program::new(source).verify(b"", expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "query.pnd", last_use)
+        let report = trace(source, "query.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -96,7 +96,7 @@ fn main()
     Program::new(source).verify(b"", expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "replace.pnd", last_use)
+        let report = trace(source, "replace.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -170,7 +170,7 @@ fn map_column_queries_retain_only_the_requested_column() {
 "#;
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "columns.pnd", last_use)
+        let report = trace(source, "columns.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -311,7 +311,7 @@ missing
     Program::new(source).verify(input, expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "remove.pnd", last_use)
+        let report = trace(source, "remove.panda", last_use)
             .unwrap()
             .execute_with_input(input, &mut output)
             .unwrap();
@@ -388,7 +388,7 @@ true
     Program::new(source).verify(input, expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "clear.pnd", last_use)
+        let report = trace(source, "clear.panda", last_use)
             .unwrap()
             .execute_with_input(input, &mut output)
             .unwrap();
@@ -510,7 +510,7 @@ fn main()
     Program::new(source).verify(input, expected, None);
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "updates.pnd", last_use)
+        let report = trace(source, "updates.panda", last_use)
             .unwrap()
             .execute_with_input(input, &mut output)
             .unwrap();
@@ -539,7 +539,7 @@ fn map_hits_and_empty_merges_never_detach_shared_columns() {
 "#;
     for last_use in [true, false] {
         let mut output = vec![];
-        let report = trace(source, "merge.pnd", last_use)
+        let report = trace(source, "merge.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();

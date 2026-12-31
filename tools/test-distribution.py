@@ -69,9 +69,9 @@ def check_guides(files):
         if name.endswith(".md"):
             assert dist.offline_guide(name, data, shipped, shipped) == data
     name = "docs/guide.md"
-    shipped = dist.locations({name, "examples/hello.pnd"})
+    shipped = dist.locations({name, "examples/hello.panda"})
     tracked = shipped | {"tests/check.rs"}
-    keep = (b"[examples](../examples) [hello](../examples/hello.pnd#main)\n"
+    keep = (b"[examples](../examples) [hello](../examples/hello.panda#main)\n"
             b"[top](#top) [external](https://example.com) `[inline](missing)`\n"
             b"```panda\n[call](missing)\n```\n")
     data = keep + b"[`Array[T]`](../tests/check.rs) [check.rs](../tests/check.rs)\n"
@@ -161,12 +161,12 @@ def exercise(root, compiler):
     assert tool("upgrade", *current, *dest)["active"] == new
     assert dist.binary_version(exe) == new
     assets = Path(info["resources"])
-    assert (assets / "sdk/std/map.pnd").is_file()
+    assert (assets / "sdk/std/map.panda").is_file()
     # Resolve the installed projects and their relative dependencies from
     # outside the checkout. Include standalone scripts and design examples.
     examples = assets / "examples"
     packages = sorted(examples.rglob("Panda.toml"))
-    scripts = sorted(examples.glob("*/*.pnd"))
+    scripts = sorted(examples.glob("*/*.panda"))
     assert packages and scripts
     for manifest in packages:
         run(exe, "verify", manifest.parent, cwd=root)
@@ -193,7 +193,7 @@ def exercise(root, compiler):
     tool("rollback", "--version", old, *dest, fail=True)
     assert exe.read_bytes() == b"local change"
     shutil.copyfile(compiler, exe)
-    (assets / "sdk/std/map.pnd").write_bytes(b"changed")
+    (assets / "sdk/std/map.panda").write_bytes(b"changed")
     tool("status", *dest, fail=True)
     print(json.dumps({"host": release["host"], "previous": old, "active": new,
                       "projectsVerified": len(packages), "scriptsChecked": len(scripts),

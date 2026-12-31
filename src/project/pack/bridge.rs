@@ -263,8 +263,8 @@ impl Plan {
 
 pub fn bind(input: &Path, destination: &Path) -> Result<()> {
     use super::super::files::Revision;
-    if input.extension().is_none_or(|ext| ext != "pndo") {
-        return Err(Problem::input(input, "expected a .pndo binding plan"));
+    if input.extension().is_none_or(|ext| ext != "pandao") {
+        return Err(Problem::input(input, "expected a .pandao binding plan"));
     }
     let revision = Revision::bounded(input, 1024 * 1024)?;
     let body = &revision.text;

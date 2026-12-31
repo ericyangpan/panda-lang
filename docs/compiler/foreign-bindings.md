@@ -1,10 +1,10 @@
 # Value bindings for C libraries
 
-`panda pkg bind` checks a declarative [binding plan](../../tests/fixtures/meter.pndo) and writes a new directory containing `Panda.pndi`, `Panda.pndo` and `adapter.c`. The first two files form a dependency. A consumer can check and build that dependency without C source, headers or native libraries. Use a trusted C toolchain to link the adapter separately. An implementation exported from Rust or another language must expose exactly the same C ABI.
+`panda pkg bind` checks a declarative [binding plan](../../tests/fixtures/meter.pandao) and writes a new directory containing `Panda.pandai`, `Panda.pandao` and `adapter.c`. The first two files form a dependency. A consumer can check and build that dependency without C source, headers or native libraries. Use a trusted C toolchain to link the adapter separately. An implementation exported from Rust or another language must expose exactly the same C ABI.
 
 ```sh
 mkdir -p target
-panda pkg bind tests/fixtures/meter.pndo -o target/meter
+panda pkg bind tests/fixtures/meter.pandao -o target/meter
 cc -std=c11 -O2 target/meter/adapter.c tests/fixtures/meter.c -o target/meter-adapter
 ```
 
@@ -35,15 +35,15 @@ Process isolation keeps native pointers outside Panda memory. Batch work to amor
 
 ## SQLite example
 
-The [frequency report](../../examples/0.14/frequencies/src/main.pnd) counts nonempty input lines in a temporary in-memory SQLite database. The optional first argument is a positive minimum frequency. Results are ordered by descending count, then by UTF-8 byte order. The [shim](../../sdk/bridge/sqlite.c) binds each label as a parameter and finalizes statements and closes the database on every path. Its limit is 250,000 nonempty rows per call.
+The [frequency report](../../examples/0.14/frequencies/src/main.panda) counts nonempty input lines in a temporary in-memory SQLite database. The optional first argument is a positive minimum frequency. Results are ordered by descending count, then by UTF-8 byte order. The [shim](../../sdk/bridge/sqlite.c) binds each label as a parameter and finalizes statements and closes the database on every path. Its limit is 250,000 nonempty rows per call.
 
 On macOS or Linux with C11, the SQLite development headers and `libsqlite3`, run the following from the repository root.
 
 ```sh
 mkdir -p target
-panda pkg bind sdk/sqlite/Panda.pndo -o target/sqlite-binding
+panda pkg bind sdk/sqlite/Panda.pandao -o target/sqlite-binding
 cc -std=c11 -O2 target/sqlite-binding/adapter.c sdk/bridge/sqlite.c -lsqlite3 -o target/frequencies-adapter
 printf 'Ada\nPanda\nAda\n' | panda run examples/0.14/frequencies --locked --allow-native target/frequencies-adapter -- 2
 ```
 
-The result is `2 Ada`. The application imports the [checked package](../../sdk/sqlite/Panda.pndi). The [host comparison](../../tools/check-sqlite.py) regenerates its interface, checks byte identity and compares query output with an independent counter on all three hosts.
+The result is `2 Ada`. The application imports the [checked package](../../sdk/sqlite/Panda.pandai). The [host comparison](../../tools/check-sqlite.py) regenerates its interface, checks byte identity and compares query output with an independent counter on all three hosts.

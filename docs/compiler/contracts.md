@@ -3,15 +3,15 @@
 Panda 0.2 includes the [0.1 core and Wasm interface](wasm-mvp.md). The compiler checks single UTF-8 files. All seven [example programs](../../examples/README.md) run with the same two hosts.
 
 ```sh
-panda check --json examples/design/transfer.pnd
-panda run examples/design/rectangle.pnd
-panda build examples/0.2/readings.pnd -o target/readings.wasm
+panda check --json examples/design/transfer.panda
+panda run examples/design/rectangle.panda
+panda build examples/0.2/readings.panda -o target/readings.wasm
 node tools/run-wasm.mjs target/readings.wasm
 ```
 
 ## Reading a signature
 
-The [transfer program](../../examples/design/transfer.pnd) takes two writable accounts. It computes both new balances before it changes either one.
+The [transfer program](../../examples/design/transfer.panda) takes two writable accounts. It computes both new balances before it changes either one.
 
 ```panda
 fn transfer(mut from source: Account, mut to target: Account, amount: Int)
@@ -51,7 +51,7 @@ Copies are logically independent. Write permissions on ordinary parameters requi
 | `for` | Exhaustion, including empty input | `break` skips the `else` branch |
 | `while` | False condition, including the first check | `break` skips the `else` branch |
 
-The `else` branch aligns with `for` or `while`. Without it, natural completion yields `Unit`. All exits producing a value must agree. `continue` targets the innermost running loop. See [first positive](../../examples/design/first_positive.pnd).
+The `else` branch aligns with `for` or `while`. Without it, natural completion yields `Unit`. All exits producing a value must agree. `continue` targets the innermost running loop. See [first positive](../../examples/design/first_positive.panda).
 
 Integer comparisons also support `<=` and `>=`. The checked updates `try x += y`, `try x -= y` and `try x *= y` accept a writable local or field. Each operation follows the [recoverable overflow rule](../language/arithmetic.md).
 
@@ -85,7 +85,7 @@ Here `square` returns an ordinary result value. Calling it completes successfull
 
 Prefix an effectful call with `do`. Use `try do operation()` to propagate a failure from an effectful call. When an effectful call supplies a receiver, parentheses delimit the call, as in `(do read()).field`.
 
-`panda check --json file.pnd` writes one [versioned report](../tooling/agent-interface.md) to standard output. The report contains the first diagnostic or an empty list. The standard checker remains silent on success. Both modes check the entire program before any execution.
+`panda check --json file.panda` writes one [versioned report](../tooling/agent-interface.md) to standard output. The report contains the first diagnostic or an empty list. The standard checker remains silent on success. Both modes check the entire program before any execution.
 
 ## Wasm representation and limits
 
@@ -101,9 +101,9 @@ Run `cargo test --locked` with Node.js on PATH. [CLI tests](../../tests/cli.rs) 
 
 | Program | Expected lines | Additional cases |
 | --- | --- | --- |
-| [Rectangle](../../examples/design/rectangle.pnd) | `12`, `48` | Original value unchanged, predicates and mutable receivers |
-| [First positive](../../examples/design/first_positive.pnd) | `4`, `7`, `7` | First match, no match and empty array |
-| [Transfer](../../examples/design/transfer.pnd) | `0`, `1000`, `500` | Successful updates, invalid amount, insufficient funds, frozen account and overflow |
-| [Readings](../../examples/0.2/readings.pnd) | `42`, `-1`, `-2`, `1` | Continue after both a domain failure and overflow |
+| [Rectangle](../../examples/design/rectangle.panda) | `12`, `48` | Original value unchanged, predicates and mutable receivers |
+| [First positive](../../examples/design/first_positive.panda) | `4`, `7`, `7` | First match, no match and empty array |
+| [Transfer](../../examples/design/transfer.panda) | `0`, `1000`, `500` | Successful updates, invalid amount, insufficient funds, frozen account and overflow |
+| [Readings](../../examples/0.2/readings.panda) | `42`, `-1`, `-2`, `1` | Continue after both a domain failure and overflow |
 
 The [0.1 acceptance matrix](wasm-mvp.md) remains part of this suite. Ownership analysis and general static checks for failure atomicity belong to the [next milestone](../roadmap.md).

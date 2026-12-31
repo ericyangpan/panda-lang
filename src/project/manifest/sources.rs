@@ -34,7 +34,7 @@ impl Project {
         self.checked_index(None)?;
         let mut files = tree::Tree::new();
         // Dependency digests cover the original bytes, including CRLF.
-        files.insert(".gitattributes".into(), "*.pnd -text\nPanda.pndi -text\nPanda.pndo -text\nPanda.toml text eol=lf\nPanda.lock text eol=lf\n".into());
+        files.insert(".gitattributes".into(), "*.panda -text\nPanda.pandai -text\nPanda.pandao -text\nPanda.toml text eol=lf\nPanda.lock text eol=lf\n".into());
         for (name, package) in &self.packages {
             let root = name == &self.name;
             let prefix = if root {

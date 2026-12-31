@@ -37,7 +37,7 @@ A unit test isolates a unit of behavior. Both fixed cases and generated cases ca
 
 Use a fenced block marked `panda` in an attached `##` comment. The block contains statements, without a function header or entry. Each block gets a fresh scope with the public names of the documented module. It cannot see private or `pkg` declarations, imports from the surrounding file or the locals of a previous example. Ordinary constructor, field and method visibility rules apply.
 
-See the [word counter](../../examples/0.7/word_count/src/main.pnd). `panda test` and `panda verify` run examples attached to public declarations in the root package, including public members. A documentation result uses `kind: "documentation"` and a name such as `word_count.frequencies#1`. Numbering starts at one per declaration. A compile error in an example produces `E1003` at its source range and includes the underlying diagnostic identity. An unclosed Panda fence is an error. Other fenced languages are ignored.
+See the [word counter](../../examples/0.7/word_count/src/main.panda). `panda test` and `panda verify` run examples attached to public declarations in the root package, including public members. A documentation result uses `kind: "documentation"` and a name such as `word_count.frequencies#1`. Numbering starts at one per declaration. A compile error in an example produces `E1003` at its source range and includes the underlying diagnostic identity. An unclosed Panda fence is an error. Other fenced languages are ignored.
 
 Examples follow the same purity, assertion and failure rules as fixed tests. `panda doc` renders source comments without executing or compiling their code blocks. Examples never change the production API, imports, dependencies or entry.
 
@@ -56,7 +56,7 @@ fn test_square_overflow()
   assert(overflowed)
 ```
 
-The [batch rollback test](../../examples/0.4/report/src/batch/batch.pnd) has three distinct failure sites. The runner can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
+The [batch rollback test](../../examples/0.4/report/src/batch/batch.panda) has three distinct failure sites. The runner can distinguish unexpected success, a changed reading and a failed inspection. The test uses a local mutable value, so it needs no external capability.
 
 ```panda
 fn test_rollback()
@@ -81,7 +81,7 @@ Production assertions and [termination semantics](../language/errors.md#runtime-
 
 The [integer division design](../language/arithmetic.md) specifies floor rounding. A public example can show how a coordinate of −1 belongs to tile −1, at offset 1, for tiles of width 2. Fixed regression cases should include both divisor signs, exact multiples, zero divisors and the separate failure behavior of `Int.min // -1` and `Int.min % -1`.
 
-The [calculator](../../examples/0.7/calculator/src/main.pnd) checks that every generated signed integer gives remainder 0 or 1 for divisor 2.
+The [calculator](../../examples/0.7/calculator/src/main.panda) checks that every generated signed integer gives remainder 0 or 1 for divisor 2.
 
 ```panda
 fn test_mod_two(a: Int)

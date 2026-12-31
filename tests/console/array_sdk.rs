@@ -12,7 +12,7 @@ fn search_specializes_across_packages_and_hosts() {
     create(&app, false).unwrap();
     create(&lib, true).unwrap();
     fs::write(
-        lib.join("src/query.pnd"),
+        lib.join("src/query.panda"),
         r#"pub type Matches
   pub found: Bool
   pub position: Option[Int]
@@ -44,7 +44,7 @@ pub fn edges[T](_ items: Array[T], _ part: Array[T]) -> Int
     .unwrap();
     edit_dependency(&app, "search", Some(("../search", "*"))).unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         r#"use search.query
 use search.edges
 use std.text
@@ -204,7 +204,7 @@ fn searches_preserve_borrowed_snapshots_without_allocating() {
 "#;
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "search.pnd", last_use)
+        let report = trace(source, "search.panda", last_use)
             .unwrap()
             .execute_with_input("🐼".as_bytes(), &mut output)
             .unwrap();
@@ -235,7 +235,7 @@ fn integer_scans_borrow_the_array_without_retaining_it() {
   do print(items.length())";
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "search.pnd", last_use)
+        let report = trace(source, "search.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -265,7 +265,7 @@ fn unsupported_equality_reports_the_call_without_widening_user_generics() {
             "type Row\n  x: Int\n\nfn occurrences[T](_ items: Array[T], _ value: T) -> Int\n  items.count(value)\n\nfn ends?[T](_ items: Array[T], _ part: Array[T])\n  items.ends_with?(part)\n\nfn main()\n  discard {expression}\n"
         );
         let err = check(&source).unwrap_err();
-        let issue = err.json("search.pnd");
+        let issue = err.json("search.panda");
         assert_eq!(err.code, Code::TYPE, "{issue}");
         assert_eq!(issue["constraint"], "equality", "{issue}");
         assert_eq!(issue["requested"], element, "{issue}");
@@ -329,7 +329,7 @@ fn searches_infer_the_receiver_and_require_one_positional_read() {
 
 #[test]
 fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
-    let source = include_str!("../fixtures/array_edits.pnd");
+    let source = include_str!("../fixtures/array_edits.panda");
     let expected = concat!(
         "pear\n-1\n0.5\nplum\n4\n2\n",
         "2\ntea\n8\n1.25\ntea\n8\n1.25\n0\n",
@@ -340,7 +340,7 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
     Program::new(source).verify(b"", expected, None);
     for last_use in [false, true] {
         let mut output = Vec::new();
-        let report = trace(source, "edits.pnd", last_use)
+        let report = trace(source, "edits.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();
@@ -361,7 +361,7 @@ fn edits_preserve_nested_snapshots_and_roll_back_generic_calls_on_all_hosts() {
 
 #[test]
 fn shortening_preserves_snapshots_iterators_and_rollback_on_all_hosts() {
-    let source = include_str!("../fixtures/array_shrink.pnd");
+    let source = include_str!("../fixtures/array_shrink.panda");
     let input = "🐼".as_bytes();
     let expected = concat!(
         "2\ntea\n2\ntea\n",
@@ -373,7 +373,7 @@ fn shortening_preserves_snapshots_iterators_and_rollback_on_all_hosts() {
     Program::new(source).verify(input, expected, None);
     for last_use in [false, true] {
         let mut output = Vec::new();
-        let report = trace(source, "shrink.pnd", last_use)
+        let report = trace(source, "shrink.panda", last_use)
             .unwrap()
             .execute_with_input(input, &mut output)
             .unwrap();

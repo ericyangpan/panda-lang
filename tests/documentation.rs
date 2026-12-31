@@ -17,7 +17,7 @@ fn guide_examples_match_their_programs() {
     let mut programs = snippets(guide, "panda");
     assert_eq!(
         programs.next().unwrap(),
-        include_str!("../examples/0.5/log_check/src/main.pnd")
+        include_str!("../examples/0.5/log_check/src/main.panda")
     );
     let echo = compile(programs.next().unwrap()).unwrap();
     let mut line = Vec::new();
@@ -36,14 +36,14 @@ fn guide_examples_match_their_programs() {
     let readme = include_str!("../README.md");
     assert!(readme.contains(concat!("**Panda ", env!("CARGO_PKG_VERSION"), "**")));
     let intro = snippets(readme, "panda").next().unwrap();
-    assert_eq!(intro, include_str!("../examples/0.1/square.pnd"));
+    assert_eq!(intro, include_str!("../examples/0.1/square.panda"));
     let style = include_str!("../docs/language/style.md");
     let countdown = snippets(style, "panda").next().unwrap();
-    assert_eq!(countdown, include_str!("../examples/0.1/countdown.pnd"));
+    assert_eq!(countdown, include_str!("../examples/0.1/countdown.panda"));
     let contracts = include_str!("../docs/compiler/contracts.md");
     let mut examples = snippets(contracts, "panda");
     let transfer = examples.next().unwrap();
-    assert!(include_str!("../examples/design/transfer.pnd").contains(transfer));
+    assert!(include_str!("../examples/design/transfer.panda").contains(transfer));
     let mut output = Vec::new();
     execute(&compile(examples.next().unwrap()).unwrap(), &mut output).unwrap();
     assert_eq!(output, b"-1\n");
@@ -56,7 +56,7 @@ fn diagnostic_example_agrees_with_the_checker() {
         serde_json::from_str(snippets(guide, "json").next().unwrap()).unwrap();
     let issue = check("fn main()\n  uses Console\n\n  print(7)")
         .unwrap_err()
-        .json("sample.pnd");
+        .json("sample.panda");
     assert_eq!(
         expected,
         serde_json::json!({"version":1, "ok":false, "diagnostics":[issue]})

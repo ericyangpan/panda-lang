@@ -74,7 +74,7 @@ restrictions Realtime = HeapAlloc
 
 Commas combine members. Expand nested sets and deduplicate by identity. Preserve nominal boundaries, generic arguments and paths for diagnostics. Reject mixed kinds, unknown members, ambiguous references and cycles. An effect alias containing `Payment` keeps that identity during call checks. Its underlying resources are tracked separately. `restrictions` groups known restrictions. User-defined primitive restrictions are deferred.
 
-[The calculator](../../examples/0.7/calculator/src/main.pnd) groups the three possible failures of integer division under `Calculation`. Error groups also work in `Result` signatures. `panda inspect` shows the distinct expanded failures and preserves references to the group. Unused cycles and groups containing non-error declarations fail during checking.
+[The calculator](../../examples/0.7/calculator/src/main.panda) groups the three possible failures of integer division under `Calculation`. Error groups also work in `Result` signatures. `panda inspect` shows the distinct expanded failures and preserves references to the group. Unused cycles and groups containing non-error declarations fail during checking.
 
 The [result type](../compiler/contracts.md) uses `|` between error alternatives inside `Result[...]`. The comma rule above applies to named sets and clauses. See [associated declarations](interfaces.md#associated-declarations) for implementation-dependent sets.
 

@@ -8,7 +8,7 @@ fn rejected(source: &str, reason: &str) {
     assert!(
         e.message.contains(reason),
         "{}",
-        e.render("test.pnd", source)
+        e.render("test.panda", source)
     );
 }
 
@@ -27,7 +27,7 @@ fn result_storage_names_the_innermost_container_and_position() {
         let ty = ty.replace('R', "Result[Int, Overflow]");
         let source = format!("type Row\n  data: {ty}\n");
         let issue = check(&source).unwrap_err();
-        let item = issue.json("row.pnd");
+        let item = issue.json("row.panda");
         assert_eq!(item["code"], "E0301", "{ty}: {issue:?}");
         assert_eq!(item["container"], container, "{ty}");
         assert_eq!(item["position"], position);
@@ -38,7 +38,7 @@ fn result_storage_names_the_innermost_container_and_position() {
     }
     let issue = check("fn main()\n  let table = Map[String, Result[Int, Overflow]]()\n")
         .unwrap_err()
-        .json("map.pnd");
+        .json("map.panda");
     assert_eq!(issue["container"], "Map");
     assert_eq!(issue["position"], "value");
 }
@@ -197,12 +197,12 @@ fn names_and_types() {
 #[test]
 fn immutable_write_links_to_declaration() {
     let source = "fn f()\n  fails Overflow\n  let remaining = 3\n  while remaining > 0\n    try remaining -= 1";
-    let d = check(source).unwrap_err().render("a.pnd", source);
+    let d = check(source).unwrap_err().render("a.panda", source);
     assert!(
-        d.contains("a.pnd:5:9: error: cannot assign to immutable binding"),
+        d.contains("a.panda:5:9: error: cannot assign to immutable binding"),
         "{d}"
     );
-    assert!(d.contains("a.pnd:3:7: note: immutable binding"), "{d}");
+    assert!(d.contains("a.panda:3:7: note: immutable binding"), "{d}");
 }
 
 #[test]
@@ -477,7 +477,7 @@ fn job()
     check(module).unwrap();
     let bad = module.replace("uses Clock, Storage", "uses Storage");
     let issue = check(&bad).unwrap_err();
-    let d = issue.json("bad.pnd");
+    let d = issue.json("bad.panda");
     assert_eq!(d["code"], "E0501");
     assert_eq!(d["missingEffects"], serde_json::json!(["Clock"]));
     assert_eq!(
@@ -554,7 +554,7 @@ fn read() -> Item
         "extend Item\n  fn emit()\n    uses Console\n    @show()",
     ] {
         let mut source = format!("{prefix}{call}");
-        let report = check(&source).unwrap_err().json("input.pnd");
+        let report = check(&source).unwrap_err().json("input.panda");
         for edit in report["suggestions"][0]["edits"]
             .as_array()
             .unwrap()
@@ -564,15 +564,15 @@ fn read() -> Item
             let offset = edit["startByte"].as_u64().unwrap() as usize;
             source.insert_str(offset, edit["text"].as_str().unwrap());
         }
-        check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.pnd", &source)));
+        check(&source).unwrap_or_else(|e| panic!("{}", e.render("input.panda", &source)));
     }
 }
 
 #[test]
 fn caret_uses_terminal_width_while_columns_count_scalars() {
     let source = "fn main()\n  uses Console\n\n  let 值 = 2\n  do print(值 + 3)";
-    let report = check(source).unwrap_err().render("input.pnd", source);
-    assert!(report.contains("input.pnd:5:14:"));
+    let report = check(source).unwrap_err().render("input.panda", source);
+    assert!(report.contains("input.panda:5:14:"));
     assert_eq!(report.lines().nth(2).unwrap().find('^'), Some(16));
 }
 
@@ -684,7 +684,7 @@ fn labels_are_checked_by_position_and_never_inferred() {
         let source = format!("{api}  {call}");
         let issue = check(&source).unwrap_err();
         assert_eq!(issue.code, panda_lang::Code::LABEL, "{source}");
-        let report = issue.json("test.pnd");
+        let report = issue.json("test.panda");
         assert_eq!(report["expected"], expected);
         assert_eq!(report["actual"], actual);
         assert!(report.get("suggestions").is_none());
@@ -708,7 +708,7 @@ fn mutation_hints_follow_the_label_and_precede_the_argument() {
     let src = "fn set(mut to target: Int)\n  target = 4\nfn main()\n  mut n = 0\n  set(to: (n))";
     let issue = check(src).unwrap_err();
     assert_eq!(issue.code, panda_lang::Code::MUTATION);
-    let suggestion = &issue.json("demo.pnd")["suggestions"][0]["edits"][0];
+    let suggestion = &issue.json("demo.panda")["suggestions"][0]["edits"][0];
     assert_eq!(suggestion["text"], "mut ");
     let mut fixed = src.to_string();
     let at = src.rfind("(n)").unwrap();
@@ -840,7 +840,7 @@ fn nested_coverage_reports_the_missing_path() {
     Err(_) -> -1";
     let error = check(program).unwrap_err();
     assert_eq!(
-        error.json("nested.pnd")["missingCases"],
+        error.json("nested.panda")["missingCases"],
         serde_json::json!(["Ok(None)"])
     );
     check(&format!("{program}\n    Ok(None) -> 0")).unwrap();
@@ -1452,7 +1452,7 @@ fn pay(_ p: Payment) -> Int
     let err = check(&source.replace("  do p.charge()", "  do send()")).unwrap_err();
     assert_eq!(err.code, Code::EFFECT);
     assert_eq!(
-        err.json("app.pnd")["missingEffects"],
+        err.json("app.panda")["missingEffects"],
         serde_json::json!(["Network"])
     );
     check(&format!(
@@ -1580,7 +1580,7 @@ fn stored_results_must_reach_a_consumer_on_every_normal_path() {
         assert_eq!(issue.code, panda_lang::Code::UNHANDLED, "{issue:?}");
         assert_eq!(&program[issue.span.start..issue.span.end], "stored");
         assert!(issue.message.contains("path"));
-        let json = issue.json("check.pnd");
+        let json = issue.json("check.panda");
         assert_eq!(json["failureTypes"], serde_json::json!(["Overflow"]));
         assert_eq!(json["canPropagate"], false);
     }
@@ -1590,7 +1590,7 @@ fn stored_results_must_reach_a_consumer_on_every_normal_path() {
   if ready
     discard try stored";
     assert_eq!(
-        check(param).unwrap_err().json("check.pnd")["canPropagate"],
+        check(param).unwrap_err().json("check.panda")["canPropagate"],
         true
     );
     check(&format!(
@@ -1674,7 +1674,7 @@ fn main()
     ] {
         let source = program(call);
         let error = check(&source).unwrap_err();
-        let data = error.json("generic.pnd");
+        let data = error.json("generic.panda");
         assert_eq!(data["code"], "E0301");
         assert_eq!(data["expected"], expected);
         assert_eq!(data["actual"], actual);

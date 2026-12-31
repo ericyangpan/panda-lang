@@ -4,7 +4,7 @@ The [project guide](../compiler/projects.md) covers layout, dependencies and bui
 
 ## Entry and scripts
 
-Use one explicit `fn main()` for executable source. A single file needs no manifest. In a package, the root module owns the entry, conventionally in `src/main.pnd`. Moving it between direct sibling files preserves its identity. An imported module cannot supply an implicit entry.
+Use one explicit `fn main()` for executable source. A single file needs no manifest. In a package, the root module owns the entry, conventionally in `src/main.panda`. Moving it between direct sibling files preserves its identity. An imported module cannot supply an implicit entry.
 
 ```panda
 fn main()
@@ -73,13 +73,13 @@ Use `--allow-read orders.csv --allow-read prices.csv` to grant two ordinary file
 
 `--allow-http <url>` grants `net.request(url)` an HTTP or HTTPS GET for one exact URL. Use an ASCII URL up to 8 KiB without credentials, fragments, spaces or backslashes. Query strings are part of the grant. The host invokes the system `curl` (`/usr/bin/curl` on macOS and Linux, `System32/curl.exe` on Windows) with no inherited proxy, user configuration, cookies, redirects or glob expansion. The connection limit is four seconds and the transfer limit is ten seconds. Only 2xx responses with a UTF-8 body of at most 16 MiB succeed. Other responses, missing transport and missing permission produce `net.NetworkError`. The grant covers the URL, including host name resolution. Use trusted endpoints. Keep secrets out of command lines.
 
-The [status application](../../examples/0.14/fetch/src/main.pnd) accepts its URL as an argument. For a service at `http://127.0.0.1:8080/status` returning `{"message":"online"}` use the following command.
+The [status application](../../examples/0.14/fetch/src/main.panda) accepts its URL as an argument. For a service at `http://127.0.0.1:8080/status` returning `{"message":"online"}` use the following command.
 
 ```sh
 panda run examples/0.14/fetch --allow-http http://127.0.0.1:8080/status -- http://127.0.0.1:8080/status
 ```
 
-`--mock-network receipt` supplies the same local response to every request for that invocation. Choose one of `--allow-http` and `--mock-network`. The [payment example](../../examples/0.8/mock_payment/src/main.pnd) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
+`--mock-network receipt` supplies the same local response to every request for that invocation. Choose one of `--allow-http` and `--mock-network`. The [payment example](../../examples/0.8/mock_payment/src/main.panda) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
 
 ## JSON
 
@@ -129,13 +129,13 @@ For a missing field use its declared default first, then `None` for an optional 
 
 ### Wire policy
 
-- The standard module supplies `Int`, `Float`, `Decimal`, `String` and `Bool` implementations. The [collection codecs](../../sdk/std/json.pnd) support `Array[T]`, `Map[String, T]` and `Option[T]` when `T` implements the requested direction. For example `try json.decode[Array[Order]](wire)` uses `Order`'s explicit decoder. A map preserves object member order and rejects duplicate keys. Arrays preserve element order. A failure in a nested value keeps the full path, such as `$[0].groups["bad.key"][1].amount`. Two consecutive optional layers are ambiguous and are rejected.
+- The standard module supplies `Int`, `Float`, `Decimal`, `String` and `Bool` implementations. The [collection codecs](../../sdk/std/json.panda) support `Array[T]`, `Map[String, T]` and `Option[T]` when `T` implements the requested direction. For example `try json.decode[Array[Order]](wire)` uses `Order`'s explicit decoder. A map preserves object member order and rejects duplicate keys. Arrays preserve element order. A failure in a nested value keeps the full path, such as `$[0].groups["bad.key"][1].amount`. Two consecutive optional layers are ambiguous and are rejected.
 - Record fields can also use an explicitly supported nested record, a single optional layer, an integer interval or a nominal integer or string domain. Decode the base value and check the declared constructor. A failed validation identifies the field. An absent optional and explicit `null` both become `None`. Encoding `None` emits the key with `null`. This mapping cannot represent partial updates.
 - Read numbers from their original tokens. Accept integral exponent and fraction forms such as `1.25e2` for `Int`. The value must be an exact signed 64-bit integer. `Decimal` must fit the [decimal limits](types.md#decimals) without rounding. A zero coefficient remains zero for any valid exponent. `Float` uses binary64 rounding and preserves the sign of zero. Reject nonfinite inputs and outputs. Emit locale-independent numbers without quotes.
 - Require a single UTF-8 JSON value. Reject unpaired surrogate escapes, invalid control characters, duplicate decoded keys at any depth and trailing non-whitespace. Compare keys exactly. No case conversion or Unicode normalization occurs. Derived records reject unknown fields and emit compact objects in declaration order. A zero-field record accepts only `{}`. An empty string is a valid key in `Map[String, T]`. Handwritten decoders receive validated JSON text and choose their own representation. Validate a manual encoder's output before returning it.
 - Report `$` at the root, `.name` for a simple field, a quoted bracket segment for other keys and `[i]` for an array index during syntax and value validation. Keys longer than 128 UTF-8 bytes use `[…]`. Error text excludes field values. The codec limits a document to 16 MiB, 65,536 values including the root and 64 nesting steps from the root. The path pool belongs to one execution. It abbreviates new paths after 8,388,607 distinct entries.
 - Derivation excludes arbitrary enums, maps with non-string keys, nested optionals and implicit codecs. Dynamic `json.parse` and `json.Value` are outside this profile.
 
-The [collection codecs](../../sdk/std/json.pnd) check the minimum number of values before reserving output fragments. They account for separators, keys and the UTF-8 size of each encoded fragment while building a container. If the next fragment would exceed the document limit, encoding fails at that container. The host validates assembled fragments, including the output of manual codecs. The [native backend](../compiler/performance.md#native-json) can check these limits while writing a derived value directly into the output.
+The [collection codecs](../../sdk/std/json.panda) check the minimum number of values before reserving output fragments. They account for separators, keys and the UTF-8 size of each encoded fragment while building a container. If the next fragment would exceed the document limit, encoding fails at that container. The host validates assembled fragments, including the output of manual codecs. The [native backend](../compiler/performance.md#native-json) can check these limits while writing a derived value directly into the output.
 
-See [the configuration reader](../../examples/0.8/config/src/main.pnd) for memory and file sources using one generic decoder. The [codec tests](../../tests/console.rs) cover scalar values, arrays, explicit implementations, paths preserved through multiple failures and invocation under different grants.
+See [the configuration reader](../../examples/0.8/config/src/main.panda) for memory and file sources using one generic decoder. The [codec tests](../../tests/console.rs) cover scalar values, arrays, explicit implementations, paths preserved through multiple failures and invocation under different grants.

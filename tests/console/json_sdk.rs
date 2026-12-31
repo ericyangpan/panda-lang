@@ -120,7 +120,7 @@ $[…][1].tags[1]
     Program::new(source).verify(input.as_bytes(), &expected, None);
     for last_use in [false, true] {
         let mut output = Vec::new();
-        let report = trace(source, "groups.pnd", last_use)
+        let report = trace(source, "groups.panda", last_use)
             .unwrap()
             .execute_with_input(input.as_bytes(), &mut output)
             .unwrap();

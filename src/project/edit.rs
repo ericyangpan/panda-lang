@@ -288,7 +288,8 @@ mod tests {
     fn json_encoding_failure_precedes_installation() {
         // Even on filesystems requiring Unicode filenames we can inject the
         // native path at the boundary between planning and serialization.
-        let path = std::env::temp_dir().join(format!("panda-edit-json-{}.pnd", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("panda-edit-json-{}.panda", std::process::id()));
         let source = "fn main()\n  uses Console\n\n  do   print(1)";
         fs::write(&path, source).unwrap();
         for mode in [EditMode::Format, EditMode::Safe] {
@@ -312,7 +313,7 @@ fn same_text_replacement_during_edit_planning_is_preserved() {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().join("demo");
             super::init(&root, false).unwrap();
-            let source = root.join("src/main.pnd");
+            let source = root.join("src/main.panda");
             std::fs::write(&source, "fn main()\n  uses Console\n\n  do   print(1)").unwrap();
             let input = if package { &root } else { &source };
             let error = edit_with(input, mode, false, |_| {

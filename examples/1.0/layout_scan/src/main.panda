@@ -5,7 +5,7 @@ fn main()
   fails fs.FileError, Bounds, Overflow, DivisionByZero, layout.LayoutError
   uses FileSystem.Read, FileSystem.Write
 
-  let source = try do fs.read("input.pnd")
+  let source = try do fs.read("input.panda")
   let bytes = source.bytes()
   mut scanner = layout.Scanner.begin()
   mut tokens: Array[layout.Token] = []

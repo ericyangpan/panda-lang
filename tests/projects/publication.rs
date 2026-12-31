@@ -9,7 +9,7 @@ use panda_lang::project::Artifact;
 fn planning_and_producer_failures_leave_no_build_files_or_lock_changes() {
     let temp = Temp::new();
     let app = output_project(&temp, "demo");
-    let source = app.join("standalone.pnd");
+    let source = app.join("standalone.panda");
     let lock = app.join("Panda.lock");
     fs::write(&lock, "old lock").unwrap();
     let project = Project::open(&app, Lock::Read).unwrap();
@@ -45,7 +45,7 @@ fn native_and_wasm_omit_build_paths_but_keep_program_literals() {
         fs::create_dir(&root).unwrap();
         let literal = "/home/panda-example/data";
         let body = format!("fn main()\n  uses Console\n\n  do print(\"{literal}\")\n");
-        fs::write(root.join("hello.pnd"), body).unwrap();
+        fs::write(root.join("hello.panda"), body).unwrap();
         for target in ["wasm", "native"] {
             let output = if target == "wasm" {
                 "hello.wasm"
@@ -54,7 +54,7 @@ fn native_and_wasm_omit_build_paths_but_keep_program_literals() {
             };
             panda(
                 &root,
-                &["build", "hello.pnd", "--target", target, "-o", output],
+                &["build", "hello.panda", "--target", target, "-o", output],
                 0,
             );
             let path = root.join(output);
@@ -363,12 +363,14 @@ fn publication_rechecks_manifests_sources_and_module_membership() {
                         fs::rename(other, path)
                     }
                     "root source" => fs::write(
-                        app.join("src/main.pnd"),
+                        app.join("src/main.panda"),
                         "fn main()\n  uses Console\n\n  do print(2)",
                     ),
-                    "dependency source" => fs::write(dep.join("src/math/square.pnd"), "# changed"),
-                    "added" => fs::write(dep.join("src/extra.pnd"), "# added"),
-                    "removed" => fs::remove_file(app.join("src/main.pnd")),
+                    "dependency source" => {
+                        fs::write(dep.join("src/math/square.panda"), "# changed")
+                    }
+                    "added" => fs::write(dep.join("src/extra.panda"), "# added"),
+                    "removed" => fs::remove_file(app.join("src/main.panda")),
                     _ => unreachable!(),
                 }
             })
@@ -444,7 +446,7 @@ fn standalone_planning_returns_the_checked_text_and_preserves_utf8_diagnostics()
     use panda_lang::project::{Output, read_source};
 
     let temp = Temp::new();
-    let source = temp.0.join("sample.pnd");
+    let source = temp.0.join("sample.panda");
     let dest = temp.0.join("artifact");
     fs::write(&dest, "original").unwrap();
     for native in [false, true] {
@@ -474,7 +476,7 @@ fn standalone_planning_returns_the_checked_text_and_preserves_utf8_diagnostics()
 fn standalone_publication_rechecks_the_source_before_replacing_outputs() {
     for explicit in [false, true] {
         let temp = Temp::new();
-        let source = temp.0.join("sample.pnd");
+        let source = temp.0.join("sample.panda");
         let external = temp.0.join("bundle");
         fs::write(&source, "fn main()\n  uses Console\n\n  do print(7)").unwrap();
         fs::write(&external, "original").unwrap();
@@ -545,7 +547,7 @@ fn unlink_and_recreate_with_identical_bytes_invalidates_a_plan() {
     for path in [
         dest.clone(),
         app.join("Panda.lock"),
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
     ] {
         let project = Project::open(&app, Lock::Locked).unwrap();
         let plan = project.output(&dest).unwrap();

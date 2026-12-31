@@ -36,7 +36,7 @@ fn main()
 
 fn library(temp: &Temp) -> PathBuf {
     let lib = temp.package("vault", true);
-    fs::write(lib.join("src/balance.pnd"), VAULT).unwrap();
+    fs::write(lib.join("src/balance.panda"), VAULT).unwrap();
     lib
 }
 
@@ -52,7 +52,7 @@ fn precompiled_library_has_checked_public_view_and_relocatable_code() {
     pack(&lib, "../one");
     pack(&lib, "../two");
     let bundle = temp.0.join("one");
-    for file in ["Panda.pndi", "Panda.pndo"] {
+    for file in ["Panda.pandai", "Panda.pandao"] {
         let bytes = fs::read(bundle.join(file)).unwrap();
         assert_eq!(bytes, fs::read(temp.0.join("two").join(file)).unwrap());
         let payload = String::from_utf8(bytes).unwrap();
@@ -61,14 +61,14 @@ fn precompiled_library_has_checked_public_view_and_relocatable_code() {
             "adjust\"",
             "hidden",
             "amount: Int",
-            "balance.pnd",
+            "balance.panda",
             "test_square",
         ] {
             assert!(!payload.contains(hidden), "{file} exposed {hidden}");
         }
     }
     let view: Value =
-        serde_json::from_slice(&fs::read(bundle.join("Panda.pndi")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(bundle.join("Panda.pandai")).unwrap()).unwrap();
     assert_eq!(view["format"], 1);
     assert_eq!(view["package"], "vault");
     assert_eq!(view["version"], "0.1.0");
@@ -81,7 +81,7 @@ fn precompiled_library_has_checked_public_view_and_relocatable_code() {
     assert_eq!(fs::read_dir(&bundle).unwrap().count(), 2);
     fs::remove_dir_all(&lib).unwrap();
     let app = temp.package("demo", false);
-    fs::write(app.join("src/main.pnd"), READ).unwrap();
+    fs::write(app.join("src/main.panda"), READ).unwrap();
     panda(&app, &["pkg", "add", "vault", "--path", "../one"], 0);
     panda(&app, &["verify"], 0);
     let symbol = json_output(&app, &["inspect", "vault.Balance", "--json"], 0);
@@ -100,7 +100,7 @@ fn precompiled_library_has_checked_public_view_and_relocatable_code() {
         symbol["symbol"]["location"]["file"]
             .as_str()
             .unwrap()
-            .ends_with("Panda.pndi")
+            .ends_with("Panda.pandai")
     );
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"Ada\n144\n");
     panda(&app, &["build", "--locked", "-o", "linked.wasm"], 0);
@@ -130,7 +130,7 @@ fn precompiled_library_has_checked_public_view_and_relocatable_code() {
         ),
         READ.replace("use vault.Balance", "use vault.Balance\nuse vault.adjust"),
     ] {
-        fs::write(app.join("src/main.pnd"), bad).unwrap();
+        fs::write(app.join("src/main.panda"), bad).unwrap();
         json_output(&app, &["check", "--locked", "--json"], 1);
     }
 }
@@ -145,8 +145,8 @@ fn precompiled_resolution_rejects_incompatible_and_invalid_artifacts_before_publ
     let temp = Temp::new();
     let lib = library(&temp);
     pack(&lib, "../bin");
-    let api = temp.0.join("bin/Panda.pndi");
-    let body = temp.0.join("bin/Panda.pndo");
+    let api = temp.0.join("bin/Panda.pandai");
+    let body = temp.0.join("bin/Panda.pandao");
     let view = read_json(&api);
     let object = read_json(&body);
     let original = fs::read(&body).unwrap();
@@ -235,15 +235,15 @@ fn precompiled_resolution_rejects_incompatible_and_invalid_artifacts_before_publ
 fn implementation_changes_invalidate_locks_and_preserve_api_identity() {
     let temp = Temp::new();
     let lib = library(&temp);
-    let source = lib.join("src/balance.pnd");
+    let source = lib.join("src/balance.panda");
     pack(&lib, "../bin");
     let app = temp.package("demo", false);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, READ).unwrap();
     panda(&app, &["pkg", "add", "vault", "--path", "../bin"], 0);
     let base = temp.0.join("bin");
-    let view = read_json(&base.join("Panda.pndi"));
-    let code = fs::read(base.join("Panda.pndo")).unwrap();
+    let view = read_json(&base.join("Panda.pandai"));
+    let code = fs::read(base.join("Panda.pandao")).unwrap();
     fs::write(
         &source,
         VAULT.replace("opaque representation", "private representation"),
@@ -252,20 +252,20 @@ fn implementation_changes_invalidate_locks_and_preserve_api_identity() {
     pack(&lib, "../documented");
     assert_eq!(
         code,
-        fs::read(temp.0.join("documented/Panda.pndo")).unwrap()
+        fs::read(temp.0.join("documented/Panda.pandao")).unwrap()
     );
     fs::write(&source, VAULT.replace("hidden + 1", "hidden + 2")).unwrap();
     pack(&lib, "../updated");
     let updated = temp.0.join("updated");
-    let after = read_json(&updated.join("Panda.pndi"));
+    let after = read_json(&updated.join("Panda.pandai"));
     assert_eq!(after["symbols"], view["symbols"]);
     assert_ne!(after["implementationSha256"], view["implementationSha256"]);
     panda(&lib, &["pkg", "pack", "-o", "../bin"], 1);
-    assert_eq!(code, fs::read(base.join("Panda.pndo")).unwrap());
+    assert_eq!(code, fs::read(base.join("Panda.pandao")).unwrap());
     let artifact = app.join("a.wasm");
     panda(&app, &["build", "--locked", "-o", "a.wasm"], 0);
     let before = fs::read(&artifact).unwrap();
-    for name in ["Panda.pndi", "Panda.pndo"] {
+    for name in ["Panda.pandai", "Panda.pandao"] {
         fs::copy(updated.join(name), base.join(name)).unwrap();
     }
     panda(&app, &["build", "--locked", "-o", "a.wasm"], 1);
@@ -273,10 +273,10 @@ fn implementation_changes_invalidate_locks_and_preserve_api_identity() {
     panda(&app, &["pkg", "lock"], 0);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"Ada\n169\n");
     let fresh = temp.package("clean", false);
-    fs::write(fresh.join("src/main.pnd"), READ).unwrap();
+    fs::write(fresh.join("src/main.panda"), READ).unwrap();
     panda(&fresh, &["pkg", "add", "vault", "--path", "../vault"], 0);
     assert_eq!(panda(&fresh, &["run", "--locked"], 0).stdout, b"Ada\n169\n");
-    for name in ["../bin/Panda.pndi", "../bin/Panda.pndo"] {
+    for name in ["../bin/Panda.pandai", "../bin/Panda.pandao"] {
         let content = fs::read(app.join(name)).unwrap();
         panda(&app, &["build", "--locked", "-o", name], 1);
         assert_eq!(fs::read(app.join(name)).unwrap(), content);
@@ -312,7 +312,7 @@ pub fn show(_ data: Counter)
   do print(data.current())
   do print(data.current() > 0)
 "#;
-    fs::write(lib.join("src/counter.pnd"), source).unwrap();
+    fs::write(lib.join("src/counter.panda"), source).unwrap();
     pack(&lib, "../pack");
     let app = temp.package("reader", false);
     let program = r#"use counter
@@ -331,7 +331,7 @@ fn main()
     Ok(_) -> do print("unexpected")
   do print(copy.current())
 "#;
-    let file = app.join("src/main.pnd");
+    let file = app.join("src/main.panda");
     fs::write(&file, program).unwrap();
     panda(&app, &["pkg", "add", "counter", "--path", "../pack"], 0);
     assert_eq!(
@@ -369,7 +369,7 @@ fn pack_requires_a_locked_supported_library_and_never_merges_outputs() {
     };
     reject(&app);
     let lib = library(&temp);
-    let extra = lib.join("src/extra.pnd");
+    let extra = lib.join("src/extra.panda");
     fs::write(&extra, "pub fn id[T](_ item: T) -> T => item\n").unwrap();
     reject(&lib);
     fs::remove_file(&extra).unwrap();
@@ -400,10 +400,10 @@ extend type Endpoint as json.Decodable
 extend Endpoint as json.Encodable
   derive
 "#;
-    let decl = lib.join("src/config.pnd");
+    let decl = lib.join("src/config.panda");
     fs::write(&decl, config).unwrap();
     pack(&lib, "../v1");
-    let view = read_json(&temp.0.join("v1/Panda.pndi"));
+    let view = read_json(&temp.0.join("v1/Panda.pandai"));
     let sym = "wire.Endpoint as std.json.Decodable";
     assert_eq!(
         view["symbols"][sym]["contract"]["wireFields"][1]["default"],
@@ -432,7 +432,7 @@ fn main()
   let config = try json.decode[Endpoint]("{\"host\":\"local\"}")
   do print(try json.encode(config))
 "#;
-        fs::write(dir.join("src/main.pnd"), src).unwrap();
+        fs::write(dir.join("src/main.panda"), src).unwrap();
         panda(dir, &["pkg", "add", "wire", "--path", dep], 0);
         let answer = panda(dir, &["run", "--locked"], 0);
         assert_eq!(
@@ -450,7 +450,7 @@ fn main()
             .any(|c| c["name"] == sym)
     );
     let fresh = temp.package("source", false);
-    fs::copy(app.join("src/main.pnd"), fresh.join("src/main.pnd")).unwrap();
+    fs::copy(app.join("src/main.panda"), fresh.join("src/main.panda")).unwrap();
     panda(&fresh, &["pkg", "add", "wire", "--path", "../wire"], 0);
     assert_eq!(
         panda(&app, &["run", "--locked"], 0).stdout,
@@ -462,7 +462,7 @@ fn main()
 fn library_upgrade_reports_public_labels_and_transitive_effects_at_call_sites() {
     let temp = Temp::new();
     let lib = temp.package("sensor", true);
-    let file = lib.join("src/reading.pnd");
+    let file = lib.join("src/reading.panda");
     let pure =
         "fn echo(_ n: Int) -> Int => n\n\npub fn read(from sample: Int) -> Int => echo(sample)\n";
     fs::write(&file, pure).unwrap();
@@ -486,7 +486,7 @@ pub fn read(from sample: Int) -> Int
     let consumer = |id: &str, path: &str| {
         let dir = temp.package(id, false);
         rename_package(&dir, "demo");
-        fs::write(dir.join("src/main.pnd"), main).unwrap();
+        fs::write(dir.join("src/main.panda"), main).unwrap();
         panda(&dir, &["pkg", "add", "sensor", "--path", path], 0);
         dir
     };
@@ -501,7 +501,7 @@ pub fn read(from sample: Int) -> Int
     assert_eq!(delta["before"]["parameters"][0]["name"], "from");
     assert_eq!(delta["after"]["parameters"][0]["name"], "at");
     assert_eq!(delta["affected"], json!(["demo.main", "demo.probe"]));
-    fs::write(changed.join("src/main.pnd"), main.replace("from:", "at:")).unwrap();
+    fs::write(changed.join("src/main.panda"), main.replace("from:", "at:")).unwrap();
     assert_eq!(panda(&changed, &["run", "--locked"], 0).stdout, b"23\n");
 
     let app = consumer("updated", "../logged");
@@ -520,7 +520,7 @@ pub fn read(from sample: Int) -> Int
         .replace(" => read(", "\n  uses Console\n\n  do read(")
         .replace("print(probe())", "print(do probe())");
     for dir in [&app, &new] {
-        fs::write(dir.join("src/main.pnd"), &migrated).unwrap();
+        fs::write(dir.join("src/main.panda"), &migrated).unwrap();
         panda(dir, &["verify"], 0);
         assert_eq!(panda(dir, &["run", "--locked"], 0).stdout, b"23\n23\n");
         let view = json_output(dir, &["inspect", "probe", "--json"], 0);
@@ -582,11 +582,11 @@ fn custom_failure_tags_survive_without_the_calibration_source() {
 #[test]
 fn package_calls_in_the_bank_library_preserve_private_access() {
     let (temp, consumer) = precompile_example("0.6", "bank", "statement", "小熊猫\n0\n120\nCNY\n");
-    for file in ["Panda.pndi", "Panda.pndo"] {
+    for file in ["Panda.pandai", "Panda.pandao"] {
         let content = fs::read_to_string(temp.0.join("bank").join(file)).unwrap();
         assert!(!content.contains("\"balance\"") && !content.contains("\"current\""));
     }
-    let file = consumer.join("src/application.pnd");
+    let file = consumer.join("src/application.panda");
     let source = fs::read_to_string(&file).unwrap();
     for bad in ["account.current()", "account.balance"] {
         fs::write(&file, source.replace("current.amount", bad)).unwrap();
@@ -600,7 +600,7 @@ fn relocatable_enums_keep_their_identity_after_the_consumers_tags() {
     let lib = temp.package("signal", true);
     fs::create_dir_all(lib.join("src/levels")).unwrap();
     fs::write(
-        lib.join("src/levels/state.pnd"),
+        lib.join("src/levels/state.panda"),
         r#"pub type State
   Ready
   Waiting
@@ -613,7 +613,7 @@ pkg fn describe(_ state: State) -> Int
     )
     .unwrap();
     fs::write(
-        lib.join("src/public.pnd"),
+        lib.join("src/public.panda"),
         r#"use levels.State
 use levels.describe
 
@@ -657,11 +657,11 @@ fn main()
         BadMode -> do print(0)
   do print(try evaluate(default_state()))
 "#;
-    fs::write(app.join("src/main.pnd"), program).unwrap();
+    fs::write(app.join("src/main.panda"), program).unwrap();
     panda(&app, &["pkg", "add", "signal", "--path", "../obj"], 0);
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n2\n");
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         program.replace("evaluate(Waiting)", "evaluate(Red)"),
     )
     .unwrap();
@@ -673,9 +673,9 @@ fn hard_links_to_precompiled_inputs_cannot_be_outputs() {
     let temp = Temp::new();
     pack(&library(&temp), "../bin");
     let app = temp.package("demo", false);
-    fs::write(app.join("src/main.pnd"), READ).unwrap();
+    fs::write(app.join("src/main.panda"), READ).unwrap();
     edit_dependency(&app, "vault", Some(("../bin", "*"))).unwrap();
-    for name in ["Panda.pndo", "Panda.pndi"] {
+    for name in ["Panda.pandao", "Panda.pandai"] {
         let input = temp.0.join("bin").join(name);
         let alias = app.join("report");
         fs::hard_link(&input, &alias).unwrap();
@@ -695,14 +695,14 @@ fn source_pack_moves_the_entire_checked_graph_and_rebuilds_identical_wasm() {
     let mid = temp.package("mid", true);
     let app = temp.package("demo", false);
     fs::write(
-        mid.join("src/data.pnd"),
+        mid.join("src/data.panda"),
         "use vault.math.square\n\npub fn amount() -> Int\n  fails Overflow\n\n  try square(11)\n",
     )
     .unwrap();
     edit_dependency(&mid, "vault", Some(("../compiled", "^0.1"))).unwrap();
     edit_dependency(&app, "mid", Some(("../mid", "*"))).unwrap();
     edit_dependency(&app, "vault", Some(("../compiled", "=0.1.0"))).unwrap();
-    fs::write(app.join("src/main.pnd"), "use mid.amount\nuse vault.math.square\n\nfn main()\n  fails Overflow\n  uses Console\n\n  do print(try square(try amount()))\n").unwrap();
+    fs::write(app.join("src/main.panda"), "use mid.amount\nuse vault.math.square\n\nfn main()\n  fails Overflow\n  uses Console\n\n  do print(try square(try amount()))\n").unwrap();
     fs::write(app.join("src/private.txt"), "do not distribute").unwrap();
     fs::write(mid.join(".env"), "secret").unwrap();
     panda(&app, &["build", "--locked", "-o", "original.wasm"], 0);
@@ -712,8 +712,8 @@ fn source_pack_moves_the_entire_checked_graph_and_rebuilds_identical_wasm() {
     assert!(!bundle.join("src/private.txt").exists());
     assert!(!bundle.join("deps/mid/.env").exists());
     assert!(!bundle.join("original.wasm").exists());
-    assert!(bundle.join("deps/vault/Panda.pndi").is_file());
-    assert!(bundle.join("deps/mid/src/math/square.pnd").is_file());
+    assert!(bundle.join("deps/vault/Panda.pandai").is_file());
+    assert!(bundle.join("deps/mid/src/math/square.panda").is_file());
     assert_eq!(
         fs::read(bundle.join("Panda.lock")).unwrap(),
         fs::read(app.join("Panda.lock")).unwrap()
@@ -734,14 +734,14 @@ fn source_pack_needs_a_current_lock_and_an_unused_destination_outside_src() {
     let temp = Temp::new();
     let lib = library(&temp);
     let export = |out: &str| panda(&lib, &["pkg", "pack", "--source", "-o", out], 1);
-    for out in ["src/copy", "src/math/copy", "Panda.pndi", "src", "target"] {
+    for out in ["src/copy", "src/math/copy", "Panda.pandai", "src", "target"] {
         export(out);
     }
     assert!(!lib.join("src/copy").exists());
     assert!(!lib.join("src/math/copy").exists());
     assert!(!lib.join("target").exists());
     panda(&lib, &["pkg", "pack", "--source", "-o", "../copy"], 0);
-    let output = temp.0.join("copy/src/balance.pnd");
+    let output = temp.0.join("copy/src/balance.panda");
     fs::write(&output, "mine").unwrap();
     export("../copy");
     assert_eq!(fs::read_to_string(output).unwrap(), "mine");
@@ -749,7 +749,7 @@ fn source_pack_needs_a_current_lock_and_an_unused_destination_outside_src() {
     export("../stale");
     assert!(!temp.0.join("stale").exists());
     panda(&lib, &["pkg", "lock"], 0);
-    fs::write(lib.join("src/balance.pnd"), "bad").unwrap();
+    fs::write(lib.join("src/balance.panda"), "bad").unwrap();
     export("../broken");
     assert!(!temp.0.join("broken").exists());
 }

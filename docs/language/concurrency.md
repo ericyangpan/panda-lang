@@ -9,10 +9,10 @@ Use [`panda verify --host`](../tooling/verification.md#aggregate-verification) t
 ## Batch processing
 
 ```sh
-printf '10\n-23\n3037000500\n' | panda batch benchmarks/agent/reference/square.pnd --workers 3
+printf '10\n-23\n3037000500\n' | panda batch benchmarks/agent/reference/square.panda --workers 3
 ```
 
-The output lines are `100`, `529` and `overflow`. The [program](../../benchmarks/agent/reference/square.pnd) reads one UTF-8 line per invocation and handles arithmetic errors locally.
+The output lines are `100`, `529` and `overflow`. The [program](../../benchmarks/agent/reference/square.panda) reads one UTF-8 line per invocation and handles arithmetic errors locally.
 
 `panda batch` requires the entry's expanded effects to be exactly `Console`. Standard input contains up to 16 MiB and 65,535 lines. LF and CRLF are stripped. A blank line is an empty message and a final newline adds no extra message. Each invocation reads just its own line with `do read_stdin()`. Its output is private until the whole batch succeeds.
 
@@ -27,7 +27,7 @@ panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080 --worker
 
 The host listens on the explicitly selected loopback IP and port. Port zero requests a free port. The first stdout line announces the actual address. Each accepted connection handles one HTTP/1.1 request. `--max-requests N` bounds accepted connections and joins outstanding workers before shutdown. The queue holds up to twice the worker count. A full queue returns 503.
 
-In a second shell, query the [service](../../examples/0.15/word_service/src/main.pnd) with the [Panda client](../../examples/0.14/fetch/src/main.pnd) or submit a document.
+In a second shell, query the [service](../../examples/0.15/word_service/src/main.panda) with the [Panda client](../../examples/0.14/fetch/src/main.panda) or submit a document.
 
 ```sh
 panda run examples/0.14/fetch --locked --allow-http http://127.0.0.1:8080/status -- http://127.0.0.1:8080/status

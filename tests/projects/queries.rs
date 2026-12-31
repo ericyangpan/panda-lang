@@ -32,7 +32,7 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     let tmp = Temp::new();
     let app = tmp.package("example", false);
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "use std.math\nuse std.text\nfn trim() -> Int => math.min(2, 3)\nfn main()\n  discard trim()\n  discard text.trim(\" a \")",
     )
     .unwrap();
@@ -73,7 +73,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     fs::write(&aliases, "pub effects Log = Console").unwrap();
     fs::write(module_path(&app, "report"),"use permissions.Log\neffects Write = Log\npub fn show(_ n: Int)\n  uses Write\n  do print(n)").unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "use report.show\nfn caller()\n  uses Console\n  do show(42)\nfn main()\n  uses Console\n\n  do caller()",
     )
     .unwrap();
@@ -134,7 +134,7 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
     let temp = Temp::new();
     let app = temp.package("demo", false);
     snapshot(&temp, &app);
-    let math = app.join("src/math/square.pnd");
+    let math = app.join("src/math/square.panda");
     let original = fs::read_to_string(&math).unwrap();
     for (decl, kind) in [
         (
@@ -247,7 +247,7 @@ fn docs_include_checked_public_types_methods_and_expanded_effects_only() {
     }
     panda(app, &["doc", "-o", "API.md", "--locked"], 0);
     assert_eq!(fs::read_to_string(app.join("API.md")).unwrap(), docs);
-    panda(app, &["doc", "-o", "src/main.pnd"], 1);
+    panda(app, &["doc", "-o", "src/main.panda"], 1);
     let json = json_output(app, &["doc", "--json"], 0);
     assert_eq!(json["symbols"].as_array().unwrap().len(), 5);
     let method = json_output(app, &["inspect", "--callers", "Item.number", "--json"], 0);
@@ -286,7 +286,7 @@ fn static_storage_sites_are_distinct_from_measured_costs() {
     let measured: Value = serde_json::from_slice(&profile.stderr).unwrap();
     assert_eq!(measured["memory"]["copiedBytes"], 0);
     assert_eq!(measured["memory"]["allocations"], 3);
-    let source = app.join("src/main.pnd");
+    let source = app.join("src/main.panda");
     let sparse = fs::read_to_string(&source).unwrap().replace(
         "a.fill!(4)",
         "match a.set!(0, 4)\n    Ok(_) -> ()\n    Err(_) -> ()",
@@ -349,7 +349,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let original =
         "pub type Item\n  pub init\n  pub n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
-    fs::write(app.join("src/main.pnd"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
+    fs::write(app.join("src/main.panda"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
     snapshot(&temp, &app);
     fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
     let calls = json_output(&app, &["inspect", "--callers", "Item.value", "--json"], 0);
@@ -374,7 +374,7 @@ fn removing_an_effect_alias_preserves_the_old_impact_and_marks_unknown_sets() {
     let log = module_path(&app, "log");
     fs::write(&log, "pub effects Log = Console").unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "use log.Log\npub fn show()\n  uses Log\n  do print(1)\nfn main()\n  uses Console\n\n  do show()",
     )
     .unwrap();
@@ -434,11 +434,11 @@ fn lint_reports_unused_capabilities_without_narrowing_callers_or_editing_contrac
     panda(app, &["fix"], 0);
     assert_eq!(fs::read_to_string(module_path(app, "api")).unwrap(), api);
     assert_eq!(
-        fs::read_to_string(app.join("src/main.pnd")).unwrap(),
+        fs::read_to_string(app.join("src/main.panda")).unwrap(),
         caller.replace("use math.square\n", "")
     );
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         caller.replace("uses Wide", "uses Console"),
     )
     .unwrap();
@@ -463,7 +463,7 @@ fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
     .unwrap();
     edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "use lib.data.State\nfn main()\n  uses Console\n\n  match Ready\n    Ready -> do print(1)\n    Waiting -> ()\n",
     )
     .unwrap();
@@ -496,13 +496,13 @@ fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
             issue["related"][0]["location"]["file"]
                 .as_str()
                 .unwrap()
-                .ends_with("ops.pnd")
+                .ends_with("ops.panda")
         );
         assert_eq!(issue["suggestions"][0]["applicability"], "review");
         let insert = &issue["suggestions"][0]["edits"][0];
         let start = insert["startByte"].as_u64().unwrap() as usize;
         assert!(main[start..].starts_with(arg));
-        let file = app.join("src/main.pnd");
+        let file = app.join("src/main.panda");
         panda(app, &["fix"], 1);
         assert_eq!(fs::read_to_string(&file).unwrap(), main);
         let mut updated = main;
@@ -615,9 +615,9 @@ fn main()
       Err(myError) -> ()
 ";
     let temp = Temp::new();
-    let file = temp.0.join("single_file.pnd");
+    let file = temp.0.join("single_file.panda");
     fs::write(&file, src).unwrap();
-    let report = json_output(&temp.0, &["lint", "--json", "single_file.pnd"], 1);
+    let report = json_output(&temp.0, &["lint", "--json", "single_file.panda"], 1);
     assert_eq!(report["ok"], false);
     let errors = &report["diagnostics"];
     assert_eq!(
@@ -648,22 +648,22 @@ fn main()
             _ => assert_eq!(error["code"], "E0901"),
         }
     }
-    let out = panda(&temp.0, &["lint", "single_file.pnd"], 1);
+    let out = panda(&temp.0, &["lint", "single_file.panda"], 1);
     assert!(out.stdout.is_empty());
     assert!(
         String::from_utf8(out.stderr)
             .unwrap()
-            .contains("single_file.pnd:2:6: error[E0902]")
+            .contains("single_file.panda:2:6: error[E0902]")
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), src);
-    panda(&temp.0, &["lint", "--locked", "single_file.pnd"], 2);
+    panda(&temp.0, &["lint", "--locked", "single_file.panda"], 2);
     // An invalid initializer must not hide declarations or turn updates into bindings.
     fs::write(
         &file,
         src.replacen("myValue = rawValue", "myValue = not_here", 1),
     )
     .unwrap();
-    let blocked = json_output(&temp.0, &["lint", "--json", "single_file.pnd"], 1);
+    let blocked = json_output(&temp.0, &["lint", "--json", "single_file.panda"], 1);
     assert_eq!(blocked["status"], "blocked");
     assert_eq!(blocked["diagnostics"], *errors);
 }
@@ -671,7 +671,7 @@ fn main()
 #[test]
 fn lint_accepts_uncased_names_and_method_suffixes_and_checks_standalone_effects() {
     let temp = Temp::new();
-    let file = temp.0.join("script.pnd");
+    let file = temp.0.join("script.panda");
     let src = "type 温度
   mut 当前值: Int
 extend 温度
@@ -688,16 +688,16 @@ fn main()
     do print(-1)
 ";
     fs::write(&file, src).unwrap();
-    panda(&temp.0, &["lint", "script.pnd"], 0);
+    panda(&temp.0, &["lint", "script.panda"], 0);
     fs::write(&file, "fn noop()\n  uses Console\n  ()\n").unwrap();
-    let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
+    let report = json_output(&temp.0, &["lint", "script.panda", "--json"], 1);
     assert_eq!(field(&report["diagnostics"], "code"), ["E0904"]);
     fs::write(&file, "fn main()\n  let badName = unknown").unwrap();
-    let report = json_output(&temp.0, &["lint", "script.pnd", "--json"], 1);
+    let report = json_output(&temp.0, &["lint", "script.panda", "--json"], 1);
     assert_eq!(report["status"], "blocked");
     assert_eq!(field(&report["diagnostics"], "code"), ["E0901", "E0905"]);
     assert_eq!(report["diagnostics"][0]["name"], "badName");
-    let check = json_output(&temp.0, &["check", "script.pnd", "--json"], 1);
+    let check = json_output(&temp.0, &["check", "script.panda", "--json"], 1);
     assert_eq!(field(&check["diagnostics"], "code"), ["E0201"]);
 }
 
@@ -708,7 +708,7 @@ fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
     rename_package(&app, "DemoApp");
     let dep = temp.package("DepLib", true);
     rename_package(&dep, "DepLib");
-    fs::write(dep.join("src/Other.pnd"), "pub fn badName()\n  ()").unwrap();
+    fs::write(dep.join("src/Other.panda"), "pub fn badName()\n  ()").unwrap();
     edit_dependency(&app, "DepLib", Some(("../DepLib", "*"))).unwrap();
     fs::write(
         module_path(&app, "myTools"),
@@ -716,7 +716,7 @@ fn lint_checks_root_package_and_module_names_without_linting_dependencies() {
     )
     .unwrap();
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "use myTools.getValue\nfn main()\n  uses Console\n\n  do print(getValue())\n",
     )
     .unwrap();
@@ -794,7 +794,7 @@ fn public_labels_survive_local_parameter_renaming() {
     let (temp, p) = program(&[("main", "pub fn read(from source: Int) -> Int => source\n")]);
     let app = p.directory();
     snapshot(&temp, app);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, "pub fn read(from input: Int) -> Int => input\n").unwrap();
     assert_eq!(change(app, false)["changes"], json!([]));
     fs::write(&main, "pub fn read(at input: Int) -> Int => input\n").unwrap();
@@ -824,7 +824,7 @@ fn closure_implementation_is_private_and_its_calls_are_resolved() {
 fn declaration_docs_share_one_source_and_keep_hidden_state_private() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let file = app.join("src/main.pnd");
+    let file = app.join("src/main.panda");
     let source = "# private note\n## A point 🐼\n##\n## Coordinates in pixels.\npub type Point\n    ## Horizontal position.\n    pub x: Int\n    ## Internal ID.\n    hidden: Int\n\nextend Point\n    ## Report x.\n    pub fn read() -> Int => @x  # implementation note\n\n## Detached.\n\npub fn answer() -> Int => 42\n\n## Also detached.\n# helper\npub const one = 1\n\npub type Status\n    ## Ready to draw.\n    Ready\n    Waiting\n\n## Not exported.\nfn helper() => ()\n";
     fs::write(&file, source.replace('\n', "\r\n")).unwrap();
     let docs = json_output(&app, &["doc", "--json"], 0);
@@ -888,7 +888,7 @@ fn declaration_docs_share_one_source_and_keep_hidden_state_private() {
 fn host_effect_paths_follow_closed_dispatch_and_bound_open_witnesses() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let source = r#"pub interface Payment
   within Network, Clock
 
@@ -999,7 +999,7 @@ fn main()
 fn public_json_contracts_include_resolved_wire_fields_without_synthetic_helpers() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let code = r#"use std.json
 
 pub type Endpoint
@@ -1053,12 +1053,12 @@ fn main() => ()
 #[test]
 fn variant_references_use_the_owner_in_scripts_and_modules() {
     let temp = Temp::new();
-    let source = include_str!("../../examples/0.2/readings.pnd");
-    fs::write(temp.0.join("readings.pnd"), source).unwrap();
-    let lint = json_output(&temp.0, &["lint", "readings.pnd", "--json"], 0);
+    let source = include_str!("../../examples/0.2/readings.panda");
+    fs::write(temp.0.join("readings.panda"), source).unwrap();
+    let lint = json_output(&temp.0, &["lint", "readings.panda", "--json"], 0);
     assert_eq!(lint["ok"], true);
     let app = temp.package("readings", false);
-    fs::write(app.join("src/main.pnd"), source).unwrap();
+    fs::write(app.join("src/main.panda"), source).unwrap();
     let view = json_output(&app, &["inspect", "ReadingError", "--refs", "--json"], 0);
     let users: Vec<_> = view["references"]
         .as_array()
@@ -1100,7 +1100,7 @@ fn unhandled_result_paths_identify_the_binding_and_the_branch_without_a_repair()
     assert!(issue.get("suggestions").is_none());
     panda(app, &["fix"], 1);
     assert_eq!(
-        fs::read_to_string(app.join("src/main.pnd")).unwrap(),
+        fs::read_to_string(app.join("src/main.panda")).unwrap(),
         source
     );
 }

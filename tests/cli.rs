@@ -16,7 +16,7 @@ impl Project {
             COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("program.pnd"), source).unwrap();
+        fs::write(dir.join("program.panda"), source).unwrap();
         Project(dir)
     }
 
@@ -75,9 +75,9 @@ impl Drop for Project {
 #[test]
 fn check_and_build_never_execute_the_program() {
     let p = Project::new("fn main()\n  uses Console\n\n  do print(9007199254740993)");
-    p.success(&["check", "program.pnd"], "");
+    p.success(&["check", "program.panda"], "");
     assert!(!p.0.join("target/standalone/wasm/program.wasm").exists());
-    p.success(&["build", "program.pnd"], "");
+    p.success(&["build", "program.panda"], "");
     p.success(
         &[
             "build",
@@ -85,7 +85,7 @@ fn check_and_build_never_execute_the_program() {
             "wasm",
             "-o",
             "other.wasm",
-            "program.pnd",
+            "program.panda",
         ],
         "",
     );
@@ -93,7 +93,7 @@ fn check_and_build_never_execute_the_program() {
         fs::read(p.0.join("other.wasm")).unwrap(),
         fs::read(p.0.join("target/standalone/wasm/program.wasm")).unwrap()
     );
-    p.success(&["run", "program.pnd"], "9007199254740993\n");
+    p.success(&["run", "program.panda"], "9007199254740993\n");
     p.node("other.wasm", "9007199254740993\n");
 }
 
@@ -104,11 +104,11 @@ fn invalid_source_preserves_output_and_has_no_side_effects() {
     fs::create_dir_all(module.parent().unwrap()).unwrap();
     fs::write(&module, b"previous").unwrap();
     for cmd in ["check", "run", "build"] {
-        p.reject(&[cmd, "program.pnd"], "program.pnd:5:3: error:");
+        p.reject(&[cmd, "program.panda"], "program.panda:5:3: error:");
     }
     assert_eq!(fs::read(module).unwrap(), b"previous");
-    fs::write(p.0.join("program.pnd"), [0xff, 0x80]).unwrap();
-    p.reject(&["run", "program.pnd"], "program.pnd");
+    fs::write(p.0.join("program.panda"), [0xff, 0x80]).unwrap();
+    p.reject(&["run", "program.panda"], "program.panda");
 }
 
 #[test]
@@ -132,31 +132,41 @@ fn command_line_errors_and_paths() {
         &["--version"],
         concat!("panda ", env!("CARGO_PKG_VERSION"), "\n"),
     );
-    p.reject(&["build", "program.pnd", "-o", "./program.pnd"], "distinct");
-    p.reject(&["run", "absent.pnd"], "absent.pnd");
-    p.reject(&["run", "-o", "x", "program.pnd"], "option");
+    p.reject(
+        &["build", "program.panda", "-o", "./program.panda"],
+        "distinct",
+    );
+    p.reject(&["run", "absent.panda"], "absent.panda");
+    p.reject(&["run", "-o", "x", "program.panda"], "option");
     p.reject(&["check"], "missing source");
-    p.reject(&["build", "program.pnd", "-o"], "missing output");
-    p.reject(&["build", "program.pnd", "--target", "unknown"], "wasm");
-    p.reject(&["run", "program.pnd", "another.pnd"], "one source");
+    p.reject(&["build", "program.panda", "-o"], "missing output");
+    p.reject(&["build", "program.panda", "--target", "unknown"], "wasm");
+    p.reject(&["run", "program.panda", "another.panda"], "one source");
     p.reject(&[], "missing command");
-    fs::rename(p.0.join("program.pnd"), p.0.join("-test file.pnd")).unwrap();
-    p.success(&["run", "--", "-test file.pnd"], "7\n");
+    fs::rename(p.0.join("program.panda"), p.0.join("-test file.panda")).unwrap();
+    p.success(&["run", "--", "-test file.panda"], "7\n");
 }
 
-const SQUARE: &str = include_str!("../examples/0.1/square.pnd");
-const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.pnd");
-const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.pnd");
+const SQUARE: &str = include_str!("../examples/0.1/square.panda");
+const FIBONACCI: &str = include_str!("../examples/0.1/fibonacci.panda");
+const COUNTDOWN: &str = include_str!("../examples/0.1/countdown.panda");
 
 fn all_targets(source: &str, expected: &str) {
     let p = Project::new(source);
-    p.success(&["check", "program.pnd"], "");
-    p.success(&["run", "program.pnd"], expected);
-    p.success(&["build", "program.pnd", "-o", "out.wasm"], "");
+    p.success(&["check", "program.panda"], "");
+    p.success(&["run", "program.panda"], expected);
+    p.success(&["build", "program.panda", "-o", "out.wasm"], "");
     p.node("out.wasm", expected);
     let binary = format!("compiled{}", std::env::consts::EXE_SUFFIX);
     p.success(
-        &["build", "program.pnd", "--target", "native", "-o", &binary],
+        &[
+            "build",
+            "program.panda",
+            "--target",
+            "native",
+            "-o",
+            &binary,
+        ],
         "",
     );
     p.native(&binary, expected);
@@ -165,7 +175,7 @@ fn all_targets(source: &str, expected: &str) {
 #[test]
 fn only_propagating_calls_can_transfer_their_local_write_back() {
     all_targets(
-        include_str!("fixtures/transfer_on_success.pnd"),
+        include_str!("fixtures/transfer_on_success.panda"),
         "7\n0\n1\n8\n7\n1\n8\n10\n11\n10\n12\n",
     );
 }
@@ -173,7 +183,7 @@ fn only_propagating_calls_can_transfer_their_local_write_back() {
 #[test]
 fn direct_mutation_across_disjoint_fields_preserves_all_failure_edges() {
     all_targets(
-        include_str!("fixtures/direct_mutation.pnd"),
+        include_str!("fixtures/direct_mutation.panda"),
         "1\n2\n7\n8\n2\n9\n",
     );
 }
@@ -255,12 +265,12 @@ fn acceptance_01_invalid_sources_fail_before_execution() {
             "fn main()\n  uses Console\n  do print(999)\n",
         ));
         for cmd in ["check", "build", "run"] {
-            let result = p.panda(&[cmd, "program.pnd"]);
+            let result = p.panda(&[cmd, "program.panda"]);
             assert_eq!(result.status.code(), Some(1), "{source}: {result:?}");
             assert!(result.stdout.is_empty(), "{result:?}");
             let error = String::from_utf8(result.stderr).unwrap();
             assert!(
-                error.starts_with("program.pnd:") && error.contains(reason),
+                error.starts_with("program.panda:") && error.contains(reason),
                 "{error}"
             );
         }
@@ -274,7 +284,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     let source = "fn main()\n  uses Console\n\n  let 值 = 7\n  print(值)";
     let p = Project::new(source);
     let check = |success: bool| {
-        let result = p.panda(&["check", "--json", "program.pnd"]);
+        let result = p.panda(&["check", "--json", "program.panda"]);
         assert_eq!(result.status.success(), success);
         assert!(result.stderr.is_empty());
         let report: Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -288,11 +298,11 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
     assert_eq!(d["requiredEffects"], json!(["Console"]));
     assert_eq!(
         d["primary"],
-        json!({"file":"program.pnd","startByte":source.find("print").unwrap(),"endByte":source.find("print").unwrap()+5})
+        json!({"file":"program.panda","startByte":source.find("print").unwrap(),"endByte":source.find("print").unwrap()+5})
     );
     assert_eq!(d["suggestions"][0]["applicability"], "review");
     assert_eq!(d["suggestions"][0]["edits"][0]["text"], "do ");
-    let file = p.0.join("program.pnd");
+    let file = p.0.join("program.panda");
     assert_eq!(fs::read_to_string(&file).unwrap(), source);
     fs::write(&file, "fn main()\n  let x = 1\n  x = 2").unwrap();
     let d = &check(false)[0];
@@ -315,7 +325,7 @@ fn json_reports_use_byte_offsets_codes_and_review_only_edits() {
 #[test]
 fn first_positive_and_loop_results() {
     all_targets(
-        include_str!("../examples/design/first_positive.pnd"),
+        include_str!("../examples/design/first_positive.panda"),
         "4\n7\n7\n",
     );
     all_targets(
@@ -418,7 +428,7 @@ fn main()
 
 #[test]
 fn rectangle_retains_original_value() {
-    let rectangle = include_str!("../examples/design/rectangle.pnd");
+    let rectangle = include_str!("../examples/design/rectangle.panda");
     all_targets(rectangle, "12\n48\n");
     all_targets(
         &rectangle
@@ -515,7 +525,7 @@ fn main()
 
 #[test]
 fn transfer_checks_both_accounts_and_preserves_error_identity() {
-    let transfer = include_str!("../examples/design/transfer.pnd");
+    let transfer = include_str!("../examples/design/transfer.panda");
     all_targets(transfer, "0\n1000\n500\n");
     let details = transfer.replace(
         "Err(_) -> do print(0)",
@@ -730,10 +740,10 @@ fn main()
 
 #[test]
 fn readings_resume_after_domain_and_arithmetic_failures() {
-    let source = include_str!("../examples/0.2/readings.pnd");
+    let source = include_str!("../examples/0.2/readings.panda");
     all_targets(source, "42\n-1\n-2\n1\n");
     let p = Project::new(&source.replace("        Overflow -> do print(-2)\n", ""));
-    let result = p.panda(&["check", "--json", "program.pnd"]);
+    let result = p.panda(&["check", "--json", "program.panda"]);
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let diagnostic = &report["diagnostics"][0];
     assert_eq!(result.status.code(), Some(1));
@@ -758,14 +768,14 @@ fn measured_runs_preserve_stdout_and_normal_wasm_has_no_profile_exports() {
     let expected = "1\n1\n7\n1\n1\n1\n1\n1\n";
     all_targets(program, expected);
     let p = Project::new(program);
-    let out = p.panda(&["run", "--profile", "memory", "program.pnd"]);
+    let out = p.panda(&["run", "--profile", "memory", "program.panda"]);
     assert!(out.status.success());
     assert_eq!(out.stdout, expected.as_bytes());
     let report: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(report["version"], 1);
     assert_eq!(report["memory"]["copiedBytes"], 32);
     assert_eq!(report["memory"]["liveBlocks"], 0);
-    p.reject(&["run", "--profile", "time", "program.pnd"], "memory");
+    p.reject(&["run", "--profile", "time", "program.panda"], "memory");
     let bytes = panda_lang::compile(program).unwrap();
     let module = wasmi::Module::new(&wasmi::Engine::default(), &bytes[..]).unwrap();
     let exports: Vec<_> = module.exports().map(|e| e.name()).collect();
@@ -775,14 +785,14 @@ fn measured_runs_preserve_stdout_and_normal_wasm_has_no_profile_exports() {
 #[test]
 fn exclusive_buffer_updates_are_checked_and_data_survives_failure() {
     all_targets(
-        include_str!("../examples/0.3/exclusive.pnd"),
+        include_str!("../examples/0.3/exclusive.panda"),
         "1\n-1\n0\n42\n0\n",
     );
 }
 
 #[test]
 fn view_bounds_and_read_only_iteration_work_on_independent_hosts() {
-    all_targets(include_str!("../examples/0.3/views.pnd"), "3\n5\n-1\n4\n");
+    all_targets(include_str!("../examples/0.3/views.panda"), "3\n5\n-1\n4\n");
 }
 
 #[test]
@@ -791,17 +801,17 @@ fn standalone_defaults_keep_sibling_files_intact() {
     let dir = p.0.join("scripts");
     fs::create_dir(&dir).unwrap();
     fs::write(
-        dir.join("README.md.pnd"),
+        dir.join("README.md.panda"),
         "fn main()\n  uses Console\n\n  do print(23)\n",
     )
     .unwrap();
     for file in ["README.md", "README.md.exe", "README.md.wasm"] {
         fs::write(dir.join(file), "keep").unwrap();
     }
-    p.success(&["build", "scripts/README.md.pnd"], "");
+    p.success(&["build", "scripts/README.md.panda"], "");
     p.node("scripts/target/standalone/wasm/README.md.wasm", "23\n");
     p.success(
-        &["build", "scripts/README.md.pnd", "--target", "native"],
+        &["build", "scripts/README.md.panda", "--target", "native"],
         "",
     );
     p.native(
@@ -824,7 +834,7 @@ fn standalone_defaults_refuse_linked_target_directories() {
     std::os::unix::fs::symlink(".", p.0.join("target")).unwrap();
     for target in ["wasm", "native"] {
         p.reject(
-            &["build", "program.pnd", "--target", target],
+            &["build", "program.panda", "--target", target],
             "build directory",
         );
     }
@@ -835,18 +845,18 @@ fn standalone_defaults_refuse_linked_target_directories() {
 #[test]
 fn standalone_builds_preserve_panda_inputs() {
     let p = Project::new("fn main()\n  uses Console\n\n  do print(7)\n");
-    for name in ["another.pnd", "Panda.toml", "Panda.lock"] {
+    for name in ["another.panda", "Panda.toml", "Panda.lock"] {
         let path = p.0.join(name);
         fs::write(&path, "original").unwrap();
         for target in ["wasm", "native"] {
             p.reject(
-                &["build", "program.pnd", "--target", target, "-o", name],
+                &["build", "program.panda", "--target", target, "-o", name],
                 "distinct",
             );
             assert_eq!(fs::read(&path).unwrap(), b"original");
         }
         if std::env::consts::EXE_EXTENSION.is_empty() {
-            let source = format!("{name}.pnd");
+            let source = format!("{name}.panda");
             fs::write(
                 p.0.join(&source),
                 "fn main()\n  uses Console\n\n  do print(7)\n",
@@ -856,12 +866,15 @@ fn standalone_builds_preserve_panda_inputs() {
             assert_eq!(fs::read(&path).unwrap(), b"original");
         }
     }
-    if p.0.join("ANOTHER.PND").exists() {
-        p.reject(&["build", "program.pnd", "-o", "ANOTHER.PND"], "distinct");
-        assert_eq!(fs::read(p.0.join("another.pnd")).unwrap(), b"original");
+    if p.0.join("ANOTHER.PANDA").exists() {
+        p.reject(
+            &["build", "program.panda", "-o", "ANOTHER.PANDA"],
+            "distinct",
+        );
+        assert_eq!(fs::read(p.0.join("another.panda")).unwrap(), b"original");
     }
-    p.reject(&["build", "program.pnd", "-o", "new.pnd"], "distinct");
-    assert!(!p.0.join("new.pnd").exists());
+    p.reject(&["build", "program.panda", "-o", "new.panda"], "distinct");
+    assert!(!p.0.join("new.panda").exists());
 }
 
 #[test]
@@ -869,12 +882,12 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     let project = Project::new("fn main()\n  uses Console\n\n  do print(1)\n  print(2)");
     let path = project.0.join("out");
     fs::write(&path, b"previous").unwrap();
-    let args = ["build", "--target", "native", "program.pnd", "-o", "out"];
+    let args = ["build", "--target", "native", "program.panda", "-o", "out"];
     project.reject(&args, "requires do");
     assert_eq!(fs::read(&path).unwrap(), b"previous");
 
     fs::write(
-        project.0.join("program.pnd"),
+        project.0.join("program.panda"),
         "fn main()\n  uses Console\n\n  do print(7)",
     )
     .unwrap();
@@ -883,9 +896,9 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
             "build",
             "--target",
             "native",
-            "program.pnd",
+            "program.panda",
             "-o",
-            "program.pnd",
+            "program.panda",
         ],
         "distinct",
     );
@@ -901,7 +914,7 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     assert_eq!(fs::read(&path).unwrap(), b"previous");
     assert_eq!(fs::read_dir(&project.0).unwrap().count(), 2);
 
-    project.success(&["build", "--target", "native", "program.pnd"], "");
+    project.success(&["build", "--target", "native", "program.panda"], "");
     project.native(
         &format!(
             "target/standalone/native/program{}",
@@ -1428,7 +1441,7 @@ fn main()
 #[test]
 fn generic_record_methods_bind_self_and_preserve_rollback() {
     all_targets(
-        include_str!("fixtures/generic_methods.pnd"),
+        include_str!("fixtures/generic_methods.panda"),
         "3\nfirst\n1\n49.99\n5\n0\n",
     );
 }
@@ -1436,7 +1449,7 @@ fn generic_record_methods_bind_self_and_preserve_rollback() {
 #[test]
 fn generic_record_layouts_compose_with_arrays_aliases_and_maps() {
     all_targets(
-        include_str!("fixtures/generic_records.pnd"),
+        include_str!("fixtures/generic_records.panda"),
         "after\nbefore\n6.78\n1\nafter\nafter\n9\nhit\n",
     );
 }
@@ -1484,38 +1497,41 @@ fn main()
 #[test]
 fn ordered_maps_index_compound_values_and_preserve_colliding_keys() {
     all_targets(
-        include_str!("../examples/0.11/order_index.pnd"),
+        include_str!("../examples/0.11/order_index.panda"),
         "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
     );
     all_targets(
-        include_str!("fixtures/map_values.pnd"),
+        include_str!("fixtures/map_values.panda"),
         "first\nsecond\n2\n2.5\nmin\nmin\nchanged\ncollision\nmax\nmax\n102\n",
     );
 }
 
 #[test]
 fn growing_arrays_keep_their_initialized_range_on_every_host() {
-    all_targets(include_str!("fixtures/odd_rows.pnd"), "26\n42\n☕\n903\n");
-    all_targets(include_str!("fixtures/variable_capacity.pnd"), "8390656\n");
+    all_targets(include_str!("fixtures/odd_rows.panda"), "26\n42\n☕\n903\n");
     all_targets(
-        include_str!("fixtures/bulk_arrays.pnd"),
+        include_str!("fixtures/variable_capacity.panda"),
+        "8390656\n",
+    );
+    all_targets(
+        include_str!("fixtures/bulk_arrays.panda"),
         "🛶\n3\n4096\n8192\n2\n7\n11\n514\n0\n",
     );
     all_targets(
-        include_str!("fixtures/array_growth.pnd"),
+        include_str!("fixtures/array_growth.panda"),
         "999\n1000\n1001\nabc\nabc\nabc\nabc\nright\nright\n3\n3\n5\n5\n5\n",
     );
-    all_targets(include_str!("../examples/0.11/exchange.pnd"), "1\n2\n3\n");
+    all_targets(include_str!("../examples/0.11/exchange.panda"), "1\n2\n3\n");
 }
 
 #[test]
 fn generic_arrays_support_records_nested_collections_and_enums_on_all_hosts() {
     all_targets(
-        include_str!("../examples/0.11/orders.pnd"),
+        include_str!("../examples/0.11/orders.panda"),
         "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
     );
     all_targets(
-        include_str!("fixtures/nested_arrays.pnd"),
+        include_str!("fixtures/nested_arrays.panda"),
         "10\n0\n🌍\n77\n1.5\n2.75\n1\n2\n",
     );
 }
@@ -1523,11 +1539,11 @@ fn generic_arrays_support_records_nested_collections_and_enums_on_all_hosts() {
 #[test]
 fn typed_buffers_and_slices_preserve_snapshots_and_children_on_all_hosts() {
     all_targets(
-        include_str!("fixtures/typed_bounds.pnd"),
+        include_str!("fixtures/typed_bounds.panda"),
         "1\n0\n2\n3\n4\ninitial\nfresh\nfresh\nfresh\nafter\n3\n7\n7\n1.5\n1.5\n",
     );
     all_targets(
-        include_str!("fixtures/typed_storage.pnd"),
+        include_str!("fixtures/typed_storage.panda"),
         "γ\n2.75\n🐼\n22\n11\n22\n11\none\nnew\nnew\none\ntwo\n",
     );
 }
@@ -2435,14 +2451,14 @@ fn main()
 #[test]
 fn checked_reservation_repeated_rows_and_exclusive_match_payloads() {
     all_targets(
-        include_str!("fixtures/dynamic_storage.pnd"),
+        include_str!("fixtures/dynamic_storage.panda"),
         "ok\nok\nok\nnew\nok\nok\n0\n1\n0\n-1\n0\n255\n-1\n-1\n0\n",
     );
 }
 
 #[test]
 fn an_index_can_mutate_the_array_after_the_receiver_is_evaluated() {
-    all_targets(include_str!("fixtures/index_order.pnd"), "7\n99\n11\n");
+    all_targets(include_str!("fixtures/index_order.panda"), "7\n99\n11\n");
 }
 
 #[test]

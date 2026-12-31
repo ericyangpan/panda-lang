@@ -58,7 +58,7 @@ For instance methods the optional `receiver` gives the receiver type. Query `Arr
 
 `E0703` (`invalid_pil`) identifies an internal compiler defect. The `pass` field identifies the failing [PIL boundary](../compiler/pil.md#verification). Retain the minimal input, compiler version and diagnostic together. Source edits, expanded grants and retrying with a different target cannot establish the validity of a failed transformation.
 
-Save this example as `sample.pnd`. The entry declares Console access. The call needs a `do` marker.
+Save this example as `sample.panda`. The entry declares Console access. The call needs a `do` marker.
 
 ```panda
 fn main()
@@ -67,7 +67,7 @@ fn main()
   print(7)
 ```
 
-Run `panda check --json sample.pnd`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and one or more diagnostics in source traversal order. Usage errors retain exit code 2 and go to standard error.
+Run `panda check --json sample.panda`. This mode writes one JSON object to standard output. Success has exit code 0, `ok: true` and an empty diagnostics array. Invalid input has exit code 1 and one or more diagnostics in source traversal order. Usage errors retain exit code 2 and go to standard error.
 
 ```json
 {
@@ -77,7 +77,7 @@ Run `panda check --json sample.pnd`. This mode writes one JSON object to standar
       "enclosingFunction": {
         "location": {
           "endByte": 7,
-          "file": "sample.pnd",
+          "file": "sample.panda",
           "startByte": 3
         },
         "name": "main"
@@ -86,7 +86,7 @@ Run `panda check --json sample.pnd`. This mode writes one JSON object to standar
       "message": "call to 'print' requires do",
       "primary": {
         "endByte": 33,
-        "file": "sample.pnd",
+        "file": "sample.panda",
         "startByte": 28
       },
       "requiredEffects": [
@@ -99,7 +99,7 @@ Run `panda check --json sample.pnd`. This mode writes one JSON object to standar
           "edits": [
             {
               "endByte": 28,
-              "file": "sample.pnd",
+              "file": "sample.panda",
               "startByte": 28,
               "text": "do "
             }
@@ -228,7 +228,7 @@ The baseline is another local project with the same root package name and a vali
 ```sh
 work=$(mktemp -d)
 cp -R examples/0.4 "$work/current"
-printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions/permissions.pnd"
+printf 'pub effects Output = Console, Network\n' > "$work/current/report/src/permissions/permissions.panda"
 panda diff examples/0.4/report --project "$work/current/report" --effects
 panda diff examples/0.4/report --project "$work/current/report" --json
 ```
@@ -253,6 +253,6 @@ Both commands accept `--dry-run` for a read-only preview. Successful previews ex
 
 `run --profile memory` keeps program output on standard output. A successful run writes one JSON object to standard error with `version`, `lastUse`, aggregate `memory` counters and a `sites` array. Each storage helper reports a location, operation (a [storage operation](../../schemas/v1/memory-profile.schema.json) or a fully qualified standard function), executions, allocations, pool hits, copied bytes, in-place writes and [heap growth](../compiler/memory-report.md#heap-footprint-and-reuse). Since 0.17, `heapBytes` is available both per site and in the aggregate. Older reports can omit it. The helper's counters exclude argument evaluation. An `array` site denotes the opening bracket of a string array. Its block is reserved before evaluating its elements. A checked write with an invalid index counts as an execution and performs no write. An early exit during argument evaluation skips the helper.
 
-The [report sample](../../examples/0.4/report/src/batch/batch.pnd) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
+The [report sample](../../examples/0.4/report/src/batch/batch.panda) executes `readings.set!` three times and copies 32 payload bytes. The [allocation and copy benchmarks](../compiler/memory-report.md) describe the measurement boundary. A single run cannot establish a guarantee for unobserved paths.
 
 Package publishing, interactive evaluation, symbol moves, general renaming and test coverage are outside the current command set.

@@ -36,7 +36,7 @@ struct Program {
 impl Program {
     fn new(text: &str) -> Self {
         let work = tempfile::tempdir().unwrap();
-        let source = work.path().join("demo.pnd");
+        let source = work.path().join("demo.panda");
         fs::write(&source, text).unwrap();
         Self::build(work, source)
     }
@@ -99,7 +99,7 @@ impl Program {
 
 #[test]
 fn read_only_calls_keep_snapshots_across_mutating_and_failing_operands() {
-    Program::new(include_str!("fixtures/shared_inputs.pnd")).verify(
+    Program::new(include_str!("fixtures/shared_inputs.panda")).verify(
         b"",
         "23\n90\n1\n2\n7\n7\n10\n",
         None,
@@ -108,7 +108,7 @@ fn read_only_calls_keep_snapshots_across_mutating_and_failing_operands() {
 
 #[test]
 fn sparse_map_keys_keep_insertion_order_on_all_hosts() {
-    let program = Program::new(include_str!("fixtures/key_spacing.pnd"));
+    let program = Program::new(include_str!("fixtures/key_spacing.panda"));
     let expected: i64 = (0..4096).map(|i| i * (4096 - i)).sum();
     for step in [4096i64, (1 << 32) + 1, -(1 << 51)] {
         program.verify(step.to_string().as_bytes(), &format!("{expected}\n"), None);
@@ -119,7 +119,7 @@ fn sparse_map_keys_keep_insertion_order_on_all_hosts() {
 
 #[test]
 fn word_loops_hold_their_input_and_keep_captured_words_on_every_exit() {
-    let source = include_str!("fixtures/word_cursor.pnd");
+    let source = include_str!("fixtures/word_cursor.panda");
     let program = Program::new(source);
     for (input, expected) in [
         ("", "-\n0\n\n"),
@@ -135,7 +135,7 @@ fn word_loops_hold_their_input_and_keep_captured_words_on_every_exit() {
         program.verify(input.as_bytes(), expected, None);
         for last_use in [true, false] {
             let mut output = vec![];
-            let trace = trace(source, "cursor.pnd", last_use)
+            let trace = trace(source, "cursor.panda", last_use)
                 .unwrap()
                 .execute_with_input(input.as_bytes(), &mut output)
                 .unwrap();
@@ -229,7 +229,7 @@ fn main()
     for input in ["replacement".as_bytes(), b"\xff"] {
         program.verify(input, "initial\n", None);
         for optimize in [false, true] {
-            let report = trace(source, "rollback.pnd", optimize)
+            let report = trace(source, "rollback.panda", optimize)
                 .unwrap()
                 .execute_with_input(input, io::sink())
                 .unwrap();
@@ -323,7 +323,7 @@ fn reader_failures_are_values_and_profiling_observes_cleanup() {
     let mut output = vec![];
     execute_with_input(&compile(READ).unwrap(), Denied, &mut output).unwrap();
     assert_eq!(output, b"0\n");
-    let report = trace(READ, "read.pnd", true)
+    let report = trace(READ, "read.panda", true)
         .unwrap()
         .execute_with_input("🐼".as_bytes(), io::sink())
         .unwrap();
@@ -562,13 +562,13 @@ fn mock_payment_never_grants_ambient_network_access() {
     let program = Program::build(tempfile::tempdir().unwrap(), root);
     program.granted(&[], "", Some("main failed: std.net.NetworkError"));
     program.granted(&["--mock-network", "paid"], "paid\n", None);
-    let source = include_str!("../examples/0.8/mock_payment/src/main.pnd")
+    let source = include_str!("../examples/0.8/mock_payment/src/main.panda")
         .replace("pub ", "")
         .replace("payment.charge(order)", "net.request(order)");
     let e = check(&source).unwrap_err();
     assert_eq!(e.code, Code::EFFECT);
     assert_eq!(
-        e.json("main.pnd")["missingEffects"],
+        e.json("main.panda")["missingEffects"],
         serde_json::json!(["Network"])
     );
 }
@@ -1217,7 +1217,7 @@ extend Outer as json.Encodable
     assert_eq!(d.code, Code::TYPE);
     assert_eq!(d.span.start, nested.rfind("derive").unwrap());
     assert_eq!(
-        d.json("unit.pnd")["related"][0]["location"]["startByte"],
+        d.json("unit.panda")["related"][0]["location"]["startByte"],
         nested.find("child:").unwrap()
     );
     let decode = inner
@@ -1289,7 +1289,7 @@ fn main()
     Program::new(&source).verify(wire.as_bytes(), &expected, None);
     for last_use in [true, false] {
         let mut output = Vec::new();
-        let report = trace(&source, "wide.pnd", last_use)
+        let report = trace(&source, "wide.panda", last_use)
             .unwrap()
             .execute_with_input(wire.as_bytes(), &mut output)
             .unwrap();
@@ -1350,7 +1350,7 @@ fn main()
     input.push(b'x');
     program.verify(&input, &format!("$\n$\n{last}"), None);
     for last_use in [true, false] {
-        let report = trace(source, "joins.pnd", last_use)
+        let report = trace(source, "joins.panda", last_use)
             .unwrap()
             .execute_with_input(input.as_slice(), io::sink())
             .unwrap();
@@ -1454,7 +1454,7 @@ fn main()
     ] {
         program.verify(wire.as_bytes(), &format!("{wire}\n[]\n[10]\n"), None);
         for optimize in [true, false] {
-            let report = trace(source, "arrays.pnd", optimize)
+            let report = trace(source, "arrays.panda", optimize)
                 .unwrap()
                 .execute_with_input(wire.as_bytes(), io::sink())
                 .unwrap();
@@ -1709,7 +1709,7 @@ fn main()
         );
         for last_use in [true, false] {
             let mut out = vec![];
-            let report = trace(&source.replace("let orders = try decode[Order](try do read_stdin())", "let orders = match decode[Order](try do read_stdin())\n    Ok(value) -> value\n    Err(problem) ->\n      do print(problem.path())\n      Array[Order]()"),"rows.pnd",last_use)
+            let report = trace(&source.replace("let orders = try decode[Order](try do read_stdin())", "let orders = match decode[Order](try do read_stdin())\n    Ok(value) -> value\n    Err(problem) ->\n      do print(problem.path())\n      Array[Order]()"),"rows.panda",last_use)
                 .unwrap().execute_with_input(bad.as_bytes(), &mut out).unwrap();
             assert_eq!(out, format!("{path}\n[]\nnull\n").as_bytes());
             assert_eq!(report["memory"]["liveBlocks"], 0);
@@ -1874,7 +1874,7 @@ fn main()
 "#;
     let expected = "🐼,hello,,world\n🐼$&HELLO$&$&WORLD\na||b\r\n-9223372036854775808\n0\noverflow\nseparator\n1969-12-31T23:59:59.999Z\n2000-02-29T00:00:00.000Z\n0000-01-01T00:00:00.000Z\n9999-12-31T23:59:59.999Z\n1.5\n4\n21\ntxt\none\n/\n4.2\n-0.25\nmax 6\n1\nℤa\n";
     Program::new(source).verify(b"", expected, None);
-    let report = trace(source, "standard.pnd", true)
+    let report = trace(source, "standard.panda", true)
         .unwrap()
         .execute(io::sink())
         .unwrap();
@@ -1983,7 +1983,7 @@ fn main()
 
 #[test]
 fn stable_sort_composes_with_user_ordering_json_and_shared_rows() {
-    let source = include_str!("fixtures/sorted.pnd");
+    let source = include_str!("fixtures/sorted.panda");
     let expected = r#"[{"rank":1,"name":"a"},{"rank":2,"name":"b"},{"rank":2,"name":"c"}]
 [{"rank":2,"name":"b"},{"rank":1,"name":"a"},{"rank":2,"name":"c"}]
 [1,2,2,3,5,7,9]
@@ -1993,7 +1993,7 @@ fn stable_sort_composes_with_user_ordering_json_and_shared_rows() {
 "#;
     Program::new(source).verify(b"", expected, None);
     for optimize in [true, false] {
-        let report = trace(source, "sort.pnd", optimize)
+        let report = trace(source, "sort.panda", optimize)
             .unwrap()
             .execute(io::sink())
             .unwrap();
@@ -2168,7 +2168,7 @@ fn main()
     let data = format!("first\n{}\r\nlast", "郡".repeat(27000));
     program.verify(data.as_bytes(), &format!("{data}\n0\n"), None);
     for optimized in [false, true] {
-        let report = trace(source, "input.pnd", optimized)
+        let report = trace(source, "input.panda", optimized)
             .unwrap()
             .execute_with_input(data.as_bytes(), io::sink())
             .unwrap();
@@ -2296,7 +2296,7 @@ fn literal_search_matches_utf8_reference_for_short_and_periodic_inputs() {
         case(&run, &pattern);
         case(&format!("{run}{pattern}"), &pattern);
     }
-    Program::new(include_str!("fixtures/literal_search.pnd")).verify(
+    Program::new(include_str!("fixtures/literal_search.panda")).verify(
         input.as_bytes(),
         &expected,
         None,
@@ -2320,7 +2320,7 @@ fn stable_sort_reuses_two_row_blocks_and_bypasses_merges_on_ordered_input() {
         );
         for optimize in [true, false] {
             let mut output = vec![];
-            let report = trace(&source, "sort.pnd", optimize)
+            let report = trace(&source, "sort.panda", optimize)
                 .unwrap()
                 .execute(&mut output)
                 .unwrap();
@@ -2359,7 +2359,7 @@ fn main()
     assert_eq!(imports, [("panda", "print_text")]);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "bool.pnd", last_use)
+        let report = trace(source, "bool.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();

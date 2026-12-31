@@ -99,7 +99,7 @@ fn invalid_programs_have_positions_and_a_reason() {
         let source = input.as_str();
         let err = parse(source).unwrap_err();
         assert!(err.message.contains(message), "{source:?}: {err:?}");
-        assert!(err.render("bad.pnd", source).contains("bad.pnd:"));
+        assert!(err.render("bad.panda", source).contains("bad.panda:"));
     }
 }
 

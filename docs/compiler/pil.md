@@ -1,6 +1,6 @@
 # Panda Intermediate Language
 
-PIL is a typed compiler intermediate language with independent semantics, a readable deterministic form and a verifier. Compiler tests and migration tools can construct, parse and check versioned PIL. Applications use `.pnd` source and [module interfaces](module-interfaces.md). A PIL dump has no public source or ABI compatibility promise. Instruction spelling, file extension and CLI options remain open.
+PIL is a typed compiler intermediate language with independent semantics, a readable deterministic form and a verifier. Compiler tests and migration tools can construct, parse and check versioned PIL. Applications use `.panda` source and [module interfaces](module-interfaces.md). A PIL dump has no public source or ABI compatibility promise. Instruction spelling, file extension and CLI options remain open.
 
 ## Compiler boundary
 

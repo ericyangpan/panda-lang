@@ -4,7 +4,7 @@ Use [explicit, file-local imports](namespaces.md#name-resolution). The compiler 
 
 ## Processing orders
 
-The [orders application](../../examples/0.12/orders/src/main.pnd) reads an array of records and produces a JSON object in first customer order. It keeps exact decimal totals. The optional second argument filters the status after trimming whitespace and lowercasing ASCII letters. With no path or a single dash it reads standard input.
+The [orders application](../../examples/0.12/orders/src/main.panda) reads an array of records and produces a JSON object in first customer order. It keeps exact decimal totals. The optional second argument filters the status after trimming whitespace and lowercasing ASCII letters. With no path or a single dash it reads standard input.
 
 ```sh
 cd examples/0.12/orders
@@ -38,7 +38,7 @@ The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UT
 
 ## Optional values
 
-These [`Option[T]` methods](../../sdk/std/option.pnd) inspect only the outer variant. They require no import, have no effects or failures and permit `forbids HeapAlloc`.
+These [`Option[T]` methods](../../sdk/std/option.panda) inspect only the outer variant. They require no import, have no effects or failures and permit `forbids HeapAlloc`.
 
 | Call | `item` is `Some(value)` | `item` is `None` |
 | --- | --- | --- |
@@ -52,7 +52,7 @@ For `let entry: Option[Option[Int]] = Some(None)`, `entry.some?()` is `true` and
 
 ## Searching arrays
 
-[Array search methods](../../sdk/std/array.pnd) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
+[Array search methods](../../sdk/std/array.panda) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
 
 | Call on `let items = ["tea", "pear", "pear"]` | Result | No match |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ On unique storage, `swap!` takes O(1) time and `reverse!` takes O(n) time for fi
 
 Use `table.contains?(key)` to ask whether a key is present. A key associated with `None` is present. Use `table.get(key)` to read the value with one lookup.
 
-For a [`Map[K, V]`](../../sdk/std/map.pnd), `keys()` returns an `Array[K]` and `values()` returns an `Array[V]`. Both follow first insertion order. For a table that receives `"b"`, `"a"` and then a replacement for `"b"`, the first key remains `"b"` and the first value is its replacement. Take both snapshots before modifying the table to keep their positions aligned.
+For a [`Map[K, V]`](../../sdk/std/map.panda), `keys()` returns an `Array[K]` and `values()` returns an `Array[V]`. Both follow first insertion order. For a table that receives `"b"`, `"a"` and then a replacement for `"b"`, the first key remains `"b"` and the first value is its replacement. Take both snapshots before modifying the table to keep their positions aligned.
 
 All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) time and shares the selected array. A subsequent write to the table or to a snapshot can detach the modified array. Iterating `for key in table` visits the same keys without creating a separate snapshot.
 
@@ -121,7 +121,7 @@ On a mutable `Map[K, V]`, `table.remove!(key)` returns the previous value as `Op
 
 Removal preserves the order of the remaining entries. If the keys are `["b", "a", "c"]`, removing `"a"` and inserting it again gives `["b", "c", "a"]`. Existing snapshots keep their original keys and values.
 
-The [map library](../../sdk/std/map.pnd) repairs the affected chain of hash slots and keeps the current capacity. Removing an entry before the last one also shifts later rows left and scans the slots once to adjust row indices. Unique storage is updated in place. A write can detach shared storage, so `remove!` cannot be used under `forbids HeapAlloc`.
+The [map library](../../sdk/std/map.panda) repairs the affected chain of hash slots and keeps the current capacity. Removing an entry before the last one also shifts later rows left and scans the slots once to adjust row indices. Unique storage is updated in place. A write can detach shared storage, so `remove!` cannot be used under `forbids HeapAlloc`.
 
 `table.clear!()` removes all entries from a writable map and returns `Unit` with no declared effects or failures. Existing map, key and value snapshots keep their contents. An active loop continues in the original key order. The first insertion after a clear starts a new order.
 
@@ -129,7 +129,7 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 ## Ordering and deduplication
 
-[`collections.sorted(items)`](../../sdk/std/collections.pnd) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
+[`collections.sorted(items)`](../../sdk/std/collections.panda) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
 
 `collections.sorted?(items)` returns `Bool` using the same ordering. It returns true for empty and single-element arrays. A tie is allowed. The check stops at the first adjacent pair for which `T.before?(next, current)` is true. It reads a `View[T]` and needs no merge storage. A user comparator can allocate.
 
@@ -137,11 +137,11 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 `collections.unique(items)` preserves the first occurrence of each [eligible map key](types.md#collections-and-text). `collections.frequencies(items)` accepts the same keys and returns a `Map[T, Int]` in first occurrence order. For example, `collections.frequencies(["b", "a", "b"])` yields `"b"` with count 2, then `"a"` with count 1. Empty input yields an empty map. Counting takes one pass and stores one entry per distinct key. Each count is bounded by the array length.
 
-All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.pnd) and the [stock report](../../examples/0.19/stock_report/src/main.pnd).
+All four operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.panda) and the [stock report](../../examples/0.19/stock_report/src/main.panda).
 
 ## Set operations
 
-The [set functions](../../sdk/std/collections.pnd) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.
+The [set functions](../../sdk/std/collections.panda) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.
 
 For `left = [3, 3, 2, 1]` and `right = [1, 3, 4, 1]` the results are as follows.
 
@@ -218,7 +218,7 @@ Run `python3 tools/check-time.py --panda target/release/panda` to compare the em
 
 ## Integer signs, parity and common factors
 
-These [`std.math` functions](../../sdk/std/math.pnd) take positional `Int` arguments, have no external effects and declare `forbids HeapAlloc`.
+These [`std.math` functions](../../sdk/std/math.panda) take positional `Int` arguments, have no external effects and declare `forbids HeapAlloc`.
 
 | Call | Result |
 | --- | --- |
@@ -247,7 +247,7 @@ The output is `-1`, `true`, `true`, `2` and `24` on separate lines.
 
 ## Integer powers
 
-[`math.pow(_ base: Int, _ exponent: Int) -> Int`](../../sdk/std/math.pnd) returns the exact integer power. It takes positional arguments, has no external effects and declares `forbids HeapAlloc`.
+[`math.pow(_ base: Int, _ exponent: Int) -> Int`](../../sdk/std/math.panda) returns the exact integer power. It takes positional arguments, has no external effects and declares `forbids HeapAlloc`.
 
 | Exponent | Result |
 | --- | --- |
@@ -273,7 +273,7 @@ The output is `1`, `-9223372036854775808` and `1` on separate lines.
 
 ## Integer array reductions
 
-The [`std.math` reductions](../../sdk/std/math.pnd) read an `Array[Int]` through a read-only view. Each makes one pass in input order, uses constant extra space and declares `forbids HeapAlloc`. The input remains unchanged.
+The [`std.math` reductions](../../sdk/std/math.panda) read an `Array[Int]` through a read-only view. Each makes one pass in input order, uses constant extra space and declares `forbids HeapAlloc`. The input remains unchanged.
 
 | Call | Result | Empty input |
 | --- | --- | --- |

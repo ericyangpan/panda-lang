@@ -166,7 +166,7 @@ def main():
     oracle = [v for pair in pairs for v in expected(*pair)]
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")
     with tempfile.TemporaryDirectory() as work:
-        code = Path(work, "numbers.pnd")
+        code = Path(work, "numbers.panda")
         code.write_text("\n".join(program(pairs)) + "\n", encoding="utf-8")
         wasm = code.with_suffix(".wasm")
         native = code.with_suffix(".exe")

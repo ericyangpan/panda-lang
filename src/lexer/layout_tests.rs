@@ -4,9 +4,9 @@ use crate::project::{Lock, Project};
 use crate::{EntryFailure, Grants, execute_with_grants};
 use std::{fs, io};
 
-const SCANNER: &str = include_str!("../../examples/1.0/layout_scan/src/layout/scan.pnd");
-const LINES: &str = include_str!("../../examples/1.0/layout_scan/src/layout/line.pnd");
-const ENTRY: &str = include_str!("../../examples/1.0/layout_scan/src/main.pnd");
+const SCANNER: &str = include_str!("../../examples/1.0/layout_scan/src/layout/scan.panda");
+const LINES: &str = include_str!("../../examples/1.0/layout_scan/src/layout/line.panda");
+const ENTRY: &str = include_str!("../../examples/1.0/layout_scan/src/main.panda");
 
 fn expected(source: &str) -> Vec<u8> {
     let mut out = Vec::new();
@@ -30,7 +30,7 @@ fn expected(source: &str) -> Vec<u8> {
 fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let input = root.join("input.pnd");
+    let input = root.join("input.panda");
     let output = root.join("layout.bin");
     fs::create_dir_all(root.join("src/layout")).unwrap();
     fs::write(
@@ -45,11 +45,11 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
     .unwrap();
     // Give each test its own absolute grants. Never change the runner's cwd.
     let entry = ENTRY
-        .replace("\"input.pnd\"", &format!("{input:?}"))
+        .replace("\"input.panda\"", &format!("{input:?}"))
         .replace("\"layout.bin\"", &format!("{output:?}"));
-    fs::write(root.join("src/main.pnd"), entry).unwrap();
-    fs::write(root.join("src/layout/scan.pnd"), SCANNER).unwrap();
-    fs::write(root.join("src/layout/line.pnd"), LINES).unwrap();
+    fs::write(root.join("src/main.panda"), entry).unwrap();
+    fs::write(root.join("src/layout/scan.panda"), SCANNER).unwrap();
+    fs::write(root.join("src/layout/line.panda"), LINES).unwrap();
     let bytes = Project::open(root, Lock::Locked)
         .unwrap()
         .compile(false, true)
@@ -79,8 +79,8 @@ fn panda_layout_scanner_matches_seed_tokens_spans_and_rejections() {
         "a\r\n  b   \r\n  # ignored\n  c # 🐼\r\n   d",
         "café\n  cafe\u{301}\n    熊猫\n  café",
         "  \"a\\\"#b\"  # c\n    \"\\\\\" # d\n",
-        include_str!("../../examples/1.0/layout_scan/input.pnd"),
-        include_str!("../../examples/0.7/calculator/src/main.pnd"),
+        include_str!("../../examples/1.0/layout_scan/input.panda"),
+        include_str!("../../examples/0.7/calculator/src/main.panda"),
         SCANNER,
         LINES,
         ENTRY,

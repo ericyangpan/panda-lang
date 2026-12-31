@@ -44,25 +44,27 @@ fn help(command: &str) -> Result<(), String> {
         "init" => {
             "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
         }
-        "build" => "build [<file.pnd>|<directory>] [-o <output>] [--target wasm|native] [--locked]",
+        "build" => {
+            "build [<file.panda>|<directory>] [-o <output>] [--target wasm|native] [--locked]"
+        }
         "serve" => {
-            "serve [<file.pnd>|<directory>] --listen <loopback-ip:port> [--workers <1..32>] [--max-requests <count>] [--locked]\nRun main in a fresh Http context per request. Use port zero to allocate a local port."
+            "serve [<file.panda>|<directory>] --listen <loopback-ip:port> [--workers <1..32>] [--max-requests <count>] [--locked]\nRun main in a fresh Http context per request. Use port zero to allocate a local port."
         }
         "batch" => {
-            "batch [<file.pnd>|<directory>] [--workers <1..32>] [--locked]\nRun main once per UTF-8 input line. Publish ordered stdout if every invocation succeeds."
+            "batch [<file.panda>|<directory>] [--workers <1..32>] [--locked]\nRun main once per UTF-8 input line. Publish ordered stdout if every invocation succeeds."
         }
         "run" => {
-            "run [<file.pnd>|<directory>] [--allow-read <path>]... [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
+            "run [<file.panda>|<directory>] [--allow-read <path>]... [--allow-create <path>] [--allow-list <path>] [--allow-env <name>] [--allow-clock] [--allow-http <url> | --mock-network <response>] [--allow-native <adapter>] [--profile memory [--no-last-use]] [--locked] [-- <arguments>...]"
         }
         "fmt" => {
-            "fmt [<file.pnd>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
+            "fmt [<file.panda>|<directory>] [--dry-run] [--json]\nApply layout only. Use --dry-run to preview changes."
         }
         "lint" => {
-            "lint [<file.pnd>|<directory>] [--locked] [--json]\nCheck source conventions. If semantic rules are blocked, run 'panda check'."
+            "lint [<file.panda>|<directory>] [--locked] [--json]\nCheck source conventions. If semantic rules are blocked, run 'panda check'."
         }
-        "check" => "check [<file.pnd>|<directory>] [--locked] [--json]",
+        "check" => "check [<file.panda>|<directory>] [--locked] [--json]",
         "fix" => {
-            "fix [<file.pnd>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
+            "fix [<file.panda>|<directory>] [--dry-run] [--json]\nFormat sources and remove unused imports and redundant pure-call markers.\nUse --dry-run to preview changes."
         }
         "test" => "test [<directory>] [--locked] [--seed <u64> | --replay <name=values>] [--json]",
         "verify" => {
@@ -76,7 +78,7 @@ fn help(command: &str) -> Result<(), String> {
        panda pkg remove <name>
        panda pkg lock [<directory>]
        panda pkg pack [--source] [<directory>] -o <new-directory>
-       panda pkg bind <plan.pndo> -o <new-directory>
+       panda pkg bind <plan.pandao> -o <new-directory>
        panda pkg generate [<directory>] --input <filename> [--json]"
         }
         "pkg add" => {
@@ -91,13 +93,13 @@ fn help(command: &str) -> Result<(), String> {
         "pkg remove" => "pkg remove <name>",
         "pkg lock" => "pkg lock [<directory>]",
         "pkg bind" => {
-            "pkg bind <plan.pndo> -o <new-directory>\nValidate a C binding and emit the package and adapter source."
+            "pkg bind <plan.pandao> -o <new-directory>\nValidate a C binding and emit the package and adapter source."
         }
         "pkg pack" => {
             "pkg pack [--source] [<directory>] -o <new-directory>\nRequires an exact Panda.lock. Write a library pair, or a relocatable project with --source."
         }
         "pkg generate" => {
-            "pkg generate [<directory>] --input <filename> [--json]\nRun generate.pnd against one project-root file and check src/generated.pnd. Requires an exact Panda.lock."
+            "pkg generate [<directory>] --input <filename> [--json]\nRun generate.panda against one project-root file and check src/generated.panda. Requires an exact Panda.lock."
         }
         "doc" => "doc [<directory>] [-o <output>] [--locked] [--json]",
         "lsp" => {

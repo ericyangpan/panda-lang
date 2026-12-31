@@ -4,7 +4,7 @@
 
 ## One interface model
 
-A checked module exposes a typed contract independent of the language implementing it. Derive each ordinary module interface from its checked `.pnd` declarations. A public API listing, agent JSON, documentation and compiler metadata are views of that model. If a standalone interface file is emitted, its extension is `.pndi`. It is not an alternate source extension or a manually maintained companion to each source file.
+A checked module exposes a typed contract independent of the language implementing it. Derive each ordinary module interface from its checked `.panda` declarations. A public API listing, agent JSON, documentation and compiler metadata are views of that model. If a standalone interface file is emitted, its extension is `.pandai`. It is not an alternate source extension or a manually maintained companion to each source file.
 
 | Implementation | Source of interface information |
 | --- | --- |
@@ -30,7 +30,7 @@ panda pkg pack numbers -o numbers-bin
 panda init consumer
 cd consumer
 panda pkg add numbers --path ../numbers-bin --version '^0.1'
-cat > src/main.pnd <<'PND'
+cat > src/main.panda <<'PANDA'
 use numbers.math.square
 
 fn main()
@@ -38,7 +38,7 @@ fn main()
   uses Console
 
   do print(try square(12))
-PND
+PANDA
 panda verify
 panda run --locked
 panda inspect numbers.math.square --json --locked
@@ -48,8 +48,8 @@ The application prints `144`. Only the two files in `numbers-bin` need to accomp
 
 | File | Contents and compatibility |
 | --- | --- |
-| `Panda.pndi` | Format 1 JSON. The package identity, SemVer, compiler version, portable target `panda-pil`, ABI `pil-values-1`, object digest and public symbols. Each symbol uses the same contract as `panda doc --json`. Optional documentation and underlying host effects accompany it. Public source locations in a consumer refer to the interface keys. |
-| `Panda.pndo` | Compiler-private portable [PIL](pil.md) object. The contract digest binds identities, public contracts and host effects. Typed instructions refer to local slots, function indices, record layouts and field ordinals. Documentation changes leave the object untouched. |
+| `Panda.pandai` | Format 1 JSON. The package identity, SemVer, compiler version, portable target `panda-pil`, ABI `pil-values-1`, object digest and public symbols. Each symbol uses the same contract as `panda doc --json`. Optional documentation and underlying host effects accompany it. Public source locations in a consumer refer to the interface keys. |
+| `Panda.pandao` | Compiler-private portable [PIL](pil.md) object. The contract digest binds identities, public contracts and host effects. Typed instructions refer to local slots, function indices, record layouts and field ordinals. Documentation changes leave the object untouched. |
 
 The checker verifies both SHA-256 digests and requires the producer's exact compiler version, target and ABI. It resolves the portable operations in isolation, checks ordinary Panda rules and requires that the checked instruction tree reproduce the object. Linking relocates the operations into the consumer and rechecks contracts, access and ownership before either backend emits code. A digest identifies content. It cannot authenticate a publisher. Private labels and parameter bindings are erased. Shipped literals, layouts and algorithms remain inspectable.
 
@@ -76,7 +76,7 @@ A declaration cannot certify its own native implementation. Verify the resolved 
 
 ### Native zlib
 
-The [SDK package](../../sdk/zlib/Panda.pndi) exposes two functions. Add it with `panda pkg add zlib --path ../adapter` after copying the `sdk/zlib` directory next to the project as `adapter`. Commit the resulting lock with the manifest. A checkout already includes a [locked example](../../examples/0.9/compression/src/main.pnd).
+The [SDK package](../../sdk/zlib/Panda.pandai) exposes two functions. Add it with `panda pkg add zlib --path ../adapter` after copying the `sdk/zlib` directory next to the project as `adapter`. Commit the resulting lock with the manifest. A checkout already includes a [locked example](../../examples/0.9/compression/src/main.panda).
 
 ```panda
 use zlib
@@ -90,7 +90,7 @@ fn main()
   do print(text.length())
 ```
 
-Both calls accept `View[Byte]` and return an owned `Buffer[Byte]`. The second argument is a labeled `Int`. The stream uses the zlib wrapper. A successful decode must consume exactly one complete stream. The functions may allocate and have no external effects. The [plan](../../sdk/zlib/Panda.pndo) binds a borrowed, non-retained view for one call and private caller-owned output committed only on success.
+Both calls accept `View[Byte]` and return an owned `Buffer[Byte]`. The second argument is a labeled `Int`. The stream uses the zlib wrapper. A successful decode must consume exactly one complete stream. The functions may allocate and have no external effects. The [plan](../../sdk/zlib/Panda.pandao) binds a borrowed, non-retained view for one call and private caller-owned output committed only on success.
 
 | `CompressionError` variant | Meaning |
 | --- | --- |
@@ -124,7 +124,7 @@ The package manifest carries package identity and dependencies. Installing, reso
 
 ### Bounded source generation
 
-`panda pkg generate [<directory>] --input <filename> [--json]` runs a project's [generate.pnd](../../examples/0.9/features/generate.pnd) as a standalone Panda program. It requires an exact lock and only imports standard modules. The generator runs in a fresh embedded Wasm instance, including for applications that will eventually target native code.
+`panda pkg generate [<directory>] --input <filename> [--json]` runs a project's [generate.panda](../../examples/0.9/features/generate.panda) as a standalone Panda program. It requires an exact lock and only imports standard modules. The generator runs in a fresh embedded Wasm instance, including for applications that will eventually target native code.
 
 ```sh
 panda pkg generate examples/0.9/features --input options.json --json
@@ -140,7 +140,7 @@ For the [sample input](../../examples/0.9/features/options.json) the program pri
 | File reads | `try do fs.read("options.json")` reads the declared snapshot. Another spelling aborts generation even if the generator handles `fs.FileError`. |
 | Console | `do print(...)` appends one line of source. Standard input, the process console, network, other capabilities and direct writes are unavailable. |
 | Execution | 5,000,000 Wasm fuel units, 16 MiB linear memory, 8 MiB cumulative file and JSON input budget including one byte per operation. These are invocation limits. Host compilation and checking run separately. |
-| Output | At most 256 KiB before formatting. The only destination is `src/generated.pnd`. |
+| Output | At most 256 KiB before formatting. The only destination is `src/generated.panda`. |
 
 The CLI formats nonempty output, stamps it with the body digest and checks the full package including the proposed source. It rechecks the project, lock, script and data before installing the file. A trap, escaped failure, invalid declaration or concurrent edit cancels publication. Handwritten or edited output is protected. An unchanged result keeps its existing file. The marker detects edits and provides no authentication. Source under `src/` follows the ordinary module, visibility, lint, test and compilation rules.
 

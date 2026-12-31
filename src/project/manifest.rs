@@ -164,15 +164,14 @@ fn load_sources(dir: &Path, name: &str, inputs: &mut Inputs) -> Result<Vec<Sourc
             if source && !super::has_source_extension(&path) {
                 return Err(Problem::input(
                     &path,
-                    "expected a source filename with the exact lowercase .pnd extension",
+                    "expected a source filename with the exact lowercase .panda extension",
                 ));
             }
             let stem = if source {
-                path.file_stem()
+                names::source_stem(&path)
             } else {
-                path.file_name()
+                path.file_name().and_then(|name| name.to_str())
             }
-            .and_then(|s| s.to_str())
             .filter(|s| identifier(s))
             .ok_or_else(|| {
                 Problem::input(&path, "module name must be a portable ASCII identifier")
@@ -421,7 +420,7 @@ impl Project {
         traversal.stack.pop();
         let sources = load_sources(path, &name, inputs)?;
         if sources.is_empty() {
-            return Err(Problem::input(&path.join("src"), "no .pnd source files"));
+            return Err(Problem::input(&path.join("src"), "no .panda source files"));
         }
         self.packages.insert(
             name,

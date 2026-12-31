@@ -88,7 +88,7 @@ fn result(responses: &[Value], id: i32) -> &Value {
 #[test]
 fn unsaved_unicode_edits_reject_stale_versions_and_clear_diagnostics() {
     let temp = Temp::new();
-    let file = temp.0.join("new file.pnd");
+    let file = temp.0.join("new file.panda");
     let uri = file_uri(&file);
     let initial = "fn main()\r\n  discard [\"熊🐼\", unknown]\r\n  discard other\r\n";
     let column = "  discard [\"熊🐼\", ".encode_utf16().count();
@@ -129,8 +129,8 @@ fn unsaved_unicode_edits_reject_stale_versions_and_clear_diagnostics() {
 fn unsaved_project_uses_shared_resolution_without_touching_files() {
     let temp = Temp::new();
     let app = temp.package("editor", false);
-    let main = app.join("src/main.pnd");
-    let helper = app.join("src/helper.pnd");
+    let main = app.join("src/main.panda");
+    let helper = app.join("src/helper.panda");
     let (entry, callee) = (file_uri(&main), file_uri(&helper));
     let previous = fs::read(&main).unwrap();
     fs::write(&helper, "fn calculate() -> String\n  \"file\"\n").unwrap();
@@ -179,7 +179,7 @@ fn unsaved_project_uses_shared_resolution_without_touching_files() {
 #[test]
 fn standalone_and_standard_names_work_during_edits() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("demo.pnd"));
+    let uri = file_uri(&temp.0.join("demo.panda"));
     let answers = session(vec![
         open(
             &uri,
@@ -213,7 +213,7 @@ fn standalone_and_standard_names_work_during_edits() {
 #[test]
 fn text_removal_hover_and_completion_share_positional_signatures() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("text.pnd"));
+    let uri = file_uri(&temp.0.join("text.panda"));
     let source = r#"use std.text
 fn main()
   discard text.remove_prefix("🐼a", "🐼")
@@ -254,7 +254,7 @@ fn refuses_invalid_or_oversized_frames() {
 #[test]
 fn path_hover_and_completion_expose_positional_parameters_and_failures() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("paths.pnd"));
+    let uri = file_uri(&temp.0.join("paths.panda"));
     let source = r#"use std.path
 fn main()
   fails path.PathError
@@ -291,7 +291,7 @@ fn main()
 #[test]
 fn math_calls_offer_their_checked_signatures() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("math.pnd"));
+    let uri = file_uri(&temp.0.join("math.panda"));
     let source = r#"use std.math
 fn main()
   fails DivisionByZero, InexactDivision, Overflow
@@ -361,7 +361,7 @@ fn main()
 #[test]
 fn collections_hover_and_completion_share_the_standard_contracts() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("collections.pnd"));
+    let uri = file_uri(&temp.0.join("collections.panda"));
     let source = r#"use std.collections
 fn main()
   discard collections.sorted?([1])
@@ -444,7 +444,7 @@ fn main()
 #[test]
 fn method_locations_and_contracts_follow_the_resolved_receiver() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("queries.pnd"));
+    let uri = file_uri(&temp.0.join("queries.panda"));
     let text = r#"type Bag
   n: Int
 
@@ -571,7 +571,7 @@ fn main()
 #[test]
 fn map_removal_and_clear_have_their_own_contracts_and_references() {
     let temp = Temp::new();
-    let uri = file_uri(&temp.0.join("remove.pnd"));
+    let uri = file_uri(&temp.0.join("remove.panda"));
     let source = r#"fn main()
   fails Bounds
 
@@ -586,7 +586,7 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
   table.clear!()
 "#;
     let column = "  discard table.rem".len();
-    let read_only = file_uri(&temp.0.join("immutable.pnd"));
+    let read_only = file_uri(&temp.0.join("immutable.panda"));
     let partial = "fn main()\n  let table = Map[String, Int]()\n  discard table.";
     let messages = session(vec![
         open(&uri, source),
@@ -648,7 +648,7 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
 #[test]
 fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer() {
     let temp = Temp::new();
-    let path = temp.0.join("scratch.pnd");
+    let path = temp.0.join("scratch.panda");
     let uri = file_uri(&path);
     let mut messages = vec![];
     for (id, binding, expr) in [
@@ -756,9 +756,9 @@ fn open_dependency_overlays_disambiguate_equal_filenames_and_revert_on_close() {
     let temp = Temp::new();
     let app = temp.package("tracker", false);
     let dep = temp.package("pricing", true);
-    let main = app.join("src/main.pnd");
-    let local = app.join("src/rates.pnd");
-    let foreign = dep.join("src/rates.pnd");
+    let main = app.join("src/main.panda");
+    let local = app.join("src/rates.panda");
+    let foreign = dep.join("src/rates.panda");
     let disk = "pub fn rate() -> String => \"saved\"\n";
     fs::write(&local, "fn local() -> String => \"disk\"\n").unwrap();
     fs::write(&foreign, disk).unwrap();

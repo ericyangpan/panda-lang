@@ -48,7 +48,7 @@ fn main()
 
 **Absence is a value. Failure is a contract. Results are data.** A successful lookup may yield `None`. A `Result[T, E]` retains a completed success or failure. Use `Some(value)` and `None` for `Option[T]` and match `Ok(value)` and `Err(error)` for `Result[T, E]`. Both types are built in. The [single-payload label rule](control-flow.md#enum-patterns) also applies to user-defined enums.
 
-The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.pnd) demonstrates recovery from two failure types. A normal return can itself carry a failed result.
+The built-in result type supports immutable local bindings, parameters and returns. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. A normal return can itself carry a failed result.
 
 ```panda
 type ReadError

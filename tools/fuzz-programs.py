@@ -590,7 +590,7 @@ def execute(cmd, data=b"", profile=False, no_write=None):
 
 
 def test(args, directory, app, generate):
-    source = ROOT / "benchmarks/fuzz" / (app + ".pnd")
+    source = ROOT / "benchmarks/fuzz" / (app + ".panda")
     native = directory / (app + EXE)
     wasm = directory / (app + ".wasm")
     panda = args.panda.resolve()

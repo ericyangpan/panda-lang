@@ -1,6 +1,6 @@
 # Panda language server
 
-Associate `.pnd` files with the `panda` language ID. Set the server command to `panda lsp`. The server accepts `--stdio` and uses standard input and output with `Content-Length` headers. It supports local `file:` URIs and UTF-16 positions. The client owns the editor buffer and applies any requested formatting edits.
+Associate `.panda` files with the `panda` language ID. Set the server command to `panda lsp`. The server accepts `--stdio` and uses standard input and output with `Content-Length` headers. It supports local `file:` URIs and UTF-16 positions. The client owns the editor buffer and applies any requested formatting edits.
 
 | Client operation | Result |
 | --- | --- |

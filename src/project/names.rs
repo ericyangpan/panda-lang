@@ -8,8 +8,24 @@ use std::path::Path;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
+const SOURCE_SUFFIX: &str = ".panda";
+const MAX_FILENAME_BYTES: usize = 255;
+
 pub(super) fn has_source_extension(path: &Path) -> bool {
-    path.extension().is_some_and(|ext| ext == "pnd")
+    path.file_name().is_some_and(|name| {
+        name.len() > SOURCE_SUFFIX.len()
+            && name.as_encoded_bytes().ends_with(SOURCE_SUFFIX.as_bytes())
+    })
+}
+
+// Source filenames must fit as written, including the full suffix. Application
+// and package names only need room for their default build outputs.
+pub(super) fn source_stem(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    if name.len() > MAX_FILENAME_BYTES {
+        return None;
+    }
+    name.strip_suffix(SOURCE_SUFFIX).filter(|s| !s.is_empty())
 }
 
 pub(super) const MANIFEST: &str = "Panda.toml";
@@ -26,7 +42,7 @@ pub(super) const RESERVED_FILES: [&str; 4] = [
 pub(super) fn reserved_output(path: &Path) -> Option<&'static str> {
     let name = path.file_name()?.to_str()?;
     if source_suffix(path) {
-        return Some(".pnd sources");
+        return Some(".panda sources");
     }
     let name = collision_key(name);
     RESERVED_FILES
@@ -77,8 +93,8 @@ pub(super) fn decomposed_spelling(requested: &str, actual: &str) -> bool {
 
 pub(super) fn source_suffix(path: &Path) -> bool {
     path.file_name()
-        .and_then(|n| n.as_encoded_bytes().last_chunk::<4>())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(b".pnd"))
+        .and_then(|n| n.as_encoded_bytes().last_chunk::<{ SOURCE_SUFFIX.len() }>())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(SOURCE_SUFFIX.as_bytes()))
 }
 
 // Windows reserves device names even before an extension, on every drive.
@@ -108,7 +124,7 @@ fn device_name(name: &str) -> bool {
 pub(super) fn portable_filename(name: &str) -> bool {
     let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let bidi = CodePointSetData::new::<BidiControl>();
-    name.len() <= 255
+    name.len() <= MAX_FILENAME_BYTES
         && name.chars().any(|c| {
             !c.is_whitespace() && !ignored.contains(c) && c.width().unwrap_or_default() > 0
         })

@@ -36,21 +36,21 @@ REPORT = "42\n1\n-2\n7\n9223372036854775807\n-1\n-5\n"
 STATEMENT = "小熊猫\n0\n120\nCNY\n"
 CONFIG = '{"host":"local","port":8080,"enabled":true}\n'
 CONSTANTS = b"const answer = base * 2\nconst base = 10 + 22 // 2\n"
-PARTS = ("inputs/answer.pnd", "inputs/base.pnd")
+PARTS = ("inputs/answer.panda", "inputs/base.panda")
 READ_PARTS = ("--allow-read", PARTS[1], "--allow-read", PARTS[0])
 SCRIPTS = {
-    "0.1/square.pnd": "144\n",
-    "0.1/countdown.pnd": "3\n2\n1\n",
-    "0.1/fibonacci.pnd": "0\n1\n55\n",
-    "0.2/readings.pnd": "42\n-1\n-2\n1\n",
-    "design/rectangle.pnd": "12\n48\n",
-    "design/first_positive.pnd": "4\n7\n7\n",
-    "design/transfer.pnd": "0\n1000\n500\n",
-    "0.3/views.pnd": "3\n5\n-1\n4\n",
-    "0.3/exclusive.pnd": "1\n-1\n0\n42\n0\n",
-    "0.11/exchange.pnd": "1\n2\n3\n",
-    "0.11/orders.pnd": "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
-    "0.11/order_index.pnd": "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
+    "0.1/square.panda": "144\n",
+    "0.1/countdown.panda": "3\n2\n1\n",
+    "0.1/fibonacci.panda": "0\n1\n55\n",
+    "0.2/readings.panda": "42\n-1\n-2\n1\n",
+    "design/rectangle.panda": "12\n48\n",
+    "design/first_positive.panda": "4\n7\n7\n",
+    "design/transfer.panda": "0\n1000\n500\n",
+    "0.3/views.panda": "3\n5\n-1\n4\n",
+    "0.3/exclusive.panda": "1\n-1\n0\n42\n0\n",
+    "0.11/exchange.panda": "1\n2\n3\n",
+    "0.11/orders.panda": "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
+    "0.11/order_index.panda": "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
 }
 PROGRAMS = {
     "0.4/report": [Case(REPORT)],
@@ -154,13 +154,13 @@ PROGRAMS = {
              failure="frontend.SourceError.InvalidSource",
              grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
         Case(stdin=CONSTANTS, grants=("--allow-create", "values.wasm", "--", "wasm", "values.wasm")),
-        Case('{"file":"inputs/answer.pnd","binding":{"name":"answer","value":42,"start":6,"end":12}}\n'
-             '{"file":"inputs/base.pnd","binding":{"name":"base","value":21,"start":6,"end":10}}\n',
+        Case('{"file":"inputs/answer.panda","binding":{"name":"answer","value":42,"start":6,"end":12}}\n'
+             '{"file":"inputs/base.panda","binding":{"name":"base","value":21,"start":6,"end":10}}\n',
              stdin=b"\xff", grants=(*READ_PARTS, "--", "constants", *PARTS)),
-        Case('{"file":"inputs/answer.pnd","diagnostic":{"kind":"unknown_constant","start":15,"end":19}}\n',
+        Case('{"file":"inputs/answer.panda","diagnostic":{"kind":"unknown_constant","start":15,"end":19}}\n',
              failure="frontend.SourceError.InvalidSource",
              grants=("--allow-read", PARTS[0], "--", "constants", PARTS[0])),
-        Case('{"file":"inputs/base.pnd","diagnostic":{"kind":"duplicate_constant","start":6,"end":10}}\n',
+        Case('{"file":"inputs/base.panda","diagnostic":{"kind":"duplicate_constant","start":6,"end":10}}\n',
              failure="frontend.SourceError.InvalidSource",
              grants=(*READ_PARTS, "--allow-create", "values.wasm", "--", "wasm", "values.wasm", *PARTS, PARTS[1])),
         Case(failure="std.fs.FileError",
@@ -225,9 +225,9 @@ PROGRAMS = {
     ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
-        Case(failure="std.fs.FileError", grants=("--allow-read", "input.pnd")),
+        Case(failure="std.fs.FileError", grants=("--allow-read", "input.panda")),
         Case(failure="std.fs.FileError", grants=("--allow-create", "layout.bin")),
-        Case(grants=("--allow-read", "input.pnd", "--allow-create", "layout.bin")),
+        Case(grants=("--allow-read", "input.panda", "--allow-create", "layout.bin")),
     ],
 }
 LIBRARIES = [("0.4", "calibration", "report"), ("0.6", "bank", "statement")]
@@ -323,7 +323,7 @@ def verify(cwd, cli):
 
 
 def generate(cwd, cli):
-    source = cwd / "src/generated.pnd"
+    source = cwd / "src/generated.panda"
     expected = source.read_bytes()
     source.unlink()
     command = (cli, "pkg", "generate", "--input")
@@ -377,7 +377,7 @@ def package(root, cli, version, producer, consumer):
     run(lib, cli, "pkg", "pack", "-o", "../object")
     shutil.rmtree(lib)
     (base / "object").rename(lib)
-    require({p.name for p in lib.iterdir()} == {"Panda.pndi", "Panda.pndo"},
+    require({p.name for p in lib.iterdir()} == {"Panda.pandai", "Panda.pandao"},
             f"unexpected package output in {lib}")
     before = digest(app / "Panda.lock")
     report(app, cli, "check", "--locked", code=1)
@@ -408,7 +408,7 @@ def prepare(root, cli):
     known = set(PROGRAMS) | {f"{v}/{lib}" for v, lib, _ in LIBRARIES + SOURCE_LIBRARIES}
     known.add(NATIVE_ONLY)
     found = {p.parent.relative_to(examples).as_posix() for p in examples.rglob("Panda.toml")}
-    scripts = {p.relative_to(examples).as_posix() for p in examples.glob("*/*.pnd")}
+    scripts = {p.relative_to(examples).as_posix() for p in examples.glob("*/*.panda")}
     require(known == found, f"missing package coverage: {known ^ found}")
     require(set(SCRIPTS) == scripts, f"missing script coverage: {set(SCRIPTS) ^ scripts}")
     run(root, cli, "init", "hello")
@@ -418,7 +418,7 @@ def prepare(root, cli):
     for key in SCRIPTS:
         for command in ("check", "lint"):
             report(examples, cli, command, key)
-    run(examples, cli, "lint", "0.9/features/generate.pnd")
+    run(examples, cli, "lint", "0.9/features/generate.panda")
     receipt = generate(examples / "0.9/features", cli)
     upgrade(root, cli)
     for args in LIBRARIES:
@@ -433,7 +433,7 @@ def build(root, cli, key, target):
     path = root / key
     cwd, args = (path.parent, [path.name]) if path.is_file() else (path, [".", "--locked"])
     suffix = ".wasm" if target == "wasm" else EXE
-    out = root / "out" / (key.replace("/", "-").removesuffix(".pnd") + suffix)
+    out = root / "out" / (key.replace("/", "-").removesuffix(".panda") + suffix)
     run(cwd, cli, "build", *args, "--target", target, "-o", out)
     require(out.is_file() and out.stat().st_size > 0, f"missing {out}")
     check_paths(out.read_bytes(), [root, cli.parent])
@@ -473,7 +473,7 @@ def check_release(root, cli, reference):
     programs["upgrade/report"] = [Case(REPORT)]
     for version, lib, app in LIBRARIES:
         programs[f"packages/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
-        for part in ("Panda.pndi", "Panda.pndo"):
+        for part in ("Panda.pandai", "Panda.pandao"):
             key = f"packages/{version}/{lib}/{part}"
             objects[key] = same(a / key, b / key)
             check_paths((a / key).read_bytes(), [a, b])

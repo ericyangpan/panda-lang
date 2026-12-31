@@ -17,7 +17,7 @@ The [storage tests](../../tests/storage.rs) measure these instrumented Wasm oper
 
 The map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
 
-In the [batch example](../../tests/fixtures/bulk_arrays.pnd), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.pnd) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
+In the [batch example](../../tests/fixtures/bulk_arrays.panda), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.panda) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
 
 The [map lookup test](../../tests/storage.rs) inserts one integer pair, then reads and replaces it 4,096 times. It requires zero retains and zero copied bytes with last-use transfers enabled and disabled. [Read-only inputs](ownership.md#storage-and-measurement) preserve the caller's storage through nested lookups. A separate test returns a child array through a read-only parameter. Its first write copies exactly 256 bytes if another live page still owns the 32-element row, and zero when the page was a temporary.
 
@@ -33,7 +33,7 @@ The [word loop test](../../tests/storage.rs) uses a literal containing 4,096 sin
 
 The Wasm allocator uses exact word counts through 512 bytes and above 1 MiB. Between those boundaries, up to and including 1 MiB, it uses eight size classes per doubling. The maximum extra payload is less than one eighth of a request. The free lists are indexed by physical size. A matching bucket alone cannot establish that a block fits. The initialized length stays independent of this capacity, including for rows that occupy several words.
 
-The [variable-capacity program](../../tests/fixtures/variable_capacity.pnd) reserves 1 through 4,096 integer slots in turn. Its 4,096 requests create 112 blocks and reuse 3,984. The report shows 32,768 peak live bytes and 421,632 heap bytes. The same program must finish under the [worker limits](../language/concurrency.md) with a sum of `8390656`.
+The [variable-capacity program](../../tests/fixtures/variable_capacity.panda) reserves 1 through 4,096 integer slots in turn. Its 4,096 requests create 112 blocks and reuse 3,984. The report shows 32,768 peak live bytes and 421,632 heap bytes. The same program must finish under the [worker limits](../language/concurrency.md) with a sum of `8390656`.
 
 ## Array snapshots
 

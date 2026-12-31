@@ -6,27 +6,27 @@ use panda_lang::{
 };
 
 const PROGRAMS: &[&str] = &[
-    include_str!("../../examples/0.1/countdown.pnd"),
-    include_str!("../../examples/0.3/views.pnd"),
-    include_str!("../../examples/design/transfer.pnd"),
-    include_str!("../../examples/0.11/exchange.pnd"),
-    include_str!("../../examples/0.11/orders.pnd"),
-    include_str!("../../examples/0.11/order_index.pnd"),
-    include_str!("../../examples/0.12/orders/src/main.pnd"),
-    include_str!("../../examples/0.15/word_service/src/main.pnd"),
-    include_str!("../../benchmarks/agent/reference/transaction.pnd"),
-    include_str!("../../benchmarks/agent/reference/ranks.pnd"),
-    include_str!("../../benchmarks/agent/reference/unique_lines.pnd"),
-    include_str!("../../benchmarks/runtime/workload.pnd"),
-    include_str!("../../benchmarks/fuzz/ordering.pnd"),
-    include_str!("../../benchmarks/fuzz/ledger.pnd"),
-    include_str!("../fixtures/literal_search.pnd"),
-    include_str!("../fixtures/word_cursor.pnd"),
-    include_str!("../fixtures/typed_storage.pnd"),
-    include_str!("../fixtures/typed_bounds.pnd"),
-    include_str!("../fixtures/transfer_on_success.pnd"),
-    include_str!("../fixtures/generic_records.pnd"),
-    include_str!("../fixtures/generic_methods.pnd"),
+    include_str!("../../examples/0.1/countdown.panda"),
+    include_str!("../../examples/0.3/views.panda"),
+    include_str!("../../examples/design/transfer.panda"),
+    include_str!("../../examples/0.11/exchange.panda"),
+    include_str!("../../examples/0.11/orders.panda"),
+    include_str!("../../examples/0.11/order_index.panda"),
+    include_str!("../../examples/0.12/orders/src/main.panda"),
+    include_str!("../../examples/0.15/word_service/src/main.panda"),
+    include_str!("../../benchmarks/agent/reference/transaction.panda"),
+    include_str!("../../benchmarks/agent/reference/ranks.panda"),
+    include_str!("../../benchmarks/agent/reference/unique_lines.panda"),
+    include_str!("../../benchmarks/runtime/workload.panda"),
+    include_str!("../../benchmarks/fuzz/ordering.panda"),
+    include_str!("../../benchmarks/fuzz/ledger.panda"),
+    include_str!("../fixtures/literal_search.panda"),
+    include_str!("../fixtures/word_cursor.panda"),
+    include_str!("../fixtures/typed_storage.panda"),
+    include_str!("../fixtures/typed_bounds.panda"),
+    include_str!("../fixtures/transfer_on_success.panda"),
+    include_str!("../fixtures/generic_records.panda"),
+    include_str!("../fixtures/generic_methods.panda"),
     "type Log\n  One(_ value: Int)\n  Two(_ text: String)\n\nfn main()\n  uses Console\n\n  let entries: Array[Log] = [One(1), Two(\"二\")]\n  for entry in entries\n    match entry\n      One(n) -> do print(n)\n      Two(s) -> do print(s)\n",
     "fn main()\n  uses Console\n\n  let a = 1\n  let b = 2\n  do print(a)\n  do print(b)\n",
 ];
@@ -230,8 +230,8 @@ fn inspect(path: &Path, source: &str) -> bool {
                 !matches!(error.code, Code::BACKEND | Code::PIL),
                 "{error:?}"
             );
-            valid_spans(source, &error.json("input.pnd"));
-            error.render("input.pnd", source);
+            valid_spans(source, &error.json("input.panda"));
+            error.render("input.panda", source);
             false
         }
         Ok(wasm) => {
@@ -266,7 +266,7 @@ fn seeded_source_edits_have_valid_diagnostics_or_stable_backends() {
     let count = setting("PANDA_FUZZ_CASES", 192);
     assert!(count > 0);
     let dir = Temp::new();
-    let path = dir.0.join("input.pnd");
+    let path = dir.0.join("input.panda");
     for source in PROGRAMS {
         assert!(inspect(&path, source), "unusable source seed: {source}");
     }

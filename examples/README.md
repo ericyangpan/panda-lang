@@ -2,24 +2,24 @@
 
 ## 0.1 programs
 
-Run `panda run examples/0.1/square.pnd` from the repository root. The [Wasm acceptance tests](../docs/compiler/wasm-mvp.md) exercise all three programs on two hosts.
+Run `panda run examples/0.1/square.panda` from the repository root. The [Wasm acceptance tests](../docs/compiler/wasm-mvp.md) exercise all three programs on two hosts.
 
 | File | Lines of output | Features |
 | --- | --- | --- |
-| [Square](0.1/square.pnd) | `144` | Checked multiplication, `try`, `match` and the console |
-| [Fibonacci](0.1/fibonacci.pnd) | `0`, `1`, `55` | Recursive calls, branch results and propagation |
-| [Countdown](0.1/countdown.pnd) | `3`, `2`, `1` | A mutable local, `while`, checked subtraction and a fallible effectful call |
+| [Square](0.1/square.panda) | `144` | Checked multiplication, `try`, `match` and the console |
+| [Fibonacci](0.1/fibonacci.panda) | `0`, `1`, `55` | Recursive calls, branch results and propagation |
+| [Countdown](0.1/countdown.panda) | `3`, `2`, `1` | A mutable local, `while`, checked subtraction and a fallible effectful call |
 
 ## 0.2 programs
 
-Run `panda run examples/0.2/readings.pnd` to see how a caller can process a batch after individual failures. The [contract specification](../docs/compiler/contracts.md) describes the supported syntax.
+Run `panda run examples/0.2/readings.panda` to see how a caller can process a batch after individual failures. The [contract specification](../docs/compiler/contracts.md) describes the supported syntax.
 
 | File | Expected lines | Features |
 | --- | --- | --- |
-| [Rectangle](design/rectangle.pnd) | `12`, `48` | Construction, methods and independent values |
-| [First positive](design/first_positive.pnd) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
-| [Transfer](design/transfer.pnd) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
-| [Readings](0.2/readings.pnd) | `42`, `-1`, `-2`, `1` | A stored result, two error types and a console effect alias |
+| [Rectangle](design/rectangle.panda) | `12`, `48` | Construction, methods and independent values |
+| [First positive](design/first_positive.panda) | `4`, `7`, `7` | Arrays, iteration, early exit and natural exhaustion |
+| [Transfer](design/transfer.panda) | `0`, `1000`, `500` | Two mutable parameters, error propagation and checking both balances before writing |
+| [Readings](0.2/readings.panda) | `42`, `-1`, `-2`, `1` | A stored result, two error types and a console effect alias |
 
 Readings adds 1 to each nonnegative input. The reporter prints −1 for a negative reading and −2 for overflow. Neither error prevents the next reading from being processed.
 
@@ -42,19 +42,19 @@ Ordinary record updates commit on success. [Failure atomicity](../docs/compiler/
 
 | File | Expected lines | Features |
 | --- | --- | --- |
-| [Exclusive](0.3/exclusive.pnd) | `1`, `-1`, `0`, `42`, `0` | One successful write, one failed write, then ownership transfer into an array |
-| [Views](0.3/views.pnd) | `3`, `5`, `-1`, `4` | A read-only subrange, an out-of-bounds range and a write after the last borrow |
+| [Exclusive](0.3/exclusive.panda) | `1`, `-1`, `0`, `42`, `0` | One successful write, one failed write, then ownership transfer into an array |
+| [Views](0.3/views.panda) | `3`, `5`, `-1`, `4` | A read-only subrange, an out-of-bounds range and a write after the last borrow |
 
 ```sh
-panda run --profile memory examples/0.3/exclusive.pnd
-panda build examples/0.3/views.pnd --target native -o target/views
+panda run --profile memory examples/0.3/exclusive.panda
+panda build examples/0.3/views.panda --target native -o target/views
 ./target/views
 ```
 
 The profiler writes its [storage counters](../docs/compiler/memory-report.md) to standard error. The executable prints one integer per line.
 ## 0.4 projects
 
-The [report application](0.4/report/src/main.pnd) passes three batches through the [normalizer](0.4/report/src/batch/batch.pnd). The [calibration package](0.4/calibration/src/sensor/sensor.pnd) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
+The [report application](0.4/report/src/main.panda) passes three batches through the [normalizer](0.4/report/src/batch/batch.panda). The [calibration package](0.4/calibration/src/sensor/sensor.panda) adds one to each nonnegative reading and reports negative input or overflow. A failed batch keeps all original values.
 
 | Input | Lines printed | Outcome |
 | --- | --- | --- |
@@ -75,11 +75,11 @@ The two packages have independent [manifests and locks](../docs/compiler/project
 
 ## 0.5 programs
 
-The [log checker](0.5/log_check/src/main.pnd) reads UTF-8 input and prints one line. Run `printf '前缀 ERROR 后缀\n' | panda run examples/0.5/log_check --locked` to see `发现错误`. Ordinary input produces `正常`. Invalid input produces `输入错误`. The [acceptance matrix](../docs/compiler/first-programs.md#acceptance-matrix) covers the embedded runner, independent Node host and native binary.
+The [log checker](0.5/log_check/src/main.panda) reads UTF-8 input and prints one line. Run `printf '前缀 ERROR 后缀\n' | panda run examples/0.5/log_check --locked` to see `发现错误`. Ordinary input produces `正常`. Invalid input produces `输入错误`. The [acceptance matrix](../docs/compiler/first-programs.md#acceptance-matrix) covers the embedded runner, independent Node host and native binary.
 
 ## 0.6 projects
 
-The [bank library](0.6/bank/src/accounts/account.pnd) declares `Account` and its factory. A [sibling file](0.6/bank/src/accounts/credit.pnd) changes the private balance. The [summary module](0.6/bank/src/summary/statement.pnd) reads the balance through a `pkg` method. A separate [statement application](0.6/statement/src/application.pnd) has access to the public factory and statement data.
+The [bank library](0.6/bank/src/accounts/account.panda) declares `Account` and its factory. A [sibling file](0.6/bank/src/accounts/credit.panda) changes the private balance. The [summary module](0.6/bank/src/summary/statement.panda) reads the balance through a `pkg` method. A separate [statement application](0.6/statement/src/application.panda) has access to the public factory and statement data.
 
 ```sh
 panda verify examples/0.6/bank
@@ -91,7 +91,7 @@ The application prints `小熊猫`, `0`, `120` and `CNY` on separate lines. The 
 
 ## 0.7 programs
 
-The [word counter](0.7/word_count/src/main.pnd) splits UTF-8 input at Unicode white space, dropping empty pieces. Case, punctuation and the original spelling of Unicode characters are significant. The first line gives the number of distinct words. Each key and its count follow on separate lines, in first occurrence order.
+The [word counter](0.7/word_count/src/main.panda) splits UTF-8 input at Unicode white space, dropping empty pieces. Case, punctuation and the original spelling of Unicode characters are significant. The first line gives the number of distinct words. Each key and its count follow on separate lines, in first occurrence order.
 
 | Input | Output lines |
 | --- | --- |
@@ -105,7 +105,7 @@ panda verify examples/0.7/word_count
 printf 'red blue red\n' | panda run examples/0.7/word_count --locked
 ```
 
-The [checked calculator](0.7/calculator/src/main.pnd) reads one expression from standard input. Separate two signed base-ten integers and the operator with whitespace. The parser accumulates the signed value one digit at a time so the entire `Int` range is usable. The calculator emits one result on success. On failure it exits unsuccessfully, with an empty standard output and the failure name on standard error. User-defined failures include their package and type. For example, `1 ^ 2` reports `calculator.ExpressionError.UnknownOperator`.
+The [checked calculator](0.7/calculator/src/main.panda) reads one expression from standard input. Separate two signed base-ten integers and the operator with whitespace. The parser accumulates the signed value one digit at a time so the entire `Int` range is usable. The calculator emits one result on success. On failure it exits unsuccessfully, with an empty standard output and the failure name on standard error. User-defined failures include their package and type. For example, `1 ^ 2` reports `calculator.ExpressionError.UnknownOperator`.
 
 ```sh
 panda verify examples/0.7/calculator
@@ -126,7 +126,7 @@ See the [CLI input matrix](../tests/console.rs) and [rational reference](../tool
 
 ## 0.8 programs
 
-The [mock checkout](0.8/mock_payment/src/main.pnd) calls an explicitly selected `Payment` implementation. Running it without a transport returns `std.net.NetworkError`. The local response prints `receipt` and never contacts a service.
+The [mock checkout](0.8/mock_payment/src/main.panda) calls an explicitly selected `Payment` implementation. Running it without a transport returns `std.net.NetworkError`. The local response prints `receipt` and never contacts a service.
 
 ```sh
 panda verify examples/0.8/mock_payment
@@ -134,7 +134,7 @@ panda inspect main --project examples/0.8/mock_payment --json
 panda run examples/0.8/mock_payment --locked --mock-network receipt
 ```
 
-The [configuration reader](0.8/config/src/main.pnd) uses a generic source. Its test runs against memory. Its entry reads the [sample file](0.8/config/config.json), checks the port and prints `{"host":"local","port":8080,"enabled":true}`. Omitting `--allow-read` returns `std.fs.FileError`.
+The [configuration reader](0.8/config/src/main.panda) uses a generic source. Its test runs against memory. Its entry reads the [sample file](0.8/config/config.json), checks the port and prints `{"host":"local","port":8080,"enabled":true}`. Omitting `--allow-read` returns `std.fs.FileError`.
 
 ```sh
 panda verify examples/0.8/config
@@ -143,7 +143,7 @@ panda verify examples/0.8/config
 
 ## Native compression
 
-The [locked zlib program](0.9/compression/src/main.pnd) prints `10` followed by the UTF-8 bytes of `Panda 🐼`, one per line. It uses the [system zlib adapter](../docs/compiler/module-interfaces.md#native-zlib) on macOS and Linux. Run from the repository root.
+The [locked zlib program](0.9/compression/src/main.panda) prints `10` followed by the UTF-8 bytes of `Panda 🐼`, one per line. It uses the [system zlib adapter](../docs/compiler/module-interfaces.md#native-zlib) on macOS and Linux. Run from the repository root.
 
 ```sh
 panda check examples/0.9/compression --locked
@@ -154,7 +154,7 @@ target/compression
 
 ## Source generation
 
-The [generator](0.9/features/generate.pnd) decodes [one declared JSON input](0.9/features/options.json) and emits a [predicate](0.9/features/src/generated.pnd). A second invocation with the same inputs reports `changed: false`. The application prints `logging enabled`. Run these commands from the repository root.
+The [generator](0.9/features/generate.panda) decodes [one declared JSON input](0.9/features/options.json) and emits a [predicate](0.9/features/src/generated.panda). A second invocation with the same inputs reports `changed: false`. The application prints `logging enabled`. Run these commands from the repository root.
 
 ```sh
 panda pkg generate examples/0.9/features --input options.json --json
@@ -164,15 +164,15 @@ panda run examples/0.9/features --locked
 
 ## 0.11 collections
 
-Run `panda run examples/0.11/orders.pnd` to traverse nested records and typed arrays. The [order index](0.11/order_index.pnd) groups them by customer and calculates exact totals. The [exchange example](0.11/exchange.pnd) extracts and replaces a nested array. `panda run --profile memory examples/0.11/exchange.pnd` reports the copied bytes separately from program output.
+Run `panda run examples/0.11/orders.panda` to traverse nested records and typed arrays. The [order index](0.11/order_index.panda) groups them by customer and calculates exact totals. The [exchange example](0.11/exchange.panda) extracts and replaces a nested array. `panda run --profile memory examples/0.11/exchange.panda` reports the copied bytes separately from program output.
 
 ## 0.12 orders
 
-The [orders tool](0.12/orders/src/main.pnd) accepts UTF-8 JSON on standard input or reads a named file. See the [call examples and expected report](../docs/language/standard-library.md#processing-orders).
+The [orders tool](0.12/orders/src/main.panda) accepts UTF-8 JSON on standard input or reads a named file. See the [call examples and expected report](../docs/language/standard-library.md#processing-orders).
 
 ## 0.14 networking and SQLite
 
-The [HTTP client](0.14/fetch/src/main.pnd) reads a JSON response from an explicitly granted URL. The [frequency counter](0.14/frequencies/src/main.pnd) passes a batch of input to a [SQLite adapter](../docs/compiler/foreign-bindings.md#sqlite-example) with an explicit native grant.
+The [HTTP client](0.14/fetch/src/main.panda) reads a JSON response from an explicitly granted URL. The [frequency counter](0.14/frequencies/src/main.panda) passes a batch of input to a [SQLite adapter](../docs/compiler/foreign-bindings.md#sqlite-example) with an explicit native grant.
 
 ## 0.15 word service
 
@@ -180,18 +180,18 @@ Run `panda serve examples/0.15/word_service --locked --listen 127.0.0.1:8080` an
 
 ## 0.17 line filter
 
-The [line filter](0.17/find_lines/src/main.pnd) searches UTF-8 standard input for a literal pattern. The first argument is always the pattern, even if it starts with a dash. An empty pattern matches every line. Each output line ends with LF.
+The [line filter](0.17/find_lines/src/main.panda) searches UTF-8 standard input for a literal pattern. The first argument is always the pattern, even if it starts with a dash. An empty pattern matches every line. Each output line ends with LF.
 
 ```sh
 printf 'info ready\nERROR 熊猫\n' | panda run examples/0.17/find_lines --locked -- error --ignore-case --line-number
 printf 'a\nb\nc\n' | panda run examples/0.17/find_lines --locked -- b --invert --count
 ```
 
-The first command prints `2:ERROR 熊猫`. The second prints `2`. The [query](0.17/find_lines/src/query.pnd) folds only ASCII letters with `--ignore-case`. `--invert` selects nonmatching lines. Use either `--line-number` for one-based input positions or `--count` for a single total. Invalid options fail before input is read. [Input limits](../docs/language/standard-library.md#line-input) apply per line. A numbered line including the prefix must fit the 16 MiB text limit. Any lines printed before a failure remain visible.
+The first command prints `2:ERROR 熊猫`. The second prints `2`. The [query](0.17/find_lines/src/query.panda) folds only ASCII letters with `--ignore-case`. `--invert` selects nonmatching lines. Use either `--line-number` for one-based input positions or `--count` for a single total. Invalid options fail before input is read. [Input limits](../docs/language/standard-library.md#line-input) apply per line. A numbered line including the prefix must fit the 16 MiB text limit. Any lines printed before a failure remain visible.
 
 ## 0.17 tail and the ring library
 
-The [tail application](0.17/tail/src/main.pnd) retains the most recent lines on standard input and prints them at EOF. Its optional argument is a positive limit. The default is ten. Input records can exceed the total size of memory retained by the window.
+The [tail application](0.17/tail/src/main.panda) retains the most recent lines on standard input and prints them at EOF. Its optional argument is a positive limit. The default is ten. Input records can exceed the total size of memory retained by the window.
 
 ```sh
 panda verify examples/0.17/ring
@@ -200,15 +200,15 @@ printf 'a\nb\n熊猫\n' | panda run examples/0.17/tail --locked -- 2
 panda inspect 'Ring.push!' --project examples/0.17/ring --json
 ```
 
-The output is `b` followed by `熊猫`. The application imports a [generic record](0.17/ring/src/ring.pnd) from a separate package. `Ring.create` reserves its array once. `push!` returns the displaced value when the window is full. Lookup by age and insertion into a unique window take constant time for fixed-width elements. Holding an older snapshot can force a copy on the next write. Use [source packaging](../docs/compiler/projects.md#source-packages) to move both packages together.
+The output is `b` followed by `熊猫`. The application imports a [generic record](0.17/ring/src/ring.panda) from a separate package. `Ring.create` reserves its array once. `push!` returns the displaced value when the window is full. Lookup by age and insertion into a unique window take constant time for fixed-width elements. Holding an older snapshot can force a copy on the next write. Use [source packaging](../docs/compiler/projects.md#source-packages) to move both packages together.
 
 ## 0.18 Panda front end
 
-The [front end](0.18/frontend/src/main.pnd) reads UTF-8 source from standard input. The default mode emits a JSON object per token. Each record includes its kind and half-open byte range in the original input. Run from the repository root.
+The [front end](0.18/frontend/src/main.panda) reads UTF-8 source from standard input. The default mode emits a JSON object per token. Each record includes its kind and half-open byte range in the original input. Run from the repository root.
 
 ```sh
 panda verify examples/0.18/frontend
-panda run examples/0.18/frontend --locked < examples/0.18/frontend/src/main.pnd
+panda run examples/0.18/frontend --locked < examples/0.18/frontend/src/main.panda
 printf 'const answer = base * 2\nconst base = 10 + 22 // 2\n' | panda run examples/0.18/frontend --locked -- constants
 ```
 
@@ -234,16 +234,16 @@ Provide source paths after `constants` or the Wasm output path to read multiple 
 ```sh
 cd examples/0.18/frontend
 work=$(mktemp -d)
-panda run . --locked --allow-read inputs/answer.pnd --allow-read inputs/base.pnd \
-  --allow-create "$work/values.wasm" -- wasm "$work/values.wasm" inputs/answer.pnd inputs/base.pnd
+panda run . --locked --allow-read inputs/answer.panda --allow-read inputs/base.panda \
+  --allow-create "$work/values.wasm" -- wasm "$work/values.wasm" inputs/answer.panda inputs/base.panda
 node -e "const m = new WebAssembly.Module(require('fs').readFileSync(process.argv[1])); console.log(new WebAssembly.Instance(m).exports.answer.value)" "$work/values.wasm"
 ```
 
-The export is `42n`. Use `-- constants inputs/answer.pnd inputs/base.pnd` with the same read grants to print each resolved binding with its source file.
+The export is `42n`. Use `-- constants inputs/answer.panda inputs/base.panda` with the same read grants to print each resolved binding with its source file.
 
 ## 0.19 Stock report
 
-The [stock report](0.19/stock_report/src/main.pnd) reads a JSON array of product codes from standard input. `collections.frequencies` counts each code once per scan. `math.maximum(quantities.values())` finds the largest count without copying the values. The report preserves the order in which products were first scanned.
+The [stock report](0.19/stock_report/src/main.panda) reads a JSON array of product codes from standard input. `collections.frequencies` counts each code once per scan. `math.maximum(quantities.values())` finds the largest count without copying the values. The report preserves the order in which products were first scanned.
 
 ```sh
 panda verify examples/0.19/stock_report
@@ -260,7 +260,7 @@ An empty array gives `total` zero and `maximum` null. The property test checks t
 
 ## 0.20 Dispatch
 
-The [dispatch planner](0.20/dispatch/src/main.pnd) reads a JSON batch from standard input. `waiting` maps delivery IDs to recipients. Each entry in `requests` gives an `id` and a zero-based insertion `index`. An index equal to the current schedule length appends a delivery.
+The [dispatch planner](0.20/dispatch/src/main.panda) reads a JSON batch from standard input. `waiting` maps delivery IDs to recipients. Each entry in `requests` gives an `id` and a zero-based insertion `index`. An index equal to the current schedule length appends a delivery.
 
 ```sh
 panda verify examples/0.20/dispatch
@@ -277,7 +277,7 @@ The planner checks the ID before the index. Rejections stay in request order. On
 
 ## 0.22 Photo album changes
 
-The [album tool](0.22/reconcile/src/main.pnd) reads one JSON object from standard input. The `before` and `after` arrays contain file paths. For a first import, supply just `after`. A missing or null `before` becomes an empty list through `value_or([])`.
+The [album tool](0.22/reconcile/src/main.panda) reads one JSON object from standard input. The `before` and `after` arrays contain file paths. For a first import, supply just `after`. A missing or null `before` becomes an empty list through `value_or([])`.
 
 ```sh
 panda verify examples/0.22/reconcile
@@ -294,14 +294,14 @@ The [sample album](0.22/reconcile/photos.json) loses two photos and gains two. E
 
 ## 1.0 layout scanner
 
-The [scanner](1.0/layout_scan/src/layout/scan.pnd) reads [Panda source](1.0/layout_scan/input.pnd) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.pnd) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
+The [scanner](1.0/layout_scan/src/layout/scan.panda) reads [Panda source](1.0/layout_scan/input.panda) and emits the layout tokens that delimit lines and blocks. The [entry](1.0/layout_scan/src/main.panda) needs permission to read one file and create another. Run from the repository root on a volume with hard links.
 
 ```sh
 panda verify examples/1.0/layout_scan
 sample="$PWD/examples/1.0/layout_scan"
 work=$(mktemp -d)
-cp "$sample/input.pnd" "$work/"
-(cd "$work" && panda run "$sample" --locked --allow-read input.pnd --allow-create layout.bin)
+cp "$sample/input.panda" "$work/"
+(cd "$work" && panda run "$sample" --locked --allow-read input.panda --allow-create layout.bin)
 python3 -c 'import pathlib,struct,sys; print(list(struct.iter_unpack("<BII", pathlib.Path(sys.argv[1]).read_bytes())))' "$work/layout.bin"
 ```
 

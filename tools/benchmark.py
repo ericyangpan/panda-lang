@@ -131,7 +131,7 @@ def references(cache, scratch, tools):
 
 def measure(args, scratch):
     compiler = args.panda.resolve()
-    source = SOURCE / "workload.pnd"
+    source = SOURCE / "workload.panda"
     native = scratch / ("workload" + EXE)
     wasm = scratch / "workload.wasm"
     tools = {name: check_version([path, "--version"]) for name, path in [

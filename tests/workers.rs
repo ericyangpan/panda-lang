@@ -48,7 +48,7 @@ fn concurrent_results_and_storage_are_independent_and_ordered() {
 #[test]
 fn a_failed_batch_reports_the_first_input_in_order_and_publishes_nothing() {
     let scratch = tempfile::tempdir().unwrap();
-    let script = scratch.path().join("rows.pnd");
+    let script = scratch.path().join("rows.panda");
     std::fs::write(
         &script,
         r#"use std.text
@@ -92,7 +92,7 @@ fn main()
 
 #[test]
 fn aligned_integer_keys_stay_within_a_worker_budget() {
-    let jobs = batch(include_str!("fixtures/key_spacing.pnd"));
+    let jobs = batch(include_str!("fixtures/key_spacing.panda"));
     let mut input = String::new();
     // File offsets, time intervals, negative keys and IDs varying in both
     // halves of the integer should all have comparable probe costs.
@@ -119,7 +119,7 @@ fn aligned_integer_keys_stay_within_a_worker_budget() {
 
 #[test]
 fn nested_json_round_trips_within_one_worker_budget() {
-    let jobs = batch(include_str!("fixtures/orders_json.pnd"));
+    let jobs = batch(include_str!("fixtures/orders_json.panda"));
     let lines = [r#"{"sku":"P-🐼","quantity":2,"cents":350}"#; 3].join(",");
     let input =
         format!(r#"{{"paid":true,"lines":[{lines}],"city":"東京","order_id":9007199254740993}}"#);
@@ -135,7 +135,7 @@ fn nested_json_round_trips_within_one_worker_budget() {
 
 #[test]
 fn changing_temporary_sizes_reuse_storage_within_one_worker_budget() {
-    let jobs = batch(include_str!("fixtures/variable_capacity.pnd"));
+    let jobs = batch(include_str!("fixtures/variable_capacity.panda"));
     assert_eq!(
         jobs.execute(&b"a\nb\n"[..], 2).unwrap(),
         b"8390656\n8390656\n"

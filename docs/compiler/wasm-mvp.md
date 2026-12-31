@@ -4,9 +4,9 @@
 
 | Command | Observable behavior |
 | --- | --- |
-| `panda check file.pnd` | Parse the entire file and check every function and the script without executing it. |
-| `panda build file.pnd [-o path] [--target wasm]` | Compile and validate the module. The default output is `target/standalone/wasm/file.wasm` relative to the source directory. |
-| `panda run file.pnd` | Compile and validate, then execute the entry point in the embedded Wasmi host. |
+| `panda check file.panda` | Parse the entire file and check every function and the script without executing it. |
+| `panda build file.panda [-o path] [--target wasm]` | Compile and validate the module. The default output is `target/standalone/wasm/file.wasm` relative to the source directory. |
+| `panda run file.panda` | Compile and validate, then execute the entry point in the embedded Wasmi host. |
 
 The commands exit with 0 on success, 1 on a source, file or runtime error, and 2 on a usage error. Only `run` writes program output. Diagnostics go to standard error with a filename, one-based line and column, source excerpt and a related location where applicable. A compilation failure cannot execute any part of the script or replace an existing module.
 
@@ -29,7 +29,7 @@ A `match` in 0.1 handles an immediate fallible computation. It requires one `Ok(
 ## Compiler and host
 
 ```text
-.pnd → layout tokens → syntax tree → checked IR → .wasm → host
+.panda → layout tokens → syntax tree → checked IR → .wasm → host
 ```
 
 The Rust compiler retains byte spans, resolves calls and local slots, and emits Wasm binary sections with `wasm-encoder`. Branches use typed Wasm `if` instructions. Loops use `block` and `loop`. There is no required heap, string runtime or package manager in the target.
@@ -42,14 +42,14 @@ Run `cargo test --locked` with Node.js on PATH. The [CLI tests](../../tests/cli.
 
 | Source or edit | Standard output, one number per line |
 | --- | --- |
-| [Square](../../examples/0.1/square.pnd) | `144` |
+| [Square](../../examples/0.1/square.panda) | `144` |
 | Replace 12 with 7 | `49` |
 | Replace `x * x` with `x + x`, retaining 12 | `24` |
 | Replace 12 with 50000 | `2500000000` |
 | `do print(9007199254740993)` | `9007199254740993` |
 | Square 3037000499 and 3037000500 in separate runs | `9223372030926249001` and the example's failure marker `-1` |
-| [Fibonacci](../../examples/0.1/fibonacci.pnd) | `0`, `1`, `55` |
-| [Countdown](../../examples/0.1/countdown.pnd) | `3`, `2`, `1` |
+| [Fibonacci](../../examples/0.1/fibonacci.panda) | `0`, `1`, `55` |
+| [Countdown](../../examples/0.1/countdown.panda) | `3`, `2`, `1` |
 
 Each rejection case must fail before execution, produce no standard output and locate the problem.
 

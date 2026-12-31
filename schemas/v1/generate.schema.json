@@ -7,9 +7,9 @@
       "$ref": "common.schema.json#/$defs/success",
       "required": ["generator", "input", "output", "changed"],
       "properties": {
-        "generator": {"$ref": "#/$defs/file", "properties": {"file": {"const": "generate.pnd"}}},
+        "generator": {"$ref": "#/$defs/file", "properties": {"file": {"const": "generate.panda"}}},
         "input": {"$ref": "#/$defs/file"},
-        "output": {"$ref": "#/$defs/file", "properties": {"file": {"const": "src/generated.pnd"}}},
+        "output": {"$ref": "#/$defs/file", "properties": {"file": {"const": "src/generated.panda"}}},
         "changed": {"type": "boolean"}
       }
     },

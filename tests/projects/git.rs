@@ -55,14 +55,14 @@ fn git_pins_are_explicit_offline_and_reproducible_after_relocation() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let lib = temp.package("values", true);
-    let file = lib.join("src/value.pnd");
+    let file = lib.join("src/value.panda");
     fs::write(&file, source(11)).unwrap();
     fs::write(lib.join("private.txt"), "local only").unwrap();
     let first = commit(&lib);
     fs::write(&file, source(17)).unwrap();
     let second = commit(&lib);
     fs::write(&file, source(99)).unwrap();
-    fs::write(app.join("src/main.pnd"), MAIN).unwrap();
+    fs::write(app.join("src/main.panda"), MAIN).unwrap();
     panda(
         &app,
         &[
@@ -142,7 +142,7 @@ fn git_packages_reject_corrupt_caches_and_mismatched_locks_without_overwriting_t
     );
     let original = snapshot(&app);
     let cache = cache(&app);
-    let source = cache.join("src/math/square.pnd");
+    let source = cache.join("src/math/square.panda");
     fs::write(&source, "pub fn square(_ n: Int) -> Int => 0").unwrap();
     for args in [
         &["pkg", "fetch"][..],
@@ -287,7 +287,7 @@ fn git_refuses_source_links_and_cache_redirects() {
     let app = temp.package("demo", false);
     let lib = temp.package("values", true);
     let rev = commit(&lib);
-    std::os::unix::fs::symlink("math/square.pnd", lib.join("src/alias.pnd")).unwrap();
+    std::os::unix::fs::symlink("math/square.panda", lib.join("src/alias.panda")).unwrap();
     let linked = commit(&lib);
     panda(
         &app,

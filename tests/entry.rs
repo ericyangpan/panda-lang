@@ -52,13 +52,13 @@ fn packages_run_only_their_own_entry_and_never_during_tests() {
         );
     }
     fs::write(
-        root.join("libdemo/src/main.pnd"),
+        root.join("libdemo/src/main.panda"),
         "fn main()\n  uses Console\n\n  do print(999)\n",
     )
     .unwrap();
     cli(&["init", "demo"], true);
     fs::write(root.join("demo/Panda.toml"),"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\nlibdemo = { path = \"../libdemo\", version = \"^0.1\" }\n").unwrap();
-    let entry = root.join("demo/src/main.pnd");
+    let entry = root.join("demo/src/main.panda");
     fs::write(&entry, "fn main()\n  uses Console\n\n  do print(12345)\n").unwrap();
     cli(&["pkg", "lock", "demo"], true);
     for command in ["check", "test", "verify", "doc"] {

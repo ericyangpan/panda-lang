@@ -135,7 +135,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     }
     let mut result = Cow::Borrowed(module);
     if let Some(&at) = math.values().next() {
-        let source = include_str!("../../sdk/std/math.pnd");
+        let source = include_str!("../../sdk/std/math.panda");
         let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
         select(&mut sdk.functions, &math, false);
         for mut f in sdk.functions {
@@ -148,15 +148,19 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
             arrays.entry(name.into()).or_insert(at);
         }
         let sdk =
-            crate::parser::parse_mapped(include_str!("../../sdk/std/map.pnd"), false, |_| at)?;
+            crate::parser::parse_mapped(include_str!("../../sdk/std/map.panda"), false, |_| at)?;
         for mut f in sdk.module.functions {
             f.name.text = format!("$std.map.{}", method(&f));
             result.to_mut().functions.push(f);
         }
     }
     for (owner, methods, source) in [
-        ("array", arrays, include_str!("../../sdk/std/array.pnd")),
-        ("option", options, include_str!("../../sdk/std/option.pnd")),
+        ("array", arrays, include_str!("../../sdk/std/array.panda")),
+        (
+            "option",
+            options,
+            include_str!("../../sdk/std/option.panda"),
+        ),
     ] {
         let Some(&at) = methods.values().next() else {
             continue;
@@ -247,9 +251,12 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
 /// Link the interface before resolving any explicit application implementations.
 pub(crate) fn collections_sdk(module: &mut ast::Module, at: Option<Span>) -> Result<()> {
     let Some(at) = at else { return Ok(()) };
-    let mut sdk =
-        crate::parser::parse_mapped(include_str!("../../sdk/std/collections.pnd"), false, |_| at)?
-            .module;
+    let mut sdk = crate::parser::parse_mapped(
+        include_str!("../../sdk/std/collections.panda"),
+        false,
+        |_| at,
+    )?
+    .module;
     module.generated_from.get_or_insert(module.functions.len());
     for i in &mut sdk.interfaces {
         i.name.text = ORDERED.into();

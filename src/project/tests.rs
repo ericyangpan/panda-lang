@@ -1,6 +1,17 @@
 use super::*;
 use crate::{Code, format, parser};
 
+#[test]
+fn source_stems_leave_room_for_the_complete_filename() {
+    let stem = "a".repeat(249);
+    let file = format!("{stem}.panda");
+    assert_eq!(names::source_stem(Path::new(&file)), Some(stem.as_str()));
+    let longer = format!("{stem}b");
+    assert!(names::source_stem(Path::new(&format!("{longer}.panda"))).is_none());
+    assert!(names::identifier(&longer));
+    assert!(names::check_artifact_stem(Path::new("."), &longer, "app.name").is_ok());
+}
+
 fn valid_location(project: &Project, location: &Value) {
     let path = location["file"].as_str().unwrap();
     let file = project
@@ -168,7 +179,7 @@ fn batch_name_checks_scan_each_parent_three_times_regardless_of_file_count() {
         let root = temp.path().join(dir);
         std::fs::create_dir(&root).unwrap();
         for n in 0..64 {
-            let path = root.join(format!("source_{n}.pnd"));
+            let path = root.join(format!("source_{n}.panda"));
             std::fs::write(&path, "old").unwrap();
             files.push(path);
         }
@@ -218,7 +229,7 @@ fn package_layout_shares_the_spelling_scan_and_rechecks_new_entries() {
     fs::write(&object, "packed").unwrap();
     assert!(inspect().unwrap().1);
     fs::remove_file(&object).unwrap();
-    for name in ["panda.lock", "TARGET", "Panda.PNDI", "panda.pndo"] {
+    for name in ["panda.lock", "TARGET", "Panda.PANDAI", "panda.pandao"] {
         fs::write(dir.join(name), "bad").unwrap();
         assert!(inspect().is_err(), "{name}");
         fs::remove_file(dir.join(name)).unwrap();

@@ -1,16 +1,16 @@
 use super::*;
 
-const PROGRAM: &str = include_str!("../../examples/0.9/features/generate.pnd");
-const MAIN: &str = include_str!("../../examples/0.9/features/src/main.pnd");
-const EXPECTED: &str = include_str!("../../examples/0.9/features/src/generated.pnd");
+const PROGRAM: &str = include_str!("../../examples/0.9/features/generate.panda");
+const MAIN: &str = include_str!("../../examples/0.9/features/src/main.panda");
+const EXPECTED: &str = include_str!("../../examples/0.9/features/src/generated.panda");
 const COMMAND: &[&str] = &["pkg", "generate", "--input", "options.json", "--json"];
-const OUTPUT: &str = "src/generated.pnd";
+const OUTPUT: &str = "src/generated.panda";
 
 fn app(temp: &Temp) -> PathBuf {
     let dir = temp.package("features", false);
     for (path, text) in [
-        ("generate.pnd", PROGRAM),
-        ("src/main.pnd", MAIN),
+        ("generate.panda", PROGRAM),
+        ("src/main.panda", MAIN),
         ("options.json", "{\"enabled\":true}\n"),
     ] {
         fs::write(dir.join(path), text).unwrap();
@@ -122,7 +122,7 @@ fn main()
             "permits only",
         ),
     ] {
-        fs::write(dir.join("generate.pnd"), script).unwrap();
+        fs::write(dir.join("generate.panda"), script).unwrap();
         let report = json_output(&dir, COMMAND, 1);
         assert!(
             report["diagnostics"][0]["message"]
@@ -144,7 +144,7 @@ fn main()
             "--allow-read",
             "secret.txt",
         ],
-        &["pkg", "generate", "--input", "a", "-o", "src/main.pnd"],
+        &["pkg", "generate", "--input", "a", "-o", "src/main.panda"],
         &[
             "pkg",
             "generate",
@@ -171,46 +171,46 @@ fn bounded_generation_preserves_prior_output_on_trap_or_invalid_program() {
         (
             "fn main()\n  while true\n    continue",
             "fuel",
-            "generate.pnd",
+            "generate.panda",
         ),
         (
             "fn main()\n  let x = Buffer[Byte](16777216, 0)\n  discard x.length()",
             "growth",
-            "generate.pnd",
+            "generate.panda",
         ),
-        (&overflow[..], "output exceeds", "generate.pnd"),
+        (&overflow[..], "output exceeds", "generate.panda"),
         (
             "fn main()\n  uses Console\n\n  do print(\"   \")",
             "no source",
-            "generated.pnd",
+            "generated.panda",
         ),
         (
             "fn main()\n  uses Console\n\n  do print(\"fn logging?() => 42\")",
             "Bool",
-            "generated.pnd",
+            "generated.panda",
         ),
         (
             "fn main()\n  uses Console\n\n  do print(\"fn unused?() => true\")",
             "unknown function",
-            "main.pnd",
+            "main.panda",
         ),
         (
             "fn main()\n  uses Console\n\n  do print(\"do print(100)\")",
             "top-level",
-            "generated.pnd",
+            "generated.panda",
         ),
         (
             "fn main()\n  uses Console\n\n  do print(\"fn logging?() => true\")\n  assert(false)",
             "only tests",
-            "generate.pnd",
+            "generate.panda",
         ),
         (
             "fn main()\n  fails Bounds\n  uses Console\n\n  do print(\"fn logging?() => true\")\n  fail Bounds",
             "main failed: Bounds",
-            "generate.pnd",
+            "generate.panda",
         ),
     ] {
-        fs::write(dir.join("generate.pnd"), script).unwrap();
+        fs::write(dir.join("generate.panda"), script).unwrap();
         let report = json_output(&dir, COMMAND, 1);
         let d = &report["diagnostics"][0];
         assert!(
@@ -223,7 +223,7 @@ fn bounded_generation_preserves_prior_output_on_trap_or_invalid_program() {
         );
         assert_eq!(fs::read_to_string(dir.join(OUTPUT)).unwrap(), EXPECTED);
     }
-    fs::write(dir.join("generate.pnd"), PROGRAM).unwrap();
+    fs::write(dir.join("generate.panda"), PROGRAM).unwrap();
     fs::write(dir.join("options.json"), "{\"enabled\":0}").unwrap();
     let report = json_output(&dir, COMMAND, 1);
     assert!(report.to_string().contains("$.enabled"), "{report}");
@@ -236,11 +236,11 @@ fn generation_protects_paths_lock_and_edited_source() {
     let dir = app(&temp);
     for name in [
         "../options.json",
-        "src/main.pnd",
+        "src/main.panda",
         "/options.json",
         "..\\input.json",
         "Panda.lock",
-        "generate.pnd",
+        "generate.panda",
         "Panda.toml",
         "Options.json",
     ] {
@@ -272,7 +272,7 @@ fn generation_protects_paths_lock_and_edited_source() {
 #[test]
 fn generation_rejects_symlinked_scripts_inputs_and_outputs() {
     use std::os::unix::fs::symlink;
-    for name in ["generate.pnd", "options.json", OUTPUT] {
+    for name in ["generate.panda", "options.json", OUTPUT] {
         let temp = Temp::new();
         let dir = app(&temp);
         let file = dir.join(name);
@@ -296,7 +296,7 @@ fn host_byte_budget_counts_repeated_reads_of_the_same_snapshot() {
     let dir = app(&temp);
     fs::write(dir.join("options.json"), vec![b'x'; 1024 * 1024]).unwrap();
     fs::write(
-        dir.join("generate.pnd"),
+        dir.join("generate.panda"),
         r#"use std.fs
 
 fn main()

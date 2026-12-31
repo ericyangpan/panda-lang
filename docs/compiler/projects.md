@@ -1,10 +1,20 @@
 # Panda projects
 
-A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.pnd` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.pnd) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.pnd) to demonstrate a recoverable failure across a package boundary.
+A project contains one package. Its manifest, `Panda.toml`, identifies the package and its direct dependencies. Each directory under `src/` is a module. Its direct `.panda` files share declarations. The root module is `src/` itself. The [report application](../../examples/0.4/report/src/main.panda) uses the [calibration library](../../examples/0.4/calibration/src/sensor/sensor.panda) to demonstrate a recoverable failure across a package boundary.
 
 See the [supported profile](../release-1.0.md) for the target matrix and compatibility policy. See the [CLI reference](../tooling/cli.md) for the complete command set. See [directory modules](../language/namespaces.md#packages-and-modules) and the [migration table](../language/core-scope.md#migration-from-04) when upgrading a package.
 
-A [precompiled dependency](module-interfaces.md#portable-libraries) supplies a generated `Panda.pndi` and `Panda.pndo` in its own directory. Use the same dependency key, path syntax, version constraint and import as for source. The lock covers both artifacts. Run `panda pkg generate --input options.json` for [bounded generation](module-interfaces.md#bounded-source-generation) if a project supplies a generator. It runs only on an explicit request.
+A [precompiled dependency](module-interfaces.md#portable-libraries) supplies a generated `Panda.pandai` and `Panda.pandao` in its own directory. Use the same dependency key, path syntax, version constraint and import as for source. The lock covers both artifacts. Run `panda pkg generate --input options.json` for [bounded generation](module-interfaces.md#bounded-source-generation) if a project supplies a generator. It runs only on an explicit request.
+
+## File extensions
+
+| File | Role |
+| --- | --- |
+| `main.panda`, `generate.panda`, `src/generated.panda` | Panda source, including generators and their output |
+| `Panda.pandai` | Public interface of a precompiled library or a foreign binding |
+| `Panda.pandao` | Portable library object or a [foreign binding plan](foreign-bindings.md) |
+
+When migrating an existing project, rename `.pnd` sources to `.panda`, `.pndi` interfaces to `.pandai` and `.pndo` objects and binding plans to `.pandao`. Update file paths in scripts, editor settings and Git attributes. Imports still use module names. Project discovery skips old source extensions, so rename all files in each dependency before running `panda verify`.
 
 ## Start a project
 
@@ -21,7 +31,7 @@ panda doc -o API.md
 
 The new program prints `144`. Its two tests check a successful square and a recovered overflow. The build writes `target/wasm/demo.wasm`. Use `panda build --target native --locked` for a host executable, or `-o` for a different destination. See the [host requirements](ownership.md#host-differences). Run trusted code only. Neither host imposes a time limit on user programs.
 
-`panda init demo --lib` creates the same package without `src/main.pnd`. Both templates include a lockfile, Git ignore rules for the package's `/target/` and nested `**/target/standalone/` outputs and Git attributes for LF source and lockfile checkouts.
+`panda init demo --lib` creates the same package without `src/main.panda`. Both templates include a lockfile, Git ignore rules for the package's `/target/` and nested `**/target/standalone/` outputs and Git attributes for LF source and lockfile checkouts.
 
 [`panda verify`](../tooling/verification.md#aggregate-verification) checks the locked program, lints root sources and runs root tests without updating the lockfile.
 
@@ -44,8 +54,8 @@ name = "DemoApp"
   - `panda init` treats each grapheme containing a Unicode variation selector as a separator. Runs of separators between words become one underscore. For example, `Fooℹ️Bar` yields `foo_bar`, and both `My❤️App` and `my-app` yield `my_app`.
   - Before splitting words, `init` removes other Unicode default-ignorable characters (`Default_Ignorable_Code_Point`) from the generated package name. For example, inserting a zero-width joiner (U+200D) between `Foo` and `Bar` still yields `foo_bar`. Keycap emoji are separators with or without a variation selector. If non-ASCII letters or combining marks remain, supply `--name`. This includes combining marks on separators such as an underscore or a hyphen. The application name retains the original directory spelling.
   - An uppercase letter starts a word after a lowercase letter or a number, or when followed by a lowercase letter. For example, `HTTPClient` becomes `http_client`, `HTTP2Server` becomes `http2_server` and `v2API` becomes `v2_api`. A lowercase letter after a digit stays in the same word, as in `UTF8parser` → `utf8parser`.
-- `app.name` selects the default artifact name. The example builds `target/wasm/DemoApp.wasm` or a native `target/native/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.pnd` or equal `Panda.toml`, `Panda.lock`, `Panda.pndi` or `Panda.pndo`, including case and canonical aliases.
-- `--lib` omits `[app]`, as does adopting sources without a `main.pnd`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
+- `app.name` selects the default artifact name. The example builds `target/wasm/DemoApp.wasm` or a native `target/native/DemoApp` with the platform executable suffix. It may contain Unicode and interior spaces or periods. It must be a portable filename of at most 250 UTF-8 bytes, leaving room for `.wasm`. It cannot end in `.panda` or equal `Panda.toml`, `Panda.lock`, `Panda.pandai` or `Panda.pandao`, including case and canonical aliases.
+- `--lib` omits `[app]`, as does adopting sources without a `main.panda`. Builds fall back to `package.name` when `[app]` is absent. An explicit `-o` takes precedence.
 
 Portable filenames are limited to 255 UTF-8 bytes and must contain at least one visible, non-whitespace character. They exclude Unicode bidirectional controls, other control characters, the characters `< > : " / \ | ? *`, trailing spaces or periods and Windows device names, including before an extension. Examples include `CON`, `NUL.txt`, `COM1` and `LPT²`. Panda applies these rules on every host to package names, module names, source filenames, application names, output filenames and directory names stored in dependency paths. Working directories and transient CLI paths can use host-specific directory names.
 
@@ -53,7 +63,7 @@ Portable names exclude Unicode characters with a canonical decomposition into a 
 
 Each named component must match the spelling on disk. Panda compares siblings using Unicode NFC and case folding to detect conflicting names before opening or creating an entry. Manifest names are stored as supplied. On macOS volumes that [decompose filenames](../tooling/cli.md#output-paths), the system's decomposed spelling can identify the original name. For example, `panda init Café --name cafe` stores `app.name = "Café"` whether the directory is new or already exists. The 250-byte limit applies to that spelling. When `init` uses `.`, `..` or a directory link on a decomposing volume, it uses the physical directory name in NFC if that spelling decomposes back to the same entry.
 
-Within a package, spell `Panda.toml`, `Panda.lock`, `src` and `target` exactly. The manifest and lockfile must be regular files. The source and build directories must be real directories when present. Project loading and initialization check the existing `target/` and `src/target/` trees, including `wasm/`, `native/` and both targets under `standalone/`. Missing build directories are valid. Directory links and Windows junctions cannot occupy these slots. A reserved directory cannot contain its own `Panda.toml`, including when the inner package predates the outer one. Initialization, project loading and dependency resolution check the physical package root even when reached through `.`, `..`, a symlink or a Windows junction. Nested projects cannot occupy a source file slot such as `src/child.pnd`, even with a different extension case. Case variants and canonically equivalent aliases such as `Panda.locK` are reserved, even on a case-sensitive volume.
+Within a package, spell `Panda.toml`, `Panda.lock`, `src` and `target` exactly. The manifest and lockfile must be regular files. The source and build directories must be real directories when present. Project loading and initialization check the existing `target/` and `src/target/` trees, including `wasm/`, `native/` and both targets under `standalone/`. Missing build directories are valid. Directory links and Windows junctions cannot occupy these slots. A reserved directory cannot contain its own `Panda.toml`, including when the inner package predates the outer one. Initialization, project loading and dependency resolution check the physical package root even when reached through `.`, `..`, a symlink or a Windows junction. Nested projects cannot occupy a source file slot such as `src/child.panda`, even with a different extension case. Case variants and canonically equivalent aliases such as `Panda.locK` are reserved, even on a case-sensitive volume.
 
 `panda init 气象站 --name weather_station` creates the directory `气象站/` with `package.name = "weather_station"` and `app.name = "气象站"`. Its default WebAssembly artifact is `气象站/target/wasm/气象站.wasm`. The command `panda init 气象站` alone exits with code 1 and leaves the filesystem untouched. Package name inference never translates or transliterates words.
 
@@ -63,9 +73,9 @@ Changing `app.name` leaves imports, public contracts and the lockfile unchanged.
 
 Run `panda init` in the project root or pass a directory with `panda init demo`. The package name comes from `--name` when supplied and otherwise from the directory. An existing `Panda.toml` or `Panda.lock` stops initialization. Existing Git configuration files are left intact.
 
-A case variant of `.pnd` in `src/` is an input error during discovery and initialization. For example, `MAIN.PND` would conflict with `main.pnd` on a case-insensitive filesystem. Other extensions, including `.pd` and `.panda`, are ignored. Discovery skips `._` metadata files with an AppleDouble v2 header and valid entry bounds. A plain source named `._main.pnd` still fails name validation.
+A case variant of `.panda` in `src/` is an input error during discovery and initialization. For example, `MAIN.PANDA` would conflict with `main.panda` on a case-insensitive filesystem. Other extensions, including `.pd` and `.pnd`, are ignored. Discovery skips `._` metadata files with an AppleDouble v2 header and valid entry bounds. A plain source named `._main.panda` still fails name validation.
 
-If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.pnd` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
+If `src/` has no Panda modules, `init` creates the application template. Use `panda init --lib` for the library template. When `src/` already contains `.panda` files, both forms keep those modules and skip all sample code. Files outside `src/` stay in place. Run `panda check --locked` for language errors and `panda lint` for [layout, naming, unused imports and unnecessary capabilities](../tooling/agent-interface.md#lint-errors).
 
 ### Project layout
 
@@ -73,8 +83,8 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | --- | --- |
 | `Panda.toml` | Package name, version and direct dependencies |
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
-| `src/main.pnd` | Application entry and declarations |
-| `src/math/square.pnd` | Public function and private test functions |
+| `src/main.panda` | Application entry and declarations |
+| `src/math/square.panda` | Public function and private test functions |
 | `target/wasm/`, `target/native/` | Package build outputs |
 | `target/standalone/` | Single-file outputs grouped by target |
 
@@ -82,7 +92,7 @@ With no input path the compiler uses `Panda.toml` in the current directory. Pass
 
 ## Imports and visibility
 
-The generated `src/main.pnd` imports a public function from a child module.
+The generated `src/main.panda` imports a public function from a child module.
 
 ```panda
 use math.square
@@ -105,16 +115,16 @@ use calibration.sensor
 
 Moving a declaration between sibling files preserves its identity. Moving it to a subdirectory changes the module and its access boundary. The compiler rejects competing declarations and ambiguous imports before selecting calls.
 
-- Package names and module stems use 1 to 250 ASCII characters. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Sibling directories and sibling source files must have distinct names under ASCII case folding. The compiler accepts up to 64 nested module directories. The `target/` build directory and `.panda-stage-` staging directories are reserved. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
+- Package names and module directory names use 1 to 250 ASCII characters. Source file stems use 1 to 249 ASCII characters, leaving six bytes for `.panda`. Start with a letter or underscore and continue with letters, digits or underscores. A single `_` and device names are reserved. Sibling directories and sibling source files must have distinct names under ASCII case folding. The compiler accepts up to 64 nested module directories. The `target/` build directory and `.panda-stage-` staging directories are reserved. The final symbol in an import may use Unicode, as in `use sensors.temperature.读数`.
 - A module has one namespace for its types, free functions, effect aliases and imports. Declarations are module-private by default. `pkg` extends access to the package. `pub` extends it to consumers. Private names can repeat in different modules.
 - Importing a record makes the type available. Its constructor, fields and methods have independent access checks. A field and every parent in a write path require `mut`. Importing an enum makes its variants available to expressions and patterns. Conflicting local names or variant names are errors. Type identity includes the package and module, even when field layouts match.
 - An `extend` block must belong to the module that defines its type. An `extend type` block defines methods such as `Account.open(owner: "Ada")` with no receiver value. Mark each exported method `pub fn` inside the block. The receiver type selects the method. The compiler rejects calls to private methods from other modules.
 - Public parameter, result, failure and field types must be public. The compiler expands effect aliases to their full sets for every contract. Only declared direct dependencies are importable. There are no implicit re-exports.
-- Only a direct `.pnd` file in the root package's `src/` can supply [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
+- Only a direct `.panda` file in the root package's `src/` can supply [the executable entry](first-programs.md). A library may omit `main`. Imports, checks, documentation and tests never start the application.
 
 ## Data construction
 
-A record's constructor is module-private by default. A `pkg init` or `pub init` marker before its fields expands construction access. Required fields must be accessible at this boundary. Callers cannot supply hidden fields, even when the values would equal their defaults. The [bank library](../../examples/0.6/bank/src/accounts/account.pnd) keeps construction private and exports a type method.
+A record's constructor is module-private by default. A `pkg init` or `pub init` marker before its fields expands construction access. Required fields must be accessible at this boundary. Callers cannot supply hidden fields, even when the values would equal their defaults. The [bank library](../../examples/0.6/bank/src/accounts/account.panda) keeps construction private and exports a type method.
 
 Write explicit field labels in declaration order. Fields with constant defaults can be skipped. The compiler checks defaults even on unused types. Defaults can reference constants and use checked constant arithmetic. They cannot read sibling fields or invoke functions. See [fields and construction](../language/namespaces.md#construction).
 
@@ -178,7 +188,7 @@ panda verify ../snapshot
 
 `panda pkg pack --source demo -o demo-source` checks the locked library or application and creates a relocatable project. Run `panda verify demo-source` or `panda build demo-source --locked` from the parent. A consumer can add the exported library with `panda pkg add numbers --path ../numbers-source`. The output directory must be new, outside `src/`, with an existing parent.
 
-The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved `src/` files. Each direct or transitive dependency appears once under `deps/<package>`. The manifests use relative paths inside the export. Git pins become local packages with a fresh offline lock that omits repository locations. A source dependency includes all checked modules and tests, including generated `.pnd` files. A [precompiled package](module-interfaces.md#portable-libraries) retains its verified `Panda.pndi` and `Panda.pndo` pair. The project can be rebuilt offline after the originals are removed.
+The root includes `Panda.toml`, `Panda.lock`, `.gitattributes` and the resolved `src/` files. Each direct or transitive dependency appears once under `deps/<package>`. The manifests use relative paths inside the export. Git pins become local packages with a fresh offline lock that omits repository locations. A source dependency includes all checked modules and tests, including generated `.panda` files. A [precompiled package](module-interfaces.md#portable-libraries) retains its verified `Panda.pandai` and `Panda.pandao` pair. The project can be rebuilt offline after the originals are removed.
 
 The export contains compilation inputs. It omits repository history, manifest comments, build products, generator inputs outside `src/`, runtime data and unrelated files. Check the source for private information and include applicable license notices before redistribution. A program that needs host permissions, system libraries or an external adapter still needs them at run time.
 
@@ -186,7 +196,7 @@ Panda validates the complete package in a staging directory before moving it to 
 
 ## Reproducible builds
 
-Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over all source files sorted by relative path components. Each file contributes a dotted ASCII key of its directories and file stem (for example `math.square` for `src/math/square.pnd`), followed by its exact UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
+Keep `Panda.lock` under version control with `Panda.toml`. Format 1 records the root, exact package versions and direct requirements in sorted order. Each dependency has a SHA-256 digest over all source files sorted by relative path components. Each file contributes a dotted ASCII key of its directories and file stem (for example `math.square` for `src/math/square.panda`), followed by its exact UTF-8 source text. Each field is preceded by its byte length as a big-endian unsigned 64-bit integer. The root package's own source files remain editable without relocking.
 
 The lock excludes machine paths and timestamps. Moving a package without changing its identity, dependency graph or source bytes preserves the resolution. A change to dependency source bytes, including a line ending, changes the digest. The lock checks consistency with the selected local inputs. It does not authenticate a package author.
 
@@ -216,7 +226,7 @@ Each case runs in a fresh Wasm instance with a budget of 20 million Wasmi fuel u
 
 `panda doc` prints Markdown for public declarations in the root package. `--json` emits the same contracts with source locations. `-o` writes a file. Documentation requires a successful check. It includes expanded effect sets, typed parameters, receiver access, result types and recoverable failures.
 
-Contiguous `##` lines immediately before a declaration at the same indentation supply its `documentation`. An empty `##` separates paragraphs. A blank line or an ordinary `#` comment breaks the attachment. Public field and variant descriptions appear under `memberDocumentation`. The same source supplies `inspect` and `doc`. Only `inspect` includes nonpublic members. Documentation changes alone do not alter `diff` contracts. See the [account API](../../examples/0.6/bank/src/accounts/account.pnd).
+Contiguous `##` lines immediately before a declaration at the same indentation supply its `documentation`. An empty `##` separates paragraphs. A blank line or an ordinary `#` comment breaks the attachment. Public field and variant descriptions appear under `memberDocumentation`. The same source supplies `inspect` and `doc`. Only `inspect` includes nonpublic members. Documentation changes alone do not alter `diff` contracts. See the [account API](../../examples/0.6/bank/src/accounts/account.panda).
 
 ## Acceptance
 

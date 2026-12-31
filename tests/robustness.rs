@@ -3,23 +3,23 @@
 use panda_lang::{Code, compile};
 
 const PROGRAMS: &[&str] = &[
-    include_str!("../examples/0.1/square.pnd"),
-    include_str!("../examples/0.1/fibonacci.pnd"),
-    include_str!("../examples/0.1/countdown.pnd"),
-    include_str!("../examples/0.2/readings.pnd"),
-    include_str!("../examples/0.3/exclusive.pnd"),
-    include_str!("../examples/0.3/views.pnd"),
-    include_str!("../examples/design/first_positive.pnd"),
-    include_str!("../examples/design/rectangle.pnd"),
-    include_str!("../examples/design/transfer.pnd"),
+    include_str!("../examples/0.1/square.panda"),
+    include_str!("../examples/0.1/fibonacci.panda"),
+    include_str!("../examples/0.1/countdown.panda"),
+    include_str!("../examples/0.2/readings.panda"),
+    include_str!("../examples/0.3/exclusive.panda"),
+    include_str!("../examples/0.3/views.panda"),
+    include_str!("../examples/design/first_positive.panda"),
+    include_str!("../examples/design/rectangle.panda"),
+    include_str!("../examples/design/transfer.panda"),
 ];
 
 fn compile_or_diagnose(source: &str) {
     if let Err(error) = compile(source) {
         assert_ne!(error.code, Code::BACKEND, "{source}\n{error:?}");
         assert_ne!(error.code, Code::PIL, "{source}\n{error:?}");
-        let rendered = error.render("mutated.pnd", source);
-        assert!(rendered.contains("mutated.pnd:"), "{rendered}");
+        let rendered = error.render("mutated.panda", source);
+        assert!(rendered.contains("mutated.panda:"), "{rendered}");
         let span = error.span;
         assert!(source.get(span.start..span.end).is_some(), "{span:?}");
         if let Some((other, _)) = error.related {
@@ -216,7 +216,7 @@ fn deep_checking_is_independent_of_the_callers_stack() {
             let bytes = compile(&source).unwrap();
             panda_lang::execute(&bytes, std::io::sink()).unwrap();
             panda_lang::native::emit(&checked).unwrap();
-            let trace = panda_lang::trace(&source, "deep.pnd", true).unwrap();
+            let trace = panda_lang::trace(&source, "deep.panda", true).unwrap();
             trace.execute(std::io::sink()).unwrap();
         })
         .unwrap()

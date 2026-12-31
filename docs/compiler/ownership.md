@@ -3,9 +3,9 @@
 Panda extends [function contracts](contracts.md) with exclusive storage, borrowed reads and explicit ownership transfers. The same checked program can run as a Wasm module or a native executable.
 
 ```sh
-panda run examples/0.3/exclusive.pnd
-panda run --profile memory examples/0.3/views.pnd
-panda build examples/0.3/views.pnd --target native -o target/views
+panda run examples/0.3/exclusive.panda
+panda run --profile memory examples/0.3/views.panda
+panda build examples/0.3/views.panda --target native -o target/views
 ./target/views
 ```
 
@@ -51,7 +51,7 @@ A `Buffer[T]` parameter grants read access. A `mut` buffer parameter grants an e
 
 A view refers to a named collection or a field of a named record. The source must remain valid and unchanged until the last read, including later arguments and loop iterations. Binding an alias or a checked slice preserves its original source. Views cannot be returned, stored in records, made mutable, consumed or borrowed from temporary collections. A view binding requires one known source. A branch that selects between different sources cannot supply that binding.
 
-A read from a view returns an independent element value. A caller can keep that value after the last use of the view and change the original buffer. Nested strings, arrays and maps stay alive until their own last use. The [typed storage example](../../tests/fixtures/typed_storage.pnd) exercises generic helpers, slices of slices and transfers of records with managed fields.
+A read from a view returns an independent element value. A caller can keep that value after the last use of the view and change the original buffer. Nested strings, arrays and maps stay alive until their own last use. The [typed storage example](../../tests/fixtures/typed_storage.panda) exercises generic helpers, slices of slices and transfers of records with managed fields.
 
 Packed `Byte` storage uses `Int` for individual reads and writes, with a checked range of 0 through 255. It has no array conversion or `fill!` operation.
 
@@ -91,17 +91,17 @@ The check is conservative. A mutable buffer argument permits a write even if a p
 
 ## Storage and measurement
 
-The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. An array read through a literal or local index can borrow its receiver when a later use keeps the array alive. A last read can transfer the array and release it before a returned element is changed. An [index expression that mutates the array](../../tests/fixtures/index_order.pnd) still reads from the value observed before the index was evaluated. The program's validity depends only on the explicit transfer and borrow rules.
+The checked IR records copies, transfers, borrows and the managed values to release. Automatic last-use transfer is permitted when no later execution path needs the old value. An array read through a literal or local index can borrow its receiver when a later use keeps the array alive. A last read can transfer the array and release it before a returned element is changed. An [index expression that mutates the array](../../tests/fixtures/index_order.panda) still reads from the value observed before the index was evaluated. The program's validity depends only on the explicit transfer and borrow rules.
 
 PIL records eligible read-only parameters in `shared_params`. The caller owns the input for the duration of the call. The verifier excludes moved or replaced parameters and checks that the callee leaves their storage out of its cleanup list. The optimization covers arrays and values that contain them, including the three arrays of a map.
 
 When a helper returns one array field of a shared parameter, the returned array acquires its own reference. The other fields stay with the caller. Returning one column from a live record therefore needs one retain regardless of the number of sibling columns.
 
-A named value such as `table` in `table.get(key)` can supply its handles directly when all later operands are constants or simple reads. A [later argument that can mutate the original](../../tests/fixtures/shared_inputs.pnd) requires the earlier value to stay intact. The caller keeps that snapshot or temporary through the call and releases it on each exit, including an early failure while evaluating another argument. Returned elements own their own references. These rules apply with and without automatic last-use transfer.
+A named value such as `table` in `table.get(key)` can supply its handles directly when all later operands are constants or simple reads. A [later argument that can mutate the original](../../tests/fixtures/shared_inputs.panda) requires the earlier value to stay intact. The caller keeps that snapshot or temporary through the call and releases it on each exit, including an early failure while evaluating another argument. Returned elements own their own references. These rules apply with and without automatic last-use transfer.
 
 Wasm uses private linear memory. Integer literals can use permanent array templates. Dynamic blocks have a 16-byte header, a reference count and contiguous rows of 64-bit slots. Storage groups managed fields at the start of each row. Only initialized rows own child handles. Copying a row retains its children and leaves nested collections shared until their own first write. Equal-sized freed blocks can be reused. A sparse write to shared storage allocates room for the initialized rows and copies only those rows. A full overwrite can allocate a replacement without copying any old elements. Shared appends detach and reserve the requested growth in one allocation. A view holds a data address and a length. It owns no elements.
 
-`panda run --profile memory file.pnd` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
+`panda run --profile memory file.panda` preserves standard output and writes a JSON report to standard error on successful completion. The `memory` counters cover dynamic collection storage. `--profile memory --no-last-use` provides a comparison with automatic transfers disabled. Explicit `take` and safety checks remain in effect. See [measurements and reproduction commands](memory-report.md) for counter definitions and verified workloads.
 
 ## Host differences
 

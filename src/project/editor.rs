@@ -70,10 +70,7 @@ impl Session {
                 .collect();
             if let Some(parts) = components
                 && parts.len() <= 64
-                && relative
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(names::identifier)
+                && names::source_stem(relative).is_some_and(names::identifier)
             {
                 project.sources.push(Source {
                     bundle: None,

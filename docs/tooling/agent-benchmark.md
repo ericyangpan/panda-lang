@@ -10,9 +10,9 @@ python3 tools/agent-benchmark.py --prompts
 
 ## Collecting independent attempts
 
-Use a fresh session for each task. Give it the corresponding prompt, any starter, the allowed `uses`, the compiler and the same public documentation. Request one complete `main.pnd`. Keep test cases and reference solutions outside the session. The first candidate is the agent's first response, even for a task with a starter. Return the actual compiler diagnostics for the previous attempt and keep each subsequent revision. Set a round limit before the trial. Record the model, tool policy, budget, compiler version and document revision alongside results.
+Use a fresh session for each task. Give it the corresponding prompt, any starter, the allowed `uses`, the compiler and the same public documentation. Request one complete `main.panda`. Keep test cases and reference solutions outside the session. The first candidate is the agent's first response, even for a task with a starter. Return the actual compiler diagnostics for the previous attempt and keep each subsequent revision. Set a round limit before the trial. Record the model, tool policy, budget, compiler version and document revision alongside results.
 
-For each task ID, write sequential `01.pnd`, `02.pnd` files under its own directory. An optional `01.json` sidecar records the actual integer `tokens` used on that attempt. Use one counting convention across a trial. Missing usage stays unknown. Each submission runs as a local project with no added grants. Evaluate only trusted inputs. The harness runs each case with a 15 second subprocess timeout and does not isolate arbitrary code.
+For each task ID, write sequential `01.panda`, `02.panda` files under its own directory. An optional `01.json` sidecar records the actual integer `tokens` used on that attempt. Use one counting convention across a trial. Missing usage stays unknown. Each submission runs as a local project with no added grants. Evaluate only trusted inputs. The harness runs each case with a 15 second subprocess timeout and does not isolate arbitrary code.
 
 ```sh
 python3 tools/agent-benchmark.py --panda target/release/panda --attempts submissions --task square
@@ -32,8 +32,8 @@ python3 tools/agent-benchmark.py --panda target/release/panda --attempts submiss
 
 All successful cases require exact stdout and zero live storage blocks. The refactor task checks both resolved call sites and the expanded signature. The transfer task checks allocation evidence and zero copied bytes. The transaction task requires an executed append.
 
-The [powers task](../../benchmarks/agent/reference/powers.pnd) checks [exact integer powers](../language/standard-library.md#integer-powers) in input order. A decoding failure rejects the whole batch. Division by zero, a fractional result and overflow each produce a distinct output. Processing continues with the next record.
+The [powers task](../../benchmarks/agent/reference/powers.panda) checks [exact integer powers](../language/standard-library.md#integer-powers) in input order. A decoding failure rejects the whole batch. Division by zero, a fractional result and overflow each produce a distinct output. Processing continues with the next record.
 
-The [truncate task](../../benchmarks/agent/reference/truncate.pnd) starts with an unhandled `Bounds` failure (`E0601`). Cases check the working array after each request and the original snapshot at the end. The scorer sums `truncate!` executions across [memory profile](agent-interface.md#storage-evidence) sites and compares the total with the number of requests, including invalid lengths and no-ops. A mismatch gives `wrong_truncate_count`.
+The [truncate task](../../benchmarks/agent/reference/truncate.panda) starts with an unhandled `Bounds` failure (`E0601`). Cases check the working array after each request and the original snapshot at the end. The scorer sums `truncate!` executions across [memory profile](agent-interface.md#storage-evidence) sites and compares the total with the number of requests, including invalid lengths and no-ops. A mismatch gives `wrong_truncate_count`.
 
 Finite input cases and counters cannot prove the general algorithm or exclude hard-coded solutions. Review candidate source before publishing results. Reports include SHA-256 digests of exact attempts and allow direct comparison of diagnostic codes and individual case outcomes.

@@ -2,7 +2,7 @@
 
 **Accepted style for Panda 1.0.** The compiler enforces the syntax rules below. `panda fmt` applies the standard layout. `panda lint` treats naming violations as errors. Authors choose how to group declarations.
 
-[Countdown](../../examples/0.1/countdown.pnd) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
+[Countdown](../../examples/0.1/countdown.panda) prints 3, 2 and 1. The two contract lines describe a possible arithmetic failure and permission to write to the console.
 
 ```panda
 fn countdown()
@@ -30,7 +30,7 @@ fn main()
 
 ## Syntax rules
 
-- Write UTF-8 source in files with portable ASCII names and the lowercase extension `.pnd`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
+- Write UTF-8 source in files with portable ASCII names and the lowercase extension `.panda`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, first `fails`, then `uses`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
@@ -59,14 +59,14 @@ A name starts with `_` or a Unicode `XID_Start` character and continues with `XI
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
-| Package, module and source file stem | ASCII `snake_case` | `sensor_tools`, `src/raw_data.pnd` |
+| Package, module and source file stem | ASCII `snake_case` | `sensor_tools`, `src/raw_data.panda` |
 | Type, enum variant and effect alias | `UpperCamelCase` | `ReadingError`, `NegativeReading`, `Report` |
 | Function, method, field, parameter and local | `snake_case` | `first_positive`, `after_debit`, `raw_value` |
 | Predicate | A question ending in `?` | `rect.square?()` |
 | Method with a writable receiver | A verb ending in `!` | `rect.scale!(factor: 2)` |
 | Test entry | `test_` followed by the behavior | `test_rollback` |
 
-[Package and module names](../compiler/projects.md#package-and-application-names) and all source filenames must be portable ASCII. Parent directories and application names may contain Unicode. For example, `气象站/src/temperature.pnd` may define the type `温度` and the function `读数`. A non-ASCII source filename is an input error. A standalone file named `ReadData.pnd` can be checked, but lint requires a name such as `read_data.pnd`.
+[Package and module names](../compiler/projects.md#package-and-application-names) and all source filenames must be portable ASCII. Parent directories and application names may contain Unicode. For example, `气象站/src/temperature.panda` may define the type `温度` and the function `读数`. A non-ASCII source filename is an input error. A standalone file named `ReadData.panda` can be checked, but lint requires a name such as `read_data.panda`.
 
 [Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. The stem must contain a name after removing the leading underscore and suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. Uppercase and Unicode titlecase letters such as `ǅ` are invalid. In `UpperCamelCase`, the first character after an optional underscore must be an uppercase, titlecase or uncased identifier start. For example, `_温度` and `ǅata` are valid and `_1bad` is invalid. Omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
 
@@ -74,7 +74,7 @@ The suffixes affect the function contract. The `?` suffix declares `Bool` succes
 
 ## Organization conventions
 
-- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place the program entry in `src/main.pnd` for packages. No executable statements are allowed at module scope.
+- Group `use` lines at the top, one import per line. Keep a type and its `extend` block together. Place the program entry in `src/main.panda` for packages. No executable statements are allowed at module scope.
 - Leave one blank line between top-level declarations, between methods and after the last contract clause. With no clauses, begin the body directly below the signature. Omit `-> Unit` when the success type is `Unit`.
 - Keep short arms on one line. Use an indented block for several steps or a nested `match`. For a long expression, name an intermediate value or extract a helper. Preserve evaluation order and each `try` boundary.
 - Start comment text with a space after `#`. Indent a standalone comment with the code it describes. Explain a constraint or unit that the names alone cannot express.
@@ -86,7 +86,7 @@ The suffixes affect the function contract. The `?` suffix declares `Bool` succes
 Run these commands from the repository root.
 
 ```sh
-panda lint examples/0.1/countdown.pnd
+panda lint examples/0.1/countdown.panda
 panda fmt --dry-run examples/0.4/report
 panda check examples/0.4/report --locked
 panda lint examples/0.4/report --locked

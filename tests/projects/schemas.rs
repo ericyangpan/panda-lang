@@ -71,7 +71,7 @@ fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
         assert!(kinds.insert(kind), "duplicate kind {kind}");
         let mut item = json!({
             "code": code, "kind": kind, "message": "example", "severity": "error",
-            "primary": {"file": "sample.pnd", "startByte": 0, "endByte": 1}
+            "primary": {"file": "sample.panda", "startByte": 0, "endByte": 1}
         });
         match code {
             "E1003" => {
@@ -138,16 +138,16 @@ fn schema_examples_and_runtime_profile_match_real_commands() {
         ("check", "fn main()\n  uses Console\n\n  print(7)"),
         ("lint", "fn main()\n  uses Console\n\n  do print(unknown)\n"),
     ] {
-        fs::write(temp.0.join("sample.pnd"), source).unwrap();
-        let report = json_output(&temp.0, &[cmd, "sample.pnd", "--json"], 1);
+        fs::write(temp.0.join("sample.panda"), source).unwrap();
+        let report = json_output(&temp.0, &[cmd, "sample.panda", "--json"], 1);
         assert_eq!(report, examples.next().unwrap());
     }
     fs::write(
-        temp.0.join("memory.pnd"),
-        include_str!("../../examples/0.3/exclusive.pnd"),
+        temp.0.join("memory.panda"),
+        include_str!("../../examples/0.3/exclusive.panda"),
     )
     .unwrap();
-    let run = panda(&temp.0, &["run", "memory.pnd", "--profile", "memory"], 0);
+    let run = panda(&temp.0, &["run", "memory.panda", "--profile", "memory"], 0);
     let report: Value = serde_json::from_slice(&run.stderr).unwrap();
     validate("memory-profile", &report);
     assert!(!report["sites"].as_array().unwrap().is_empty());
@@ -168,7 +168,7 @@ fn schemas_cover_input_errors_partial_queries_and_document_files() {
         &serde_json::from_slice(&fs::read(app.join("api.json")).unwrap()).unwrap(),
     );
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "fn main()\n  uses Console\n\n  do print(unknown)\n",
     )
     .unwrap();
@@ -228,7 +228,7 @@ fn inspect_schema_requires_the_selected_view_and_its_payload() {
     item["view"] = json!("unknown");
     assert!(!schema.is_valid(&item));
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "fn main()\n  uses Console\n\n  do print(unknown)\n",
     )
     .unwrap();
@@ -265,7 +265,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
     assert!(!SCHEMAS["inspect"].is_valid(&impact));
 
     fs::write(
-        app.join("src/math/square.pnd"),
+        app.join("src/math/square.panda"),
         "pub fn square(_ n: Int) -> Int\n  true\n",
     )
     .unwrap();
@@ -317,14 +317,14 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let schema = &SCHEMAS["verify"];
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     let passed = json_output(&app, &["verify", "--json"], 0);
     let mut invalid = passed.clone();
     invalid["host"] = json!("unknown");
     assert!(!schema.is_valid(&invalid));
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
-    fs::remove_file(app.join("src/math/square.pnd")).unwrap();
+    fs::remove_file(app.join("src/math/square.panda")).unwrap();
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
     let skipped = json_output(&app, &["verify", "--json"], 0);
     for (report, stage, field) in [
@@ -354,7 +354,7 @@ fn verify_schema_ties_diagnostics_to_the_stage_that_produced_them() {
     let app = temp.package("demo", false);
     let schema = &SCHEMAS["verify"];
     let verify = |source| {
-        fs::write(app.join("src/main.pnd"), source).unwrap();
+        fs::write(app.join("src/main.panda"), source).unwrap();
         json_output(&app, &["verify", "--json"], 1)
     };
     let mut blocked = verify("fn main()\n  uses Console\n\n  do   print(unknown)\n");
@@ -392,7 +392,7 @@ fn test_setup_error() -> Value {
 fn check_and_test_setup_diagnostics_cannot_change_stages() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, "fn test_wrong() -> Int\n  1\n").unwrap();
     json_output(&app, &["check", "--json"], 0);
     let mut setup = json_output(&app, &["verify", "--json"], 1);
@@ -441,7 +441,7 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     rename_package(&temp.package("old", false), "demo");
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     fs::write(&main, "fn test_bad() -> Int\n  1\n").unwrap();
     let signature = json_output(&app, &["test", "--json"], 1);
     assert_eq!(signature["diagnostics"][0]["code"], "E1001");
@@ -504,7 +504,7 @@ fn schemas_reject_invalid_versions_states_and_payloads() {
     let blocked = json!({"version":1,"ok":false,"diagnostics":[],"status":"blocked"});
     assert!(!SCHEMAS["lint"].is_valid(&blocked));
     fs::write(
-        app.join("src/main.pnd"),
+        app.join("src/main.panda"),
         "fn main()\n  uses Console\n\n  do   print(unknown)\n",
     )
     .unwrap();
@@ -579,8 +579,8 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
             "fn main()\n  let b: Buffer[Buffer[Int]] = Buffer(1, 1)\n",
         ),
     ] {
-        fs::write(temp.0.join("input.pnd"), code).unwrap();
-        let issue = &json_output(&temp.0, &["check", "input.pnd", "--json"], 1)["diagnostics"][0];
+        fs::write(temp.0.join("input.panda"), code).unwrap();
+        let issue = &json_output(&temp.0, &["check", "input.panda", "--json"], 1)["diagnostics"][0];
         assert_eq!(issue["kind"], "unsupported_feature", "{issue}");
         assert_eq!(issue["feature"], container);
         assert_eq!(issue["requested"], requested);
@@ -669,8 +669,8 @@ fn collection_catalog_forms_typecheck_as_instance_calls() {
         }
     }
     assert_eq!(count, 60);
-    fs::write(temp.0.join("calls.pnd"), &program).unwrap();
-    panda(&temp.0, &["check", "calls.pnd"], 0);
+    fs::write(temp.0.join("calls.panda"), &program).unwrap();
+    panda(&temp.0, &["check", "calls.panda"], 0);
     for name in [
         "Array.write_next!",
         "Array.trim_last!",
@@ -708,7 +708,7 @@ fn main()
   table.merge!(table)
   empty(mut table)
 "#;
-    fs::write(app.join("src/main.pnd"), source).unwrap();
+    fs::write(app.join("src/main.panda"), source).unwrap();
     let report = json_output(&app, &["inspect", "drop_key", "--memory", "--json"], 0);
     assert_eq!(report["memory"]["counts"]["possibleCopy"], 1);
     assert_eq!(report["builtinCalls"][0]["name"], "Map.remove!");
@@ -752,7 +752,7 @@ fn main()
 #[test]
 fn contract_clause_diagnostics_distinguish_order_duplicates_and_body_positions() {
     let temp = Temp::new();
-    let path = temp.0.join("contracts.pnd");
+    let path = temp.0.join("contracts.panda");
     for (body, name, reason, message) in [
         (
             "uses Console\n  fails Bounds",
@@ -794,7 +794,7 @@ fn contract_clause_diagnostics_distinguish_order_duplicates_and_body_positions()
         let program = format!("fn main()\n  {body}\n  ()\n");
         fs::write(&path, &program).unwrap();
         let issue =
-            &json_output(&temp.0, &["check", "contracts.pnd", "--json"], 1)["diagnostics"][0];
+            &json_output(&temp.0, &["check", "contracts.panda", "--json"], 1)["diagnostics"][0];
         assert_eq!(issue["code"], "E0100", "{issue}");
         assert_eq!(issue["contractClause"], name);
         assert_eq!(issue["contractViolation"], reason);
@@ -828,7 +828,7 @@ fn main()
   discard collections.subset?(rows, rows)
   discard collections.disjoint?(rows, rows)
 "#;
-    fs::write(app.join("src/main.pnd"), source).unwrap();
+    fs::write(app.join("src/main.panda"), source).unwrap();
     for (name, returns, constraints) in [
         ("std.collections.sorted?", "Bool", json!([])),
         ("std.collections.subset?", "Bool", json!(["T is a Map key"])),
@@ -936,7 +936,7 @@ fn main()
   try items.truncate!(0)
   items.clear!()
 "#;
-    let file = app.join("src/main.pnd");
+    let file = app.join("src/main.panda");
     fs::write(&file, source).unwrap();
     let report = json_output(&app, &["inspect", "main", "--json"], 0);
     let calls = report["builtinCalls"].as_array().unwrap();

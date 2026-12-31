@@ -10,8 +10,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-const SCRIPT: &str = "generate.pnd";
-const OUTPUT: &str = "src/generated.pnd";
+const SCRIPT: &str = "generate.panda";
+const OUTPUT: &str = "src/generated.panda";
 const LIMIT: usize = 1024 * 1024;
 
 fn hash(text: &str) -> String {
@@ -178,13 +178,19 @@ mod tests {
 
     #[test]
     fn late_edits_cancel_generation_without_losing_another_writer() {
-        for file in [SCRIPT, "options.json", "src/main.pnd", "Panda.lock", OUTPUT] {
+        for file in [
+            SCRIPT,
+            "options.json",
+            "src/main.panda",
+            "Panda.lock",
+            OUTPUT,
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().join("test_package");
             super::super::init(&root, false).unwrap();
             fs::write(
                 root.join(SCRIPT),
-                include_str!("../../examples/0.9/features/generate.pnd"),
+                include_str!("../../examples/0.9/features/generate.panda"),
             )
             .unwrap();
             fs::write(root.join("options.json"), "{\"enabled\":true}").unwrap();

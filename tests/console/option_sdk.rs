@@ -73,7 +73,7 @@ fn main()
     Program::new(source).verify(input, expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "option.pnd", last_use)
+        let report = trace(source, "option.panda", last_use)
             .unwrap()
             .execute_with_input(input, &mut output)
             .unwrap();
@@ -107,7 +107,7 @@ fn main()
     Program::new(source).verify(b"", expected, None);
     for last_use in [false, true] {
         let mut output = vec![];
-        let report = trace(source, "snapshot.pnd", last_use)
+        let report = trace(source, "snapshot.panda", last_use)
             .unwrap()
             .execute(&mut output)
             .unwrap();

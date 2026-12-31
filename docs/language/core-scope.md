@@ -67,7 +67,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | `fn store(mut target: Int)` with positional calls | Use `store(target: mut x)` or declare `mut _ target: Int` to keep `store(mut x)`. | 0.6 |
 | `Point(x, y)` | Spell `Point(x: x, y: y)` in declaration order. The formatter cannot infer fields or reorder calls. | 0.6 |
 | Public records expose all fields and construction | Add `pub init` only for direct construction. Mark readable fields `pub` and writable fields `mut` independently. Use `pkg` for same-package access. | 0.6 |
-| `src/math.pnd` defines the `math` module | Move it to `src/math/square.pnd` to preserve `use math.square`. All direct files in `src/` now share the root module. Imports remain file-local. | 0.6 |
+| `src/math.panda` defines the `math` module | Move it to `src/math/square.panda` to preserve `use math.square`. All direct files in `src/` now share the root module. Imports remain file-local. | 0.6 |
 | `demo.main.main` in a tool query | The root entry is `demo.main` in any direct file under `src/`. Imported declarations have stable directory-qualified names. | 0.6 |
 | Final `_` in a closed enum match | Name every outer variant. Ignore individual payloads with `_`. | 0.6 |
 | Test functions return `Bool` | Return `Unit` and use `assert(condition)`. Check every branch. A case without an executed assertion fails. | 0.6 |

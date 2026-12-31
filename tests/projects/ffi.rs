@@ -4,7 +4,7 @@ fn binding(temp: &Temp) -> PathBuf {
     let path = temp.0.join("adapter");
     fs::create_dir(&path).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("sdk/zlib");
-    for name in ["Panda.pndi", "Panda.pndo"] {
+    for name in ["Panda.pandai", "Panda.pandao"] {
         fs::copy(source.join(name), path.join(name)).unwrap();
     }
     path
@@ -18,8 +18,8 @@ fn native_binding_requires_independent_identity_lifetime_and_cost_evidence() {
     let app = temp.package("consumer", false);
     let load =
         |file: &str| serde_json::from_slice::<Value>(&fs::read(path.join(file)).unwrap()).unwrap();
-    let api = load("Panda.pndi");
-    let original = load("Panda.pndo");
+    let api = load("Panda.pandai");
+    let original = load("Panda.pandao");
     let lock = fs::read(app.join("Panda.lock")).unwrap();
     for (key, forgery, reason) in [
         ("/adapter", json!("custom"), "untrusted"),
@@ -37,8 +37,12 @@ fn native_binding_requires_independent_identity_lifetime_and_cost_evidence() {
         let bytes = serde_json::to_vec(&plan).unwrap();
         let mut view = api.clone();
         view["implementationSha256"] = json!(format!("{:x}", Sha256::digest(&bytes)));
-        fs::write(path.join("Panda.pndi"), serde_json::to_vec(&view).unwrap()).unwrap();
-        fs::write(path.join("Panda.pndo"), bytes).unwrap();
+        fs::write(
+            path.join("Panda.pandai"),
+            serde_json::to_vec(&view).unwrap(),
+        )
+        .unwrap();
+        fs::write(path.join("Panda.pandao"), bytes).unwrap();
         let out = panda(&app, &["pkg", "add", "zlib", "--path", "../adapter"], 1);
         assert!(
             String::from_utf8_lossy(&out.stderr).contains(reason),
@@ -107,7 +111,7 @@ fn main()
 fn app(temp: &Temp) -> PathBuf {
     binding(temp);
     let app = temp.package("consumer", false);
-    fs::write(app.join("src/main.pnd"), PROGRAM).unwrap();
+    fs::write(app.join("src/main.panda"), PROGRAM).unwrap();
     panda(&app, &["pkg", "add", "zlib", "--path", "../adapter"], 0);
     panda(&app, &["check", "--locked"], 0);
     app
@@ -174,7 +178,7 @@ fn foreign_dependencies_are_visible_and_rejected_by_unsupported_hosts() {
     );
     assert_eq!(fs::read(path).unwrap(), b"prior");
     let no_alloc = "use zlib\n\nfn encode(_ bytes: View[Byte]) -> Buffer[Byte]\n  fails zlib.CompressionError\n  forbids HeapAlloc\n\n  try zlib.compress(bytes, level: 1)\n";
-    fs::write(app.join("src/main.pnd"), no_alloc).unwrap();
+    fs::write(app.join("src/main.panda"), no_alloc).unwrap();
     let diag = json_output(&app, &["check", "--json"], 1);
     assert_eq!(diag["diagnostics"][0]["code"], "E0806", "{diag}");
 }
@@ -201,7 +205,7 @@ fn native_zlib_roundtrip_and_failure_isolation() {
     assert!(out.stderr.is_empty());
 }
 
-const METER: &str = include_str!("../fixtures/meter.pndo");
+const METER: &str = include_str!("../fixtures/meter.pandao");
 const METER_MAIN: &str = r#"use meter
 
 fn main()
@@ -219,30 +223,53 @@ fn main()
 
 fn bind_meter(temp: &Temp) -> PathBuf {
     let app = temp.package("client", false);
-    fs::write(temp.0.join("meter.pndo"), METER).unwrap();
-    panda(&temp.0, &["pkg", "bind", "meter.pndo", "-o", "meter"], 0);
-    fs::write(app.join("src/main.pnd"), METER_MAIN).unwrap();
+    fs::write(temp.0.join("meter.pandao"), METER).unwrap();
+    panda(&temp.0, &["pkg", "bind", "meter.pandao", "-o", "meter"], 0);
+    fs::write(app.join("src/main.panda"), METER_MAIN).unwrap();
     panda(&app, &["pkg", "add", "meter", "--path", "../meter"], 0);
     app
+}
+
+#[test]
+fn bind_requires_an_object_plan_and_emits_the_interface_pair() {
+    let temp = Temp::new();
+    let root = &temp.0;
+    let output = root.join("adapter");
+    for file in ["meter.pndo", "meter.panda", "meter.pandai", "meter.PANDAO"] {
+        fs::write(root.join(file), METER).unwrap();
+        let result = panda(root, &["pkg", "bind", file, "-o", "adapter"], 1);
+        assert!(String::from_utf8_lossy(&result.stderr).contains(".pandao"));
+        assert!(!output.exists());
+        fs::remove_file(root.join(file)).unwrap();
+    }
+    fs::write(root.join("meter.pandao"), METER).unwrap();
+    panda(root, &["pkg", "bind", "meter.pandao", "-o", "adapter"], 0);
+    assert_eq!(
+        fs::read_to_string(output.join("Panda.pandao")).unwrap(),
+        METER
+    );
+    assert!(output.join("Panda.pandai").is_file());
+    assert!(output.join("adapter.c").is_file());
+    assert_eq!(fs::read_dir(output).unwrap().count(), 3);
 }
 
 #[test]
 fn c_binding_checks_visibility_permissions_labels_and_evidence() {
     let temp = Temp::new();
     let app = bind_meter(&temp);
-    let api = temp.0.join("meter/Panda.pndi");
+    let api = temp.0.join("meter/Panda.pandai");
     let before = fs::read(&api).unwrap();
     let adapter = temp.0.join("meter/adapter.c");
     let source = fs::read_to_string(&adapter).unwrap();
     assert!(source.contains("extern int64_t meter_min(int64_t, int64_t);"));
-    panda(&temp.0, &["pkg", "bind", "meter.pndo", "-o", "meter"], 1);
+    panda(&temp.0, &["pkg", "bind", "meter.pandao", "-o", "meter"], 1);
     assert_eq!(fs::read(&api).unwrap(), before);
     let report = json_output(&app, &["inspect", "main", "--json", "--locked"], 0);
     let host = &report["hostRequirements"];
     assert_eq!(host["effects"], json!(["Console", "Native"]));
     assert_eq!(host["foreignBindings"].as_array().unwrap().len(), 4);
     assert_eq!(host["foreignBindings"][0]["symbol"], "meter_confirm");
-    let main = app.join("src/main.pnd");
+    let main = app.join("src/main.panda");
     for (from, to, code) in [
         ("uses Console, Native", "uses Console", "E0501"),
         ("try do meter.number()", "try meter.number()", "E0502"),
@@ -280,8 +307,8 @@ fn binding_plan_never_selects_implementation_code_or_linker_flags() {
         METER.replace("\"label\": \"than\"", r#""label": "take""#),
         METER.replace("\"returns\": \"Int\"", r#""returns": "String""#),
     ] {
-        fs::write(temp.0.join("bad.pndo"), plan).unwrap();
-        panda(&temp.0, &["pkg", "bind", "bad.pndo", "-o", "out"], 1);
+        fs::write(temp.0.join("bad.pandao"), plan).unwrap();
+        panda(&temp.0, &["pkg", "bind", "bad.pandao", "-o", "out"], 1);
         assert!(!temp.0.join("out").exists());
     }
 }
@@ -308,8 +335,8 @@ fn c_value_adapter_isolates_failures_in_all_hosts() {
         );
     };
     build("meter", "approved");
-    fs::write(temp.0.join("other.pndo"), METER.replace("0.1.0", "0.1.1")).unwrap();
-    panda(&temp.0, &["pkg", "bind", "other.pndo", "-o", "other"], 0);
+    fs::write(temp.0.join("other.pandao"), METER.replace("0.1.0", "0.1.1")).unwrap();
+    panda(&temp.0, &["pkg", "bind", "other.pandao", "-o", "other"], 0);
     build("other", "wrong");
     // Inputs to a consumer build are exactly the validated interface and plan.
     fs::remove_file(temp.0.join("meter/adapter.c")).unwrap();

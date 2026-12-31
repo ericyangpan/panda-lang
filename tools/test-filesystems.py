@@ -79,15 +79,15 @@ def check_roles(panda, app):
     # independently of package loading.
     scripts = app / "scripts"
     scripts.mkdir()
-    (scripts / "loose.pnd").write_bytes(b"fn main()\n  uses Console\n\n  do print(42)\n")
+    (scripts / "loose.panda").write_bytes(b"fn main()\n  uses Console\n\n  do print(42)\n")
     producers = [
         ("doc",),
         ("build",),
         ("build", "--target", "native"),
-        ("build", "src/main.pnd"),
-        ("build", "scripts/loose.pnd", "--target", "native"),
+        ("build", "src/main.panda"),
+        ("build", "scripts/loose.panda", "--target", "native"),
     ]
-    for name in ("child.pnd", "child.PND"):
+    for name in ("child.panda", "child.PANDA"):
         panda(app, "init", f"src/{name}", "--lib", expect=1)
         assert not (app / "src" / name).exists()
 
@@ -112,7 +112,7 @@ def check_roles(panda, app):
     foreign = app.parent / "outside"
     panda(app.parent, "init", "outside")
     (foreign / "keep").write_bytes(b"keep")
-    (foreign / "input.pnd").write_bytes(b"fn main()\n  uses Console\n\n  do   print(1)")
+    (foreign / "input.panda").write_bytes(b"fn main()\n  uses Console\n\n  do   print(1)")
     (foreign / "Panda.lock").write_bytes(b"other lock")
     for prefix in ("src/target", "scripts/target"):
         slot = prefix + "/standalone/wasm"
@@ -120,10 +120,10 @@ def check_roles(panda, app):
             for command in producers:
                 panda(app, *command, "-o", slot + "/keep", expect=1)
             for command in ("fmt", "fix", "check", "build", "run"):
-                panda(app, command, slot + "/input.pnd", expect=1)
+                panda(app, command, slot + "/input.panda", expect=1)
                 panda(app, command, slot, expect=1)
             panda(app, "pkg", "lock", slot, expect=1)
-            assert (foreign / "input.pnd").read_bytes() == b"fn main()\n  uses Console\n\n  do   print(1)"
+            assert (foreign / "input.panda").read_bytes() == b"fn main()\n  uses Console\n\n  do   print(1)"
             assert (foreign / "Panda.lock").read_bytes() == b"other lock"
             assert (foreign / "keep").read_bytes() == b"keep"
             assert not (foreign / "target").exists()
@@ -141,7 +141,7 @@ def check_physical_roles(panda, mount):
     inner = mount / "inner"
     alias = mount / "via"
     before = [(consumer / name).read_bytes() for name in ("Panda.toml", "Panda.lock")]
-    for slot in ("src/child.pnd", "src/target", "target/wasm", "target/standalone/native", "src"):
+    for slot in ("src/child.panda", "src/target", "target/wasm", "target/standalone/native", "src"):
         root = outer / slot
         if slot == "src":
             root.rename(outer / "old")
@@ -239,7 +239,7 @@ def check_cross_volume(panda, root, mount):
         panda(project, "build", "--locked", "-o", output)
         assert output.read_bytes().startswith(b"\0asm")
 
-        with (library / "src/math/square.pnd").open("ab") as source:
+        with (library / "src/math/square.panda").open("ab") as source:
             source.write(b"\n# A new dependency revision.\n")
         output.write_bytes(b"previous")
         lock = project / "Panda.lock"
@@ -296,7 +296,7 @@ def exercise(compiler, root, mount, filesystem):
     panda(app, "pkg", "lock")
     panda(app, "pkg", "add", "sensors", "--path", "../sensors", expect=1)
     panda(app, "pkg", "add", "sensors", "--path", "../Sensors")
-    main = app / "src/main.pnd"
+    main = app / "src/main.panda"
     main.write_text("fn main()\n  uses Console\n\n  do   print(42)", encoding="utf-8")
     panda(app, "fmt")
     assert main.read_bytes() == b"fn main()\n  uses Console\n\n  do print(42)\n"
@@ -320,10 +320,10 @@ def exercise(compiler, root, mount, filesystem):
     panda(app, "build", "--target", "native")
     native = "气象站.exe" if os.name == "nt" else "气象站"
     assert (app / "target/native" / native).stat().st_size > 0
-    panda(app, "build", "src/main.pnd")
+    panda(app, "build", "src/main.panda")
     assert (app / "src/target/standalone/wasm/main.wasm").is_file()
     if sensitive:
-        (app / "src/MATH.PND").write_bytes(b"")
+        (app / "src/MATH.PANDA").write_bytes(b"")
         panda(app, "verify", expect=1)
 
 
