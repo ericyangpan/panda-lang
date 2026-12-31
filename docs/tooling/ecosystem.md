@@ -6,9 +6,9 @@
 
 Run `panda --version` and `panda capabilities --json` with the executable used by the workspace. The `compiler` field identifies the language version. The numeric `version` field identifies the JSON schema. For a preview, also compare the contracts a program uses. Two different commits can have the same version.
 
-The [documentation index](https://panda.yangpan.com/versions.json) lists editions and their page paths. Choose the entry matching the local compiler. Keep its `path` for both languages, Markdown, search, browser examples, `capabilities.json`, `std/examples.json`, `llms.txt` and `llms-full.txt`. The `next` path follows the latest preview. A null `default` indicates that the site has no stable edition selected. If there is no match, rely on [local queries](agent-interface.md#query-the-local-compiler).
+The [documentation index](https://dotpanda.dev/versions.json) lists editions and their page paths. Choose the entry matching the local compiler. Keep its `path` for both languages, Markdown, search, browser examples, `capabilities.json`, `std/examples.json`, `llms.txt` and `llms-full.txt`. The `next` path follows the latest preview. A null `default` indicates that the site has no stable edition selected. If there is no match, rely on [local queries](agent-interface.md#query-the-local-compiler).
 
-The [preview manifest](https://panda.yangpan.com/ecosystem.json) describes the current build. Verify `compilerVersion` before using its commit or kit digests. The [installer](installation.md) accepts the SHA-256 of a complete kit, not the compiler executable. An editor bundle has an independent version. VS Code and Neovim use [LSP initialization](editor.md) to check the actual server before sending documents. They retain syntax highlighting when the compiler is incompatible.
+The [preview manifest](https://dotpanda.dev/ecosystem.json) describes the current build. Verify `compilerVersion` before using its commit or kit digests. The [installer](installation.md) accepts the SHA-256 of a complete kit, not the compiler executable. An editor bundle has an independent version. VS Code and Neovim use [LSP initialization](editor.md) to check the actual server before sending documents. They retain syntax highlighting when the compiler is incompatible.
 
 ## Sources and checks
 
