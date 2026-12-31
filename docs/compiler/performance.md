@@ -163,7 +163,9 @@ The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs mu
 
 ## Differential execution
 
-[Generated inputs](../../tools/fuzz-programs.py) run through fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.panda) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.panda) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.panda) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, nested fields and original snapshot.
+[Generated inputs](../../tools/fuzz-programs.py) run through fixed Panda programs. The [ledger](../../benchmarks/fuzz/ledger.panda) tests updates to a map of arrays, snapshots, rollback after mutation and checked integer overflow. The [wire codec](../../benchmarks/fuzz/wire.panda) tests nested records and collections, missing options, exact numbers, Unicode, duplicate keys and invalid syntax. The [ordering test](../../benchmarks/fuzz/ordering.panda) reads a checked slice, edits a buffer and sorts records with duplicate keys. It checks the selected value, success flag, stable order, both insertion bounds, nested fields and the original snapshot.
+
+The [bounds test](../../benchmarks/fuzz/bounds.panda) compares binary searches on sorted integers with counts taken before sorting. It checks whether keys are unique, the first appearance order of repeated keys and signed midpoints using Python integers. Inputs include pairs whose sum exceeds the signed 64-bit range.
 
 The [standard library test](../../benchmarks/fuzz/stdlib.panda) counts integer frequencies and checks the insertion order of map keys and values before and after replacements and growth. For the input and both value snapshots, it checks membership, occurrence counts, the first matching index, ordering, extrema, sums and products. The Python model checks each arithmetic step against the signed 64-bit range, including cases where cancellation or a later zero would hide an earlier overflow.
 
@@ -171,11 +173,13 @@ The [collection edits test](../../benchmarks/fuzz/mutations.panda) pairs map rep
 
 The [text test](../../benchmarks/fuzz/text.panda) checks blank and ASCII predicates, trimming at either or both ends, ASCII case conversion, line splitting, prefix and suffix matching and removal, ordering and repetition. It also counts, splits and replaces nonoverlapping literal matches and checks `replace_first` and `replace_last` on overlapping matches. The Python model uses Unicode `White_Space` explicitly and measures the 16 MiB repetition limit in UTF-8 bytes. An empty pattern preserves the input for `remove_prefix` and `remove_suffix` and yields JSON `null` for `count`, `split` and all three replacement functions. A negative count or oversized result yields `null` for `repeat`.
 
-The [path test](../../benchmarks/fuzz/paths.panda) checks file names, stems, extensions and replacement paths against a lexical Python model. Inputs include mixed separators, dot files, combining marks and NUL. A rejected replacement yields JSON `null`.
+The [path test](../../benchmarks/fuzz/paths.panda) checks file names, stems, extensions and edits to each of them against a lexical Python model. Inputs include mixed separators, dot files, combining marks and NUL. A rejected replacement yields JSON `null`.
 
 The [set operations test](../../benchmarks/fuzz/sets.panda) checks first-occurrence order for union, intersection, difference and symmetric difference on string arrays. It compares `subset?` and `disjoint?` with Python set operations. Inputs include empty arrays, repeated and colliding keys, and composed and decomposed spellings of the same character. The program retains the original left array, replaces its first element when present and appends the right array. It checks both snapshots for the right array as a prefix and suffix and for the last index of a selected string. Python also checks the edited array's frequencies in insertion order.
 
 The [reordering test](../../benchmarks/fuzz/reorder.panda) checks that invalid and same-position swaps neither detach nor write array storage. It pairs swaps and reversals with `get_or_insert!` and `merge!` on maps of optional arrays. Each step retains the array and the map’s ordered keys and values. A failed swap or cancellation rolls back both collections.
+
+The [rotation test](../../benchmarks/fuzz/rotate.panda) rotates strings by signed distances, saves checked slices in an ordered map and cancels selected edits. It checks that a whole turn performs no writes. Positional reads distinguish missing entries, stored `None` and empty slices.
 
 The [collection shrinking test](../../benchmarks/fuzz/shrink.panda) combines `Array.truncate!`, `Array.clear!` and `Map.clear!` with appends and repeated keys. It retains both collections after each step, checks rollback after a bounds failure or cancellation and verifies insertion order after reuse. Lookups on the previous and current maps use `some?`, `none?` and `value_or` to distinguish absent keys, stored `None` values and empty arrays. Direct truncation checks verify that invalid and unchanged lengths cause no allocations, copies or writes.
 
@@ -194,6 +198,8 @@ python3 tools/fuzz-programs.py --panda target/release/panda --program text --see
 python3 tools/fuzz-programs.py --panda target/release/panda --program paths --seed 70439 --cases 1024
 python3 tools/fuzz-programs.py --panda target/release/panda --program sets --seed 70439 --start 3 --cases 1
 python3 tools/fuzz-programs.py --panda target/release/panda --program reorder --seed 70439 --start 3 --cases 1
+python3 tools/fuzz-programs.py --panda target/release/panda --program bounds --seed 70439 --cases 1024
+python3 tools/fuzz-programs.py --panda target/release/panda --program rotate --seed 70439 --cases 1024
 python3 tools/fuzz-programs.py --panda target/release/panda --program shrink --seed 70439 --start 3 --cases 1
 ```
 

@@ -143,8 +143,55 @@ def ordering(seed, index):
     elif changed:
         updated[pos] = value
     reply = dict(selected=selected, changed=changed,
-                 sorted=sorted(updated, key=lambda x: x["rank"]), original=rows)
+                 sorted=sorted(updated, key=lambda x: x["rank"]),
+                 lower=sum(row["rank"] < value["rank"] for row in updated),
+                 upper=sum(row["rank"] <= value["rank"] for row in updated), original=rows)
     return wire(request, index % 2 == 0), wire(reply), size
+
+
+def duplicates(items):
+    # Counter retains the order of the first occurrence, even for later ties.
+    return [key for key, count in Counter(items).items() if count > 1]
+
+
+def bounds(seed, index):
+    rng = random.Random(f"bounds/{seed}/{index}")
+    size = rng.choice([2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65])
+    category = index % 12
+    if category == 0:
+        items = []
+    elif category == 1:
+        items = [number(rng)]
+    elif category == 2:
+        # First appearances and second appearances have different orders.
+        items = [HIGH, LOW, 0, LOW, HIGH, LOW, 0]
+    elif category == 3:
+        items = [number(rng)] * size
+    elif category == 4:
+        items = sorted(rng.sample(range(-1000, 1000), size), reverse=True)
+    elif category < 8:
+        items = [rng.randrange(-4, 5) for _ in range(size)]
+    else:
+        items = [number(rng) for _ in range(size)]
+
+    # Cover every ordered pair of signed edges, then sample the full Int range.
+    if index < len(NUMBERS):
+        pivot, targets = NUMBERS[index], NUMBERS.copy()
+    else:
+        pivot = rng.randint(LOW, HIGH)
+        targets = [LOW, HIGH, 0, pivot, number(rng), rng.randint(LOW, HIGH)]
+    if items:
+        targets.extend([min(items), rng.choice(items), max(items)])
+
+    # Count on the unsorted input. Python's unbounded sum and floor division
+    # give the exact signed midpoint, even when the sum cannot fit in Int.
+    positions = [dict(lower=sum(item < target for item in items),
+                      upper=sum(item <= target for item in items),
+                      midpoint=(pivot + target) // 2) for target in targets]
+    request = dict(items=items, pivot=pivot, targets=targets)
+    reply = dict(unique=len(set(items)) == len(items), duplicates=duplicates(items),
+                 positions=positions)
+    return wire(request), wire(reply), 2 + 3 * len(targets)
 
 
 def checked_fold(items, initial, operation):
@@ -449,7 +496,8 @@ def sets(seed, index):
     def snapshot(items):
         last = max((i for i, item in enumerate(items) if item == needle), default=None)
         return dict(items=items, starts=items[:len(right)] == right,
-                    ends=not right or items[-len(right):] == right, last=last)
+                    ends=not right or items[-len(right):] == right, last=last,
+                    unique=len(set(items)) == len(items), duplicates=duplicates(items))
 
     distinct = dict.fromkeys(left).keys()
     other = set(right)
@@ -575,9 +623,66 @@ def shrink(seed, index):
     return wire(edits, index % 2 == 0), wire(outcomes), len(edits)
 
 
+def rotate(seed, index):
+    rng = random.Random(f"rotate/{seed}/{index}")
+    sizes = [0, 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 31, 32, 33]
+    size = sizes[index] if index < len(sizes) else rng.choice(sizes)
+    initial = rng.choices(STRINGS, k=size)
+    items, table = initial, {}
+    edits, outcomes = [], []
+
+    def step(distance, low, high, key, pos, *, erase=False, cancel=False, probe=False):
+        nonlocal items
+        edits.append(dict(probe=probe, distance=distance, low=low, high=high,
+                          key=key, erase=erase, cancel=cancel, index=pos))
+        part = None
+        if not cancel and not probe:
+            offset = distance % size if size else 0
+            items = items[offset:] + items[:offset]
+            # Reject negative or clamped ranges. A valid empty slice is [].
+            if 0 <= low <= high <= size:
+                part = items[low:high]
+            if erase:
+                table.pop(key, None)
+            else:
+                table[key] = part
+        present = 0 <= pos < len(table)
+        selected, value = list(table.items())[pos] if present else (None, None)
+        outcomes.append(dict(items=items, part=part, key=selected, present=present, value=value))
+
+    dense = index % 4 == 0
+    keys = rng.sample(CLUSTER if dense else STRINGS, 12)
+    a, b, c = keys[:3]
+    step(size if size > 1 else HIGH, 0, size, a, 0, probe=True)
+    step(1, 0, size, a, 0)
+    step(-1, size, size, b, 1)
+    step(LOW, LOW, size, a, 0)
+    step(HIGH, 0, HIGH, c, 2)
+    step(-2 * size if size > 1 else LOW, 0, size, b, -1, probe=True)
+    step(0, 0, size, a, 1 << 32, probe=True)
+    step(1, 0, size, b, 1, erase=True, cancel=True)
+    step(-1, 0, size, b, 1, erase=True)
+    step(size + 1, 0, size, b, 2)
+    if dense:
+        for pos, key in enumerate(keys[3:], 3):
+            step(pos, 0, min(size, pos), key, pos)
+
+    for _ in range(rng.randint(6, 14)):
+        distance = rng.choice([0, -size, size, number(rng), rng.randint(LOW, HIGH)])
+        low = rng.randrange(size + 1)
+        high = rng.randrange(low, size + 1)
+        if rng.randrange(3) == 0:
+            low, high = rng.choice([(-1, size), (size, 0), (0, size + 1), (0, 1 << 32), (HIGH, LOW)])
+        count = len(table)
+        pos = rng.choice([0, count - 1, count, rng.randrange(count + 1), LOW, HIGH])
+        step(distance, low, high, rng.choice(keys), pos,
+             erase=rng.randrange(4) == 0, cancel=rng.randrange(5) == 0)
+    return wire(dict(items=initial, edits=edits), index % 2 == 0), wire(outcomes), len(edits)
+
+
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
-            "shrink": shrink}
+            "shrink": shrink, "bounds": bounds, "rotate": rotate}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):
@@ -595,7 +700,9 @@ def execute(cmd, data=b"", profile=False, no_write=None):
             if counters[name] != sum(site[name] for site in report["sites"]):
                 raise RuntimeError(f"memory profile does not balance: {name}")
         if no_write is not None:
-            site = next(s for s in report["sites"] if s["location"]["startByte"] == no_write)
+            site = next((s for s in report["sites"] if s["location"]["startByte"] == no_write), None)
+            if site is None:
+                raise RuntimeError(f"missing memory profile for no-op edit at byte {no_write}")
             writes = ("allocations", "poolHits", "copiedBytes", "inPlaceWrites")
             if not site["executions"] or any(site[name] for name in writes):
                 raise RuntimeError(f"expected an edit without detaching or writing: {site}")
@@ -616,8 +723,9 @@ def test(args, directory, app, generate):
         (["node", ROOT / "tools/run-wasm.mjs", wasm], False),
         ([native], False),
     ]
-    # Direct probes receive only invalid or unchanged positions and lengths.
-    probe = {"reorder": b"items.swap!", "shrink": b"items.truncate!"}.get(app)
+    # Direct probes only receive invalid positions or edits that change nothing.
+    probe = {"reorder": b"items.swap!", "shrink": b"items.truncate!",
+             "rotate": b"items.rotate!"}.get(app)
     no_write = source.read_bytes().index(probe) if probe else None
     total, invalid = 0, 0
     checksum = sha256()

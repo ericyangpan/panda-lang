@@ -1,0 +1,78 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub probe: Bool
+  pub distance: Int
+  pub low: Int
+  pub high: Int
+  pub key: String
+  pub erase: Bool
+  pub cancel: Bool
+  pub index: Int
+
+extend type Edit as json.Decodable
+  derive
+
+type Request
+  pub init
+  pub items: Array[String]
+  pub edits: Array[Edit]
+
+extend type Request as json.Decodable
+  derive
+
+type Outcome
+  pub items: Array[String]
+  pub part: Option[Array[String]]
+  pub key: Option[String]
+  pub present: Bool
+  pub value: Option[Array[String]]
+
+extend Outcome as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn apply(mut _ rows: Array[String], mut _ table: Map[String, Option[Array[String]]], _ edit: Edit) -> Option[Array[String]]
+  fails Rejected
+
+  rows.rotate!(edit.distance)
+  let part: Option[Array[String]] = match rows.slice(from: edit.low, to: edit.high)
+    Ok(values) -> Some(values)
+    Err(_) -> None
+  if edit.erase
+    discard table.remove!(edit.key)
+  else
+    table.set!(edit.key, part)
+  if edit.cancel
+    fail Cancelled
+  part
+
+fn evaluate(_ request: Request) -> Array[Outcome]
+  mut items = request.items
+  mut table = Map[String, Option[Array[String]]]()
+  mut outcomes: Array[Outcome] = []
+  for edit in request.edits
+    let part: Option[Array[String]] = if edit.probe
+      # Whole turns on shared arrays must leave the storage untouched.
+      items.rotate!(edit.distance)
+      None
+    else
+      match apply(mut items, mut table, edit)
+        Ok(values) -> values
+        Err(_) -> None
+    let key = table.key_at(edit.index)
+    let found = table.value_at(edit.index)
+    outcomes.append!(Outcome(items: items, part: part, key: key, present: found.some?(), value: found.value_or(None)))
+  outcomes
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))

@@ -16,6 +16,8 @@ type Snapshot
   pub starts: Bool
   pub ends: Bool
   pub last: Option[Int]
+  pub unique: Bool
+  pub duplicates: Array[String]
 
 extend Snapshot as json.Encodable
   derive
@@ -37,7 +39,9 @@ extend Report as json.Encodable
 fn snapshot(_ items: Array[String], _ part: Array[String], _ needle: String) -> Snapshot
   let starts = items.starts_with?(part)
   let ends = items.ends_with?(part)
-  Snapshot(items: items, starts: starts, ends: ends, last: items.last_index_of(needle))
+  let unique = collections.unique?(items)
+  let duplicates = collections.duplicates(items)
+  Snapshot(items: items, starts: starts, ends: ends, last: items.last_index_of(needle), unique: unique, duplicates: duplicates)
 
 fn evaluate(_ request: Request) -> Report
   fails Bounds

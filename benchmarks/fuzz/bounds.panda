@@ -1,0 +1,48 @@
+use std.collections
+use std.json
+use std.math
+use std.text
+
+type Request
+  pub init
+  pub items: Array[Int]
+  pub pivot: Int
+  pub targets: Array[Int]
+
+extend type Request as json.Decodable
+  derive
+
+type Position
+  pub lower: Int
+  pub upper: Int
+  pub midpoint: Int
+
+extend Position as json.Encodable
+  derive
+
+type Report
+  pub unique: Bool
+  pub duplicates: Array[Int]
+  pub positions: Array[Position]
+
+extend Report as json.Encodable
+  derive
+
+fn evaluate(_ request: Request) -> Report
+  let unique = collections.unique?(request.items)
+  let duplicates = collections.duplicates(request.items)
+  let ordered = collections.sorted(request.items)
+  mut positions: Array[Position] = []
+  for target in request.targets
+    let lower = collections.lower_bound(ordered, target)
+    let upper = collections.upper_bound(ordered, target)
+    positions.append!(Position(lower: lower, upper: upper, midpoint: math.midpoint(request.pivot, target)))
+  Report(unique: unique, duplicates: duplicates, positions: positions)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))

@@ -34,6 +34,8 @@ type Reply
   pub selected: Option[Row]
   pub changed: Bool
   pub sorted: Array[Row]
+  pub lower: Int
+  pub upper: Int
   pub original: Array[Row]
 
 extend Reply as json.Encodable
@@ -58,7 +60,9 @@ fn evaluate(_ request: Request) -> Reply
       Err(_) -> false
   let rows = Array(take data)
   let sorted = collections.sorted(rows)
-  Reply(selected: selected, changed: changed, sorted: sorted, original: request.rows)
+  let lower = collections.lower_bound(sorted, request.value)
+  let upper = collections.upper_bound(sorted, request.value)
+  Reply(selected: selected, changed: changed, sorted: sorted, lower: lower, upper: upper, original: request.rows)
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError
