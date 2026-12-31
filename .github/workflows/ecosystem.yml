@@ -1,36 +1,67 @@
-name: Documentation and editors
+name: Verified ecosystem
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    if: github.event.repository.private == false
+  candidate:
+    name: Verify pinned documentation, editors and all three kits
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
           path: panda-lang
           persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - id: pins
+        name: Resolve reviewed companion revisions
+        working-directory: panda-lang
+        run: echo "refs=$(python tools/ecosystem.py pins)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: ericyangpan/panda-lang-website
+          ref: ${{ fromJSON(steps.pins.outputs.refs).website }}
+          fetch-depth: 0
           path: panda-lang-website
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: ericyangpan/panda-lang-tooling
+          ref: ${{ fromJSON(steps.pins.outputs.refs).tooling }}
           path: panda-lang-tooling
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - run: npm ci && npm run setup
         working-directory: panda-lang-tooling
-      - run: npm ci
+      - run: npm ci && npm test
         working-directory: panda-lang-website
-      - run: python3 panda-lang/tools/check-docs.py
-      - run: cat panda-lang/target/docs-verification.json
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: host-*
+          path: hosts
+      - name: Assemble and independently recheck the candidate
+        working-directory: panda-lang
+        run: |
+          python tools/ecosystem.py assemble \
+            --host ../hosts/host-Linux --host ../hosts/host-macOS --host ../hosts/host-Windows \
+            --output target/candidate
+          python tools/ecosystem.py check target/candidate
+          python tools/test-vsix.py ../panda-lang-tooling
+          python tools/test-ecosystem.py target/candidate
+          cat target/candidate/site/ecosystem.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: panda-candidate-${{ github.sha }}
+          path: panda-lang/target/candidate/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14

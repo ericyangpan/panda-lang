@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,10 +12,6 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    outputs:
-      linux: ${{ steps.portable.outputs.linux }}
-      macos: ${{ steps.portable.outputs.darwin }}
-      windows: ${{ steps.portable.outputs.win32 }}
     strategy:
       fail-fast: false
       matrix:
@@ -78,22 +75,17 @@ jobs:
         run: git worktree add --detach target/seed-source HEAD
       - name: Rebuild and install the seed compiler
         run: python target/seed-source/tools/distribute.py build --install target/seed --target-dir target/seed-build
-      - name: Compare locked applications, library objects and upgrades
+      - name: Build and install this host kit, compare the full release corpus
+        shell: bash
         run: |
-          python target/seed-source/tools/check-release.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --reference target/seed/bin/panda${{ runner.os == 'Windows' && '.exe' || '' }} --json > target/corpus.json
-      - name: Collect portable build results
-        id: portable
-        shell: python
-        run: |
-          import json, os
-          from pathlib import Path
-
-          report = json.loads(Path("target/corpus.json").read_bytes())
-          print(json.dumps(report, indent=2, sort_keys=True))
-          fields = ("compiler", "hostRuns", "wasmSha256", "packageSha256")
-          portable = {key: report[key] for key in fields}
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-              print(report["platform"] + "=" + json.dumps(portable), file=out)
+          exe=${{ runner.os == 'Windows' && '.exe' || '' }}
+          python tools/ecosystem.py host --panda "target/release/panda$exe" \
+            --reference "target/seed/bin/panda$exe" --output target/host
+      - name: Reject invalid or substituted offline kits
+        run: python tools/test-verify-kit.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check clean-revision receipts
+        if: runner.os == 'Linux'
+        run: python tools/test-check-docs.py
       - name: Check numeric boundaries
         run: python tools/check-numbers.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 4096 --seed 9
       - name: Check UTC parsing and formatting in two time zones
@@ -105,33 +97,17 @@ jobs:
           python tools/benchmark.py --panda target/release/panda --scale 1 --samples 2 --build-samples 1 --json-iterations 3
       - name: Check storage costs
         run: node tools/memory-workloads.mjs target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} 16384
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-${{ runner.os }}
+          path: target/host/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
-  compare:
-    name: Compare portable outputs across hosts
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Compare compiler versions, run counts, Wasm and library digests
-        env:
-          LINUX: ${{ needs.test.outputs.linux }}
-          MACOS: ${{ needs.test.outputs.macos }}
-          WINDOWS: ${{ needs.test.outputs.windows }}
-        shell: python
-        run: |
-          import difflib, json, os
-
-          def report(host):
-              if not os.environ[host]:
-                  raise SystemExit(f"Missing portable results for {host}")
-              return json.dumps(json.loads(os.environ[host]), indent=2, sort_keys=True).splitlines()
-
-          linux = report("LINUX")
-          for host in ("MACOS", "WINDOWS"):
-              other = report(host)
-              if linux != other:
-                  diff = difflib.unified_diff(linux, other, "LINUX", host, lineterm="")
-                  raise SystemExit("\n".join(diff))
-          print("Portable builds agree across Linux, macOS and Windows.")
+  ecosystem:
+    needs: [test, minimum-rust]
+    uses: ./.github/workflows/ecosystem.yml
 
   minimum-rust:
     name: Minimum Rust toolchain
