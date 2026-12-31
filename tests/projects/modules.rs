@@ -9,6 +9,35 @@ fn check_error(root: &Path, code: &str) -> Value {
 }
 
 #[test]
+fn instance_member_conflicts_report_both_files_even_when_unused() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let src = root.join("src");
+    let field = "pub type Meter\n  count: Int\n";
+    let method = "extend Meter\n  pub fn count() -> Int => @count\n";
+    fs::write(src.join("main.panda"), "fn main() => ()\n").unwrap();
+    for (data, behavior) in [("a.panda", "b.panda"), ("b.panda", "a.panda")] {
+        fs::write(src.join(data), field).unwrap();
+        fs::write(src.join(behavior), method).unwrap();
+        let error = check_error(&root, "E0202");
+        assert!(
+            error["primary"]["file"]
+                .as_str()
+                .unwrap()
+                .ends_with(behavior),
+            "{error}"
+        );
+        assert!(
+            error["related"][0]["location"]["file"]
+                .as_str()
+                .unwrap()
+                .ends_with(data),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn entry_and_private_declarations_survive_sibling_moves() {
     let temp = Temp::new();
     let root = temp.package("demo", false);

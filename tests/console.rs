@@ -100,6 +100,32 @@ impl Program {
 }
 
 #[test]
+fn instance_fields_coexist_with_type_methods_and_explicit_interface_views() {
+    let source = r#"interface Counter
+  fn count() -> Int
+type Meter
+  count: Int
+extend type Meter
+  fn count() -> Int => 3
+extend Meter as Counter
+  fn count() -> Int => 8
+type Other
+  n: Int
+extend Other
+  fn count() -> Int => @n
+fn main()
+  uses Console
+
+  let meter = Meter(count: 7)
+  do print(meter.count)
+  do print(Meter.count())
+  do print((meter as Counter).count())
+  do print(Other(n: 9).count())
+"#;
+    Program::new(source).verify(b"", "7\n3\n8\n9\n", None);
+}
+
+#[test]
 fn read_only_calls_keep_snapshots_across_mutating_and_failing_operands() {
     Program::new(include_str!("fixtures/shared_inputs.panda")).verify(
         b"",

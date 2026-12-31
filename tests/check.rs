@@ -1233,6 +1233,26 @@ fn logical_operators_require_bool_and_check_unreachable_calls() {
 }
 
 #[test]
+fn instance_fields_and_methods_share_one_name_per_owner() {
+    for owner in ["Meter", "Meter[T]"] {
+        let source = format!(
+            "type {owner}\n  count: Int\nextend {owner}\n  fn count() -> String => \"method\"\n"
+        );
+        let error = check(&source).unwrap_err().json("meter.panda");
+        assert_eq!(error["code"], "E0202", "{error}");
+        assert_eq!(
+            error["primary"]["startByte"],
+            source.rfind("count").unwrap()
+        );
+        assert_eq!(
+            error["related"][0]["location"]["startByte"],
+            source.find("count").unwrap()
+        );
+        assert!(error["message"].as_str().unwrap().contains("field 'count'"));
+    }
+}
+
+#[test]
 fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
     let source = "interface Label\n  fn show(prefix: String) -> String\ntype User\n  name: String\nextend User as Label\n  fn show(prefix: String) -> String => @name\n";
     check(source).unwrap();

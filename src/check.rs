@@ -402,10 +402,34 @@ fn lower_inner(
         }
         if let Some(owner) = &f.owner {
             types.check_method_owner(owner)?;
-            if !f.requirement() && types.named(&owner.text).is_none() {
+            let receiver = types.named(&owner.text);
+            if !f.requirement() && receiver.is_none() {
                 return Err(owner
                     .span
                     .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
+            }
+            // Check the declaration once, including unused generic templates.
+            // Type methods and explicit interface views have distinct receivers.
+            if !f.type_method()
+                && f.implementation.is_none()
+                && let Some(Record(id)) = receiver
+                && let Some(field) = types
+                    .record_decl(id)
+                    .fields
+                    .iter()
+                    .find(|field| field.name.text == f.name.text)
+            {
+                return Err(f
+                    .name
+                    .span
+                    .issue(
+                        Code::DUPLICATE,
+                        format!(
+                            "instance method '{}' conflicts with field '{}' on '{}'",
+                            f.name.text, field.name.text, owner.text
+                        ),
+                    )
+                    .note(field.name.span, "field declared here"));
             }
         }
         let mut sub = HashMap::new();
