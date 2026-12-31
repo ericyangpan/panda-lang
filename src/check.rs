@@ -1831,16 +1831,20 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.call_effects(sig, &key, name, site, marker, chain_end)?;
             return self.construct(id, sig, source, hint);
         }
+        // The SDK's generic parameters belong to the receiver. Reject
+        // explicit arguments before checking the helper's private arity.
+        if receiver.is_some() && intrinsic.is_some() && !type_args.is_empty() {
+            return Err(site
+                .issue(
+                    Code::ARITY,
+                    "collection methods infer their types from the receiver",
+                )
+                .with(json!({"expected": 0, "actual": type_args.len()})));
+        }
         let mut generic = self.application(sig, receiver, type_args, site)?;
         if let Some(app) = &mut generic
             && let Some(Value(receiver)) = values.first().map(|v| v.ty)
         {
-            if intrinsic.is_some() && !type_args.is_empty() {
-                return Err(site.issue(
-                    Code::ARITY,
-                    "collection methods infer their types from the receiver",
-                ));
-            }
             app.receiver(self, receiver, site)?;
         }
         let params = &sig.params[values.len()..];

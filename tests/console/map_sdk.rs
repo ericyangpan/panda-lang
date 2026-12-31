@@ -674,8 +674,6 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.value_at(index: 0)", "positional"),
         ("table.key_at()", "expects 1 argument"),
         ("table.value_at(1, 2)", "expects 1 argument"),
-        ("table.key_at[String](0)", "expected 2 type argument"),
-        ("table.value_at[String, Int](0)", "infer their types"),
         ("try table.key_at(1)", "requires a fallible expression"),
         ("do table.value_at(0)", "pure call"),
         ("[1].key_at(0)", "unknown method"),
@@ -742,5 +740,25 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         let source = format!("fn main()\n  let table = Map[Int, Int]()\n  discard table.{call}\n");
         let error = check(&source).unwrap_err();
         assert!(error.message.contains("immutable"), "{error:?}");
+    }
+}
+
+#[test]
+fn explicit_map_method_type_arguments_never_suggest_the_sdk_arity() {
+    for member in ["key_at", "value_at", "get"] {
+        for (count, types) in [(1, "Int"), (2, "Int, Bool"), (3, "Int, Bool, String")] {
+            let source =
+                format!("fn read(_ rows: Map[Int, Bool])\n  discard rows.{member}[{types}](0)");
+            let issue = check(&source).unwrap_err();
+            assert_eq!(issue.code, panda_lang::Code::ARITY);
+            assert!(
+                issue
+                    .message
+                    .contains("infer their types from the receiver")
+            );
+            let report = issue.json("map.panda");
+            assert_eq!(report["expected"], 0);
+            assert_eq!(report["actual"], count);
+        }
     }
 }
