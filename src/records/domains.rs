@@ -238,11 +238,14 @@ impl Types<'_> {
         }
         while let Some(i) = ready.pop_front() {
             let d = &decls[i];
-            let ty = self.domain_type(d)?;
-            self.ids.insert(d.name.text.clone(), ty);
-            if let Some(invalid) = self.domain(ty).and_then(|d| d.invalid) {
-                self.ids
-                    .insert(format!("Invalid[{}]", d.name.text), Type::Enum(invalid));
+            // Aliases of static-only interfaces have no value representation.
+            if !self.source.bound_only.contains(&d.name.text) {
+                let ty = self.domain_type(d)?;
+                self.ids.insert(d.name.text.clone(), ty);
+                if let Some(invalid) = self.domain(ty).and_then(|d| d.invalid) {
+                    self.ids
+                        .insert(format!("Invalid[{}]", d.name.text), Type::Enum(invalid));
+                }
             }
             for &j in &dependencies[i] {
                 pending[j] -= 1;

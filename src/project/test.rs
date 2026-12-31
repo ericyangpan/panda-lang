@@ -94,6 +94,7 @@ impl Project {
                 module,
                 unused_modules: Vec::new(),
                 qualified_refs: Default::default(),
+                interface_refs: Default::default(),
             };
             checked = self.lower(&linked, true).map_err(example_error)?;
             module = linked.module;

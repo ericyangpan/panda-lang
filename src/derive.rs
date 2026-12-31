@@ -177,6 +177,13 @@ fn builtin_codec(module: &mut ast::Module, at: Span, ty: &str, encode: bool) {
     module.functions.push(f);
 }
 
+/// Resolve source aliases against these same declarations before deriving bodies.
+pub(crate) fn declare(module: &mut ast::Module, anchor: Span) {
+    module.generated_from.get_or_insert(module.functions.len());
+    standard(module, anchor, true);
+    standard(module, anchor, false);
+}
+
 pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<()> {
     for i in &module.implementations {
         if let Some(at) = i.derive
@@ -214,9 +221,6 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         }
     }
     let Some(anchor) = anchor else { return Ok(()) };
-    module.generated_from.get_or_insert(module.functions.len());
-    standard(module, anchor, true);
-    standard(module, anchor, false);
     for &(ty, _) in BUILTIN_CODECS {
         builtin_codec(module, anchor, ty, true);
         builtin_codec(module, anchor, ty, false);

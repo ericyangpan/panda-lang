@@ -100,6 +100,47 @@ impl Program {
 }
 
 #[test]
+fn interface_aliases_share_dispatch_bounds_and_associated_types() {
+    let source = r#"alias Face = Title
+alias Title = Label
+interface Label
+  fn label() -> String
+interface type Factory
+  fn make(_ value: String) -> Self
+alias Build = Factory
+interface Source
+  alias Item
+  fn read() -> Item
+alias Reader = Source
+
+type Book
+  name: String
+extend Book as Face
+  fn label() -> String => @name
+extend type Book as Build
+  fn make(_ value: String) -> Self => Book(name: value)
+extend Book as Reader
+  alias Item = String
+  fn read() -> Item => @name
+
+fn create[T: Build]() -> T => T.make("Panda")
+fn show[T: Title](_ item: T) -> String => item.label()
+fn read[T: Reader](_ source: T) -> T.Item => source.read()
+
+fn main()
+  uses Console
+
+  let book = create[Book]()
+  let face: Face = book as Title
+  do print(face.label())
+  do print((book as Label).label())
+  do print(show(book))
+  do print(read(book))
+"#;
+    Program::new(source).verify(b"", "Panda\nPanda\nPanda\nPanda\n", None);
+}
+
+#[test]
 fn instance_fields_coexist_with_type_methods_and_explicit_interface_views() {
     let source = r#"interface Counter
   fn count() -> Int

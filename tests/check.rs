@@ -1253,6 +1253,36 @@ fn instance_fields_and_methods_share_one_name_per_owner() {
 }
 
 #[test]
+fn interface_aliases_do_not_create_implementations_or_runtime_values() {
+    let source = "interface Label\n  fn show() -> Int\nalias Face = Label\ntype Item\n  id: Int\n";
+    let implementation = "extend Item as Label\n  fn show() -> Int => @id\n";
+    let duplicate = format!(
+        "{source}{implementation}{}",
+        implementation.replace("Label", "Face")
+    );
+    let err = check(&duplicate).unwrap_err();
+    assert_eq!(err.code, panda_lang::Code::DUPLICATE, "{err:?}");
+    assert_eq!(err.span.start, duplicate.rfind("Face").unwrap());
+    rejected(
+        &format!("{source}fn f(_ x: Item) -> Face => x as Face"),
+        "does not implement 'Face'",
+    );
+    rejected(
+        &format!("{source}extend Face\n  fn other() => 0"),
+        "a transparent alias cannot own",
+    );
+    rejected(
+        &format!("{source}extend type Item as Face\n  fn show() -> Int => 0"),
+        "wrong receiver kind",
+    );
+    let factory = "interface type Factory\n  fn make() -> Self\nalias Build = Factory\n";
+    check(factory).unwrap();
+    assert!(check(&format!("{factory}fn f(_ value: Build) => ()")).is_err());
+    assert!(check(&format!("{factory}fn f() => 1 as Build")).is_err());
+    rejected("alias A = B\nalias B = A\n", "cyclic type alias");
+}
+
+#[test]
 fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
     let source = "interface Label\n  fn show(prefix: String) -> String\ntype User\n  name: String\nextend User as Label\n  fn show(prefix: String) -> String => @name\n";
     check(source).unwrap();

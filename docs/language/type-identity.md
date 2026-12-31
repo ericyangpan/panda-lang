@@ -5,6 +5,7 @@
 | Question | Example | Guarantee |
 | --- | --- | --- |
 | Short name for an existing type | `alias Users = Array[String]` | Identical type |
+| Short name for an [interface](interfaces.md#instance-behavior) | `alias Face = Label` | Same bounds, implementations and permitted views |
 | Distinct concepts with equal domains | `type UserId = Int` | Independent nominal identity |
 | Allowed values | `Int[0..=255]`, `String where valid_email?(@)` | Restricted domain |
 

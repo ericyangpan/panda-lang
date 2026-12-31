@@ -257,12 +257,12 @@ impl Checker<'_, '_> {
     }
 
     pub(super) fn as_view(&mut self, input: &ast::Expr, view: &Name, at: Span) -> Result<Expr> {
-        let Some(Choice(layout)) = self.types.named(&view.text).filter(|_| {
+        let Some(Choice(layout)) = self.types.named(&view.text).filter(|ty| {
             self.types
                 .source
                 .interfaces
                 .iter()
-                .any(|i| i.name.text == view.text)
+                .any(|i| i.name.text == self.types.label(*ty))
         }) else {
             return Err(view.span.issue(
                 Code::TYPE,

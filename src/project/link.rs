@@ -18,6 +18,7 @@ pub(super) struct Linked {
     pub module: ast::Module,
     pub unused_modules: Vec<Name>,
     pub qualified_refs: BTreeMap<usize, String>,
+    pub interface_refs: BTreeMap<usize, String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -127,6 +128,8 @@ fn declarations(owner: &str, unit: &Unit) -> Result<Symbols> {
 }
 
 mod examples;
+mod exports;
+mod interfaces;
 
 /// Standard declarations enter scope only through explicit per-file imports.
 fn standard() -> BTreeMap<String, Symbols> {
@@ -175,7 +178,7 @@ fn std_import(unit: &Unit, module: &str, member: Option<&str>) -> Option<Span> {
 struct Bundles {
     collections: BTreeMap<String, Span>,
     json: Option<Span>,
-    json_view: bool,
+    value_types: BTreeSet<String>,
 }
 
 impl Bundles {
@@ -183,7 +186,7 @@ impl Bundles {
         if scope.uses_json.get() && self.json.is_none() {
             self.json = std_import(unit, "json", None);
         }
-        self.json_view |= scope.json_view.get();
+        self.value_types.extend(scope.value_types.take());
         for name in scope.used_collections.take() {
             if let Some(at) = std_import(unit, "collections", Some(&name)) {
                 self.collections.entry(name).or_insert(at);
@@ -191,14 +194,16 @@ impl Bundles {
         }
     }
 
-    fn link(self, module: &mut ast::Module) -> Result<()> {
-        crate::check::collections_sdk(module, self.collections)?;
-        // Static calls specialize on the concrete codec. Only an actual
-        // interface value needs a tagged union of every linked encoder.
-        if self.json.is_some() && !self.json_view {
-            module.bound_only.insert(crate::derive::ENCODABLE.into());
+    fn resolve(
+        &mut self,
+        module: &mut ast::Module,
+        refs: Option<&mut Vec<Reference>>,
+    ) -> Result<BTreeMap<usize, String>> {
+        crate::check::collections_sdk(module, std::mem::take(&mut self.collections))?;
+        if let Some(anchor) = self.json {
+            crate::derive::declare(module, anchor);
         }
-        crate::derive::prepare(module, self.json)
+        Ok(interfaces::resolve(module, &self.value_types, refs))
     }
 }
 
@@ -261,7 +266,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
                     .issue(Code::IMPORT, format!("unknown standard import '{id}'")));
             }
         }
-        let mut scope = Scope::new(symbols, modules, refs)?;
+        let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
         scope.module("", &mut unit)?;
         bundles.collect(&scope, &unit);
         qualified_refs.extend(scope.qualified_refs.into_inner());
@@ -274,9 +279,11 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
         );
         Ok(())
     })?;
-    bundles.link(&mut unit.module)?;
+    let interface_refs = bundles.resolve(&mut unit.module, refs)?;
+    crate::derive::prepare(&mut unit.module, bundles.json)?;
     Ok(Linked {
         module: unit.module,
+        interface_refs,
         unused_modules,
         qualified_refs,
     })
@@ -370,7 +377,7 @@ struct Scope<'a> {
     projections: BTreeSet<String>,
     parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
-    json_view: Cell<bool>,
+    value_types: RefCell<BTreeSet<String>>,
     used_collections: RefCell<BTreeSet<String>>,
     qualified_refs: RefCell<BTreeMap<usize, String>>,
     exported_groups: RefCell<Vec<(Name, Visibility)>>,
@@ -423,7 +430,7 @@ impl<'a> Scope<'a> {
             projections: Default::default(),
             parameters: BTreeMap::new(),
             uses_json: Cell::new(false),
-            json_view: Cell::new(false),
+            value_types: RefCell::default(),
             used_collections: RefCell::default(),
             qualified_refs: RefCell::default(),
             exported_groups: RefCell::default(),
@@ -586,9 +593,7 @@ impl<'a> Scope<'a> {
 
     fn value_type_name(&self, name: &mut Name, public: Visibility) -> Result<()> {
         self.type_name(name, public)?;
-        if name.text == crate::derive::ENCODABLE {
-            self.json_view.set(true);
-        }
+        self.value_types.borrow_mut().insert(name.text.clone());
         Ok(())
     }
 
@@ -653,26 +658,17 @@ impl<'a> Scope<'a> {
             }
         }
         for implementation in &mut ast.implementations {
-            let visibility = |n: &Name| -> Result<Visibility> {
-                Ok(if let Some((prefix, item)) = n.text.split_once('.') {
-                    self.member(prefix, item, n.span)?.visibility
-                } else {
-                    self.symbols
-                        .get(&n.text)
-                        .map_or(Visibility::Private, |s| s.visibility)
-                })
-            };
-            let boundary =
-                visibility(&implementation.owner)?.min(visibility(&implementation.interface)?);
+            // The implementation boundary depends on the resolved interface.
+            // Qualify names now and check associated exports after linking.
             self.type_name(&mut implementation.owner, Visibility::Private)?;
             self.type_name(&mut implementation.interface, Visibility::Private)?;
             for member in &mut implementation.associated {
                 self.generic(&member.name)?;
                 match &mut member.kind {
-                    ast::AssociatedKind::Alias(Some(ty)) => self.ty(ty, boundary)?,
+                    ast::AssociatedKind::Alias(Some(ty)) => self.ty(ty, Visibility::Private)?,
                     ast::AssociatedKind::Errors(errors) => {
                         for name in errors {
-                            self.type_name(name, boundary)?;
+                            self.type_name(name, Visibility::Private)?;
                         }
                     }
                     ast::AssociatedKind::Effects {
@@ -696,7 +692,15 @@ impl<'a> Scope<'a> {
                 .get(&decl.name.span.start)
                 .copied()
                 .unwrap_or_default();
-            self.ty(&mut decl.base, scope)?;
+            if !decl.nominal
+                && decl.validator.is_none()
+                && let Type::Named(base) = &mut decl.base
+            {
+                // Naming an interface does not request a runtime value.
+                self.type_name(base, scope)?;
+            } else {
+                self.ty(&mut decl.base, scope)?;
+            }
             if let Some(predicate) = &mut decl.validator {
                 self.type_name(predicate, Visibility::Private)?;
             }
@@ -846,28 +850,11 @@ impl<'a> Scope<'a> {
     // annotations, explicit type arguments and closure parameters only occur
     // in the body and must count as uses in this file.
     fn local_type(&mut self, t: &mut Type) -> Result<()> {
-        fn record(t: &Type, refs: &mut Vec<Reference>, caller: &str) {
-            use super::index::reference;
-            match t {
-                Type::Named(n) => reference(refs, caller, n, "type"),
-                Type::Applied(n, params) => {
-                    reference(refs, caller, n, "type");
-                    for p in params {
-                        record(p, refs, caller);
-                    }
-                }
-                Type::Result(_, inner, errors) => {
-                    record(inner, refs, caller);
-                    for error in errors {
-                        reference(refs, caller, error, "type");
-                    }
-                }
-                _ => {}
-            }
-        }
         self.ty(t, Visibility::Private)?;
         if let Some(refs) = &mut self.refs {
-            record(t, refs, &self.caller);
+            exports::type_names(t, &mut |name| {
+                super::index::reference(refs, &self.caller, name, "type");
+            });
         }
         Ok(())
     }
@@ -1238,39 +1225,15 @@ impl Project {
             }
             module.functions.append(&mut unit.module.functions);
         }
-        let symbol = |id: &str| {
-            id.rsplit_once('.')
-                .and_then(|(owner, item)| table.get(owner)?.get(item))
-        };
-        if !exported_groups.is_empty() {
-            let groups = crate::sets::Sets::collect("error", &module.errors)?;
-            let mut checked = BTreeSet::new();
-            for (group, public) in exported_groups {
-                if !checked.insert((group.text.clone(), public)) {
-                    continue;
-                }
-                for leaf in groups.expand(std::slice::from_ref(&group)) {
-                    let target = leaf.invalid_target().unwrap_or(&leaf.text);
-                    if let Some(hidden) = symbol(target)
-                        && hidden.visibility < public
-                    {
-                        return Err(hidden
-                            .exposure_error(group.span, target, public)
-                            .note(leaf.span, "exposed by this group member"));
-                    }
-                }
-            }
-        }
-        let visibility = |id: &str| symbol(id).map_or(Visibility::Private, |s| s.visibility);
-        for i in &module.implementations {
-            module.access.insert(
-                i.interface.span.start,
-                visibility(&i.owner.text).min(visibility(&i.interface.text)),
-            );
-        }
-        bundles.link(&mut module)?;
+        let declared = module.implementations.len();
+        let interface_refs = bundles.resolve(&mut module, refs)?;
+        crate::stack::run(module.deep, || {
+            exports::check(&mut module, &table, declared, exported_groups)
+        })?;
+        crate::derive::prepare(&mut module, bundles.json)?;
         Ok(Linked {
             module,
+            interface_refs,
             unused_modules,
             qualified_refs,
         })

@@ -25,6 +25,10 @@ fn render_typed[T: Printable](_ item: T) -> String => item.text()
 
 Use `value as Interface` to create an interface value. Implementations belong to the module defining the concrete type. An implementation is visible wherever both declarations are visible. Methods in the implementation have no separate visibility modifier. A direct call to a missing ordinary method reports accessible `interfaceCandidates` without choosing one.
 
+With `alias Face = Label`, the spellings `book as Face`, `T: Face` and `extend Book as Face` all refer to `Label`. Implementing both spellings is a duplicate. An alias cannot own methods or turn a type-level interface into a runtime value. A capability alias keeps the original requirement and implementation ceiling. Selecting an alias never grants a capability.
+
+The compiler checks associated bindings at the visibility shared by the concrete type and the underlying interface. A private alias for a public interface cannot hide a private associated type in a public implementation. Public bounds and implementation identities use the resolved interface. Reference queries keep the name used at each source position.
+
 ```panda
 interface Label
   fn label() -> String

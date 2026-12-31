@@ -70,7 +70,7 @@ pub struct Module {
     pub errors: Vec<(Name, Vec<Name>)>,
     pub restrictions: Vec<(Name, Vec<Name>)>,
     pub interfaces: Vec<Interface>,
-    /// Linked interfaces used only for static conformance and generic bounds.
+    /// Interfaces and aliases used only for static conformance and generic bounds.
     pub(crate) bound_only: BTreeSet<String>,
     pub implementations: Vec<Implementation>,
     pub functions: Vec<Function>,

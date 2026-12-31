@@ -998,13 +998,20 @@ fn main()
     let bindings = &get("demo.Box as demo.data.Source")["associated"];
     assert_eq!(bindings["Item"]["type"], "demo.Count");
     assert_eq!(bindings["Error"]["fails"], json!(["demo.Missing"]));
+    let aliased = source
+        .replace("pub type Count", "alias Reader = Source\n\npub type Count")
+        .replace("as Source", "as Reader");
+    fs::write(&main, &aliased).unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"7\n");
     for private in ["Count", "Missing"] {
-        fs::write(
-            &main,
-            source.replace(&format!("pub type {private}"), &format!("type {private}")),
-        )
-        .unwrap();
-        check_error(&app, "E0203");
+        for program in [source, &aliased] {
+            fs::write(
+                &main,
+                program.replace(&format!("pub type {private}"), &format!("type {private}")),
+            )
+            .unwrap();
+            check_error(&app, "E0203");
+        }
     }
 }
 

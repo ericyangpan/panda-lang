@@ -267,6 +267,20 @@ fn main()
     );
     Program::new(&source).verify(b"", "true\n63\n99\n", None);
 
+    // Spelling a bound or an implementation via an alias still requires
+    // only static dispatch. A value use through that same alias needs a view.
+    let aliased = source
+        .replace(
+            "\ntype Half",
+            "\nalias Write = Encodable\nalias Read = Decodable\n\ntype Half",
+        )
+        .replace("as Encodable", "as Write")
+        .replace("as Decodable", "as Read")
+        .replace("T: Encodable", "T: Write");
+    check(&aliased).unwrap();
+    let issue = check(&format!("{aliased}\nfn accept(_ item: Write) => ()\n")).unwrap_err();
+    assert!(issue.message.contains("128-scalar"), "{issue:?}");
+
     // A genuine interface parameter still needs the combined tagged layout.
     let view = format!("{source}\nfn accept(_ item: Encodable) => ()\n");
     let issue = check(&view).unwrap_err();

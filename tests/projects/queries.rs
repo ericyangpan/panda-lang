@@ -232,6 +232,59 @@ fn main()
 }
 
 #[test]
+fn interface_aliases_retain_source_references_and_report_canonical_bounds() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "labels"),
+        "pub interface Label\n  fn label() -> String\n\npub alias Face = Label\n",
+    )
+    .unwrap();
+    let main = app.join("src/main.panda");
+    let source = r#"use labels.Face
+
+pub type Book
+  pub name: String
+
+extend Book as Face
+  fn label() -> String => @name
+
+pub fn show[T: Face](_ item: T) -> String => item.label()
+
+fn main()
+  uses Console
+
+  let book = Book(name: "Panda")
+  do print(show(book))
+  do print((book as Face).label())
+"#;
+    fs::write(&main, source).unwrap();
+    assert_eq!(
+        panda(&app, &["run", "--locked"], 0).stdout,
+        b"Panda\nPanda\n"
+    );
+    json_output(&app, &["verify", "--json"], 0);
+    let refs = json_output(&app, &["inspect", "--refs", "Face", "--json"], 0);
+    assert_eq!(
+        field(&refs["references"], "kind"),
+        ["import", "type", "type", "type"]
+    );
+    let contract =
+        |id| json_output(&app, &["inspect", id, "--json"], 0)["symbol"]["contract"].clone();
+    assert_eq!(
+        contract("show")["bounds"],
+        json!({"T": "demo.labels.Label"})
+    );
+    assert_eq!(
+        contract("demo.Book as demo.labels.Label")["interface"],
+        "demo.labels.Label"
+    );
+    snapshot(&temp, &app);
+    fs::write(&main, source.replace("Face", "Label")).unwrap();
+    assert_eq!(change(&app, false)["changes"], json!([]));
+}
+
+#[test]
 fn private_error_groups_compare_expanded_public_failures() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
@@ -1293,6 +1346,36 @@ fn main()
         "declaration"
     );
     assert_eq!(checkout["before"], checkout["after"]);
+    let aliased = remote
+        .replace(
+            "pub type Wallet",
+            "pub alias Billing = Payment\n\npub type Wallet",
+        )
+        .replace("as Payment", "as Billing")
+        .replace("uses Payment", "uses Billing")
+        .replace("T: Payment", "T: Billing");
+    fs::write(&main, &aliased).unwrap();
+    let routed = inspect("main");
+    assert_eq!(routed["checked"], true, "{routed}");
+    assert_eq!(routed["symbol"]["contract"], now["symbol"]["contract"]);
+    assert_eq!(routed["hostRequirements"]["effects"], host["effects"]);
+    assert_eq!(
+        inspect("generic")["hostRequirements"]["effects"],
+        json!(["Clock", "Network"])
+    );
+    let callers = json_output(&app, &["inspect", "--refs", "send", "--json"], 0);
+    assert_eq!(
+        field(&callers["references"], "from"),
+        ["demo.Wallet as demo.Payment.charge"]
+    );
+    fs::write(
+        &main,
+        aliased.replace("within Network, Clock", "within Clock"),
+    )
+    .unwrap();
+    let blocked = inspect("main");
+    assert_eq!(blocked["checked"], false);
+    assert!(blocked.get("hostRequirements").is_none());
     fs::write(
         &main,
         remote.replace("within Network, Clock", "within Clock"),

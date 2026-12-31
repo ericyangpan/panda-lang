@@ -582,6 +582,13 @@ impl Project {
             Err(e) => return Err(self.problem(e)),
         };
         let mut symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
+        // Public contracts use canonical identities. Navigation and import
+        // analysis follow the name chosen by the author at each use site.
+        for reference in &mut refs {
+            if let Some(original) = linked.interface_refs.get(&reference.span.start) {
+                reference.to.clone_from(original);
+            }
+        }
         let mut documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
