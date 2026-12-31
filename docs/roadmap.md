@@ -37,6 +37,8 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 
 **Panda should be powerful enough to build its own standard library.** Standard algorithms and collection policies belong in Panda source. The compiler checks their types, effects and ownership. Runtime code manages raw storage, reference counts and host interfaces. The same safe abstractions are available to applications and library authors.
 
+**The standard library should have no special privileges.** Library authors should be able to express the same public contracts and implement the same algorithms as the SDK. Compiler and host primitives have a narrow role in representation, storage and external operations. Standard and user code must obey the same rules for implementation ownership, effects, failures and resource guarantees.
+
 See the [development conformance index](release-1.0.md#development-coverage-through-025) for executable checks through 0.25. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
