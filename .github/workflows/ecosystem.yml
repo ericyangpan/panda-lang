@@ -25,14 +25,14 @@ jobs:
         run: echo "refs=$(python tools/ecosystem.py pins)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
-          repository: ericyangpan/panda-lang-website
+          repository: panda-prime/website
           ref: ${{ fromJSON(steps.pins.outputs.refs).website }}
           fetch-depth: 0
           path: panda-lang-website
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          repository: ericyangpan/panda-lang-tooling
+          repository: panda-prime/tooling
           ref: ${{ fromJSON(steps.pins.outputs.refs).tooling }}
           path: panda-lang-tooling
           persist-credentials: false
