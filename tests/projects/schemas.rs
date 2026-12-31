@@ -928,6 +928,7 @@ fn main()
   try items.insert!(0, 2)
   try items.swap!(1, 0)
   items.reverse!()
+  items.rotate!(-1)
   discard try items.remove!(0)
   discard items.pop!()
   try items.truncate!(0)
@@ -951,6 +952,7 @@ fn main()
         ("Array.insert!", "Array[Int]"),
         ("Array.swap!", "Array[Int]"),
         ("Array.reverse!", "Array[Int]"),
+        ("Array.rotate!", "Array[Int]"),
         ("Array.remove!", "Array[Int]"),
         ("Array.pop!", "Array[Int]"),
         ("Array.truncate!", "Array[Int]"),
@@ -980,6 +982,7 @@ fn main()
         "insert!",
         "swap!",
         "reverse!",
+        "rotate!",
         "remove!",
         "pop!",
         "truncate!",

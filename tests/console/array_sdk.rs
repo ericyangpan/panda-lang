@@ -388,9 +388,87 @@ fn shortening_preserves_snapshots_iterators_and_rollback_on_all_hosts() {
 }
 
 #[test]
+fn rotate_handles_signed_distances_snapshots_and_rollback_on_all_hosts() {
+    let source = r#"type Order
+  mut rows: Array[Array[String]]
+
+fn cancel[T](mut _ items: Array[T])
+  fails Bounds
+
+  items.rotate!(1)
+  fail Bounds
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut items = Array[Int](capacity: 13)
+  while items.length() <= 12
+    for distance in [Int.min, -19, -8, -6, -2, -1, 0, 1, 2, 4, 6, 19, Int.max]
+      mut shifted = items
+      shifted.rotate!(distance)
+      do print(shifted.length())
+      for value in shifted
+        do print(value)
+    items.append!(items.length())
+
+  mut order = Order(rows: [["tea"], ["pear"], ["plum"]])
+  let saved = order.rows
+  order.rows.rotate!(-1)
+  match cancel(mut order.rows)
+    Ok(_) -> do print("unexpected")
+    Err(_) -> ()
+  for row in order.rows
+    do print(try row.first().require(Bounds))
+  for row in saved
+    do print(try row.first().require(Bounds))
+"#;
+    let mut expected = String::new();
+    for size in 0..=12 {
+        for distance in [i64::MIN, -19, -8, -6, -2, -1, 0, 1, 2, 4, 6, 19, i64::MAX] {
+            writeln!(expected, "{size}").unwrap();
+            let mut values: Vec<_> = (0..size).collect();
+            if size > 0 {
+                values.rotate_left(distance.rem_euclid(size) as usize);
+            }
+            for value in values {
+                writeln!(expected, "{value}").unwrap();
+            }
+        }
+    }
+    expected.push_str("plum\ntea\npear\ntea\npear\nplum\n");
+    Program::new(source).verify(b"", &expected, None);
+    for last_use in [false, true] {
+        let mut output = Vec::new();
+        let report = trace(source, "rotate.panda", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0, "{report}");
+        assert_eq!(report["memory"]["liveBytes"], 0, "{report}");
+    }
+}
+
+#[test]
 fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
     for (call, code) in [
         ("items.reverse!(1)", Code::ARITY),
+        ("items.rotate!()", Code::ARITY),
+        ("items.rotate!(1, 2)", Code::ARITY),
+        ("items.rotate![Int](1)", Code::ARITY),
+        ("items.rotate!(distance: 1)", Code::LABEL),
+        ("items.rotate!(true)", Code::TYPE),
+        ("items.rotate!(mut other)", Code::MUTATION),
+        ("items.rotate!(take other)", Code::TAKE),
+        ("items.rotate!(try items.remove!(0))", Code::MUTATION),
+        ("try items.rotate!(1)", Code::PROPAGATION),
+        ("do items.rotate!(1)", Code::PURE),
+        ("[1].rotate!(1)", Code::MUTATION),
+        (
+            "mut fixed = Buffer(2, 0)\n  fixed.rotate!(1)",
+            Code::UNKNOWN,
+        ),
         ("try items.swap!(0)", Code::ARITY),
         ("try items.swap!(first: 0, 0)", Code::LABEL),
         ("try items.swap!(0, second: 0)", Code::LABEL),
@@ -472,6 +550,7 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         "discard try items.remove!(0)",
         "try items.insert!(1, 2)",
         "items.reverse!()",
+        "items.rotate!(1)",
         "try items.swap!(0, 0)",
     ] {
         let body = format!("fn main()\n  fails Bounds\n\n  let items = [1]\n  {call}\n");

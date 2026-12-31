@@ -688,12 +688,14 @@ fn empty_singleton_same_position_and_invalid_reorders_never_detach() {
   mut empty = Array[Int](capacity: 8)
   let old_empty = empty
   empty.reverse!()
+  empty.rotate!(Int.min)
   match empty.swap!(0, 0)
     Ok(_) -> do print(-1)
     Err(_) -> ()
   mut one = Array(1, 7)
   let saved = one
   one.reverse!()
+  one.rotate!(Int.max)
   try one.swap!(0, 0)
   for bad in [Int.min, -1, 1, Int.max]
     match one.swap!(bad, bad)
@@ -742,6 +744,36 @@ fn reorder_detaches_once_and_skips_the_odd_middle_row() {
             assert_eq!(m["allocations"], 1 + copies);
             assert_eq!(m["copiedBytes"], 4097 * 8 * copies);
             assert_eq!(m["inPlaceWrites"], 2 * 4096 + 2 - copies);
+        }
+    }
+}
+
+#[test]
+fn rotate_skips_full_turns_and_writes_each_moved_row_once() {
+    for (distance, save, observe, writes, copies) in [
+        ("Int.max", "", "", 4096, 0),
+        ("Int.min", "let old = rows", "discard old.length()", 0, 0),
+        ("-1536", "let old = rows", "discard old.length()", 4096, 1),
+    ] {
+        let source = format!(
+            "fn main()
+  uses Console
+
+  mut rows = Array(4096, 1)
+  {save}
+  rows.rotate!(0)
+  rows.rotate!(rows.length())
+  rows.rotate!(-4096)
+  rows.rotate!({distance})
+  {observe}
+  do print(rows.length())"
+        );
+        for last_use in [false, true] {
+            let m = measure_with(&source, "4096\n", last_use);
+            assert_eq!(m["allocations"], 1 + copies);
+            assert_eq!(m["poolHits"], 0);
+            assert_eq!(m["copiedBytes"], 4096 * 8 * copies);
+            assert_eq!(m["inPlaceWrites"], writes - copies);
         }
     }
 }

@@ -962,6 +962,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
         "remove!",
         "swap!",
         "reverse!",
+        "rotate!",
     ] {
         assert!(labels(2).contains(&name));
     }
@@ -991,6 +992,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
             "Array[T].swap!(_ first: Int, _ second: Int) -> Unit fails Bounds",
         ),
         (2, "reverse!", "Array[T].reverse!() -> Unit"),
+        (2, "rotate!", "Array[T].rotate!(_ distance: Int) -> Unit"),
         (
             2,
             "truncate!",

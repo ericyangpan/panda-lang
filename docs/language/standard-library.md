@@ -99,11 +99,15 @@ Each example starts with `mut items = ["tea", "pear", "plum"]`.
 | --- | --- | --- |
 | `try items.swap!(0, 1)` | `Unit` | `["pear", "tea", "plum"]` |
 | `items.reverse!()` | `Unit` | `["plum", "pear", "tea"]` |
+| `items.rotate!(1)` | `Unit` | `["pear", "plum", "tea"]` |
+| `items.rotate!(-1)` | `Unit` | `["plum", "tea", "pear"]` |
 | `items.reversed()` | `["plum", "pear", "tea"]` | `["tea", "pear", "plum"]` |
 
 `swap!` requires two valid zero-based indices. An invalid index fails with `Bounds` before any write, even when both indices are equal. Swapping a valid index with itself and reversing an empty or single-element array perform no writes.
 
-On unique storage, `swap!` takes O(1) time and `reverse!` takes O(n) time for fixed-width elements. Both require a writable array and can copy shared storage on the first write. `reversed()` accepts a read-only array and returns an independent value.
+`rotate!(distance)` shifts elements left for positive distances and right for negative distances, wrapping around the ends. It accepts every `Int`, including `Int.min`. Empty arrays, singletons and whole turns (including zero) require no writes.
+
+`swap!`, `reverse!` and `rotate!` require a writable array and can copy shared storage on the first write. With unique storage and fixed-width elements, all three use O(1) extra space. `swap!` takes O(1) time, while `reverse!` and `rotate!` take O(n) time. `reversed()` accepts a read-only array and returns an independent value.
 
 ## Map snapshots
 

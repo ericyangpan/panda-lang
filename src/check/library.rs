@@ -15,6 +15,7 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "insert!" => Some("insert!"),
         "swap!" => Some("swap!"),
         "reverse!" => Some("reverse!"),
+        "rotate!" => Some("rotate!"),
         "slice" => Some("slice"),
         "reversed" => Some("reversed"),
         "sorted" | "merge" => Some("sorted"),
@@ -108,6 +109,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                                     | "last"
                                     | "swap!"
                                     | "reverse!"
+                                    | "rotate!"
                                     | "reversed"
                                     | "replace!"
                             ))

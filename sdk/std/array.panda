@@ -242,6 +242,49 @@ fn reverse[T](mut _ items: Array[T])
       Ok(previous) -> last = previous
       Err(_) -> invariant_failed()
 
+## The positive divisor makes the remainder a valid left rotation even for Int.min.
+fn rotate[T](mut _ items: Array[T], _ distance: Int)
+  let size = items.length()
+  let left = if size < 2
+    0
+  else
+    match distance % size
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+  if left > 0
+    let right = match size - left
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+    # Each cycle starts at the next untouched index and writes each row once.
+    mut moved = 0
+    mut start = 0
+    while moved < size
+      mut cursor = start
+      mut carried = match items.get(start)
+        Some(value) -> value
+        None -> invariant_failed()
+      loop
+        let next = if cursor < left
+          match cursor + right
+            Ok(index) -> index
+            Err(_) -> invariant_failed()
+        else
+          match cursor - left
+            Ok(index) -> index
+            Err(_) -> invariant_failed()
+        match items.replace!(next, carried)
+          Ok(previous) -> carried = previous
+          Err(_) -> invariant_failed()
+        match moved + 1
+          Ok(count) -> moved = count
+          Err(_) -> invariant_failed()
+        if next == start
+          break
+        cursor = next
+      match start + 1
+        Ok(index) -> start = index
+        Err(_) -> invariant_failed()
+
 fn reversed[T](_ items: Array[T]) -> Array[T]
   mut result: Array[T] = []
   let size = items.length()
