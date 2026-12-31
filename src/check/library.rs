@@ -62,12 +62,18 @@ fn map_type(ty: &ast::Type) -> Option<Span> {
     }
 }
 
+// Resolution has already checked the public catalog. Each mixed module
+// needs a single source entry here, regardless of its number of functions.
+const MODULES: [(&str, &str); 3] = [
+    ("std.math.", include_str!("../../sdk/std/math.panda")),
+    ("std.text.", include_str!("../../sdk/std/text.panda")),
+    ("std.time.", include_str!("../../sdk/std/time.panda")),
+];
+
 pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
     let mut arrays = BTreeMap::new();
     let mut options = BTreeMap::new();
-    let mut math = BTreeMap::new();
-    let mut text = BTreeMap::new();
-    let mut time = BTreeMap::new();
+    let mut modules = MODULES.map(|(prefix, source)| (prefix, source, BTreeMap::new()));
     let mut maps = module
         .records
         .iter()
@@ -121,23 +127,15 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                     {
                         options.entry(name.text.clone()).or_insert(expr.span);
                     }
-                    if let Some(
-                        op @ ("min" | "max" | "midpoint" | "clamp" | "abs" | "sign" | "even?"
-                        | "odd?" | "gcd" | "lcm" | "pow" | "sum" | "product" | "minimum"
-                        | "maximum"),
-                    ) = name.text.strip_prefix("std.math.")
+                    if name.text.starts_with("std.")
+                        && !crate::standard::is_host_function(&name.text)
                     {
-                        math.entry(op.to_string()).or_insert(name.span);
-                    }
-                    if let Some(op @ ("ascii_digits?" | "ascii_letters?" | "ascii_alphanumeric?")) =
-                        name.text.strip_prefix("std.text.")
-                    {
-                        text.entry(op.to_string()).or_insert(name.span);
-                    }
-                    if let Some(op @ ("unix_days" | "weekday")) =
-                        name.text.strip_prefix("std.time.")
-                    {
-                        time.entry(op.to_string()).or_insert(name.span);
+                        for (prefix, _, roots) in &mut modules {
+                            if let Some(member) = name.text.strip_prefix(*prefix) {
+                                roots.entry(member.to_owned()).or_insert(name.span);
+                                break;
+                            }
+                        }
                     }
                     if name.text == "Map" {
                         maps.get_or_insert(name.span);
@@ -153,18 +151,14 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     let mut result = Cow::Borrowed(module);
-    for (owner, roots, source) in [
-        ("math", math, include_str!("../../sdk/std/math.panda")),
-        ("text", text, include_str!("../../sdk/std/text.panda")),
-        ("time", time, include_str!("../../sdk/std/time.panda")),
-    ] {
+    for (prefix, source, roots) in modules {
         let Some(&at) = roots.values().next() else {
             continue;
         };
         let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
         select(&mut sdk.functions, &roots, false);
         for mut f in sdk.functions {
-            f.name.text = format!("std.{owner}.{}", f.name.text);
+            f.name.text = format!("{prefix}{}", f.name.text);
             result.to_mut().functions.push(f);
         }
     }
@@ -248,9 +242,9 @@ fn method(f: &ast::Function) -> String {
 const ORDERED: &str = "std.collections.Ordered";
 pub(super) fn bundled(f: &ast::Function) -> bool {
     f.name.text.starts_with("$std.")
-        || f.name.text.starts_with("std.math.")
-        || f.name.text.starts_with("std.text.")
-        || f.name.text.starts_with("std.time.")
+        || MODULES
+            .iter()
+            .any(|(prefix, _)| f.name.text.starts_with(prefix))
         || f.name.text.starts_with("std.collections.")
         || f.implementation.as_ref().is_some_and(|i| i.text == ORDERED)
             && f.owner
@@ -377,6 +371,45 @@ pub(crate) fn collections_sdk(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_modules_resolve_host_calls_without_linking_sdk_bodies() {
+        let source = r#"use std.math
+use std.text
+use std.time
+
+fn check_host(_ value: String)
+  fails NonFinite, time.ClockError
+
+  discard text.ascii?(value)
+  discard try math.sqrt(1.0)
+  discard try time.utc(0)
+"#;
+        let module = crate::parse(source).unwrap();
+        assert!(matches!(link(&module).unwrap(), Cow::Borrowed(_)));
+        let mixed = format!(
+            "{source}  discard text.ascii_digits?(value)\n  discard time.weekday(0)\n  discard math.midpoint(0, 1)\n"
+        );
+        let module = crate::parse(&mixed).unwrap();
+        let linked = link(&module).unwrap();
+        let names: Vec<_> = linked
+            .functions
+            .iter()
+            .map(|f| f.name.text.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "check_host",
+                "std.math.midpoint",
+                "std.math.even?",
+                "std.text.ascii_digits?",
+                "std.time.unix_days",
+                "std.time.weekday"
+            ]
+        );
+        crate::check(&mixed).unwrap();
+    }
 
     #[test]
     fn collection_selection_separates_ordering_from_map_operations() {

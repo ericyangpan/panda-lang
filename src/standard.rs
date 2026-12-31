@@ -37,6 +37,11 @@ macro_rules! standard {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
         pub enum Op { $( $op, )* }
         pub const OPS: &[Op] = &[$( Op::$op, )*];
+
+        pub fn is_host_function(name: &str) -> bool {
+            matches!(name, $($name)|*)
+        }
+
         impl Op {
             pub fn contract(self) -> Contract {
                 match self {
