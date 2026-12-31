@@ -232,6 +232,30 @@ fn main()
 }
 
 #[test]
+fn private_error_groups_compare_expanded_public_failures() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let math = module_path(&app, "math");
+    let source = "errors Local = Overflow\n\npub fn run()\n  fails Local\n\n  ()\n";
+    fs::write(&math, source).unwrap();
+    fs::write(app.join("src/main.panda"), "fn main() => ()\n").unwrap();
+    snapshot(&temp, &app);
+    fs::write(&math, source.replace("Local", "Renamed")).unwrap();
+    let diff = change(&app, false);
+    assert_eq!(diff["checked"], true, "{diff}");
+    assert_eq!(diff["changes"], json!([]));
+    fs::write(&math, source.replace("Overflow", "Overflow, Bounds")).unwrap();
+    let diff = change(&app, false);
+    assert_eq!(diff["checked"], true, "{diff}");
+    assert_eq!(field(&diff["changes"], "name"), ["demo.math.run"]);
+    assert_eq!(
+        diff["changes"][0]["after"]["fails"],
+        json!(["Bounds", "Overflow"]),
+        "{diff}"
+    );
+}
+
+#[test]
 fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

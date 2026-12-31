@@ -641,6 +641,93 @@ fn main()
 }
 
 #[test]
+fn exported_error_groups_check_the_leaves_without_exporting_the_spelling() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let module = module_path(&app, "math");
+    fs::write(
+        module.with_file_name("group.panda"),
+        "errors Inner = Overflow\nerrors Issues = Inner, Overflow\n",
+    )
+    .unwrap();
+    fs::write(
+        &module,
+        r#"pub errors Published = Issues
+
+pub fn twice(_ n: Int) -> Int
+  fails Issues
+
+  try (n + n)
+
+pub fn saved() -> Result[Int, Issues] => twice(4)
+"#,
+    )
+    .unwrap();
+    let main = app.join("src/main.panda");
+    fs::write(
+        &main,
+        r#"use math
+
+fn main()
+  fails math.Published
+  uses Console
+
+  do print(try math.twice(3))
+  match math.saved()
+    Ok(value) -> do print(value)
+    Err(_) -> do print(0)
+"#,
+    )
+    .unwrap();
+    json_output(&app, &["check", "--locked", "--json"], 0);
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"6\n8\n");
+    let contract =
+        |name| json_output(&app, &["inspect", name, "--json"], 0)["symbol"]["contract"].clone();
+    for name in ["twice", "Published"] {
+        assert_eq!(contract(name)["fails"], json!(["Overflow"]));
+    }
+    assert_eq!(contract("saved")["returns"], "Result[Int, Overflow]");
+    let docs = String::from_utf8(panda(&app, &["doc"], 0).stdout).unwrap();
+    assert!(
+        docs.contains("fails Overflow") && !docs.contains("Issues"),
+        "{docs}"
+    );
+    fs::write(main, "use math.Issues\n\nfn main() => ()\n").unwrap();
+    check_error(&app, "E0203");
+}
+
+#[test]
+fn nested_error_groups_cannot_publish_hidden_members() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let data = module_path(&app, "data");
+    fs::write(app.join("src/main.panda"), "fn main() => ()\n").unwrap();
+    for (declaration, leaf) in [
+        ("type Secret\n  Bad", "Secret"),
+        ("pkg type Secret\n  Bad", "Secret"),
+        ("type Secret = Int[1..=10]", "Invalid[Secret]"),
+    ] {
+        for public in [
+            "pub errors Published = Issues",
+            "pub fn read()\n  fails Issues\n\n  ()",
+            "pub fn read() -> Result[Int, Issues] => 1",
+        ] {
+            fs::write(
+                &data,
+                format!("{declaration}\nerrors Inner = {leaf}\nerrors Issues = Inner\n{public}\n"),
+            )
+            .unwrap();
+            let error = check_error(&app, "E0203");
+            assert!(
+                error["message"].as_str().unwrap().contains("Secret"),
+                "{error}"
+            );
+            assert!(!error["related"].as_array().unwrap().is_empty());
+        }
+    }
+}
+
+#[test]
 fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     let temp = Temp::new();
     let root = temp.package("demo", false);

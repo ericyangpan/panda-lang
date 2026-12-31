@@ -54,6 +54,21 @@ struct Symbol {
 
 type Symbols = BTreeMap<String, Symbol>;
 
+impl Symbol {
+    fn exposure_error(&self, at: Span, name: &str, public: Visibility) -> crate::Diagnostic {
+        let access = if self.visibility == Visibility::Package {
+            "package-private"
+        } else {
+            "private"
+        };
+        at.issue(
+            Code::PRIVATE,
+            format!("{}contract exposes {access} type '{name}'", public.prefix()),
+        )
+        .note(self.span, "declared here")
+    }
+}
+
 fn check_prelude_name(name: &Name) -> Result<()> {
     let text = name.text.as_str();
     let builtin = if matches!(text, "print" | "read_stdin" | "assert") {
@@ -358,6 +373,7 @@ struct Scope<'a> {
     json_view: Cell<bool>,
     used_collections: RefCell<BTreeSet<String>>,
     qualified_refs: RefCell<BTreeMap<usize, String>>,
+    exported_groups: RefCell<Vec<(Name, Visibility)>>,
     symbols: Symbols,
     variants: BTreeMap<String, Variant>,
 }
@@ -410,6 +426,7 @@ impl<'a> Scope<'a> {
             json_view: Cell::new(false),
             used_collections: RefCell::default(),
             qualified_refs: RefCell::default(),
+            exported_groups: RefCell::default(),
         })
     }
 
@@ -552,25 +569,17 @@ impl<'a> Scope<'a> {
         };
         if let Some(symbol) = symbol {
             self.standard_use(symbol);
-            if public > symbol.visibility {
-                return Err(name
-                    .span
-                    .issue(
-                        Code::PRIVATE,
-                        format!(
-                            "{}contract exposes {} type '{}'",
-                            public.prefix(),
-                            if symbol.visibility == Visibility::Package {
-                                "package-private"
-                            } else {
-                                "private"
-                            },
-                            name.text
-                        ),
-                    )
-                    .note(symbol.span, "declared here"));
+            if public > symbol.visibility && symbol.kind != Declaration::Errors {
+                return Err(symbol.exposure_error(name.span, &name.text, public));
             }
             name.text.clone_from(&symbol.id);
+            if public > symbol.visibility {
+                // A group can be defined in a sibling file. Its qualified
+                // members are available only after linking all declarations.
+                self.exported_groups
+                    .borrow_mut()
+                    .push((name.clone(), public));
+            }
         }
         Ok(())
     }
@@ -1104,6 +1113,7 @@ impl Project {
         }
         let mut module = ast::Module::default();
         let mut bundles = Bundles::default();
+        let mut exported_groups = vec![];
         let mut unused_modules = vec![];
         let mut qualified_refs = BTreeMap::new();
         for (source, mut unit) in self.sources.iter().zip(units) {
@@ -1200,6 +1210,7 @@ impl Project {
                 let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
                 scope.module(&id, &mut unit)?;
                 bundles.collect(&scope, &unit);
+                exported_groups.extend(scope.exported_groups.into_inner());
                 qualified_refs.extend(scope.qualified_refs.into_inner());
                 for namespace in scope.modules.values().filter(|m| !m.used.get()) {
                     unused_modules.push(namespace.name.clone());
@@ -1227,11 +1238,30 @@ impl Project {
             }
             module.functions.append(&mut unit.module.functions);
         }
-        let visibility = |id: &str| {
+        let symbol = |id: &str| {
             id.rsplit_once('.')
                 .and_then(|(owner, item)| table.get(owner)?.get(item))
-                .map_or(Visibility::Private, |s| s.visibility)
         };
+        if !exported_groups.is_empty() {
+            let groups = crate::sets::Sets::collect("error", &module.errors)?;
+            let mut checked = BTreeSet::new();
+            for (group, public) in exported_groups {
+                if !checked.insert((group.text.clone(), public)) {
+                    continue;
+                }
+                for leaf in groups.expand(std::slice::from_ref(&group)) {
+                    let target = leaf.invalid_target().unwrap_or(&leaf.text);
+                    if let Some(hidden) = symbol(target)
+                        && hidden.visibility < public
+                    {
+                        return Err(hidden
+                            .exposure_error(group.span, target, public)
+                            .note(leaf.span, "exposed by this group member"));
+                    }
+                }
+            }
+        }
+        let visibility = |id: &str| symbol(id).map_or(Visibility::Private, |s| s.visibility);
         for i in &module.implementations {
             module.access.insert(
                 i.interface.span.start,
