@@ -649,6 +649,7 @@ fn main()
   do print(try text.parse_int_radix("-8000000000000000", base: 16))
   do print(try text.parse_int_radix("+000Zz", base: 36))
   do print(try text.parse_int_radix("-000", base: 2))
+  do print(try text.parse_int_radix("-0b10", base: 16))
   do print(try text.parse_int_radix("20000000000001", base: 16))
   do print(try text.from_int_radix(Int.min, base: 2))
   do print(try text.from_int_radix(Int.max, base: 16))
@@ -671,7 +672,7 @@ fn main()
     );
     let input = format!("+{}7FfFfFfFfFfFfFfF", "0".repeat(65536));
     let expected = format!(
-        "9223372036854775807\n-9223372036854775808\n1295\n0\n9007199254740993\n-1{}\n7fffffffffffffff\n-zz\n0\n2a\n",
+        "9223372036854775807\n-9223372036854775808\n1295\n0\n-2832\n9007199254740993\n-1{}\n7fffffffffffffff\n-zz\n0\n2a\n",
         "0".repeat(63)
     );
     program.verify(input.as_bytes(), &expected, Some("std.text.TextError"));

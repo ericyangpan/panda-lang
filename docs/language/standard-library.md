@@ -61,7 +61,7 @@ Use these predicates when only the outcome of a [fallible call](errors.md#result
 
 For example, `(Int.max + 1).err?()` returns `true`. Each predicate evaluates the receiver once and handles the result locally. A copyable result remains available for a later `match` or `try`. For a stored result containing an exclusive buffer, `(take item).ok?()` consumes the binding. When the success value is itself a `Result`, use `match` or `try` on the outer layer first.
 
-Both predicates are pure, cannot fail and permit `forbids HeapAlloc`. Evaluating the receiver keeps its own effects and allocation costs.
+Both predicates are pure, cannot fail and permit `forbids HeapAlloc`. Evaluating the receiver keeps its own effects and allocation costs. When propagating a failed write to a borrowed buffer, use `try` or match the result directly. A Boolean test alone does not establish that the failure path left the buffer unchanged.
 
 ## Searching arrays
 
@@ -231,7 +231,7 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.count(s, pattern)` | Count nonoverlapping occurrences of a nonempty literal from left to right. The scan permits `forbids HeapAlloc`. |
 | `try text.repeat(s, times: n)` | Repeat `s` exactly `n` times. A negative count or a result larger than 16 MiB fails with `text.TextError`. Zero yields an empty string. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
-| `try text.parse_int_radix(s, base: b)` | Parse an optional `+` or `-` followed by one or more ASCII digits in base 2–36. Letters are case-insensitive. Leading zeros are allowed. No spaces, separators or special prefixes. Parsing permits `forbids HeapAlloc`. |
+| `try text.parse_int_radix(s, base: b)` | Parse an optional `+` or `-` followed by one or more ASCII digits in base 2–36. Letters are case-insensitive. Leading zeros are allowed. Spaces and separators are invalid. Parsing permits `forbids HeapAlloc`. |
 | `try text.from_int_radix(n, base: b)` | Format an `Int` in base 2–36 using lowercase digits, a minus sign for negative values and no padding or prefix. For example, `try text.from_int_radix(-255, base: 16)` returns `"-ff"`. |
 | `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
@@ -250,6 +250,8 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try math.sqrt(f)` | Return a binary64 square root. A nonfinite result fails with `NonFinite`. |
 
 Fallible text operations report `text.TextError` for a bad argument, an integer outside the signed 64-bit range, more than 65,535 parts or a result exceeding 16 MiB of UTF-8. `text.lines` and `text.split` count the combined bytes of the returned pieces, excluding separators. `text.join` counts the inserted separators. Splitting and joining preserve embedded NULs.
+
+The `base:` argument determines the radix. The parser treats every character after the sign as a digit. In base 16, `try text.parse_int_radix("-0b10", base: 16)` returns `-2832` because `b` represents 11. In the same base, `"0x10"` fails with `text.TextError` because `x` is outside the digit range.
 
 All three replacement functions match exact UTF-8 sequences, including NUL, without Unicode normalization. Both `old` and `new` are literal strings, so `"$&"` inserts a dollar sign and an ampersand. An empty `old` fails with `text.TextError`. An empty `new` deletes the selected matches. If there is no match, the result is the original string. Each function can allocate and checks the 16 MiB limit on the final result.
 
