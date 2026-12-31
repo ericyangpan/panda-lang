@@ -177,6 +177,13 @@ The [candidate checks](tooling/ecosystem.md#verify-a-delivery) cover all three k
 | `.pandai` and `.pandao` | A portable library needs the pair from one build with the exact matching compiler version, target `panda-pil` and ABI `pil-values-1`. Repack it and refresh consumer locks when upgrading the compiler. Retain the producer sources. A digest checks content identity and cannot establish publisher trust. |
 | Executable artifacts | Rebuild native artifacts for each host. Pair Wasm with the matching Panda host. Byte identity applies to identical locked Wasm inputs and settings on a pinned revision. Native object layout, cross-version Wasm bytes and the platform ABI are outside the source guarantee. |
 
+### Upgrading within 0.25
+
+- **0.25.2** fixes [JSON field codec selection](language/derivation.md#field-codec-selection). Review wire fixtures for records containing nominal integers or strings. A handwritten encoder can change the field's output. A handwritten decoder can reject previously accepted input. Failure preserves the field path.
+- **0.25.3** rejects [same-name instance fields and methods](language/namespaces.md#name-resolution) with `E0202`. Rename the method and its callers to preserve field labels and JSON keys. A public method rename can require downstream edits.
+- [Interface aliases](language/interfaces.md#instance-behavior) now select the existing implementation in views, bounds and implementation headers. [Private error groups](language/contracts.md#aliases) may appear in public contracts when the expanded members are public. Inspect the expanded contract before changing membership.
+- A single-file script with a top-level `pub` or `pkg` declaration now reports `E0100` at the modifier. An invalid `main` continues to report `E0205`. Subscript expressions still fail with `E0100` and identify the bracketed source range. Tools should use the diagnostic code and range. Message wording can change.
+
 ### Experimental and deferred work
 
 The Rust compiler API, internal PIL instructions, [PIL snapshots](compiler/pil.md#compiler-snapshots), sample layout binary format and storage optimization strategy can change independently of source compatibility. Resource limits are documented per operation. The compiler can reject inputs exceeding its checked nesting, representation and host limits.
