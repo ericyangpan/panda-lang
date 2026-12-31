@@ -95,6 +95,20 @@ The [verification specification](verification.md#command-responsibilities) defin
 
 `panda verify-docs [<website>] [--sync]` is a maintainer command. Run it only with trusted website and tooling checkouts. It executes the website's `scripts/verify-docs.js` using Node.js and passes the path of this compiler through `PANDA`. The website defaults to the current directory. Its sibling `panda-lang-tooling` supplies the grammar and editor checks. Set `PANDA_TOOLING` to an absolute path for a different layout. Install the locked Node dependencies in both checkouts first. Verification fails on stale artifacts or failed examples. The explicit `--sync` option refreshes generated files. Expected outputs and translations require review.
 
+### Checking a compiler change
+
+Keep trusted checkouts of `panda-lang`, `panda-lang-tooling` and `panda-lang-website` together. With Node.js 24, npm, Python 3, Cargo and a C compiler, run these commands from the compiler repository.
+
+```sh
+(cd ../panda-lang-tooling && npm ci && npm run setup)
+(cd ../panda-lang-website && npm ci)
+python3 tools/check-docs.py
+```
+
+The script builds this checkout with the locked Rust dependencies. It also checks the editor parser against this repository's examples, SDK and benchmarks. Use `--website` and `--tooling` to select other checkouts. A successful run records the three Git revisions, working tree flags, compiler binary digest and verification inputs in `target/docs-verification.json`. A dirty checkout must be reviewed before treating its Git revision as reproducible.
+
+For an intentional language change, run `python3 tools/check-docs.py --sync`, review the reported differences, update affected examples, translations and syntax tests, and repeat the check without `--sync`. The public integration job reads the sibling repositories without a write token.
+
 ## Symbol and project analysis
 
 `panda inspect <symbol>` shows the declaration and its contract. A view selects the question to answer about that symbol. The [query definitions](agent-interface.md#semantic-queries) specify reference kinds, symbol resolution and impact paths.

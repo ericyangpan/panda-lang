@@ -1,0 +1,36 @@
+name: Documentation and editors
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: panda-lang
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ericyangpan/panda-lang-website
+          path: panda-lang-website
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ericyangpan/panda-lang-tooling
+          path: panda-lang-tooling
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci && npm run setup
+        working-directory: panda-lang-tooling
+      - run: npm ci
+        working-directory: panda-lang-website
+      - run: python3 panda-lang/tools/check-docs.py
+      - run: cat panda-lang/target/docs-verification.json
