@@ -467,7 +467,21 @@ impl Builder<'_, '_> {
                 choose(value, "null", load(&name(at, "None")), some)
             });
         }
-        if crate::check::codec::container(self.types, ty).is_some() {
+        // A user-defined codec owns the wire format in its direction, even
+        // when the field stores a nominal scalar or a transparent alias of it.
+        // Use the ordinary wrappers for validation and error path handling.
+        let declared = || {
+            let owner = self.types.label(ty);
+            let interface = if self.encode { ENCODABLE } else { DECODABLE };
+            self.types
+                .source
+                .implementations
+                .iter()
+                .any(|i| i.owner.text == owner && i.interface.text == interface)
+        };
+        if crate::check::codec::container(self.types, ty).is_some()
+            || (matches!(ty, Type::Record(_) | Type::Domain { .. }) && declared())
+        {
             let function = if self.encode {
                 "std.json.encode"
             } else {
@@ -491,31 +505,6 @@ impl Builder<'_, '_> {
             Type::Text => "String",
             Type::ArrayInt => "IntArray",
             Type::ArrayText => "TextArray",
-            Type::Record(_) => {
-                let owner = self.types.label(base);
-                let interface = if self.encode { ENCODABLE } else { DECODABLE };
-                if !self
-                    .types
-                    .source
-                    .implementations
-                    .iter()
-                    .any(|i| i.owner.text == owner && i.interface.text == interface)
-                {
-                    return Err(missing());
-                }
-                let function = if self.encode {
-                    "std.json.encode"
-                } else {
-                    "std.json.decode"
-                };
-                let mut nested = invoke(at, function, vec![value]);
-                if !self.encode
-                    && let Kind::Call { type_args, .. } = &mut nested.kind
-                {
-                    type_args.push(A::Named(name(at, owner)));
-                }
-                return Ok(self.checked(nested, key, false));
-            }
             _ => return Err(missing()),
         };
         let method = if self.encode { "Encode" } else { "Decode" };

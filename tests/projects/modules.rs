@@ -1259,3 +1259,57 @@ fn main()
     fs::write(&main, "use models.Hidden\n\nfn main() => ()\n").unwrap();
     check_error(&root, "E0203");
 }
+
+#[test]
+fn derived_json_uses_the_nominal_codecs_from_the_defining_module() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "auth"),
+        r#"use std.json
+  Encodable
+  Decodable
+
+pub type Secret = String
+
+extend Secret as Encodable
+  fn encode() -> String => "\"masked\""
+
+extend type Secret as Decodable
+  fn decode(_ text: String) -> Self => Secret("decoded")
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        r#"use auth.Secret
+use std.json
+
+alias Token = Secret
+
+type Request
+  pub init
+  pub token: Token
+
+extend Request as json.Encodable
+  derive
+
+extend type Request as json.Decodable
+  derive
+
+fn main()
+  fails json.EncodeError, json.DecodeError
+  uses Console
+
+  let request = try json.decode[Request]("{\"token\":\"sample\"}")
+  do print(request.token == Secret("decoded"))
+  do print(try json.encode(request))
+"#,
+    )
+    .unwrap();
+    json_output(&app, &["verify", "--json"], 0);
+    assert_eq!(
+        panda(&app, &["run"], 0).stdout,
+        b"true\n{\"token\":\"masked\"}\n"
+    );
+}

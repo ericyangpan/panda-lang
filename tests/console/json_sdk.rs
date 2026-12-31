@@ -313,3 +313,156 @@ extend Node as json.Encodable
     assert_eq!(issue.code, Code::TYPE);
     assert!(issue.message.contains("recursive record"), "{issue:?}");
 }
+
+#[test]
+fn derived_fields_select_nominal_codecs_before_the_scalar_representation() {
+    let source = r#"use std.json
+
+type Secret = String
+alias Token = Secret
+
+type Code = Int where positive?(@)
+fn positive?(_ value: Int) => value > 0
+
+type Packet
+  pub init
+  pub secret: Token
+  pub code: Option[Code]
+  pub codes: Array[Code]
+  pub table: Map[String, Code]
+
+extend Packet as json.Encodable
+  derive
+
+extend type Packet as json.Decodable
+  derive
+
+extend Secret as json.Encodable
+  fn encode() -> String => "\"masked\""
+
+extend type Secret as json.Decodable
+  fn decode(_ input: String) -> Self => Secret("decoded")
+
+extend Code as json.Encodable
+  fn encode() -> String => "99"
+
+extend type Code as json.Decodable
+  fn decode(_ input: String) -> Self
+    fails json.DecodeError
+
+    match Code(77)
+      Ok(code) -> code
+      Err(_) -> fail json.DecodeError
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError, Invalid[Code]
+  uses Console
+
+  let packet = try json.decode[Packet](try do read_stdin())
+  let expected = try Code(77)
+  do print(packet.secret == Secret("decoded"))
+  do print(packet.code.value_or(expected) == expected)
+  do print(packet.codes.first().value_or(expected) == expected)
+  do print(packet.table.get("k").value_or(expected) == expected)
+  do print(try json.encode(packet))
+"#;
+    let program = Program::new(source);
+    for (token, encoded) in [("12", "99"), ("null", "null")] {
+        let input =
+            format!(r#"{{"secret":"sample","code":{token},"codes":[12],"table":{{"k":12}}}}"#);
+        let wire =
+            format!(r#"{{"secret":"masked","code":{encoded},"codes":[99],"table":{{"k":99}}}}"#);
+        program.verify(
+            input.as_bytes(),
+            &format!("true\ntrue\ntrue\ntrue\n{wire}\n"),
+            None,
+        );
+    }
+}
+
+#[test]
+fn manual_nominal_codec_failures_keep_the_field_path_without_scalar_fallback() {
+    let source = r#"use std.json
+
+type Secret = String
+
+extend Secret as json.Encodable
+  fn encode() -> String
+    fails json.EncodeError
+
+    fail json.EncodeError
+
+extend type Secret as json.Decodable
+  fn decode(_ text: String) -> Self
+    fails json.DecodeError
+
+    fail json.DecodeError
+
+type Row
+  pub init
+  pub key: Option[Secret]
+
+extend Row as json.Encodable
+  derive
+
+extend type Row as json.Decodable
+  derive
+
+fn main()
+  uses Console
+
+  let row = Row(key: Some(Secret("sample")))
+  match json.encode([row])
+    Ok(_) -> do print("unexpected success")
+    Err(problem) -> do print(problem.path())
+  match json.decode[Array[Row]]("[{\"key\":null},{\"key\":\"sample\"}]")
+    Ok(_) -> do print("unexpected success")
+    Err(problem) -> do print(problem.path())
+"#;
+    Program::new(source).verify(b"", "$[0].key\n$[1].key\n", None);
+    let invalid = source.replace("fail json.EncodeError", "\"invalid JSON\"");
+    Program::new(&invalid).verify(b"", "$[0].key\n$[1].key\n", None);
+}
+
+#[test]
+fn scalar_default_mapping_remains_available_in_the_other_direction() {
+    let source = r#"use std.json
+
+type Port = Int where valid?(@)
+fn valid?(_ n: Int) => n > 0
+
+extend Port as json.Encodable
+  fn encode() -> String => "42"
+
+type Flag = Int
+
+extend type Flag as json.Decodable
+  fn decode(_ text: String) -> Self => Flag(7)
+
+type Config
+  pub init
+  pub port: Port
+  pub flag: Flag
+
+extend Config as json.Encodable
+  derive
+
+extend type Config as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.EncodeError
+  uses Console
+
+  match json.decode[Config](try do read_stdin())
+    Ok(config) -> do print(try json.encode(config))
+    Err(problem) -> do print(problem.path())
+"#;
+    let program = Program::new(source);
+    program.verify(
+        br#"{"port":1,"flag":2}"#,
+        "{\"port\":42,\"flag\":7}\n",
+        None,
+    );
+    program.verify(br#"{"port":0,"flag":2}"#, "$.port\n", None);
+}

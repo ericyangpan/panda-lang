@@ -27,6 +27,14 @@ A transparent alias can use the implementations of its underlying type. In the [
 
 Only a concrete record declaration can own a derived JSON implementation. An alias such as `alias IntPage = Page[Int]` gives the specialization a name without introducing a declaration. Both `check --json` and `verify --json` report `E0301` at the alias in the implementation header and identify the related `derive`. A [generic record](types.md#extending-a-generic-record) currently needs a separate concrete record for automatic JSON derivation.
 
+## Field codec selection
+
+Select the implementation by field type and direction. Resolve aliases and keep the nominal identity. A handwritten `json.Encodable` or `json.Decodable` on a nominal integer or string takes precedence over that field's scalar representation. The same rule applies inside a present optional value and across module boundaries. Validate the output of a manual encoder, propagate failure with its field path and never retry with the underlying scalar.
+
+For example, if a `Secret` encoder emits `"masked"`, a derived record containing `pub secret: Secret` emits `{"secret":"masked"}`. A decoder that rejects the input fails the enclosing record at `$.secret`.
+
+When a nominal scalar has no implementation for the requested direction, the existing scalar field mapping applies, including validation by the domain constructor on decode. This field mapping does not confer an interface implementation for direct calls or collection elements. See the [wire policy](programs.md#wire-policy).
+
 ## Rules for 1.0
 
 - Recognize `derive` in the implementation body of `extend T as I` or `extend type T as I`. An empty body never requests synthesis. Reject mixed generated and handwritten members, duplicate implementations, a bare `derive` in a data declaration and a request with the wrong receiver kind.
