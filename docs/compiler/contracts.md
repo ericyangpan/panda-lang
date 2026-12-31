@@ -93,7 +93,7 @@ The module still imports only `panda.print(i64)` and exports `_start()`. Records
 
 A stored result contains its payload followed by an `i32` status. A function returns its success payload, updated mutable arguments in parameter order and, for a `fails` contract, the outer status. Zero indicates success, one indicates overflow and other tags distinguish user variants within the module. Only success commits the updated inputs. The internal tag numbers for user-defined cases are private to the module.
 
-Record layouts contain at most 128 scalars. Record and effect alias chains are limited to 64 levels. Wasm signatures support up to 1,000 scalar parameters and 1,000 scalar results after flattening. The embedded host limits a function to 32,766 local slots including parameters and compiler temporaries. Execution also depends on available stack and host resources.
+A user record contains at most 128 scalars, including the tags of any optional fields. Wrapping a value in `Option[T]` adds a tag outside the payload budget, so a lookup can return a full-width record. Each wrapper still counts toward the 64-level nesting limit. Effect alias chains also have a 64-level limit. Wasm signatures support up to 1,000 scalar parameters and 1,000 scalar results after flattening. The embedded host limits a function to 32,766 local slots including parameters and compiler temporaries. Execution also depends on available stack and host resources.
 
 ## Acceptance
 

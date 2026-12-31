@@ -664,3 +664,22 @@ fn slice_checks_bounds_before_reserving_and_shares_only_full_ranges() {
         }
     }
 }
+
+#[test]
+fn optional_lookups_keep_full_width_rows_usable_across_collections() {
+    let source = include_str!("../fixtures/wide_lookups.panda");
+    let program = Program::new(source);
+    program.verify("键🐼".as_bytes(), "2\n键🐼\ntrue\ntrue\n", None);
+
+    // Both a user field and an embedded Option tag count toward the layout
+    // budget of an enclosing record, including when that record is optional.
+    let declarations = source.split_once("fn pair").unwrap().0;
+    for fields in ["item: Wide\n  extra: Int", "item: Option[Wide]"] {
+        let invalid = format!(
+            "{declarations}type TooWide\n  {fields}\n\nfn read(_ x: Option[TooWide]) => ()\n"
+        );
+        let error = check(&invalid).unwrap_err();
+        assert_eq!(error.code, Code::TYPE);
+        assert!(error.message.contains("128-scalar"), "{error:?}");
+    }
+}

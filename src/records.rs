@@ -675,6 +675,10 @@ impl<'a> Types<'a> {
         if depth >= 64 {
             return Err(at.issue(Code::TYPE, "record nesting limit exceeded"));
         }
+        // A lookup wraps an already checked value in Option. Its own tag
+        // must fit even for a full-width payload. Nested option tags still
+        // count inside user records, and the nesting limit bounds wrappers.
+        let option = self.choices.get(&id).is_some_and(|c| c.template == OPTION);
         let mut height = 1;
         let mut scalars = vec![];
         for field in 0..self.records[id].fields.len() {
@@ -689,7 +693,7 @@ impl<'a> Types<'a> {
                 Type::Decimal => scalars.extend([Type::Int, Type::Int]),
                 scalar => scalars.push(scalar),
             }
-            if scalars.len() > 128 {
+            if !option && scalars.len() > 128 {
                 return Err(at.issue(Code::TYPE, "record exceeds the 128-scalar layout limit"));
             }
         }

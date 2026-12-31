@@ -1,0 +1,32 @@
+type Pair[T]
+  first: T
+  last: T
+
+type Entry
+  word: String
+  id: Int
+
+alias Wide = Pair[Pair[Pair[Pair[Pair[Pair[Entry]]]]]]
+
+fn pair[T](_ value: T) -> Pair[T]
+  Pair(first: value, last: value)
+
+fn main()
+  fails InputError, Bounds
+  uses Console
+
+  let key = try do read_stdin()
+  let first = pair(pair(pair(pair(pair(pair(Entry(word: key, id: 1)))))))
+  let second = pair(pair(pair(pair(pair(pair(Entry(word: "end", id: 2)))))))
+  mut rows = [first, second, first]
+  let saved = try rows.slice(from: 0, to: rows.length())
+  rows.rotate!(1)
+  let moved = try rows.first().require(Bounds)
+  do print(moved.first.first.last.last.last.last.id)
+  mut table = Map[Int, Wide]()
+  table.set!(7, try saved.get(0).require(Bounds))
+  let entry = try table.value_at(0).require(Bounds)
+  do print(entry.first.last.first.last.first.last.word)
+  let options: Array[Option[Wide]] = [table.get(7), None]
+  do print((try options.get(1).require(Bounds)).none?())
+  do print(options.get(2).none?())
