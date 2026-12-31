@@ -245,7 +245,7 @@ fn check_call(symbol: &Value, form: &Value) {
 }
 
 #[test]
-fn free_function_catalog_calls_typecheck_with_their_published_contracts() {
+fn standard_function_catalog_calls_typecheck_with_their_published_contracts() {
     let report = capabilities(None);
     let functions = report.json["symbols"]
         .as_array()
