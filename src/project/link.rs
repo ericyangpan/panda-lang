@@ -160,6 +160,7 @@ fn std_import(unit: &Unit, module: &str, member: Option<&str>) -> Option<Span> {
 struct Bundles {
     collections: BTreeMap<String, Span>,
     json: Option<Span>,
+    json_view: bool,
 }
 
 impl Bundles {
@@ -167,6 +168,7 @@ impl Bundles {
         if scope.uses_json.get() && self.json.is_none() {
             self.json = std_import(unit, "json", None);
         }
+        self.json_view |= scope.json_view.get();
         for name in scope.used_collections.take() {
             if let Some(at) = std_import(unit, "collections", Some(&name)) {
                 self.collections.entry(name).or_insert(at);
@@ -176,6 +178,11 @@ impl Bundles {
 
     fn link(self, module: &mut ast::Module) -> Result<()> {
         crate::check::collections_sdk(module, self.collections)?;
+        // Static calls specialize on the concrete codec. Only an actual
+        // interface value needs a tagged union of every linked encoder.
+        if self.json.is_some() && !self.json_view {
+            module.bound_only.insert(crate::derive::ENCODABLE.into());
+        }
         crate::derive::prepare(module, self.json)
     }
 }
@@ -348,6 +355,7 @@ struct Scope<'a> {
     projections: BTreeSet<String>,
     parameters: BTreeMap<String, Span>,
     uses_json: Cell<bool>,
+    json_view: Cell<bool>,
     used_collections: RefCell<BTreeSet<String>>,
     qualified_refs: RefCell<BTreeMap<usize, String>>,
     symbols: Symbols,
@@ -399,6 +407,7 @@ impl<'a> Scope<'a> {
             projections: Default::default(),
             parameters: BTreeMap::new(),
             uses_json: Cell::new(false),
+            json_view: Cell::new(false),
             used_collections: RefCell::default(),
             qualified_refs: RefCell::default(),
         })
@@ -566,11 +575,19 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
+    fn value_type_name(&self, name: &mut Name, public: Visibility) -> Result<()> {
+        self.type_name(name, public)?;
+        if name.text == crate::derive::ENCODABLE {
+            self.json_view.set(true);
+        }
+        Ok(())
+    }
+
     fn ty(&self, ty: &mut Type, public: Visibility) -> Result<()> {
         match ty {
-            Type::Named(name) => self.type_name(name, public)?,
+            Type::Named(name) => self.value_type_name(name, public)?,
             Type::Applied(name, args) => {
-                self.type_name(name, public)?;
+                self.value_type_name(name, public)?;
                 for arg in args {
                     self.ty(arg, public)?
                 }
@@ -850,7 +867,7 @@ impl<'a> Scope<'a> {
         match &mut expr.kind {
             Kind::As(value, view) => {
                 self.expr(value)?;
-                self.type_name(view, Visibility::Private)?;
+                self.value_type_name(view, Visibility::Private)?;
                 if let Some(refs) = &mut self.refs {
                     refs.push(Reference {
                         from: self.caller.clone(),

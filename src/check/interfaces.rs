@@ -80,7 +80,7 @@ pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
     Ok(source
         .interfaces
         .iter()
-        .filter(|view| view.is_value())
+        .filter(|view| view.has_layout(source))
         .map(|view| {
             let (variants, payloads) = implementations(source, &view.name.text)
                 .map(|i| {
@@ -415,7 +415,7 @@ pub(super) fn dispatch(
     let erased = source
         .interfaces
         .iter()
-        .any(|i| i.name.text == *view && i.is_value());
+        .any(|i| i.name.text == *view && i.has_layout(source));
     for imp in implementations(source, view).filter(|_| erased) {
         let key = member(&imp.owner.text, view, &f.name.text);
         let sig = &signatures[&key];

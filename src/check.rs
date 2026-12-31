@@ -444,7 +444,7 @@ fn lower_inner(
                 && module
                     .interfaces
                     .iter()
-                    .any(|v| v.name.text == owner.text && !v.is_value())
+                    .any(|v| v.name.text == owner.text && !v.has_layout(module))
             {
                 let id = types.parameters.len();
                 types.parameters.push("Self".into());

@@ -19,6 +19,8 @@ extend type Config as json.Decodable
 
 Encoding is instance behavior. The required method is `fn encode() -> String` with `fails json.EncodeError`. Decoding constructs `Self` through a type-level interface with `fn decode(_ text: String) -> Self` and `fails json.DecodeError`. Each declaration stands alone. A program may implement one direction, both, or neither. A manual implementation replaces the whole corresponding body and preserves the same interface identity.
 
+Calls through `json.encode` and generic bounds such as `T: json.Encodable` use the concrete encoder. Each record has its own [128-scalar budget](../compiler/contracts.md). Using `json.Encodable` as a value type or writing `value as json.Encodable` requires a [tagged interface value](interfaces.md#executable-instance-views). Its tag and all linked implementations, including built-in encoders, must fit in 128 scalars together.
+
 ## Rules for 1.0
 
 - Recognize `derive` in the implementation body of `extend T as I` or `extend type T as I`. An empty body never requests synthesis. Reject mixed generated and handwritten members, duplicate implementations, a bare `derive` in a data declaration and a request with the wrong receiver kind.

@@ -1,4 +1,4 @@
-use super::{Program, trace};
+use super::{Code, Program, check, trace};
 
 #[test]
 fn empty_json_records_reject_empty_member_names_but_maps_preserve_them() {
@@ -205,4 +205,111 @@ fn main()
         }
     }
     Program::new(source).verify(input.as_bytes(), &expected, None);
+}
+
+#[test]
+fn json_static_encoders_keep_full_width_records_independent() {
+    let fields = (0..64)
+        .map(|i| format!("  pub f{i}: Int = {i}\n"))
+        .collect::<String>();
+    let source = format!(
+        r#"use std.json
+  Encodable
+  Decodable
+  EncodeError
+  DecodeError
+  encode
+  decode
+
+type Half
+  pub init
+{fields}
+type Row
+  pub init
+  pub left: Half
+  pub right: Half
+
+extend Half as Encodable
+  derive
+
+extend type Half as Decodable
+  derive
+
+extend Row as Encodable
+  derive
+
+extend type Row as Decodable
+  derive
+
+fn write[T: Encodable](_ input: T) -> String
+  fails EncodeError
+
+  try input.encode()
+
+fn main()
+  fails EncodeError, DecodeError, Bounds
+  uses Console
+
+  let row = Row(left: Half(), right: Half(f63: 99))
+  let wire = try encode(Some(row))
+  do print(wire == (try write(row)))
+  let copy = try (try decode[Option[Row]](wire)).require(Bounds)
+  do print(copy.left.f63)
+  do print(copy.right.f63)
+"#
+    );
+    let module = check(&source).unwrap();
+    assert!(
+        !module
+            .records
+            .iter()
+            .any(|r| r.name == "std.json.Encodable")
+    );
+    Program::new(&source).verify(b"", "true\n63\n99\n", None);
+
+    // A genuine interface parameter still needs the combined tagged layout.
+    let view = format!("{source}\nfn accept(_ item: Encodable) => ()\n");
+    let issue = check(&view).unwrap_err();
+    assert_eq!(issue.code, Code::TYPE);
+    assert!(issue.message.contains("128-scalar"), "{issue:?}");
+    let too_wide = source.replace(
+        "  pub right: Half",
+        "  pub right: Half\n  pub extra: Int = 0",
+    );
+    let issue = check(&too_wide).unwrap_err();
+    assert_eq!(issue.code, Code::TYPE);
+    assert!(issue.message.contains("128-scalar"), "{issue:?}");
+}
+
+#[test]
+fn json_interface_values_dispatch_concrete_encoders_and_reject_recursion() {
+    let source = r#"use std.json
+
+type Row
+  pub n: Int
+
+extend Row as json.Encodable
+  derive
+
+fn main()
+  fails json.EncodeError
+  uses Console
+
+  let items = [Row(n: 7) as json.Encodable, 2 as json.Encodable, "text" as json.Encodable]
+  for item in items
+    do print(try item.encode())
+"#;
+    Program::new(source).verify(b"", "{\"n\":7}\n2\n\"text\"\n", None);
+
+    let recursive = r#"use std.json
+
+type Node
+  next: json.Encodable
+
+extend Node as json.Encodable
+  fn encode() -> String => "null"
+"#;
+    let issue = check(recursive).unwrap_err();
+    assert_eq!(issue.code, Code::TYPE);
+    assert!(issue.message.contains("recursive record"), "{issue:?}");
 }

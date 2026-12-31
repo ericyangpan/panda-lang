@@ -372,6 +372,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
             records,
             domains,
             interfaces,
+            bound_only: Default::default(),
             implementations,
             functions,
             generated_from: None,

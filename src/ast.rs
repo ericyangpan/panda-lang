@@ -1,7 +1,7 @@
 //! Syntax before name resolution. Names and operations retain their source spans.
 
 use crate::Span;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(
     Debug,
@@ -70,6 +70,8 @@ pub struct Module {
     pub errors: Vec<(Name, Vec<Name>)>,
     pub restrictions: Vec<(Name, Vec<Name>)>,
     pub interfaces: Vec<Interface>,
+    /// Linked interfaces used only for static conformance and generic bounds.
+    pub(crate) bound_only: BTreeSet<String>,
     pub implementations: Vec<Implementation>,
     pub functions: Vec<Function>,
     /// Standard wrappers and derived bodies can be regenerated from the
@@ -97,8 +99,10 @@ pub struct Implementation {
 }
 
 impl Interface {
-    pub(crate) fn is_value(&self) -> bool {
-        !self.type_level && self.associated.is_empty()
+    pub(crate) fn has_layout(&self, module: &Module) -> bool {
+        !self.type_level
+            && self.associated.is_empty()
+            && !module.bound_only.contains(&self.name.text)
     }
 }
 

@@ -1203,3 +1203,59 @@ extend Item[T]
         check_error(&root, "E0203");
     }
 }
+
+#[test]
+fn json_view_use_in_another_file_preserves_private_codec_identity() {
+    let temp = Temp::new();
+    let root = temp.package("demo", false);
+    let models = module_path(&root, "models");
+    let main = root.join("src/main.panda");
+    let declarations = r#"use std.json
+  Encodable
+  EncodeError
+  encode
+
+type Hidden
+  pub n: Int
+
+extend Hidden as Encodable
+  derive
+
+pkg fn wire() -> String
+  fails EncodeError
+
+  try encode(Hidden(n: 7))
+"#;
+    let app = r#"use std.json
+use models
+
+fn main()
+  fails json.EncodeError
+  uses Console
+
+  do print(try models.wire())
+"#;
+    fs::write(&models, declarations).unwrap();
+    fs::write(&main, app).unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"{\"n\":7}\n");
+
+    // The first JSON import is static. A later file requests a dynamic
+    // view through a grouped import and returns it across a module boundary.
+    fs::write(
+        &models,
+        format!("{declarations}\npkg fn item() -> Encodable => Hidden(n: 8) as Encodable\n"),
+    )
+    .unwrap();
+    fs::write(
+        &main,
+        format!("{app}  do print(try models.item().encode())\n"),
+    )
+    .unwrap();
+    assert_eq!(panda(&root, &["run"], 0).stdout, b"{\"n\":7}\n{\"n\":8}\n");
+    let info = json_output(&root, &["inspect", "demo.models.item", "--json"], 0);
+    let contract = info["symbol"]["contract"].to_string();
+    assert!(contract.contains("std.json.Encodable"), "{info}");
+    assert!(!contract.contains("Hidden"), "{info}");
+    fs::write(&main, "use models.Hidden\n\nfn main() => ()\n").unwrap();
+    check_error(&root, "E0203");
+}
