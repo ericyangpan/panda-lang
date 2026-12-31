@@ -76,6 +76,8 @@ def expected(a, b, left, right):
     yield integer(math.gcd(left, right))
     yield integer(math.lcm(left, right))
     yield power(left, right)
+    yield str((left + right) // 2)
+    yield str(min(max(0, left), right)) if left <= right else "Bounds"
 
 
 def samples(seed, count):
@@ -143,6 +145,10 @@ def program(pairs):
     Err(Overflow) -> do print("Overflow")
     Err(DivisionByZero) -> do print("DivisionByZero")
     Err(InexactDivision) -> do print("InexactDivision")
+  do print(math.midpoint(left, right))
+  match math.clamp(0, min: left, max: right)
+    Ok(value) -> do print(value)
+    Err(Bounds) -> do print("Bounds")
 
 fn main()
   uses Console
@@ -161,7 +167,8 @@ def main():
         parser.error("--cases must be between 0 and 4096")
     pairs = list(samples(args.seed, args.cases))
     labels = [expr for expr, _ in EXPRESSIONS] + [
-        "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm", "pow"
+        "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm", "pow",
+        "midpoint", "clamp"
     ]
     oracle = [v for pair in pairs for v in expected(*pair)]
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")

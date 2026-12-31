@@ -14,6 +14,41 @@ fn max(_ left: Int, _ right: Int) -> Int
   else
     right
 
+## Each floor half is in [-2^62, 2^62 - 1]. Their sum fits in Int
+## with room for the carry from two odd inputs.
+fn midpoint(_ a: Int, _ b: Int) -> Int
+  forbids HeapAlloc
+
+  let left = match a // 2
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+  let right = match b // 2
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+  let sum = match left + right
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+  if even?(a) or even?(b)
+    sum
+  else
+    match sum + 1
+      Ok(value) -> value
+      Err(_) -> invariant_failed()
+
+fn clamp(_ value: Int, min: Int, max: Int) -> Int
+  fails Bounds
+  forbids HeapAlloc
+
+  if min > max
+    fail Bounds
+  if value < min
+    min
+  else
+    if value > max
+      max
+    else
+      value
+
 fn abs(_ value: Int) -> Int
   fails Overflow
   forbids HeapAlloc

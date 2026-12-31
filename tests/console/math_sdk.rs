@@ -227,6 +227,8 @@ fn main()
 #[test]
 fn scalar_integer_contracts_link_only_the_required_panda_functions() {
     for (name, result, linked) in [
+        ("midpoint", "Int", 2),
+        ("clamp", "Int", 1),
         ("sign", "Int", 1),
         ("even?", "Bool", 1),
         ("odd?", "Bool", 2),
@@ -248,6 +250,17 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
                 "_ base: Int, _ exponent: Int",
                 "base, exponent",
                 "  fails DivisionByZero, InexactDivision, Overflow\n",
+                "try ",
+            )
+        } else if name == "midpoint" {
+            assert_eq!(item["fails"], json!([]));
+            ("_ a: Int, _ b: Int", "a, b", "", "")
+        } else if name == "clamp" {
+            assert_eq!(item["fails"], json!(["Bounds"]));
+            (
+                "_ value: Int, min: Int, max: Int",
+                "value, min: min, max: max",
+                "  fails Bounds\n",
                 "try ",
             )
         } else if matches!(name, "gcd" | "lcm") {
@@ -285,6 +298,16 @@ fn scalar({params}) -> {result}
 #[test]
 fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
     for (call, code) in [
+        ("math.midpoint(1, 2.0)", Code::TYPE),
+        ("math.midpoint(1)", Code::ARITY),
+        ("math.midpoint(a: 1, b: 2)", Code::LABEL),
+        ("try math.midpoint(1, 2)", Code::PROPAGATION),
+        ("math.clamp(0, min: 1, max: false)", Code::TYPE),
+        ("math.clamp(0, min: 1)", Code::ARITY),
+        ("math.clamp(0, 1, 2)", Code::LABEL),
+        ("math.clamp(0, max: 1, min: 2)", Code::LABEL),
+        ("math.clamp(0, min: 1, max: 2)", Code::UNHANDLED),
+        ("try math.clamp(0, min: 1, max: 2)", Code::PROPAGATION),
         ("math.sign(true)", Code::TYPE),
         ("math.even?(1.0)", Code::TYPE),
         ("math.odd?(1d)", Code::TYPE),
@@ -353,6 +376,9 @@ fn show(_ result: Result[Int, Overflow])
 fn sample(_ a: Int, _ b: Int)
   uses Console
 
+  match math.clamp(math.midpoint(a, b), min: a, max: b)
+    Ok(value) -> do print(value)
+    Err(Bounds) -> do print("Bounds")
   do print(math.sign(a))
   do print(math.even?(a))
   do print(math.odd?(a))
@@ -396,6 +422,12 @@ fn main()
         ),
     ] {
         writeln!(source, "  do sample({a}, {b})").unwrap();
+        if a <= b {
+            let mean = (i128::from(a) + i128::from(b)).div_euclid(2);
+            writeln!(expected, "{mean}").unwrap();
+        } else {
+            expected.push_str("Bounds\n");
+        }
         writeln!(expected, "{}\n{}\n{}", a.signum(), a % 2 == 0, a % 2 != 0).unwrap();
         for value in [gcd, lcm] {
             match value {
@@ -448,4 +480,57 @@ fn main()
             assert_eq!(profile["memory"][counter], 0, "{counter}");
         }
     }
+}
+
+#[test]
+fn midpoint_and_clamp_match_wide_arithmetic_and_propagate_bounds_on_all_hosts() {
+    use std::fmt::Write;
+    let values = [
+        i64::MIN,
+        i64::MIN + 1,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    let program = Program::new(&format!(
+        r#"use std.math
+  midpoint
+  clamp
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let values = {values:?}
+  for a in values
+    for b in values
+      do print(midpoint(a, b))
+      for n in values
+        match clamp(n, min: a, max: b)
+          Ok(value) -> do print(value)
+          Err(Bounds) -> do print("Bounds")
+  do print(try clamp(0, min: Int.max, max: Int.min))
+"#,
+    ));
+    let mut expected = String::new();
+    for a in values {
+        for b in values {
+            let mean = (i128::from(a) + i128::from(b)).div_euclid(2);
+            writeln!(expected, "{mean}").unwrap();
+            for n in values {
+                if a <= b {
+                    writeln!(expected, "{}", n.clamp(a, b)).unwrap();
+                } else {
+                    expected.push_str("Bounds\n");
+                }
+            }
+        }
+    }
+    program.verify(b"", &expected, Some("main failed: Bounds"));
 }

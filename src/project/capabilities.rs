@@ -222,6 +222,23 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.midpoint",
+                "function",
+                "midpoint(_ a: Int, _ b: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Bounds"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.clamp",
+                "function",
+                "clamp(_ value: Int, min: Int, max: Int) -> Int",
+            )
+        },
+        Item {
             fails: vec!["Overflow"],
             forbids: vec!["HeapAlloc"],
             ..item("std.math.abs", "function", "abs(_ value: Int) -> Int")

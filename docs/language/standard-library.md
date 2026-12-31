@@ -216,6 +216,28 @@ Run `python3 tools/check-time.py --panda target/release/panda` to compare the em
 | `try path.with_extension(".env", "local")` | `".env.local"` |
 | `try path.with_extension("a.tar.gz", "")` | `"a.tar"` |
 
+## Integer midpoints and bounds
+
+Both [`std.math` functions](../../sdk/std/math.panda) take and return `Int`, have no external effects and declare `forbids HeapAlloc`.
+
+| Call | Result |
+| --- | --- |
+| `math.midpoint(a, b)` | The mean rounded toward negative infinity, in either argument order. It never overflows, even for `math.midpoint(Int.min, Int.max)`, which returns −1. |
+| `try math.clamp(value, min: lo, max: hi)` | The nearest integer in the inclusive interval from `lo` to `hi`. Equal bounds give that bound. Reversed bounds fail with `Bounds`. |
+
+```panda
+use std.math
+
+fn main()
+  fails Bounds
+  uses Console
+
+  do print(math.midpoint(-3, 0))
+  do print(try math.clamp(12, min: 0, max: 10))
+```
+
+The output is `-2` and `10` on separate lines.
+
 ## Integer signs, parity and common factors
 
 These [`std.math` functions](../../sdk/std/math.panda) take positional `Int` arguments, have no external effects and declare `forbids HeapAlloc`.

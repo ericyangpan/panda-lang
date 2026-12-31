@@ -211,6 +211,17 @@ fn failure_examples_preserve_each_layer_and_handle_input_locally() {
 }
 
 #[test]
+fn integer_midpoints_and_bounds_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("math.midpoint("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"-2\n10\n");
+}
+
+#[test]
 fn integer_sign_parity_and_factors_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")
