@@ -185,10 +185,41 @@ fn quote(s: &str) -> Parse<String> {
 // Both directions stop at a quote, a backslash or a control byte. These
 // are all ASCII, so the returned offset in UTF-8 is always a boundary.
 #[inline]
-fn string_span(mut bytes: &[u8]) -> usize {
+fn string_span(bytes: &[u8]) -> usize {
     if matches!(bytes.first(), None | Some(b'"' | b'\\' | 0..=31)) {
         return 0;
     }
+    // One leading word and at least one full block are needed to
+    // benefit from the wider scan.
+    if bytes.len() < 40 {
+        return string_word_span(bytes);
+    }
+    let first = string_word_span(&bytes[..8]);
+    if first < 8 {
+        return first;
+    }
+    long_string_span(bytes)
+}
+
+fn long_string_span(bytes: &[u8]) -> usize {
+    // Bitwise OR lets the compiler test a block in parallel. Leave the
+    // first matching block to the word scan to find the exact byte.
+    let mut tail = &bytes[8..];
+    while let Some((block, rest)) = tail.split_first_chunk::<32>() {
+        let mut hit = false;
+        for &byte in block {
+            hit |= (byte < 32) | (byte == b'"') | (byte == b'\\');
+        }
+        if hit {
+            break;
+        }
+        tail = rest;
+    }
+    bytes.len() - tail.len() + string_word_span(tail)
+}
+
+#[inline]
+fn string_word_span(mut bytes: &[u8]) -> usize {
     let len = bytes.len();
     const ONES: u64 = u64::from_le_bytes([1; 8]);
     const HIGH: u64 = u64::from_le_bytes([0x80; 8]);
@@ -219,17 +250,27 @@ fn string_span(mut bytes: &[u8]) -> usize {
 
 // Reject expansion past the wire budget before allocating the oversized
 // fragment. A failed destination is discarded by the caller.
+#[inline]
 fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
-    let Some(mut spare) = limit.checked_sub(out.len() + s.len() + 2) else {
+    let Some(spare) = limit.checked_sub(out.len() + s.len() + 2) else {
         return false;
     };
-    let mut start = 0;
+    let i = string_span(s.as_bytes());
     out.push('"');
-    while start < s.len() {
-        let i = start + string_span(&s.as_bytes()[start..]);
-        let Some(&byte) = s.as_bytes().get(i) else {
-            break;
-        };
+    if i == s.len() {
+        out.push_str(s);
+        out.push('"');
+        true
+    } else {
+        quote_escaped(out, s, i, spare)
+    }
+}
+
+// The opening quote is already written. The budget includes every
+// original byte and both quotes, so only escape expansion uses spare.
+#[inline(never)]
+fn quote_escaped(out: &mut String, mut s: &str, mut i: usize, mut spare: usize) -> bool {
+    while let Some(&byte) = s.as_bytes().get(i) {
         let escape = match byte {
             b'\\' => "\\\\",
             b'"' => "\\\"",
@@ -246,7 +287,9 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
             return false;
         }
         spare -= extra;
-        out.push_str(&s[start..i]);
+        if i > 0 {
+            out.push_str(&s[..i]);
+        }
         if escape.is_empty() {
             out.push_str("\\u00");
             out.push(char::from(HEX[usize::from(byte >> 4)]));
@@ -254,9 +297,10 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
         } else {
             out.push_str(escape);
         }
-        start = i + 1;
+        s = &s[i + 1..];
+        i = string_span(s.as_bytes());
     }
-    out.push_str(&s[start..]);
+    out.push_str(s);
     out.push('"');
     true
 }
@@ -1250,7 +1294,9 @@ mod tests {
                 }
             }
         }
-        for len in 0..=24 {
+        // Include the first complete 32-byte block after the initial
+        // word, the next block, and tails on either side of each.
+        for len in (0..=24).chain([39, 40, 41, 71, 72, 73, 105]) {
             let mut data = vec![b'x'; len];
             check(&data);
             for i in 0..len {

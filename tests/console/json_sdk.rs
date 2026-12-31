@@ -170,3 +170,39 @@ fn main()
     let expected = format!("{}\n$\n$\n{wire}\n", super::INPUT_LIMIT);
     Program::new(&source).verify(wire.as_bytes(), &expected, None);
 }
+
+#[test]
+fn json_strings_preserve_utf8_escapes_and_error_paths_across_blocks() {
+    let source = r#"use std.json
+use std.text
+
+fn main()
+  fails InputError, text.TextError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    match json.decode[Array[String]](line)
+      Ok(values) -> do print(try json.encode(values))
+      Err(problem) -> do print(problem.path())
+"#;
+    let mut input = String::new();
+    let mut expected = String::new();
+    for n in [7, 8, 9, 39, 40, 41, 71, 72, 73, 103, 104, 105] {
+        let pad = "x".repeat(n);
+        let values = [
+            pad.clone(),
+            format!("{pad}界{pad}🐼"),
+            format!("{pad}\"\\\n\t\0{pad}🐼"),
+        ];
+        let wire = serde_json::to_string(&values).unwrap();
+        input.push_str(&wire.replace('🐼', r"\ud83D\udC3c"));
+        input.push('\n');
+        expected.push_str(&wire);
+        expected.push('\n');
+        for bad in ["\u{1f}", r"\q", r"\ud800"] {
+            input.push_str(&format!("[\"ok\",\"{pad}{bad}{pad}\"]\n"));
+            expected.push_str("$[1]\n");
+        }
+    }
+    Program::new(source).verify(input.as_bytes(), &expected, None);
+}
