@@ -269,38 +269,42 @@ fn quote_into(out: &mut String, s: &str, limit: usize) -> bool {
 // The opening quote is already written. The budget includes every
 // original byte and both quotes, so only escape expansion uses spare.
 #[inline(never)]
-fn quote_escaped(out: &mut String, mut s: &str, mut i: usize, mut spare: usize) -> bool {
-    while let Some(&byte) = s.as_bytes().get(i) {
+fn quote_escaped(out: &mut String, s: &str, mut i: usize, mut spare: usize) -> bool {
+    // JSON gives five control bytes a short spelling. All others use
+    // a lowercase six-byte escape, including the leading backslash.
+    const CONTROL: [&str; 32] = [
+        "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+        "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f", "\\u0010", "\\u0011",
+        "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017", "\\u0018", "\\u0019",
+        "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
+    ];
+    let bytes = s.as_bytes();
+    let mut start = 0;
+    while let Some(&byte) = bytes.get(i) {
         let escape = match byte {
             b'\\' => "\\\\",
             b'"' => "\\\"",
-            b'\n' => "\\n",
-            b'\r' => "\\r",
-            b'\t' => "\\t",
-            8 => "\\b",
-            12 => "\\f",
-            0..=31 => "",
+            0..=31 => CONTROL[usize::from(byte)],
             _ => unreachable!("string span ended at an ordinary byte"),
         };
-        let extra = if escape.is_empty() { 5 } else { 1 };
+        let extra = escape.len() - 1;
         if spare < extra {
             return false;
         }
         spare -= extra;
-        if i > 0 {
-            out.push_str(&s[..i]);
+        if i > start {
+            out.push_str(&s[start..i]);
         }
-        if escape.is_empty() {
-            out.push_str("\\u00");
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 15)]));
+        // Constant lengths let the compiler inline both small copies.
+        if extra == 1 {
+            out.push_str(&escape[..2]);
         } else {
-            out.push_str(escape);
+            out.push_str(&escape[..6]);
         }
-        s = &s[i + 1..];
-        i = string_span(s.as_bytes());
+        start = i + 1;
+        i = start + string_span(&bytes[start..]);
     }
-    out.push_str(s);
+    out.push_str(&s[start..]);
     out.push('"');
     true
 }
@@ -1332,6 +1336,25 @@ mod tests {
             Parser::new(pairs).string().unwrap(),
             "\u{10000}\u{10ffff}\0\\\t"
         );
+    }
+
+    #[test]
+    fn adjacent_escapes_preserve_utf8_and_the_exact_budget() {
+        for ch in ('\0'..='\u{1f}').chain(['"', '\\']) {
+            for n in [0, 1, 7, 8, 9, 39, 40, 41, 72] {
+                let gap = "x".repeat(n);
+                let text = format!("{gap}{ch}{ch}é{ch}{gap}{ch}🐼{ch}");
+                let expected = serde_json::to_string(&text).unwrap();
+                let limit = expected.len() + 1;
+                let mut out = String::from("[");
+                assert!(quote_into(&mut out, &text, limit));
+                assert_eq!(&out[1..], expected);
+                assert_eq!(Parser::new(&out[1..]).string().unwrap(), text);
+                out.truncate(1);
+                assert!(!quote_into(&mut out, &text, limit - 1));
+                assert!(out.len() < limit);
+            }
+        }
     }
 
     #[test]

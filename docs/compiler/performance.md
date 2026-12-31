@@ -75,6 +75,8 @@ The [native backend](../../src/native/codec.rs) recognizes the two checked stand
 
 The native writer formats each `Int` in a 20-byte stack buffer. It converts the unsigned magnitude in groups of four digits so `Int.min` fits with its sign. The [integer width tests](../../tests/console/json_sdk.rs) check decimal boundaries and count closing delimiters against the 16 MiB limit.
 
+The native writer and embedded Wasm host share a [UTF-8 scanner](../../src/json.rs). After an initial eight-byte word, long strings use blocks of 32 bytes. The scanner stops at quotes, backslashes and ASCII control bytes. The writer copies ordinary spans directly, then checks the remaining wire budget before writing each two-byte or six-byte escape. The length limit counts the encoded bytes, including the surrounding quotes.
+
 The entire reachable type graph must qualify in the requested direction. Eligible types are JSON scalars, arrays, options, string-keyed maps and explicitly derived records. The reader accepts reordered and escaped keys. A missing field can use a checked constant or become `None`. The enclosing operation keeps its checked implementation when the graph includes a manual codec or a domain. A nested standard call may still qualify independently.
 
 For `Map[String, V]` the reader inserts one typed key and value at a time using the specialized [Panda setter](../../sdk/std/map.panda). A repeated key leaves the key count unchanged and triggers normal diagnostic handling. The writer reads both dense columns in insertion order. A member name consumes no JSON value or nesting step. [PIL checks](../../src/pil.rs) verify the columns, setter signature and library identity before native lowering.
