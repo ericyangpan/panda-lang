@@ -174,11 +174,13 @@ pub(crate) struct BuiltinSite {
     place: bool,
     pub packed: bool,
     searchable: bool,
+    result_query: bool,
 }
 
 impl BuiltinSite {
     pub fn permits(&self, name: &str) -> bool {
         match name {
+            _ if self.owner == "Result" => self.result_query,
             "fill!" if self.packed => false,
             "view" if matches!(self.owner, "Array" | "Buffer") => self.place,
             name if name.ends_with('!') => self.writable,

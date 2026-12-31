@@ -963,6 +963,39 @@ fn result_predicates_have_distinct_contracts_and_receiver_completions() {
 }
 
 #[test]
+fn result_completion_requires_a_handled_payload_and_a_readable_receiver() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("outcome.panda"));
+    for (init, receiver, available) in [
+        ("let x = nested()", "x", false),
+        ("let x = nested()", "(try x)", true),
+        ("let x = Buffer([1].length(), 0)", "x", false),
+        ("let x = Buffer([1].length(), 0)", "(take x)", true),
+        ("let n = [1].length()", "Buffer(n, 0)", true),
+    ] {
+        let text = format!(
+            "fn nested() -> Result[Int, Overflow]\n  fails Bounds\n\n  1 + 2\n\nfn main()\n  fails Bounds\n\n  {init}\n  discard {receiver}."
+        );
+        let (line, last) = text.lines().enumerate().last().unwrap();
+        let answers = session(vec![
+            open(&uri, &text),
+            ask(1, "completion", &uri, line, last.len()),
+        ]);
+        let labels: Vec<_> = result(&answers, 1)
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["label"].as_str().unwrap())
+            .collect();
+        let expected: &[&str] = if available { &["err?", "ok?"] } else { &[] };
+        assert_eq!(labels, expected, "{text}");
+        for name in labels {
+            panda_lang::check(&format!("{text}{name}()\n")).unwrap();
+        }
+    }
+}
+
+#[test]
 fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer() {
     let temp = Temp::new();
     let path = temp.0.join("scratch.panda");

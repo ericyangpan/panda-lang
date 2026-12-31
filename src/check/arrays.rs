@@ -239,7 +239,7 @@ impl Checker<'_, '_> {
         let owner = match ty {
             Record(id) if self.types.maps.contains_key(&id) => "Map",
             Choice(id) if self.types.choices[&id].template == crate::records::OPTION => "Option",
-            Outcome(id) if !matches!(self.types.outcomes[id].success, Outcome(_)) => "Result",
+            Outcome(_) => "Result",
             Text => "String",
             Graphemes => "String.Graphemes",
             Scalars => "String.Scalars",
@@ -260,6 +260,13 @@ impl Checker<'_, '_> {
             writable,
             place,
             packed: ty.byte_storage(),
+            // Keep the receiver site even if no predicate is applicable.
+            // Otherwise completion falls back to unrelated names in scope.
+            result_query: matches!(ty, Outcome(id) if {
+                let outcome = &self.types.outcomes[id];
+                !matches!(outcome.success, Outcome(_))
+                    && !(place && outcome.scalars.iter().any(|ty| ty.exclusive()))
+            }),
             searchable: ty
                 .array_element(&self.types.elements)
                 .is_some_and(Type::supports_array_search),
