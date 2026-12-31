@@ -477,6 +477,22 @@ def compression(root, cli):
     return "native passed"
 
 
+def corpus():
+    libraries = []
+    programs = {f"examples/{key}": [Case(value)] for key, value in SCRIPTS.items()}
+    programs.update({f"examples/{key}": cases for key, cases in PROGRAMS.items()})
+    programs["hello"] = [Case("144\n")]
+    programs["upgrade/report"] = [Case(REPORT)]
+    for version, lib, app in LIBRARIES:
+        programs[f"packages/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
+        for part in ("Panda.pandai", "Panda.pandao"):
+            key = f"packages/{version}/{lib}/{part}"
+            libraries.append(key)
+    for version, _, app in SOURCE_LIBRARIES:
+        programs[f"sources/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
+    return programs, libraries
+
+
 def check_release(root, cli, reference):
     a, b = root / "first", root / "separate-checkout"
     label = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
@@ -486,18 +502,10 @@ def check_release(root, cli, reference):
                 f"compiler does not match this checkout: {binary}")
     require(prepare(a, cli) == prepare(b, reference), "generator receipts differ")
     objects = {}
-    programs = {f"examples/{key}": [Case(value)] for key, value in SCRIPTS.items()}
-    programs.update({f"examples/{key}": cases for key, cases in PROGRAMS.items()})
-    programs["hello"] = [Case("144\n")]
-    programs["upgrade/report"] = [Case(REPORT)]
-    for version, lib, app in LIBRARIES:
-        programs[f"packages/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
-        for part in ("Panda.pandai", "Panda.pandao"):
-            key = f"packages/{version}/{lib}/{part}"
-            objects[key] = same(a / key, b / key)
-            check_paths((a / key).read_bytes(), [a, b])
-    for version, _, app in SOURCE_LIBRARIES:
-        programs[f"sources/{version}/{app}"] = PROGRAMS[f"{version}/{app}"]
+    programs, libraries = corpus()
+    for key in libraries:
+        objects[key] = same(a / key, b / key)
+        check_paths((a / key).read_bytes(), [a, b])
     wasm = {}
     runs = 0
     for key, cases in programs.items():
@@ -531,7 +539,13 @@ def main():
     parser.add_argument("--panda", type=Path, default=ROOT / "target/release" / ("panda" + EXE))
     parser.add_argument("--reference", type=Path, help="compiler built in an independent checkout")
     parser.add_argument("--json", action="store_true", help="print the complete digest report")
+    parser.add_argument("--inventory", action="store_true", help="print the portable corpus inventory")
     args = parser.parse_args()
+    if args.inventory:
+        programs, libraries = corpus()
+        print(json.dumps({"wasm": sorted(programs), "packages": sorted(libraries),
+                          "hostRuns": 3 * sum(map(len, programs.values()))}))
+        return
     with tempfile.TemporaryDirectory(prefix="panda-release-") as directory:
         result = check_release(Path(directory).resolve(), args.panda.resolve(),
                                (args.reference or args.panda).resolve())
