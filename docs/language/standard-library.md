@@ -183,8 +183,10 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
 | `try text.from_utf8(bytes)` | Validate a `View[Byte]` and return an independent `String`. Preserve NUL, an initial byte order mark and the original normalization. Invalid UTF-8, including a slice that splits a scalar, fails with `text.TextError`. |
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
-| `time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
+| `try time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
 | `try time.parse_utc(s)` | Convert exactly the 24 ASCII bytes emitted by `time.utc` to signed Unix milliseconds (`Int`). Invalid Gregorian dates, hours outside 00–23, leap seconds, offsets and any other spelling fail with `time.ClockError`. |
+| `time.unix_days(ms)` | Return the UTC day number as an `Int`. Day zero is 1970-01-01. Divide Unix milliseconds by 86,400,000 and round down. |
+| `time.weekday(ms)` | Return the ISO weekday of the UTC date as an `Int`, from Monday (1) through Sunday (7). |
 | `path.name(s)`, `path.parent(s)` | Inspect the last component or parent prefix. Ignore trailing separators. |
 | `path.stem(s)`, `path.extension(s)` | Split the last component at its final non-leading dot. The stem excludes the dot and the extension. |
 | `try path.with_extension(s, ext)` | Replace or append the last extension, preserving the original directory prefix. An empty `ext` removes the last extension and its dot. |
@@ -201,9 +203,20 @@ Fallible text operations report `text.TextError` for a bad argument, an integer 
 
 `text.trim`, `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent`, `path.stem` and `path.extension` return at most as many UTF-8 bytes as their first argument, even for string literals larger than 16 MiB.
 
-Both UTC conversions use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
+### UTC dates and weekdays
 
-Run `python3 tools/check-time.py --panda target/release/panda` to compare the embedded runner, Node and native executable with Python's `datetime` under two `TZ` settings. The [UTC check](../../tools/check-time.py) covers year boundaries and February 29 in years 0000–9999, month ends over a 400-year cycle, malformed timestamps and out-of-range milliseconds. Add `--smoke` to sample representative years.
+`time.utc` and `time.parse_utc` use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
+
+The [day functions](../../sdk/std/time.panda) accept a single positional `Int` in Unix milliseconds. Both are pure, declare `forbids HeapAlloc` and succeed for every value from `Int.min` through `Int.max`, including dates outside the range of `time.utc`. The day changes at midnight UTC regardless of the host time zone.
+
+| Unix milliseconds | UTC date | `time.unix_days(ms)` | `time.weekday(ms)` |
+| --- | --- | --- | --- |
+| `-1` | Wednesday, 1969-12-31 | `-1` | `3` |
+| `0` | Thursday, 1970-01-01 | `0` | `4` |
+| `345599999` | Sunday, 1970-01-04 | `3` | `7` |
+| `345600000` | Monday, 1970-01-05 | `4` | `1` |
+
+Run `python3 tools/check-time.py --panda target/release/panda` to compare the embedded runner, Node and native executable with Python's `datetime` under two `TZ` settings. The [UTC check](../../tools/check-time.py) covers year boundaries and February 29 in years 0000–9999, month ends over a 400-year cycle, malformed timestamps, and day and weekday changes at the first and last UTC midnights in the `Int` range. Add `--smoke` to sample representative years.
 
 ### Lexical paths
 

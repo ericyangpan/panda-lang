@@ -51,7 +51,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.net` | `NetworkError`, `request` |
 | `std.path` | `PathError`, `extension`, `join`, `name`, `parent`, `stem`, `with_extension` |
 | `std.text` | `TextError`, `ascii?`, `ascii_alphanumeric?`, `ascii_digits?`, `ascii_letters?`, `blank?`, `compare`, `concat`, `count`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_int`, `remove_prefix`, `remove_suffix`, `repeat`, `replace`, `split`, `starts_with?`, `trim`, `trim_end`, `trim_start`, `upper_ascii` |
-| `std.time` | `ClockError`, `parse_utc`, `unix_millis`, `utc` |
+| `std.time` | `ClockError`, `parse_utc`, `unix_days`, `unix_millis`, `utc`, `weekday` |
 
 See [the standard library reference](standard-library.md) for calls and host grants. The [zlib adapter](../compiler/module-interfaces.md#native-zlib) is a separately declared dependency.
 

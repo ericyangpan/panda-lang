@@ -1,0 +1,20 @@
+fn unix_days(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  match millis // 86400000
+    Ok(days) -> days
+    Err(_) -> invariant_failed()
+
+fn weekday(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  # The epoch was a Thursday. Shift in days to keep both Int extremes safe.
+  let offset = match unix_days(millis) + 3
+    Ok(days) -> days
+    Err(_) -> invariant_failed()
+  let index = match offset % 7
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+  match index + 1
+    Ok(day) -> day
+    Err(_) -> invariant_failed()

@@ -1,6 +1,103 @@
 use super::Program;
-use panda_lang::{Code, check, project::capabilities};
+use panda_lang::{Code, check, project::capabilities, trace};
 use serde_json::json;
+
+#[test]
+fn utc_day_contracts_are_pure_and_link_only_the_required_functions() {
+    for (name, linked) in [("unix_days", 1), ("weekday", 2)] {
+        let id = format!("std.time.{name}");
+        let catalog = capabilities(Some(&id));
+        let item = &catalog.json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(item["kind"], "function");
+        assert_eq!(item["signature"], format!("{name}(_ millis: Int) -> Int"));
+        assert_eq!(item["fails"], json!([]));
+        assert_eq!(item["uses"], json!([]));
+        assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+
+        let source =
+            format!("use {id}\nfn day(_ ms: Int) -> Int\n  forbids HeapAlloc\n\n  {name}(ms)");
+        let checked = check(&source).unwrap();
+        assert!(checked.hosts.is_empty());
+        assert_eq!(checked.functions.len(), linked + 1);
+        for (call, code) in [
+            (format!("{name}()"), Code::ARITY),
+            (format!("{name}(millis: ms)"), Code::LABEL),
+            (format!("{name}(1.0)"), Code::TYPE),
+            (format!("try {name}(ms)"), Code::PROPAGATION),
+            (format!("do {name}(ms)"), Code::PURE),
+        ] {
+            let invalid = source.replace(&format!("{name}(ms)"), &call);
+            assert_eq!(check(&invalid).unwrap_err().code, code, "{call}");
+        }
+    }
+}
+
+#[test]
+fn utc_days_and_iso_weekdays_span_all_signed_milliseconds_on_all_hosts() {
+    use std::fmt::Write;
+    // A local function must not capture weekday's internal call.
+    let mut source = String::from(
+        r#"use std.time
+
+fn unix_days(_ ms: Int) -> Int => 42
+
+fn show(_ ms: Int)
+  uses Console
+
+  do print(time.unix_days(ms))
+  do print(time.weekday(ms))
+
+fn main()
+  uses Console
+
+"#,
+    );
+    let mut expected = String::new();
+    for (ms, days, weekday) in [
+        (i64::MIN, -106_751_991_168_i64, 7),
+        (-9_223_372_036_828_800_001, -106_751_991_168, 7),
+        (-9_223_372_036_828_800_000, -106_751_991_167, 1),
+        (-345_600_001, -5, 6),
+        (-345_600_000, -4, 7),
+        (-259_200_001, -4, 7),
+        (-259_200_000, -3, 1),
+        (-86_400_001, -2, 2),
+        (-86_400_000, -1, 3),
+        (-1, -1, 3),
+        (0, 0, 4),
+        (86_399_999, 0, 4),
+        (86_400_000, 1, 5),
+        (172_800_000, 2, 6),
+        (259_200_000, 3, 7),
+        (345_600_000, 4, 1),
+        (951_827_696_789, 11_016, 2),
+        (9_223_372_036_828_799_999, 106_751_991_166, 6),
+        (9_223_372_036_828_800_000, 106_751_991_167, 7),
+        (i64::MAX, 106_751_991_167, 7),
+    ] {
+        writeln!(source, "  do show({ms})").unwrap();
+        writeln!(expected, "{days}\n{weekday}").unwrap();
+    }
+    Program::new(&source).verify(b"", &expected, None);
+    for optimized in [false, true] {
+        let mut output = Vec::new();
+        let profile = trace(&source, "time.panda", optimized)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        for counter in [
+            "allocations",
+            "poolHits",
+            "heapBytes",
+            "copiedBytes",
+            "retains",
+        ] {
+            assert_eq!(profile["memory"][counter], 0, "{counter}");
+        }
+    }
+}
 
 #[test]
 fn parse_utc_is_pure_and_reports_clock_errors() {

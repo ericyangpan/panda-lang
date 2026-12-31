@@ -1,4 +1,4 @@
-"""Check UTC parsing and formatting on all three Panda hosts against Python datetime."""
+"""Check UTC conversion, Unix days and ISO weekdays on all three hosts against datetime."""
 
 import argparse
 import calendar
@@ -14,9 +14,16 @@ import tempfile
 STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
 EPOCH = datetime(1970, 1, 1)
 MILLISECOND = timedelta(milliseconds=1)
+DAY_MS = timedelta(days=1) // MILLISECOND
 ERA = datetime(401, 1, 1) - datetime(1, 1, 1)
 INVALID = b"ClockError\n"
-OUTSIDE = ("Int.min", "-62167219200001", "253402300800000", "Int.max")
+# Probe both sides of the first and last representable UTC midnights.
+LAST_MIDNIGHT = ((1 << 63) - 1) // DAY_MS * DAY_MS
+OUTSIDE = (
+    -(1 << 63), -LAST_MIDNIGHT - 1, -LAST_MIDNIGHT, -LAST_MIDNIGHT + 1,
+    -62167219200001, 253402300800000,
+    LAST_MIDNIGHT - 1, LAST_MIDNIGHT, LAST_MIDNIGHT + 1, (1 << 63) - 1,
+)
 PROGRAM = f"""use std.time
 use std.text
 
@@ -26,12 +33,14 @@ fn show(_ ms: Int)
   match time.utc(ms)
     Ok(stamp) -> do print(stamp)
     Err(time.ClockError) -> do print("ClockError")
+  do print(time.unix_days(ms))
+  do print(time.weekday(ms))
 
 fn main()
   fails InputError, text.TextError
   uses Console
 
-  for ms in [{", ".join(OUTSIDE)}]
+  for ms in [{", ".join(map(str, OUTSIDE))}]
     do show(ms)
   let stamps = try text.split(try do read_stdin(), by: "|")
   for stamp in stamps
@@ -55,7 +64,14 @@ def expected(stamp):
     delta = instant - EPOCH
     if zero:
         delta -= ERA
-    return f"{delta // MILLISECOND}\n{stamp}\n".encode()
+    return f"{delta // MILLISECOND}\n{stamp}\n{delta.days}\n{instant.isoweekday()}\n".encode()
+
+
+def outside_expected(ms):
+    days = ms // DAY_MS
+    # Each Gregorian era contains a whole number of weeks.
+    equivalent = EPOCH + timedelta(days=days % ERA.days)
+    return INVALID + f"{days}\n{equivalent.isoweekday()}\n".encode()
 
 
 def samples(smoke):
@@ -110,7 +126,7 @@ def run(label, command, data=b"", env=None):
 def check(host, command, cases, zone):
     label = f"{host} TZ={zone}"
     env = dict(os.environ, TZ=zone)
-    probes = [(f"time.utc({ms})", INVALID) for ms in OUTSIDE]
+    probes = [(f"{ms} ms", outside_expected(ms)) for ms in OUTSIDE]
     batch = 8192
     for start in range(0, len(cases), batch):
         chunk = cases[start:start + batch]

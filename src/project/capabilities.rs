@@ -317,6 +317,22 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.unix_days",
+                "function",
+                "unix_days(_ millis: Int) -> Int",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.weekday",
+                "function",
+                "weekday(_ millis: Int) -> Int",
+            )
+        },
+        Item {
             uses: vec!["Console"],
             constraints: vec!["T is Int, Float, Decimal, Bool or String"],
             ..item("print", "function", "print[T](_ value: T) -> Unit")
