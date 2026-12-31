@@ -12,6 +12,31 @@ fn snippets<'a>(doc: &'a str, language: &'a str) -> impl Iterator<Item = &'a str
 }
 
 #[test]
+fn readme_lists_the_six_language_principles_in_design_order() {
+    let design = include_str!("../docs/language/core-scope.md")
+        .split_once("| Core principle | Design test |")
+        .unwrap()
+        .1
+        .lines()
+        .skip(2)
+        .take_while(|line| line.starts_with('|'))
+        .map(|row| row.split('|').nth(1).unwrap().trim())
+        .collect::<Vec<_>>();
+    let summary = include_str!("../README.md")
+        .split_once("## Design principles")
+        .unwrap()
+        .1
+        .split_once("## ")
+        .unwrap()
+        .0
+        .lines()
+        .filter_map(|line| line.split_once(". **")?.1.strip_suffix("**"))
+        .collect::<Vec<_>>();
+    assert_eq!(design.len(), 6);
+    assert_eq!(summary, design);
+}
+
+#[test]
 fn guide_examples_match_their_programs() {
     let guide = include_str!("../docs/compiler/first-programs.md");
     let mut programs = snippets(guide, "panda");
