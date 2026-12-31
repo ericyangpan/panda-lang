@@ -27,8 +27,10 @@ fn session(messages: Vec<Value>) -> Vec<Value> {
     let mut stream = child.stdin.take().unwrap();
     let input = std::thread::spawn(move || {
         for mut msg in [
-            json!({"id":"init","method":"initialize","params":{}}),
-            json!({"method":"initialized"}),
+            json!({"id":"init","method":"initialize","params":{
+                "processId":null,"rootUri":null,"capabilities":{}
+            }}),
+            json!({"method":"initialized","params":{}}),
         ]
         .into_iter()
         .chain(messages)
@@ -65,10 +67,7 @@ fn session(messages: Vec<Value>) -> Vec<Value> {
         replies.push(msg);
         bytes = next;
     }
-    assert_eq!(
-        replies[0]["result"]["capabilities"]["positionEncoding"],
-        "utf-16"
-    );
+    assert_eq!(replies[0]["id"], "init");
     assert_eq!(replies.last().unwrap()["id"], 99);
     replies
 }
@@ -87,6 +86,56 @@ fn result(responses: &[Value], id: i32) -> &Value {
 
 fn full_tokens(id: i32, uri: &str) -> Value {
     json!({"id":id,"method":"textDocument/semanticTokens/full","params":{"textDocument":{"uri":uri}}})
+}
+
+#[test]
+fn initialize_reports_the_compiler_version_and_supported_features() {
+    let replies = session(vec![]);
+    assert_eq!(replies.len(), 2);
+    let init = &replies[0]["result"];
+    assert_eq!(init["serverInfo"]["name"], "panda");
+    assert_eq!(init["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+
+    let capabilities = &init["capabilities"];
+    assert_eq!(capabilities["positionEncoding"], "utf-16");
+    assert_eq!(
+        capabilities["textDocumentSync"],
+        json!({"openClose":true,"change":2,"save":true})
+    );
+    for provider in [
+        "hoverProvider",
+        "definitionProvider",
+        "referencesProvider",
+        "documentSymbolProvider",
+        "documentFormattingProvider",
+    ] {
+        assert_eq!(capabilities[provider], true, "{provider}");
+    }
+    assert_eq!(
+        capabilities["completionProvider"]["triggerCharacters"],
+        json!(["."])
+    );
+    assert_eq!(capabilities["semanticTokensProvider"]["full"], true);
+    assert_eq!(
+        capabilities["experimental"]["pandaStandardCallsProvider"],
+        true
+    );
+}
+
+#[test]
+fn save_without_text_republishes_the_current_revision() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("save.panda"));
+    let replies = session(vec![
+        open(&uri, "fn main()\n  discard unknown\n"),
+        json!({"method":"textDocument/didSave","params":{"textDocument":{"uri":uri}}}),
+    ]);
+    assert_eq!(replies[1]["method"], "textDocument/publishDiagnostics");
+    assert_eq!(
+        replies[1]["params"]["diagnostics"][0]["data"]["kind"],
+        "unknown_name"
+    );
+    assert_eq!(replies[2], replies[1]);
 }
 
 // Decode the wire format as a client would, using the server's legend.

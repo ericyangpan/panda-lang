@@ -6,6 +6,39 @@ See the [CLI reference](cli.md) for [package management](cli.md#initialization-a
 
 All source positions use zero-based UTF-8 byte offsets with exclusive ends. Human diagnostics use one-based lines and Unicode scalar columns. A path is relative to the invocation directory when the input path is relative. Each related declaration and edit carries its own path.
 
+## Query the local compiler
+
+Use the same Panda executable for discovery and for checking the code. These queries work offline without opening a project, changing its lockfile or running any Panda code.
+
+```sh
+panda --version
+panda capabilities --json
+panda capabilities std.fs.read --json
+panda capabilities Array.get --json
+```
+
+`--version` prints `panda <release>`. Match that release against the `compiler` string in each successful [capabilities report](../../schemas/v1/capabilities.schema.json). The integer `version` selects the JSON schema. If the executable changes or the releases disagree, discard cached results and query the selected executable again.
+
+The full catalog has `filter: null`. It lists standard imports, selected prelude items and built-in effects. Read `targets` for the available build targets and `limits` for the maximum collection length, input byte count and diagnostic count. When present, `language.sourceExtension` gives the exact source suffix, including the dot. Use lowercase `.panda` for this compiler, as in `sample.panda`.
+
+A filtered report echoes the query in `filter` and omits `language`. Match the exact `name` in `symbols` for a single contract. A namespace such as `std.text` returns its members. A successful query with `symbols: []` means no match in this catalog. Use [`inspect`](#semantic-queries) for project declarations.
+
+If an older compiler only supports the full catalog, search its `symbols` locally. If the command is unavailable, the schema is unfamiliar or the full catalog lacks a needed field, consult `panda help` and the documentation for that release. Leave unconfirmed features out of generated code. Check the result with the same compiler using `panda check --json sample.panda` for a standalone file or `panda check --locked --json` in a locked package when supported.
+
+### Reading a contract
+
+The import resolver uses the same standard names as the catalog. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays call labels. Positional parameter names are illustrative. For example, `std.fs.read` takes one positional string, requires `FileSystem.Read` and can fail with `std.fs.FileError`. With `use std.fs`, a caller can propagate the failure with `try do fs.read(path)`. The host must grant file access separately.
+
+For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(_ index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods.
+
+`additionalForms` lists receiver specializations and alternative argument forms with their own `signature`, `fails` and `constraints`. They share the entry's `uses` and `forbids`. For example `view()` is infallible and `view(start..end)` can fail with `Bounds`. On `Buffer[Byte]` and `View[Byte]`, `get` returns `Option[Int]`. In `Option.require`, `E` denotes the error type supplied by the caller. See the [collection contracts](../language/types.md#collections-and-text).
+
+`panda inspect` resolves project declarations first. When an exact built-in identity has no indexed declaration, the diagnostic names its catalog query. For example, use `panda capabilities std.text.trim --json` for the text operation. A misspelled identity remains an unknown symbol.
+
+### Editor tokens
+
+In the full catalog's optional `language` object, `reservedWords` includes reserved built-ins and `symbols` lists punctuation and operators. `lineComment`, `stringDelimiter`, `escapeCodes` and `identifierSuffixes` describe token spellings.
+
 ## JSON schemas
 
 The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the entry file by command and the report's integer `version`. Keep the directory together and give the validator the entry file's URI as its base. Relative `$ref` values resolve to local files, including the [common definitions](../../schemas/v1/common.schema.json) and [diagnostic](../../schemas/v1/diagnostic.schema.json).
@@ -43,16 +76,6 @@ Run `cargo test --locked --test projects` to validate the schemas and real CLI r
 ## Structured diagnostics
 
 Each diagnostic has one registered pair of `code` and `kind`. For example, `E0301` always means `type_mismatch` and `E0903` always means `unused_import`. The [diagnostic schema](../../schemas/v1/diagnostic.schema.json) rejects unknown codes, unknown kinds and mismatched pairs. The compiler exposes the same catalog through `Code::ALL`. Tools can branch on either identifier independently of the wording of `message`.
-
-`panda capabilities [name] --json` works outside a project. Match an exact identity (`Buffer` or `std.fs.read`) or a whole namespace (`std.text`). An empty `symbols` list means no match in this catalog. The import resolver uses the same standard names. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays the call labels. Positional parameter names are illustrative. `limits` gives the maximum collection length, input byte count and diagnostic count. The catalog lists all standard imports, selected prelude items and built-in effects. Runtime grants, local declarations and arbitrary methods require separate checks.
-
-The unfiltered catalog includes an optional `language` object for editor grammars. `sourceExtension` includes the leading dot. `reservedWords` includes reserved built-ins and `symbols` lists punctuation and operators. `lineComment`, `stringDelimiter`, `escapeCodes` and `identifierSuffixes` describe token spellings. Filtered queries omit this object.
-
-For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(_ index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods.
-
-`panda inspect` resolves project declarations first. When an exact built-in identity has no indexed declaration, the diagnostic names its catalog query. For example, use `panda capabilities std.text.trim --json` for the text operation. A misspelled identity remains an unknown symbol.
-
-`additionalForms` lists receiver specializations and alternative argument forms with their own `signature`, `fails` and `constraints`. They share the entry's `uses` and `forbids`. For example `view()` is infallible and `view(start..end)` can fail with `Bounds`. On `Buffer[Byte]` and `View[Byte]`, `get` returns `Option[Int]`. In `Option.require`, `E` denotes the error type supplied by the caller. See the [collection contracts](../language/types.md#collections-and-text).
 
 `E0100` (`syntax_error`) for a misplaced [contract clause](../language/contracts.md) includes `contractClause`, `contractViolation` and `contractOrder`. The violation is `order`, `duplicate` or `position`. The first two identify the conflicting clause in `related`. Each clause can appear once between the signature and the first statement. Combine entries with commas.
 

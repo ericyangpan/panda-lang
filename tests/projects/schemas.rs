@@ -520,12 +520,41 @@ fn schemas_reject_invalid_versions_states_and_payloads() {
 }
 
 #[test]
+fn capability_queries_identify_the_running_compiler_without_opening_the_project() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(app.join("Panda.toml"), "[broken").unwrap();
+    let before = super::paths::snapshot(&app);
+
+    let version = panda(&app, &["--version"], 0);
+    assert!(version.stderr.is_empty());
+    let banner = String::from_utf8(version.stdout).unwrap();
+    let compiler = banner.trim_end().strip_prefix("panda ").unwrap();
+    assert_eq!(compiler, env!("CARGO_PKG_VERSION"));
+    let catalog = json_output(&app, &["capabilities", "--json"], 0);
+    assert_eq!(catalog["compiler"], compiler);
+    assert_eq!(catalog["filter"], Value::Null);
+    assert_eq!(catalog["language"]["sourceExtension"], ".panda");
+
+    let symbols = catalog["symbols"].as_array().unwrap();
+    for name in ["std.fs.read", "Array.get"] {
+        let query = json_output(&app, &["capabilities", name, "--json"], 0);
+        for key in ["compiler", "version", "targets", "limits"] {
+            assert_eq!(query[key], catalog[key], "{name}: {key}");
+        }
+        assert_eq!(query["filter"], name);
+        assert!(query.get("language").is_none());
+        let entry = symbols.iter().find(|item| item["name"] == name).unwrap();
+        assert_eq!(query["symbols"], json!([entry]));
+    }
+    assert_eq!(super::paths::snapshot(&app), before);
+}
+
+#[test]
 fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     let temp = Temp::new();
     let report = json_output(&temp.0, &["capabilities", "--json"], 0);
-    assert_eq!(report["compiler"], env!("CARGO_PKG_VERSION"));
     let language = &report["language"];
-    assert_eq!(language["sourceExtension"], ".panda");
     for (field, value) in [
         ("reservedWords", "fails"),
         ("symbols", "..="),
@@ -561,6 +590,10 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     documented.sort();
     assert_eq!(std, documented);
     let result = json_output(&temp.0, &["capabilities", "std.fs.read", "--json"], 0);
+    assert_eq!(
+        result["symbols"][0]["signature"],
+        "read(_ path: String) -> String"
+    );
     assert_eq!(result["symbols"][0]["uses"], json!(["FileSystem.Read"]));
     assert_eq!(result["symbols"][0]["fails"], json!(["std.fs.FileError"]));
     let line =

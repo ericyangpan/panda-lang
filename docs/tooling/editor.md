@@ -2,6 +2,8 @@
 
 Associate `.panda` files with the `panda` language ID. Set the server command to `panda lsp`. The server accepts `--stdio` and uses standard input and output with `Content-Length` headers. It supports local `file:` URIs and UTF-16 positions. The client owns the editor buffer and applies any requested formatting edits.
 
+The `initialize` response identifies the running compiler. `result.serverInfo.name` is `panda` and `result.serverInfo.version` is the version number printed by `panda --version`. No Panda-specific initialization options are required. Read `result.capabilities` to discover supported features, then send the `initialized` notification.
+
 | Client operation | Result |
 | --- | --- |
 | Open, change, save or close a document | Diagnostics for the open files in the package. Both full replacements and incremental changes are supported. Stale versions are ignored. Closing a document clears its diagnostics and restores the on-disk revision for remaining analyses. |
