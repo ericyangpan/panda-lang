@@ -500,6 +500,118 @@ fn sealed(mut _ items: Array[Color], mut _ table: Map[Color, Int]) -> Bool
 }
 
 #[test]
+fn source_pack_keeps_ordered_search_and_sdk_helpers_separate_from_app_helpers() {
+    let temp = Temp::new();
+    let lib = temp.package("ranges", true);
+    fs::write(
+        lib.join("src/ranges.panda"),
+        r#"use std.collections
+use std.math
+use std.time
+
+pub fn count[T: collections.Ordered](_ items: Array[T], _ key: T) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  let lower = collections.lower_bound(items, key)
+  let upper = collections.upper_bound(items, key)
+  try (upper - lower)
+
+pub fn middle_day(_ start: Int, _ end: Int) -> Int
+  forbids HeapAlloc
+
+  time.weekday(math.midpoint(start, end))
+
+pub fn repeated[T](_ items: Array[T]) -> Array[T]
+  collections.duplicates(items)
+"#,
+    )
+    .unwrap();
+    let app = temp.package("demo", false);
+    let source = r#"use ranges
+use std.collections
+
+type Event
+  rank: Int
+
+extend type Event as collections.Ordered
+  fn before?(_ left: Event, _ right: Event)
+    left.rank > right.rank
+
+fn count_events(_ events: Array[Event], _ key: Event) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  try ranges.count(events, key)
+
+fn insertion_index[T: collections.Ordered](_ items: View[T], _ value: T, _ after_ties: Bool) -> Int => 17
+fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T] => []
+fn unix_days(_ millis: Int) -> Int => 99
+fn even?(_ value: Int) => true
+
+fn main()
+  fails Overflow
+  uses Console
+
+  let events = [Event(rank: 9), Event(rank: 3), Event(rank: 3), Event(rank: 1)]
+  let key = Event(rank: 3)
+  do print(try count_events(events, key))
+  do print(try ranges.count([1, 2, 3], 4))
+  do print(ranges.middle_day(-1, 1))
+  do print(ranges.repeated(["b", "a", "a", "c", "b"]).first().value_or(""))
+  mut table = Map[String, Bool]()
+  table.set!("a", true)
+  do print(insertion_index(events.view(), key, false))
+  do print(selected_keys(table, 1).length())
+  do print(unix_days(-1))
+  do print(even?(1))
+"#;
+    fs::write(app.join("src/main.panda"), source).unwrap();
+    edit_dependency(&app, "ranges", Some(("../ranges", "*"))).unwrap();
+    let expected = b"2\n0\n4\nb\n17\n0\n99\ntrue\n";
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, expected);
+    let lock = fs::read(app.join("Panda.lock")).unwrap();
+    panda(&app, &["pkg", "pack", "--source", "-o", "../bundle"], 0);
+    fs::remove_dir_all(lib).unwrap();
+    fs::remove_dir_all(app).unwrap();
+    let moved = temp.0.join("moved");
+    fs::rename(temp.0.join("bundle"), &moved).unwrap();
+    assert_eq!(panda(&moved, &["run", "--locked"], 0).stdout, expected);
+    panda(&moved, &["verify"], 0);
+    let check = |invalid: String| {
+        fs::write(moved.join("src/main.panda"), invalid).unwrap();
+        json_output(&moved, &["check", "--locked", "--json"], 1)["diagnostics"][0].clone()
+    };
+    let error = check(source.replace("[1, 2, 3], 4", "[true], true"));
+    assert_eq!(error["code"], "E0301", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("std.collections.Ordered"),
+        "{error}"
+    );
+    let error = check(source.replacen("  fails Overflow\n", "", 1));
+    assert_eq!(error["code"], "E0602", "{error}");
+    assert_eq!(error["missingFailures"], json!(["Overflow"]));
+    let error = check(source.replace(
+        "left.rank > right.rank",
+        "let scratch = Array(1, left.rank)\n    scratch.length() == 1 and left.rank > right.rank",
+    ));
+    assert_eq!(error["code"], "E0806", "{error}");
+    assert_eq!(
+        error["callPath"],
+        json!([
+            "demo.count_events",
+            "ranges.count",
+            "std.collections.lower_bound",
+            "demo.Event as std.collections.Ordered.before?"
+        ])
+    );
+    assert_eq!(fs::read(moved.join("Panda.lock")).unwrap(), lock);
+}
+
+#[test]
 fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
