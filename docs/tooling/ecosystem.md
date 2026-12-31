@@ -15,8 +15,8 @@ The [preview manifest](https://dotpanda.dev/ecosystem.json) describes the curren
 | Source | What it owns |
 | --- | --- |
 | Compiler | Source semantics, SDK, language inventory, API contracts and executable regression tests |
-| [Website](https://github.com/ericyangpan/panda-lang-website) | Bilingual explanations, example programs and independently authored expectations |
-| [Tooling](https://github.com/ericyangpan/panda-lang-tooling) | Grammar rules, clients and extension packaging |
+| [Website](https://github.com/panda-prime/website) | Bilingual explanations, example programs and independently authored expectations |
+| [Tooling](https://github.com/panda-prime/tooling) | Grammar rules, clients and extension packaging |
 | [Companion pins](../../.github/ecosystem.json) | The exact two companion commits and the original website commit and tree digest of each retained edition |
 
 The compiler commit is the current Git HEAD. The [CI workflow](../../.github/workflows/ci.yml) selects the same three revisions for every host. The [joint check](../../.github/workflows/ecosystem.yml) runs only after the host suites and minimum Rust check succeed. Standalone website and tooling checks are useful while editing. They do not certify a combination.
