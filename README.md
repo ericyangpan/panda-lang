@@ -2,7 +2,7 @@
 
 Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
-**Panda 0.22.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
+**Panda 0.23.0** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -64,6 +64,13 @@ printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/fr
 ```
 
 ## Processing JSON
+
+The [latency report](examples/README.md#023-latency-report) computes a median and counts requests below, at and above each time limit. It sorts the samples once and uses two binary searches for each limit.
+
+```sh
+panda verify examples/0.23/latency
+panda run examples/0.23/latency --locked < examples/0.23/latency/samples.json
+```
 
 The [album comparison](examples/README.md#022-photo-album-changes) reads two JSON lists of photo paths. It reports each added or removed path once, in first occurrence order, and uses the file stem as the title of each new photo.
 
