@@ -43,6 +43,44 @@ struct Signature {
     param_spans: Vec<Span>,
 }
 
+fn argument_count_error(at: Span, key: &str, expected: usize, actual: usize) -> crate::Diagnostic {
+    at.issue(
+        Code::ARITY,
+        format!("'{key}' expects {expected} argument(s), found {actual}"),
+    )
+    .with(json!({"expected":expected,"actual":actual}))
+}
+
+fn check_argument_label(
+    i: usize,
+    arg: &ast::Argument,
+    expected: Option<&str>,
+    declared: Option<Span>,
+) -> Result<()> {
+    let actual = arg.label.as_ref().map(|n| n.text.as_str());
+    if actual != expected {
+        let span = arg.label.as_ref().map_or(arg.value.span, |n| n.span);
+        let message = match (expected, actual) {
+            (Some(label), None) => format!("expected argument label '{label}:'"),
+            (Some(label), Some(got)) => {
+                format!("expected argument label '{label}:', found '{got}:'")
+            }
+            (None, Some(got)) => {
+                format!("unexpected argument label '{got}:' on a positional argument")
+            }
+            _ => unreachable!(),
+        };
+        let mut issue = span.issue(Code::LABEL, message).with(json!({
+            "argument":i, "expected":expected.unwrap_or("_"), "actual":actual.unwrap_or("_")
+        }));
+        if let Some(at) = declared {
+            issue = issue.note(at, "parameter declared here");
+        }
+        return Err(issue);
+    }
+    Ok(())
+}
+
 impl Signature {
     fn check_labels(&self, receiver_count: usize, args: &[ast::Argument]) -> Result<()> {
         for (i, arg) in args.iter().enumerate() {
@@ -53,28 +91,7 @@ impl Signature {
 
     fn check_label(&self, param: usize, i: usize, arg: &ast::Argument) -> Result<()> {
         let expected = self.labels.get(param).and_then(Option::as_deref);
-        let actual = arg.label.as_ref().map(|n| n.text.as_str());
-        if actual != expected {
-            let span = arg.label.as_ref().map_or(arg.value.span, |n| n.span);
-            let message = match (expected, actual) {
-                (Some(label), None) => format!("expected argument label '{label}:'"),
-                (Some(label), Some(got)) => {
-                    format!("expected argument label '{label}:', found '{got}:'")
-                }
-                (None, Some(got)) => {
-                    format!("unexpected argument label '{got}:' on a positional argument")
-                }
-                _ => unreachable!(),
-            };
-            let mut issue = span.issue(Code::LABEL, message).with(json!({
-                "argument":i, "expected":expected.unwrap_or("_"), "actual":actual.unwrap_or("_")
-            }));
-            if let Some(&at) = self.param_spans.get(param) {
-                issue = issue.note(at, "parameter declared here");
-            }
-            return Err(issue);
-        }
-        Ok(())
+        check_argument_label(i, arg, expected, self.param_spans.get(param).copied())
     }
 
     fn check_layout(&self, types: &Types, at: Span) -> Result<()> {
@@ -1705,8 +1722,16 @@ impl<'a, 'm> Checker<'a, 'm> {
             if !type_args.is_empty() {
                 return Err(site.issue(Code::ARITY, "Option.require accepts no type arguments"));
             }
+            let [arg] = args.as_slice() else {
+                return Err(argument_count_error(
+                    name.span,
+                    "Option.require",
+                    1,
+                    args.len(),
+                ));
+            };
             let payload = self.types.choices[&id].args[0];
-            return self.require(site, payload, values.pop().unwrap(), args);
+            return self.require(site, payload, values.pop().unwrap(), arg);
         }
         let closure = if receiver.is_none() {
             self.local_closure(name)?
@@ -1786,17 +1811,12 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         let params = &sig.params[values.len()..];
         if args.len() != params.len() {
-            return Err(name
-                .span
-                .issue(
-                    Code::ARITY,
-                    format!(
-                        "'{key}' expects {} argument(s), found {}",
-                        params.len(),
-                        args.len()
-                    ),
-                )
-                .with(json!({"expected":params.len(),"actual":args.len()})));
+            return Err(argument_count_error(
+                name.span,
+                &key,
+                params.len(),
+                args.len(),
+            ));
         }
         sig.check_labels(values.len(), args)?;
         if generic.is_none() {

@@ -144,3 +144,33 @@ fn option_methods_enforce_receiver_payload_labels_arity_and_costs() {
     let issue = check(bad).unwrap_err();
     assert!(issue.message.contains("HeapAlloc"), "{issue:?}");
 }
+
+#[test]
+fn require_points_to_the_method_or_incorrect_argument_label() {
+    for (args, blamed, expected, actual) in [
+        ("", "require", serde_json::json!(1), serde_json::json!(0)),
+        (
+            "Bounds, Bounds",
+            "require",
+            serde_json::json!(1),
+            serde_json::json!(2),
+        ),
+        (
+            "error: Bounds",
+            "error",
+            serde_json::json!("_"),
+            serde_json::json!("error"),
+        ),
+    ] {
+        let source =
+            format!("fn unwrap(_ x: Option[Int]) -> Int\n  fails Bounds\n  try x.require({args})");
+        let error = check(&source).unwrap_err();
+        assert_eq!(&source[error.span.start..error.span.end], blamed);
+        let report = error.json("option.panda");
+        assert_eq!(report["expected"], expected);
+        assert_eq!(report["actual"], actual);
+        if blamed == "error" {
+            assert_eq!(report["argument"], 0);
+        }
+    }
+}

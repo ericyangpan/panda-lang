@@ -26,12 +26,9 @@ impl Checker<'_, '_> {
         site: Span,
         payload: Type,
         receiver: Expr,
-        args: &[ast::Argument],
+        arg: &ast::Argument,
     ) -> Result<Expr> {
-        let [arg] = args else {
-            return Err(site.issue(Code::ARITY, "Option.require expects one error"));
-        };
-        label(None, arg.label.as_ref(), arg.value.span)?;
+        check_argument_label(0, arg, None, None)?;
         self.argument_access(arg, Access::Value, 0)?;
         let error = self.value(&arg.value)?;
         let set = match error.ty {
