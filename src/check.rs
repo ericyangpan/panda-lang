@@ -1374,6 +1374,17 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
+    fn redundant_marker(&mut self, name: &Name, at: Span) -> Result<()> {
+        if let Some(edits) = &mut self.redundant {
+            edits.push(at);
+            return Ok(());
+        }
+        Err(at.issue(
+            Code::PURE,
+            format!("pure call to '{}' cannot use do", name.text),
+        ))
+    }
+
     // Keep error construction outside the stack frames retained while
     // recursively checking receivers and arguments.
     fn call_effects(
@@ -1395,15 +1406,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             // A marker checked in the generic declaration stays valid
             // when its associated effect set specializes to the empty set.
             (false, Some(_)) if self.specializing => {}
-            (false, Some(at)) if self.redundant.is_some() => {
-                self.redundant.as_mut().unwrap().push(at);
-            }
-            (false, Some(at)) => {
-                return Err(at.issue(
-                    Code::PURE,
-                    format!("pure call to '{}' cannot use do", name.text),
-                ));
-            }
+            (false, Some(at)) => self.redundant_marker(name, at)?,
             _ => {}
         }
         if !sig.effects.is_subset(&self.effects) {
@@ -1716,7 +1719,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         if key == "Decimal.divide" {
             if let Some(at) = marker {
-                return Err(at.issue(Code::PURE, "Decimal.divide is pure"));
+                self.redundant_marker(name, at)?;
             }
             if !type_args.is_empty() {
                 return Err(site.issue(Code::ARITY, "Decimal.divide accepts no type arguments"));
@@ -1732,10 +1735,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 _ => return Err(self.unhandled_value(id, source.span)),
             };
             if let Some(at) = marker {
-                return Err(at.issue(
-                    Code::PURE,
-                    format!("pure call to '{}' cannot use do", name.text),
-                ));
+                self.redundant_marker(name, at)?;
             }
             if !type_args.is_empty() {
                 return Err(site.issue(Code::ARITY, "Result predicates accept no type arguments"));
@@ -1751,7 +1751,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             && self.types.choices[&id].template == crate::records::OPTION
         {
             if let Some(at) = marker {
-                return Err(at.issue(Code::PURE, "Option.require does not require do"));
+                self.redundant_marker(name, at)?;
             }
             if !type_args.is_empty() {
                 return Err(site.issue(Code::ARITY, "Option.require accepts no type arguments"));

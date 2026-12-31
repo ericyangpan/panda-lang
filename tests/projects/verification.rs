@@ -379,6 +379,37 @@ fn fix_combines_layout_import_and_marker_repairs_while_fmt_only_formats() {
 }
 
 #[test]
+fn fix_removes_only_the_redundant_marker_on_result_queries() {
+    let temp = Temp::new();
+    let path = temp.0.join("status.panda");
+    let source = r#"fn main()
+  fails Bounds
+  uses Console
+
+  let item = 1 + 2
+  discard do item.ok?()
+  discard do (do read_stdin()).err?()
+  discard try do Some(1).require(Bounds)
+  discard (do 1d.divide(8, scale: 2, rounding: HalfEven)).ok?()
+"#;
+    fs::write(&path, source).unwrap();
+    let check = json_output(&temp.0, &["check", "status.panda", "--json"], 1);
+    assert_eq!(check["diagnostics"][0]["code"], "E0503");
+    let preview = json_output(&temp.0, &["fix", "status.panda", "--dry-run", "--json"], 0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    let applied = json_output(&temp.0, &["fix", "status.panda", "--json"], 0);
+    assert_eq!(preview["edits"], applied["edits"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        source
+            .replace("discard do ", "discard ")
+            .replace("try do ", "try ")
+            .replace("(do 1d.", "(1d.")
+    );
+    panda(&temp.0, &["check", "status.panda"], 0);
+}
+
+#[test]
 fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
