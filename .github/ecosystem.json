@@ -1,10 +1,10 @@
 {
-  "website": "f8ddfae8c6bbff70ce22940177c1033fc597d6f1",
+  "website": "e14481db42bfb9083f74536e0f9d076ed5df6dd6",
   "tooling": "506b23713dc4c45cff373ad629488959522cc02c",
   "archives": {
     "0.24.0": {
-      "website": "d44db6865096ad8665ed410983dd90f0ac7a3b03",
-      "sha256": "6042ee153156b5bf6489a15f597ba3952f88f064cc2b285df39cc378a1ac165d"
+      "website": "c03bb981c9fd434120a22ea7b5682f023fb352aa",
+      "sha256": "6ff24f39a1a2356a8212a21327082bf1e22a62d7ff64373a1764a859e28ed1c0"
     }
   }
 }
