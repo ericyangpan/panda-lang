@@ -22,6 +22,8 @@ The program prints `144`. Multiplication is pure, but the square of a signed 64-
 
 **[Target profile for Panda 1.0](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 
+The [versioned reference](https://panda.yangpan.com/v/0.25.0/docs/) and [中文文档](https://panda.yangpan.com/v/0.25.0/zh/docs/) cover this development version. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
+
 ## Quick start
 
 For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). The [release builder](docs/tooling/installation.md#build-paths) needs stable Rust and Cargo (Rust 1.88 or newer) and Python 3.9+. Run the following commands from the repository root.

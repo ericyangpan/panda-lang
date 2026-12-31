@@ -47,6 +47,7 @@ Panda is a statically typed, general-purpose language for people to read, agents
 | Correctness is mandatory. Quality is configurable. | Language errors block compilation. Projects can run quality checks separately. Lint itself has pass and fail outcomes. |
 | One language, one style. One language, one project model. | A canonical formatter and package layout require no per-project dialect. |
 | One source of truth, multiple representations. | Derive documentation, diagnostics, machine interfaces and reports from the same declarations. |
+| One release, one verified ecosystem. | Verify the [compiler, documentation and editor bundles](../tooling/ecosystem.md) together at pinned revisions. |
 | Generate what can be derived. Declare what cannot. | Extract mechanical facts and require explicit information where behavior is underdetermined. |
 | Derive mechanics. Declare intent. | Only an explicit `derive` body requests a compiler-generated interface implementation. |
 | One language, multiple execution contexts. | Reuse Panda syntax and types while enforcing the permissions of each execution stage. |

@@ -98,7 +98,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.23
+### Development coverage through 0.25
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -156,6 +156,9 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 | [JSON derivation](language/derivation.md) | A static encoder uses its own concrete record layout. Dynamic encoder values retain dispatch and combined layout checks. | [`json_static_encoders`](../tests/console/json_sdk.rs), [`json_interface_values_dispatch`](../tests/console/json_sdk.rs), [`json_view_use_in_another_file`](../tests/projects/modules.rs) |
 | [JSON strings](compiler/performance.md#cross-language-measurements) | UTF-8, escapes and invalid input paths survive block boundaries. | [`json_strings_preserve_utf8`](../tests/console/json_sdk.rs) |
 | [Standard library imports](tooling/agent-interface.md) | Unused collection imports contribute no code. Internal helpers stay out of application name lookups and reference queries. | [`fix_removes_unused_collection`](../tests/projects/verification.rs), [`inspect_keeps_sdk_helpers`](../tests/projects/queries.rs) |
+| [Compiler identity](tooling/ecosystem.md) | Project-independent catalog queries and the LSP initialize reply identify the executing compiler. | [`capability_queries_identify`](../tests/projects/schemas.rs), [`initialize_reports_the_compiler`](../tests/projects/editor.rs) |
+
+The [candidate checks](tooling/ecosystem.md#verify-a-delivery) cover all three kits, the two language editions of the website, API examples and editor bundles. The deployed preview uses the verified site files.
 
 ## Compatibility
 

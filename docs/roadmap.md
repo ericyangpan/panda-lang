@@ -25,6 +25,8 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.21 | Standard library operations | [Array and map updates, set algebra, text, UTC and integer operations](language/standard-library.md) with [independent models](compiler/performance.md#differential-execution) and checked allocation costs |
 | 0.22 | Standard library contracts | [Snapshot-preserving edits and optional values](language/standard-library.md), [exact powers](language/standard-library.md#integer-powers), [file names](language/standard-library.md#lexical-paths) and [checked standard calls](../tests/catalog.rs) |
 | 0.23 | Querying collections and processing JSON | The [latency report](../examples/README.md#023-latency-report) combines [binary searches](language/standard-library.md#searching-sorted-arrays) with [integer midpoints](language/standard-library.md#integer-midpoints-and-bounds). [JSON workloads](compiler/performance.md#cross-language-measurements) cover long and escaped strings. |
+| 0.24 | Joint verification | [Strict receipts and candidate manifests](tooling/ecosystem.md) bind three clean source revisions, installed kits and editor bundles to their actual contents. |
+| 0.25 | Version-aware documentation and clients | [Local compiler discovery](tooling/agent-interface.md#query-the-local-compiler), LSP handshakes and [pinned documentation](tooling/ecosystem.md#find-the-matching-version) keep examples, search and editor services aligned with the selected compiler. |
 | 1.0 RC | Compatibility review | Independent projects, migration coverage and a reviewed list of stable contracts |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
@@ -35,7 +37,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 
 **Panda should be powerful enough to build its own standard library.** Standard algorithms and collection policies belong in Panda source. The compiler checks their types, effects and ownership. Runtime code manages raw storage, reference counts and host interfaces. The same safe abstractions are available to applications and library authors.
 
-See the [development conformance index](release-1.0.md#development-coverage-through-023) for executable checks through 0.23. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
+See the [development conformance index](release-1.0.md#development-coverage-through-025) for executable checks through 0.25. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
 
