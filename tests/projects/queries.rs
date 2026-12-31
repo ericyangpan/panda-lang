@@ -38,21 +38,24 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     .unwrap();
     let result = json_output(&app, &["inspect", "trim", "--json"], 0);
     assert_eq!(result["symbol"]["name"], "example.trim");
-    for name in [
+    for argument in [
         "std.math.min",
         "std.path.stem",
         "std.path.with_extension",
         "std.path.with_name",
         "std.path.with_stem",
         "std.text.trim",
-        "std.text.blank?",
+        "'std.text.blank?'",
+        "'Result.ok?'",
+        "'Array.rotate!'",
         "Map.keys",
         "std.text.TextError",
     ] {
+        let name = argument.trim_matches('\'');
         let answer = json_output(&app, &["inspect", name, "--json"], 1);
         let message = answer["diagnostics"][0]["message"].as_str().unwrap();
         assert!(
-            message.contains(&format!("panda capabilities {name}")),
+            message.contains(&format!("panda capabilities {argument}")),
             "{message}"
         );
         let catalog = json_output(&app, &["capabilities", name, "--json"], 0);
@@ -65,6 +68,115 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
             format!("unknown symbol '{name}'")
         );
     }
+}
+
+#[test]
+fn inspect_keeps_sdk_helpers_out_of_names_and_reference_paths() {
+    let tmp = Temp::new();
+    let app = tmp.package("example", false);
+    fs::write(
+        module_path(&app, "lookup"),
+        r#"use std.collections
+  Ordered
+  lower_bound
+  duplicates
+
+pub fn insertion_index(_ rows: Array[Int]) -> Int
+  lower_bound(rows, 2)
+
+pub fn selected_keys(_ rows: Array[Int]) -> Array[Int]
+  duplicates(rows)
+
+pub fn earlier?[T: Ordered](_ left: T, _ right: T)
+  T.before?(left, right)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app.join("src/main.panda"),
+        r#"use lookup
+fn main()
+  discard lookup.insertion_index([1, 2])
+  discard lookup.selected_keys([1, 1])
+  discard lookup.earlier?(1, 2)
+"#,
+    )
+    .unwrap();
+    json_output(&app, &["lint", "--json"], 0);
+    for name in ["insertion_index", "selected_keys"] {
+        let report = json_output(&app, &["inspect", name, "--json"], 0);
+        assert_eq!(report["symbol"]["name"], format!("example.lookup.{name}"));
+        for prefix in ["$std.collections.", "collections."] {
+            let id = format!("{prefix}{name}");
+            let unknown = json_output(&app, &["inspect", &id, "--json"], 1);
+            assert_eq!(
+                unknown["diagnostics"][0]["message"],
+                format!("unknown symbol '{id}'")
+            );
+        }
+    }
+
+    let query = |name, view| json_output(&app, &["inspect", name, view, "--json"], 0);
+    let order = query("std.collections.Ordered", "--refs");
+    assert_eq!(
+        field(&order["references"], "from"),
+        ["example.lookup", "example.lookup.earlier?"]
+    );
+    for (name, caller) in [
+        (
+            "std.collections.lower_bound",
+            "example.lookup.insertion_index",
+        ),
+        ("std.collections.duplicates", "example.lookup.selected_keys"),
+        ("std.collections.Ordered.before?", "example.lookup.earlier?"),
+    ] {
+        let callers = query(name, "--callers");
+        assert_eq!(field(&callers["references"], "from"), [caller], "{callers}");
+        let impact = query(name, "--impact");
+        assert_eq!(
+            field(&impact["affected"], "from"),
+            [caller, "example.main"],
+            "{impact}"
+        );
+        assert_eq!(impact["affected"][1]["depth"], 2);
+    }
+}
+
+#[test]
+fn inspect_reports_importable_sdk_declarations_as_public_without_exporting_them() {
+    let tmp = Temp::new();
+    let app = tmp.package("example", false);
+    fs::write(
+        app.join("src/main.panda"),
+        r#"## Import the comparison functions.
+use std.collections
+
+## Find the first insertion point.
+pub fn find(_ rows: Array[Int]) -> Int
+  collections.lower_bound(rows, 1)
+
+fn main()
+  discard find([1])
+"#,
+    )
+    .unwrap();
+    for name in ["std.collections.lower_bound", "std.collections.Ordered"] {
+        let report = json_output(&app, &["inspect", name, "--json"], 0);
+        assert_eq!(report["symbol"]["public"], true);
+        assert_eq!(report["symbol"]["visibility"], "pub");
+        assert!(report["symbol"].get("documentation").is_none());
+        let text = panda(&app, &["inspect", name], 0);
+        assert!(text.stdout.starts_with(b"pub "));
+    }
+    let docs = json_output(&app, &["doc", "--json"], 0);
+    let names = field(&docs["symbols"], "name");
+    assert!(names.contains(&"example.find"));
+    assert!(names.iter().all(|name| !name.starts_with("std.")));
+    let find = json_output(&app, &["inspect", "find", "--json"], 0);
+    assert_eq!(
+        find["symbol"]["documentation"],
+        "Find the first insertion point."
+    );
 }
 
 #[test]

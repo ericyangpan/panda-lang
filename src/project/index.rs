@@ -450,6 +450,10 @@ fn contracts(
         );
     }
     for f in &ast.functions {
+        // SDK helpers have no source-level identity, including in suffix lookups.
+        if f.name.text.starts_with("$std.") {
+            continue;
+        }
         let id = check::key(f);
         let parameters = f
             .params
@@ -577,7 +581,7 @@ impl Project {
             Err(e) => return Err(self.problem(e)),
         };
         let mut symbols = contracts(&linked, &mut refs).map_err(|e| self.problem(e))?;
-        let documentation = self.documentation_by_name(&linked.module);
+        let mut documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
         let mut authority = super::authority::Graph::default();
@@ -601,6 +605,22 @@ impl Project {
                 to: ids[site.target].clone(),
                 kind: "call",
                 span: site.span,
+            });
+        }
+        // SDK declarations and their internal references share the import's
+        // module token. User-written imports and calls have their own spans.
+        let sdk_anchors = symbols
+            .iter()
+            .filter(|(id, _)| id.starts_with("std."))
+            .map(|(_, symbol)| symbol.span.start)
+            .collect::<BTreeSet<_>>();
+        if !sdk_anchors.is_empty() {
+            refs.retain(|r| !sdk_anchors.contains(&r.span.start));
+            // Comments on a use clause belong to the importing source file.
+            documentation.retain(|id, _| {
+                symbols
+                    .get(id)
+                    .is_some_and(|s| !sdk_anchors.contains(&s.span.start))
             });
         }
         let checked = match checked {

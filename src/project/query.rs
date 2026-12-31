@@ -304,8 +304,9 @@ impl Index<'_> {
                         } else {
                             item.kind
                         };
+                        let quote = if name.ends_with(['?', '!']) { "'" } else { "" };
                         format!(
-                            "'{name}' is a built-in {kind}. Use 'panda capabilities {name}' for its contract"
+                            "'{name}' is a built-in {kind}. Run panda capabilities {quote}{name}{quote} to see its contract"
                         )
                     }
                     None => format!("unknown symbol '{name}'"),
@@ -319,9 +320,20 @@ impl Index<'_> {
         }
     }
 
+    // Standard declarations are public to importers. Their synthetic spans
+    // belong to the importing file, which must not re-export them.
+    fn inspect_visibility(&self, id: &str) -> Visibility {
+        if id.starts_with("std.") {
+            Visibility::Public
+        } else {
+            self.symbols[id].visibility
+        }
+    }
+
     fn symbol(&self, id: &str, public_only: bool) -> Value {
         let symbol = &self.symbols[id];
-        let mut data = json!({"name":id,"public":symbol.visibility == Visibility::Public, "visibility":symbol.visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)});
+        let visibility = self.inspect_visibility(id);
+        let mut data = json!({"name":id,"public":visibility == Visibility::Public, "visibility":visibility,"contract":symbol.contract,"location":self.project.location(symbol.span)});
         if self.project.locate(symbol.span).0.bundle.is_some() {
             data["contract"] = json!(symbol.contract.exported());
         }
@@ -454,7 +466,7 @@ impl Project {
         writeln!(
             out,
             "{}{}  {}",
-            symbol.visibility.prefix(),
+            index.inspect_visibility(id).prefix(),
             if self.locate(symbol.span).0.bundle.is_some() {
                 symbol.contract.exported().signature(id)
             } else {
