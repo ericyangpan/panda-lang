@@ -1147,6 +1147,37 @@ fn main()
 }
 
 #[test]
+fn json_aliases_can_use_the_underlying_implementation_in_a_generic_record() {
+    Program::new(include_str!("fixtures/json_alias.panda")).verify(b"", "[{\"id\":42}]\n", None);
+}
+
+#[test]
+fn json_derivation_rejects_aliases_of_specialized_records() {
+    let decl = r#"use std.json
+
+type Page[T]
+  pub init
+  pub items: Array[T]
+
+alias IntPage = Page[Int]
+alias OtherPage = IntPage
+alias NestedPage = Page[Array[Int]]
+"#;
+    for owner in ["IntPage", "OtherPage", "NestedPage"] {
+        for (kind, interface) in [("", "Encodable"), ("type ", "Decodable")] {
+            let source = format!("{decl}\nextend {kind}{owner} as json.{interface}\n  derive\n");
+            let error = check(&source).unwrap_err();
+            assert_eq!(error.code, Code::TYPE);
+            assert_eq!(error.span.start, source.rfind(owner).unwrap());
+            assert_eq!(
+                error.json("unit.panda")["related"][0]["location"]["startByte"],
+                source.rfind("derive").unwrap()
+            );
+        }
+    }
+}
+
+#[test]
 fn standard_scalar_codecs_handle_decimal_exponents_and_nonfinite_output() {
     let source = r#"use std.json
 

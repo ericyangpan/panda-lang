@@ -400,20 +400,13 @@ fn lower_inner(
                 .span
                 .issue(Code::TYPE, "generic interface methods are unsupported"));
         }
-        if let Some(owner) = &f.owner
-            && types.is_alias(&owner.text)
-        {
-            return Err(owner
-                .span
-                .issue(Code::TYPE, "a transparent alias cannot own methods"));
-        }
-        if let Some(owner) = &f.owner
-            && !f.requirement()
-            && types.named(&owner.text).is_none()
-        {
-            return Err(owner
-                .span
-                .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
+        if let Some(owner) = &f.owner {
+            types.check_method_owner(owner)?;
+            if !f.requirement() && types.named(&owner.text).is_none() {
+                return Err(owner
+                    .span
+                    .issue(Code::UNKNOWN, format!("unknown type '{}'", owner.text)));
+            }
         }
         let mut sub = HashMap::new();
         for p in &f.generics {

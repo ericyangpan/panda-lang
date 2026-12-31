@@ -1014,6 +1014,36 @@ pub fn empty() -> Meter => Meter(count: 0)
 }
 
 #[test]
+fn json_derive_on_a_specialized_alias_reports_the_source_in_check_and_verify() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        app.join("src/main.panda"),
+        "type Page[T]\n  pub items: Array[T]\n\nalias IntPage = Page[Int]\n\nfn main() => ()\n",
+    )
+    .unwrap();
+    let codec = app.join("src/codec.panda");
+    let source = "use std.json\n\n# 分页\nextend IntPage as json.Encodable\n  derive\n";
+    fs::write(&codec, source).unwrap();
+    let check = json_output(&app, &["check", "--locked", "--json"], 1);
+    let verify = json_output(&app, &["verify", "--json"], 1);
+    assert_eq!(verify["diagnostics"], check["diagnostics"]);
+    assert_eq!(verify["stages"]["test"]["status"], "blocked");
+    let issue = &check["diagnostics"][0];
+    assert_eq!(issue["code"], "E0301", "{check}");
+    for (location, token) in [
+        (&issue["primary"], "IntPage"),
+        (&issue["related"][0]["location"], "derive"),
+    ] {
+        assert!(Path::new(location["file"].as_str().unwrap()).ends_with("src/codec.panda"));
+        let start = source.find(token).unwrap();
+        assert_eq!(location["startByte"], start);
+        assert_eq!(location["endByte"], start + token.len());
+    }
+    assert_eq!(fs::read_to_string(codec).unwrap(), source);
+}
+
+#[test]
 fn check_reports_independent_errors_and_skips_poisoned_statements() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

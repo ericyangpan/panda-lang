@@ -12,6 +12,7 @@ const PROGRAMS: &[&str] = &[
     include_str!("../examples/design/first_positive.panda"),
     include_str!("../examples/design/rectangle.panda"),
     include_str!("../examples/design/transfer.panda"),
+    include_str!("fixtures/json_alias.panda"),
 ];
 
 fn compile_or_diagnose(source: &str) {

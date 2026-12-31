@@ -14,11 +14,18 @@ pub(crate) struct Domain {
 }
 
 impl Types<'_> {
-    pub fn is_alias(&self, name: &str) -> bool {
-        self.source
+    pub fn check_method_owner(&self, owner: &ast::Name) -> Result<()> {
+        if self
+            .source
             .domains
             .iter()
-            .any(|d| !d.nominal && d.name.text == name)
+            .any(|d| !d.nominal && d.name.text == owner.text)
+        {
+            return Err(owner
+                .span
+                .issue(Code::TYPE, "a transparent alias cannot own methods"));
+        }
+        Ok(())
     }
 
     pub fn domain(&self, ty: Type) -> Option<&Domain> {

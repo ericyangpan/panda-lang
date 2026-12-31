@@ -239,12 +239,20 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         let mut generated = vec![];
         for i in &module.implementations {
             let Some(at) = i.derive else { continue };
+            types.check_method_owner(&i.owner).map_err(|error| {
+                error.note(at, "JSON derivation requires a concrete record declaration")
+            })?;
             let Some(Type::Record(id)) = types.named(&i.owner.text) else {
                 return Err(at
                     .issue(Code::TYPE, "JSON derivation requires a record")
                     .note(i.owner.span, "target type"));
             };
-            let record = &module.records[id];
+            // Specialized layouts can have IDs beyond the source declarations.
+            let Some(record) = module.records.get(id) else {
+                return Err(at
+                    .issue(Code::TYPE, "derive requires a concrete record declaration")
+                    .note(i.owner.span, "target type"));
+            };
             let encode = i.interface.text == ENCODABLE;
             let mut f = method(at, encode, i.owner.clone(), Some(i.interface.clone()));
             let builder = Builder {

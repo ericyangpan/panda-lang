@@ -1,0 +1,25 @@
+use std.json
+
+type Row
+  pub init
+  pub id: Int
+
+extend type Row as json.Decodable
+  derive
+
+extend Row as json.Encodable
+  derive
+
+type Page[T]
+  items: Array[T]
+
+alias Item = Row
+alias Rows = Page[Item]
+
+fn main()
+  fails json.DecodeError, json.EncodeError
+  uses Console
+
+  let item = try json.decode[Item]("{\"id\":42}")
+  let page = Rows(items: [item])
+  do print(try json.encode(page.items))
