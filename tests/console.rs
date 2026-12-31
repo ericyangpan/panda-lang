@@ -20,6 +20,8 @@ mod math_sdk;
 mod option_sdk;
 #[path = "console/path_sdk.rs"]
 mod path_sdk;
+#[path = "console/result_sdk.rs"]
+mod result_sdk;
 #[path = "console/text_sdk.rs"]
 mod text_sdk;
 #[path = "console/time_sdk.rs"]

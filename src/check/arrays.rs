@@ -239,6 +239,7 @@ impl Checker<'_, '_> {
         let owner = match ty {
             Record(id) if self.types.maps.contains_key(&id) => "Map",
             Choice(id) if self.types.choices[&id].template == crate::records::OPTION => "Option",
+            Outcome(id) if !matches!(self.types.outcomes[id].success, Outcome(_)) => "Result",
             Text => "String",
             Graphemes => "String.Graphemes",
             Scalars => "String.Scalars",

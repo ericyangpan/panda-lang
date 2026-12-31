@@ -31,6 +31,7 @@ fn method(name: &'static str, signature: &'static str) -> Item {
         "View" => "View[T]",
         "Map" => "Map[K, V]",
         "Option" => "Option[T]",
+        "Result" => "Result[T, E]",
         _ => owner,
     };
     Item {
@@ -216,6 +217,16 @@ pub(super) fn add(out: &mut Vec<Item>) {
             fails: vec!["E"],
             constraints: vec!["E is the error type or error set of the argument"],
             ..method("Option.require", "require(_ error: E) -> T")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec!["T cannot be another Result"],
+            ..method("Result.ok?", "ok?() -> Bool")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            constraints: vec!["T cannot be another Result"],
+            ..method("Result.err?", "err?() -> Bool")
         },
         method("String.bytes", "bytes() -> View[Byte]"),
         method("String.words", "words() -> Array[String]"),

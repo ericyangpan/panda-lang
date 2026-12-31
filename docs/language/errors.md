@@ -87,6 +87,8 @@ fn main()
 
 Here `try` in `forward` propagates only `ReadError`. The output is `Unavailable`, `Overflow` and `42` on three lines. A normal return carrying an inner `Err` commits ordinary mutable arguments. An escaping failure prevents that commit. Applying `try` later to a stored result cannot undo the earlier completed call.
 
+[`item.ok?()` and `item.err?()`](standard-library.md#result-status) handle a result like a match with `Ok(_)` and `Err(_)` arms. Both require the success payload to be safe to ignore. In the example above, `stored.err?()` checks for overflow. Calling `forward(ready, n).err?()` would leave the nested result unhandled and is rejected.
+
 The compiler tracks a `Result` obligation per binding. A record field, an enum payload or a collection slot cannot hold an outstanding obligation. Match the result before storing the value. For example, `Map[String, Array[Result[Int, Overflow]]]` produces `E0301` on `Result` with `constraint = storableValue`, `container = Array` and `position = element`. These fields describe the innermost unsupported use.
 
 ## Composition and diagnostics

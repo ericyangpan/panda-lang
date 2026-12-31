@@ -57,7 +57,38 @@ fn unify(types: &Types, first: &mut Option<(Ty, Span)>, branch: &ir::Block) -> R
     Ok(())
 }
 
+fn ignore_payload(ty: Type, span: Span) -> Result<()> {
+    if matches!(ty, Outcome(_)) {
+        return Err(span.issue(Code::UNHANDLED, "the nested Result must be handled"));
+    }
+    Ok(())
+}
+
 impl Checker<'_, '_> {
+    // Exactly the two wildcard arms of a Result match. Keep the receiver
+    // intact so ordinary failure write-back and payload drops still apply.
+    pub(super) fn result_predicate(
+        &self,
+        id: usize,
+        value: Expr,
+        span: Span,
+        ok: bool,
+    ) -> Result<Expr> {
+        ignore_payload(self.types.outcomes[id].success, span)?;
+        let branch = |b| vec![Expr::new(span, Value(Bool), Kind::Bool(b))];
+        Ok(Expr::new(
+            span,
+            Value(Bool),
+            Kind::Match {
+                slot: None,
+                error_slot: None,
+                value: Box::new(value),
+                ok: branch(ok),
+                err: branch(!ok),
+            },
+        ))
+    }
+
     pub(super) fn switch(
         &mut self,
         value: &ast::Expr,
@@ -127,12 +158,7 @@ impl Checker<'_, '_> {
         let mut body = vec![];
         for (p, place, _) in row.parts {
             if p.name.text == "_" {
-                if matches!(place.ty, Outcome(_)) {
-                    return Err(p
-                        .name
-                        .span
-                        .issue(Code::UNHANDLED, "the nested Result must be handled"));
-                }
+                ignore_payload(place.ty, p.name.span)?;
                 continue;
             }
             let slot = self.declare(&p.name, place.ty, false)?;

@@ -910,6 +910,45 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
 }
 
 #[test]
+fn result_predicates_have_distinct_contracts_and_receiver_completions() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("result.panda"));
+    let text = r#"fn main()
+  let item = 1 + 2
+  discard item.ok?()
+  discard item.err?()
+  discard (Int.max + 1).ok?()
+"#;
+    let column = "  discard item.".len();
+    let partial = "fn main()\n  let item = 1 + 2\n  discard item.\n";
+    let answers = session(vec![
+        open(&uri, text),
+        ask(1, "hover", &uri, 2, column + 1),
+        ask(2, "hover", &uri, 3, column + 1),
+        ask(3, "references", &uri, 2, column + 1),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":partial}]}}),
+        ask(4, "completion", &uri, 2, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let items = result(&answers, 4).as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    for (id, name) in [(1, "ok?"), (2, "err?")] {
+        let hover = &result(&answers, id)["contents"]["value"];
+        let prefix = format!("Result[T, E].{name}() -> Bool forbids HeapAlloc");
+        assert!(hover.as_str().unwrap().starts_with(&prefix), "{hover}");
+        assert!(
+            items
+                .iter()
+                .any(|i| i["label"] == name && i["detail"] == *hover)
+        );
+    }
+    let refs = result(&answers, 3).as_array().unwrap();
+    assert_eq!(refs.len(), 2);
+    assert_eq!(refs[0]["range"]["start"]["line"], 2);
+    assert_eq!(refs[1]["range"]["start"]["line"], 4);
+}
+
+#[test]
 fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer() {
     let temp = Temp::new();
     let path = temp.0.join("scratch.panda");

@@ -50,6 +50,19 @@ These [`Option[T]` methods](../../sdk/std/option.panda) inspect only the outer v
 
 For `let entry: Option[Option[Int]] = Some(None)`, `entry.some?()` is `true` and `entry.value_or(Some(7))` returns `None`. A missing outer value would return `Some(7)`. Arrays and maps keep their [copy-on-write semantics](../compiler/ownership.md) whichever value is selected.
 
+## Result status
+
+Use these predicates when only the outcome of a [fallible call](errors.md#results-as-values--implemented-subset) matters. Both return `Bool` and require no import.
+
+| Call | `item` is `Ok(value)` | `item` is `Err(error)` |
+| --- | --- | --- |
+| `item.ok?()` | `true` | `false` |
+| `item.err?()` | `false` | `true` |
+
+For example, `(Int.max + 1).err?()` returns `true`. Each predicate evaluates the receiver once and handles the result locally. A copyable result remains available for a later `match` or `try`. For a stored result containing an exclusive buffer, `(take item).ok?()` consumes the binding. When the success value is itself a `Result`, use `match` or `try` on the outer layer first.
+
+Both predicates are pure, cannot fail and permit `forbids HeapAlloc`. Evaluating the receiver keeps its own effects and allocation costs.
+
 ## Searching arrays
 
 [Array search methods](../../sdk/std/array.panda) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.

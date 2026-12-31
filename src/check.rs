@@ -1116,16 +1116,20 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
+    fn unhandled_value(&self, id: usize, span: Span) -> crate::Diagnostic {
+        self.unhandled(
+            id,
+            span,
+            format!(
+                "unhandled {}: match it, propagate with try or pass it as a Result",
+                self.types.label(Outcome(id))
+            ),
+        )
+    }
+
     fn require_handled(&self, ty: Ty, span: Span) -> Result<()> {
         if let Value(Outcome(id)) = ty {
-            return Err(self.unhandled(
-                id,
-                span,
-                format!(
-                    "unhandled {}: match it, propagate with try or pass it as a Result",
-                    self.types.describe(ty)
-                ),
-            ));
+            return Err(self.unhandled_value(id, span));
         }
         Ok(())
     }
@@ -1483,7 +1487,7 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(if let Some(source) = receiver {
             let static_owner = self.static_owner(source);
             let mut receiver = if static_owner.is_none() {
-                Some(self.value(source)?)
+                Some(self.expr(source)?)
             } else {
                 None
             };
@@ -1529,6 +1533,12 @@ impl<'a, 'm> Checker<'a, 'm> {
                 && let Some(sites) = self.sites.as_mut().and_then(|(_, s)| s.builtins.as_mut())
             {
                 sites.push(info);
+            }
+            // Resolve unfinished members for completion, but leave every
+            // Result receiver to the predicate check before ordinary calls.
+            if matches!(ty, Outcome(_)) {
+                values.push(value);
+                return Ok(key);
             }
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
@@ -1710,6 +1720,28 @@ impl<'a, 'm> Checker<'a, 'm> {
                 return Err(site.issue(Code::ARITY, "Decimal.divide accepts no type arguments"));
             }
             return self.divide(site, values.pop().unwrap(), args);
+        }
+        if let Some(source) = receiver
+            && let Some(Value(Outcome(id))) = values.first().map(|v| v.ty)
+        {
+            let ok = match name.text.as_str() {
+                "ok?" => true,
+                "err?" => false,
+                _ => return Err(self.unhandled_value(id, source.span)),
+            };
+            if let Some(at) = marker {
+                return Err(at.issue(
+                    Code::PURE,
+                    format!("pure call to '{}' cannot use do", name.text),
+                ));
+            }
+            if !type_args.is_empty() {
+                return Err(site.issue(Code::ARITY, "Result predicates accept no type arguments"));
+            }
+            if !args.is_empty() {
+                return Err(argument_count_error(name.span, &key, 0, args.len()));
+            }
+            return self.result_predicate(id, values.pop().unwrap(), site, ok);
         }
         if name.text == "require"
             && let Some(v) = values.first()
