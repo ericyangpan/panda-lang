@@ -14,6 +14,8 @@ In a neighboring application use `panda pkg add meter --path ../meter`, import `
 
 Use format `1`, a package name, a semantic version, ABI `c-values-1` and an `operations` array. Each operation has a Panda `name`, a C `symbol`, a `mode`, ordered `parameters` with external `label` and `type`, and a `returns` type. A label of `_` is positional. The plan supports 1 to 128 distinct operations with up to 16 inputs each. The CLI accepts plans up to 1 MiB. Paths, flags, implementation source, effect overrides and allocation guarantees have no place in a plan.
 
+Each `symbol` names a distinct C function. The adapter owns the entry point `main`. It preserves external spellings such as `pnd_min`, `panda_min` and `panda_bridge_read` in declarations, calls and `panda inspect` output. The generator uses `panda_bridge_` for private names. If a declared symbol starts with that prefix, the generator selects the first unused numbered prefix, starting with `panda_bridge_1_`. This choice leaves the binding plan and public interface unchanged.
+
 | Panda shape | C ABI |
 | --- | --- |
 | `Int` input | `int64_t` |

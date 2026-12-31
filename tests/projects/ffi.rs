@@ -221,9 +221,9 @@ fn main()
       Err(_) -> do print("failed")
 "#;
 
-fn bind_meter(temp: &Temp) -> PathBuf {
+fn bind_meter(temp: &Temp, plan: &str) -> PathBuf {
     let app = temp.package("client", false);
-    fs::write(temp.0.join("meter.pandao"), METER).unwrap();
+    fs::write(temp.0.join("meter.pandao"), plan).unwrap();
     panda(&temp.0, &["pkg", "bind", "meter.pandao", "-o", "meter"], 0);
     fs::write(app.join("src/main.panda"), METER_MAIN).unwrap();
     panda(&app, &["pkg", "add", "meter", "--path", "../meter"], 0);
@@ -256,7 +256,7 @@ fn bind_requires_an_object_plan_and_emits_the_interface_pair() {
 #[test]
 fn c_binding_checks_visibility_permissions_labels_and_evidence() {
     let temp = Temp::new();
-    let app = bind_meter(&temp);
+    let app = bind_meter(&temp, METER);
     let api = temp.0.join("meter/Panda.pandai");
     let before = fs::read(&api).unwrap();
     let adapter = temp.0.join("meter/adapter.c");
@@ -298,6 +298,7 @@ fn binding_plan_never_selects_implementation_code_or_linker_flags() {
     for plan in [
         METER.replace("meter_min", "meter_min();"),
         METER.replace("meter_min", "meter_echo"),
+        METER.replace("meter_min", "main"),
         METER.replace("smaller", "main"),
         METER.replace("c-values-1", "other"),
         METER.replace("\"format\": 1", r#""format": 1, "flags": ["-o", "out"]"#),
@@ -314,30 +315,101 @@ fn binding_plan_never_selects_implementation_code_or_linker_flags() {
 }
 
 #[cfg(unix)]
+const METER_OUTPUT: &str = "-9223372036854775808\n9223372036854775807\n熊🐼\0end\nfailed\nfailed\nfailed\nfailed\n熊🐼\0end\n";
+
+#[cfg(unix)]
+fn build_adapter(root: &Path, folder: &str, fixture: &Path, name: &str) {
+    let out = Command::new("cc")
+        .current_dir(root)
+        .args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"])
+        .arg(format!("{folder}/adapter.c"))
+        .arg(fixture)
+        .args(["-o", name])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn c_adapter_preserves_foreign_names_and_moves_its_private_identifiers() {
+    for (symbols, prefix) in [
+        (
+            ["pnd_min", "panda_min", "pnd_read", "PND_LIMIT"],
+            "panda_bridge_",
+        ),
+        (
+            [
+                "panda_bridge_read",
+                "panda_bridge_1_args",
+                "panda_bridge_2_number",
+                "panda_bridge_3_argv",
+            ],
+            "panda_bridge_4_",
+        ),
+        (["argc", "length", "number", "argv"], "panda_bridge_"),
+    ] {
+        let temp = Temp::new();
+        let rename = |text: &str| {
+            ["meter_min", "meter_echo", "meter_value", "meter_confirm"]
+                .into_iter()
+                .zip(symbols)
+                .fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
+        };
+        let plan = rename(METER);
+        let app = bind_meter(&temp, &plan);
+        let generated = fs::read_to_string(temp.0.join("meter/adapter.c")).unwrap();
+        assert!(generated.contains(&format!("static int {prefix}read(")));
+        panda(&temp.0, &["pkg", "bind", "meter.pandao", "-o", "again"], 0);
+        assert_eq!(
+            generated,
+            fs::read_to_string(temp.0.join("again/adapter.c")).unwrap()
+        );
+        assert_eq!(
+            fs::read_to_string(temp.0.join("meter/Panda.pandao")).unwrap(),
+            plan
+        );
+        let report = json_output(&app, &["inspect", "main", "--json", "--locked"], 0);
+        let bindings = report["hostRequirements"]["foreignBindings"]
+            .as_array()
+            .unwrap();
+        for name in symbols {
+            assert!(bindings.iter().any(|binding| binding["symbol"] == name));
+            let function = format!(" {name}(");
+            assert!(
+                generated
+                    .lines()
+                    .any(|line| line.starts_with("extern ") && line.contains(&function))
+            );
+        }
+        #[cfg(unix)]
+        {
+            let fixture = temp.0.join("meter.c");
+            fs::write(&fixture, rename(include_str!("../fixtures/meter.c"))).unwrap();
+            build_adapter(&temp.0, "meter", &fixture, "approved");
+            let run = panda(
+                &app,
+                &["run", "--locked", "--allow-native", "../approved"],
+                0,
+            );
+            assert_eq!(run.stdout, METER_OUTPUT.as_bytes());
+        }
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn c_value_adapter_isolates_failures_in_all_hosts() {
     let temp = Temp::new();
-    let app = bind_meter(&temp);
-    let build = |folder: &str, name: &str| {
-        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meter.c");
-        let out = Command::new("cc")
-            .current_dir(&temp.0)
-            .args(["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror"])
-            .arg(format!("{folder}/adapter.c"))
-            .arg(&fixture)
-            .args(["-o", name])
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-    };
-    build("meter", "approved");
+    let app = bind_meter(&temp, METER);
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meter.c");
+    build_adapter(&temp.0, "meter", &fixture, "approved");
     fs::write(temp.0.join("other.pandao"), METER.replace("0.1.0", "0.1.1")).unwrap();
     panda(&temp.0, &["pkg", "bind", "other.pandao", "-o", "other"], 0);
-    build("other", "wrong");
+    build_adapter(&temp.0, "other", &fixture, "wrong");
     // Inputs to a consumer build are exactly the validated interface and plan.
     fs::remove_file(temp.0.join("meter/adapter.c")).unwrap();
     panda(&app, &["build", "--locked", "-o", "client.wasm"], 0);
@@ -361,7 +433,7 @@ fn c_value_adapter_isolates_failures_in_all_hosts() {
             let out = run.output().unwrap();
             if grant == Some("../approved") {
                 assert!(out.status.success(), "{out:?}");
-                assert_eq!(out.stdout,"-9223372036854775808\n9223372036854775807\n熊🐼\0end\nfailed\nfailed\nfailed\nfailed\n熊🐼\0end\n".as_bytes());
+                assert_eq!(out.stdout, METER_OUTPUT.as_bytes());
                 assert!(out.stderr.is_empty());
             } else {
                 assert_eq!(out.status.code(), Some(1), "{out:?}");

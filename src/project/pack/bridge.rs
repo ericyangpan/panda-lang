@@ -101,7 +101,6 @@ impl Plan {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 || op.symbol == "main"
-                || op.symbol.starts_with("pnd_")
                 || !symbols.insert(&op.symbol)
             {
                 return Err("expected a distinct C identifier for each symbol".into());
@@ -311,27 +310,47 @@ pub fn bind(input: &Path, destination: &Path) -> Result<()> {
 
 impl Plan {
     fn adapter(&self, identity: &str) -> String {
-        let mut code = include_str!("../../../sdk/bridge/values.c").to_owned();
+        // Keep every generated identifier visible at a foreign call site in
+        // one private namespace, including main's parameters and locals.
+        const PREFIX: &str = "panda_bridge_";
+        let mut prefix = PREFIX.to_owned();
+        let mut next = 1;
+        while self
+            .operations
+            .iter()
+            .any(|op| op.symbol.starts_with(&prefix))
+        {
+            prefix = format!("{PREFIX}{next}_");
+            next += 1;
+        }
+        // Only rewrite the static template. User symbols and protocol strings
+        // must keep their exact spelling, even when they contain PREFIX.
+        let mut code = include_str!("../../../sdk/bridge/values.c").replace(PREFIX, &prefix);
         let mut dispatch = String::new();
         for op in &self.operations {
             let mut types = vec![];
             let mut args = Vec::new();
-            writeln!(dispatch, "    if (!strcmp(argv[3], \"{}\")) {{", op.name).unwrap();
+            writeln!(
+                dispatch,
+                "    if (!strcmp({prefix}argv[3], \"{}\")) {{",
+                op.name
+            )
+            .unwrap();
             for (i, p) in op.parameters.iter().enumerate() {
                 writeln!(
                     dispatch,
-                    "        if (!pnd_read({i}, {})) return 2;",
+                    "        if (!{prefix}read({i}, {})) return 2;",
                     usize::from(p.ty == Lane::Int)
                 )
                 .unwrap();
                 if p.ty == Lane::Int {
                     types.push("int64_t");
-                    args.push(format!("pnd_args[{i}].number"));
+                    args.push(format!("{prefix}args[{i}].number"));
                 } else {
                     types.extend(["const uint8_t *", "size_t"]);
                     args.extend([
-                        format!("pnd_args[{i}].data"),
-                        format!("pnd_args[{i}].length"),
+                        format!("{prefix}args[{i}].data"),
+                        format!("{prefix}args[{i}].length"),
                     ]);
                 }
             }
@@ -340,13 +359,17 @@ impl Plan {
                 match op.returns {
                     Lane::Int => {
                         types.push("int64_t *");
-                        args.push("&number".into());
-                        dispatch.push_str("        int64_t number = 0;\n");
+                        args.push(format!("&{prefix}number"));
+                        writeln!(dispatch, "        int64_t {prefix}number = 0;").unwrap();
                     }
                     Lane::String => {
                         types.extend(["uint8_t *", "size_t", "size_t *"]);
-                        args.extend(["pnd_output".into(), "PND_LIMIT".into(), "&length".into()]);
-                        dispatch.push_str("        size_t length = SIZE_MAX;\n");
+                        args.extend([
+                            format!("{prefix}output"),
+                            format!("{prefix}limit"),
+                            format!("&{prefix}length"),
+                        ]);
+                        writeln!(dispatch, "        size_t {prefix}length = SIZE_MAX;").unwrap();
                     }
                     Lane::Unit => {}
                 }
@@ -362,7 +385,7 @@ impl Plan {
             writeln!(code, "extern {ret} {}({});", op.symbol, types.join(", ")).unwrap();
             let call = format!("{}({})", op.symbol, args.join(", "));
             if op.mode == Mode::Direct {
-                writeln!(dispatch, "        int64_t number = {call};").unwrap();
+                writeln!(dispatch, "        int64_t {prefix}number = {call};").unwrap();
             } else {
                 writeln!(dispatch, "        if ({call} != 0) return 3;").unwrap();
             }
@@ -372,22 +395,33 @@ impl Plan {
                 op.name
             )
             .unwrap();
-            dispatch.push_str(match op.returns{
-                Lane::Int=>"        if (printf(\"%\" PRId64, number) < 0) return 4;\n",
-                Lane::String=>"        if (length > PND_LIMIT || fwrite(pnd_output, 1, length, stdout) != length) return 4;\n",
-                Lane::Unit=>"",
-            });
+            match op.returns {
+                Lane::Int => writeln!(
+                    dispatch,
+                    "        if (printf(\"%\" PRId64, {prefix}number) < 0) return 4;"
+                )
+                .unwrap(),
+                Lane::String => {
+                    writeln!(
+                        dispatch,
+                        "        if ({prefix}length > {prefix}limit) return 4;"
+                    )
+                    .unwrap();
+                    writeln!(dispatch, "        if (fwrite({prefix}output, 1, {prefix}length, stdout) != {prefix}length) return 4;").unwrap();
+                }
+                Lane::Unit => {}
+            }
             dispatch.push_str("        return fflush(stdout) == 0 ? 0 : 4;\n    }\n");
         }
         writeln!(code,r#"
-int main(int argc, char **argv) {{
-    if (argc != 4 || strcmp(argv[1], "--panda-call") ||
-        strcmp(argv[2], "{identity}")) return 2;
+int main(int {prefix}argc, char **{prefix}argv) {{
+    if ({prefix}argc != 4 || strcmp({prefix}argv[1], "--panda-call") ||
+        strcmp({prefix}argv[2], "{identity}")) return 2;
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0) return 2;
 #endif
-    (void)pnd_read;
-    (void)pnd_output;
+    (void){prefix}read;
+    (void){prefix}output;
 {dispatch}    return 2;
 }}"#).unwrap();
         code
