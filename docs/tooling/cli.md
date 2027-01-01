@@ -133,7 +133,7 @@ Select at most one `inspect` view. The `inspect`, `diff` and `review` commands a
 
 `--callers` filters the reference set to direct calls and constructors. `--impact` follows references transitively. `inspect --memory` reports static storage operations. Use `run --profile memory` for measured execution data.
 
-`panda review <baseline> [--project <directory>] [--json]` requires both projects to be locked. It returns 0 only when verification and the [baseline review](agent-interface.md#baseline-review) pass. A failed check, missing evidence or a change requiring review returns 1.
+`panda review <baseline> [--project <directory>] [--protect <symbol>]... [--json]` requires both projects to be locked. It returns 0 only when verification and the [baseline review](agent-interface.md#baseline-review) pass. A failed check, missing evidence or a change requiring review returns 1.
 
 `panda diff <baseline>` takes the baseline as its positional argument and compares public contracts by default. Checked comparisons include changes to refinement validators and their reachable helpers. `--effects` filters for changes in expanded effects, capability ceilings and host requirements. See [contract differences](agent-interface.md#contract-differences) for evidence and limits.
 

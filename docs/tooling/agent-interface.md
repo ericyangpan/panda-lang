@@ -327,6 +327,14 @@ The `baseline` and `current` summaries contain stage results, diagnostics, test 
 - `testChanges` lists added, removed and changed tests and their locations. Signatures, significant tokens and resolved references identify test edits. Documentation examples are resolved against the current public API.
 - `reducedChecks` records a decrease in assertion or case counts in a passing replay. Counts cannot establish that two assertions express the same rule.
 
+Use repeated `--protect` arguments to name source declarations whose implementation matters, including private functions. Supply these arguments from the approving workflow. For example, a pricing application can protect the decision to grant a discount and the rounding rule independently of their current test inputs.
+
+```sh
+panda review ../approved --protect 'eligible?' --protect round_price --json
+```
+
+Each name is resolved in the baseline root package using the same lookup as `inspect`. Prefer fully qualified names when several modules share a short name. A missing or ambiguous selection is an error. Each `protected` entry identifies the resolved declaration. Its `changes` array includes changes to the declaration and to its reachable definitions under the same comparison as a refinement validator. An empty array means the comparison found no change. A change requires review even when every test still passes. A refactor can trigger this check. It does not establish equivalence of arbitrary implementations.
+
 For repeatable fixtures, keep preconditions and expected values in the [adjacent test file](testing.md#test-files-and-discovery). Replay retains previous assertion helpers and test-only private free functions and constants from `*_test.panda`. It reports changes to private declarations there, including record defaults and methods. Candidate types, shared helpers and ordinary production code remain current. Private constants referenced directly from inline tests are also compared. A pure helper in an ordinary source file can change the result expected by an inline test.
 
 Review can only check the supplied boundary and cases. A pass gives no guarantee about untested inputs, native behavior, performance or business rules the project did not express. Keep the baseline, review invocation and compiler under the control of the approving workflow.

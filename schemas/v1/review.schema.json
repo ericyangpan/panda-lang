@@ -6,7 +6,10 @@
     {
       "description": "One input could not be opened or the package names differ.",
       "$ref": "common.schema.json#/$defs/failure",
-      "properties": {"status": false, "baseline": false, "current": false, "replay": false}
+      "properties": {
+        "status": false, "baseline": false, "current": false, "replay": false, "diff": false,
+        "entryContractChange": false, "dependencyChanges": false, "protected": false, "testChanges": false, "reducedChecks": false
+      }
     },
     {
       "required": ["status", "baseline", "current", "replay"],
@@ -22,6 +25,16 @@
           "properties": {
             "before": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/contract"}]},
             "after": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/contract"}]}
+          }
+        },
+        "protected": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "required": ["name", "changes"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "changes": {"type": "array", "items": {"$ref": "diff.schema.json#/$defs/validatorChange"}}
+            }
           }
         },
         "reducedChecks": {
@@ -41,16 +54,22 @@
         {
           "if": {"properties": {"status": {"const": "passed"}}},
           "then": {
-            "required": ["reducedChecks"],
             "$ref": "common.schema.json#/$defs/success",
-            "properties": {
-              "diff": {"properties": {"changes": {"maxItems": 0}, "entryHostChange": false}},
-              "entryContractChange": false, "dependencyChanges": {"maxItems": 0},
-              "reducedChecks": {"maxItems": 0},
-              "testChanges": {"items": {"properties": {"kind": {"const": "added"}}}}
-            }
+            "not": {"$ref": "#/$defs/decision"}
           },
           "else": {"properties": {"ok": {"const": false}}}
+        },
+        {
+          "if": {"properties": {"status": {"const": "reviewRequired"}}},
+          "then": {"$ref": "#/$defs/decision"}
+        },
+        {
+          "if": {"properties": {"replay": {"properties": {"status": {"enum": ["passed", "failed"]}}}}},
+          "then": {
+            "required": ["reducedChecks"],
+            "properties": {"baseline": {"properties": {"testCount": {"minimum": 1}}}}
+          },
+          "else": {"properties": {"reducedChecks": false}}
         },
         {
           "if": {
@@ -76,6 +95,18 @@
     }
   ],
   "$defs": {
+    "decision": {
+      "description": "At least one finding needs review. Adding tests alone is allowed.",
+      "anyOf": [
+        {"required": ["entryContractChange"]},
+        {"required": ["diff"], "properties": {"diff": {"required": ["entryHostChange"]}}},
+        {"required": ["diff"], "properties": {"diff": {"properties": {"changes": {"minItems": 1}}}}},
+        {"required": ["dependencyChanges"], "properties": {"dependencyChanges": {"minItems": 1}}},
+        {"required": ["reducedChecks"], "properties": {"reducedChecks": {"minItems": 1}}},
+        {"required": ["protected"], "properties": {"protected": {"contains": {"properties": {"changes": {"minItems": 1}}}}}},
+        {"required": ["testChanges"], "properties": {"testChanges": {"contains": {"properties": {"kind": {"enum": ["changed", "removed"]}}}}}}
+      ]
+    },
     "failures": {
       "type": "array",
       "items": {"$ref": "common.schema.json#/$defs/test", "properties": {"passed": {"const": false}}}
@@ -98,6 +129,16 @@
         "failures": {"$ref": "#/$defs/failures"},
         "diagnostics": {"type": "array", "items": {"$ref": "diagnostic.schema.json"}}
       },
+      "allOf": [
+        {
+          "if": {"properties": {"stages": {"properties": {"test": {"properties": {"status": {"enum": ["skipped", "blocked"]}}}}}}},
+          "then": {"properties": {"testCount": {"const": 0}, "failures": {"maxItems": 0}}}
+        },
+        {
+          "if": {"properties": {"stages": {"properties": {"test": {"$ref": "verify.schema.json#/$defs/passed"}}}}},
+          "then": {"properties": {"testCount": {"minimum": 1}, "failures": {"maxItems": 0}}}
+        }
+      ],
       "if": {"properties": {"ok": {"const": true}}},
       "then": {
         "properties": {
@@ -136,8 +177,11 @@
           "items": {"enum": ["checksum", "version", "source", "dependencies", "requirement"]}
         }
       },
-      "if": {"properties": {"kind": {"const": "changed"}}},
-      "then": {"required": ["changedFields"]}, "else": {"properties": {"changedFields": false}}
+      "oneOf": [
+        {"properties": {"kind": {"const": "added"}, "beforeVersion": {"type": "null"}, "afterVersion": {"type": "string"}, "changedFields": false}},
+        {"properties": {"kind": {"const": "removed"}, "beforeVersion": {"type": "string"}, "afterVersion": {"type": "null"}, "changedFields": false}},
+        {"properties": {"kind": {"const": "changed"}, "beforeVersion": {"type": "string"}, "afterVersion": {"type": "string"}}, "required": ["changedFields"]}
+      ]
     },
     "testChange": {
       "$ref": "#/$defs/change",

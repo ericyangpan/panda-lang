@@ -35,6 +35,11 @@ impl<'a> Dependencies<'a> {
 
     fn reachable(&self, name: &str) -> BTreeSet<&'a str> {
         let mut work: Vec<_> = self.index.authority.reachable(name).into_iter().collect();
+        // Constants, types and unused generic declarations have no runtime
+        // call graph node. Compare their declarations and resolved references.
+        if let Some((id, _)) = self.index.symbols.get_key_value(name) {
+            work.push(id.as_str());
+        }
         let mut seen = BTreeSet::new();
         while let Some(id) = work.pop() {
             let Some(symbol) = self.index.symbols.get(id) else {

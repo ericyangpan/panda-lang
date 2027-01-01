@@ -401,7 +401,10 @@ fn perform(request: Request) -> Result<bool> {
         }
         Action::Lint | Action::Verify(_) | Action::Review { .. } => {
             let (ok, report) = match action {
-                Action::Review { baseline } => project::review(&input, &baseline)?,
+                Action::Review {
+                    baseline,
+                    protected,
+                } => project::review(&input, &baseline, &protected)?,
                 Action::Verify(host) => project::verify_for(&input, host),
                 _ => project::lint(&input, policy)?,
             };

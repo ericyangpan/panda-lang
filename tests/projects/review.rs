@@ -35,6 +35,8 @@ fn reviews_relocated_templates_without_touching_sources_or_executing_main() {
     assert_eq!(report["diff"]["checked"], true);
     let text = String::from_utf8(panda(&temp.0, &["review", "old", "--project", "demo"], 0).stdout)
         .unwrap();
+    assert!(text.contains("baseline  check and lint passed, 2 tests passed"));
+    assert!(text.contains("current  check and lint passed, 2 tests passed"));
     assert!(text.contains("baseline replay  2 tests, 0 failed"));
     assert!(!text.contains("144"));
     for name in ["Panda.lock", "Panda.toml", "src/main.panda"] {
@@ -407,4 +409,67 @@ fn matching_version_numbers_do_not_hide_changes_to_the_locked_source() {
     let dep = &r["dependencyChanges"][0];
     assert_eq!(dep["changedFields"], json!(["checksum"]));
     assert_eq!(dep["beforeVersion"], dep["afterVersion"]);
+}
+
+#[test]
+fn protecting_a_private_business_rule_traces_its_dependencies() {
+    let src = "const cutoff = 18\n\nfn adult?(_ age: Int) => age >= cutoff\n\nfn eligible?(_ age: Int) => adult?(age)\n\nfn test_eligible() => assert(eligible?(29))\n";
+    let (_temp, app) = pair(src, &src.replace("18", "16"));
+    review(&app, "passed");
+    let r = json_output(
+        &app,
+        &[
+            "review",
+            "../old",
+            "--protect",
+            "eligible?",
+            "--protect",
+            "demo.cutoff",
+            "--json",
+        ],
+        1,
+    );
+    assert_eq!(r["status"], "reviewRequired");
+    assert_eq!(r["replay"]["status"], "passed");
+    assert_eq!(r["diff"]["changes"], json!([]));
+    let protected = r["protected"].as_array().unwrap();
+    assert_eq!(protected.len(), 2);
+    for selected in protected {
+        assert_eq!(selected["changes"][0]["name"], "demo.cutoff", "{selected}");
+        assert_eq!(selected["changes"][0]["kind"], "changed");
+    }
+}
+
+#[test]
+fn symbolic_protection_follows_baseline_identity_and_keeps_unrelated_edits_free() {
+    let src = "fn fee() -> Int => 5\n\nfn free() -> Int => 9\n\nfn test_ok() => assert(true)\n";
+    let (_temp, app) = pair(
+        src,
+        &src.replace("=> 9", "=> 8")
+            .replace("fn fee", "# Policy\nfn fee"),
+    );
+    let args = ["review", "../old", "--protect", "fee", "--json"];
+    let r = json_output(&app, &args, 0);
+    assert_eq!(r["protected"][0], json!({"name":"demo.fee","changes":[]}));
+    let text = String::from_utf8(panda(&app, &args[..4], 0).stdout).unwrap();
+    assert!(text.contains("protected demo.fee  unchanged"));
+    fs::write(
+        app.join("src/main.panda"),
+        src.replace("fn fee", "fn renamed"),
+    )
+    .unwrap();
+    let removed = json_output(&app, &args, 1);
+    assert_eq!(removed["protected"][0]["changes"][0]["kind"], "removed");
+    json_output(
+        &app,
+        &["review", "../old", "--protect", "renamed", "--json"],
+        1,
+    );
+    panda(&app, &["review", "../old", "--protect"], 2);
+    panda(
+        &app,
+        &["review", "../old", "--protect", "fee", "--protect", "fee"],
+        2,
+    );
+    panda(&app, &["diff", "../old", "--protect", "fee"], 2);
 }

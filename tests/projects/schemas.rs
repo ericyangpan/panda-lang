@@ -1300,3 +1300,55 @@ fn main()
     partial["builtinCalls"] = report["builtinCalls"].clone();
     assert!(!SCHEMAS["inspect"].is_valid(&partial));
 }
+
+#[test]
+fn review_requires_evidence_for_each_decision_and_a_real_replay_to_pass() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    copy_sources(&app, &temp.0.join("approved"));
+    let args = ["review", "../approved", "--json"];
+    let schema = command_schema("review");
+    let clean = json_output(&app, &args, 0);
+    for (path, value) in [
+        ("/ok", json!(false)),
+        ("/baseline/testCount", json!(0)),
+        (
+            "/baseline/stages/test",
+            json!({"status":"skipped","reason":"no tests"}),
+        ),
+        ("/replay/testCount", json!(0)),
+        (
+            "/replay",
+            json!({"status":"skipped","reason":"no baseline tests"}),
+        ),
+        (
+            "/replay",
+            json!({"status":"blocked","reason":"verification failed"}),
+        ),
+        ("/diff/checked", json!(false)),
+    ] {
+        let mut invalid = clean.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        assert!(!schema.is_valid(&invalid), "{path}");
+    }
+    let mut invalid = clean.clone();
+    invalid["ok"] = json!(false);
+    invalid["status"] = json!("reviewRequired");
+    assert!(!schema.is_valid(&invalid));
+
+    panda(&app, &["pkg", "add", "csv", "--sdk"], 0);
+    let changed = json_output(&app, &args, 1);
+    assert_eq!(changed["status"], "reviewRequired");
+    assert_eq!(changed["replay"]["status"], "passed");
+    assert_eq!(changed["dependencyChanges"][0]["name"], "csv");
+    assert_eq!(changed["dependencyChanges"][0]["kind"], "added");
+    let mut invalid = changed.clone();
+    invalid["dependencyChanges"][0]["beforeVersion"] = json!("0.1.0");
+    assert!(!schema.is_valid(&invalid));
+    let mut invalid = clean;
+    invalid["dependencyChanges"] = changed["dependencyChanges"].clone();
+    assert!(!schema.is_valid(&invalid));
+    let mut invalid = changed;
+    invalid.as_object_mut().unwrap().remove("reducedChecks");
+    assert!(!schema.is_valid(&invalid));
+}

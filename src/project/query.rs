@@ -343,7 +343,7 @@ impl Contract {
 }
 
 impl Index<'_> {
-    fn id(&self, name: &str) -> Result<&str> {
+    pub(super) fn id(&self, name: &str) -> Result<&str> {
         let normalized = crate::nfc(name);
         let accepts = |id: &str| {
             if id.contains(" as ") && !name.contains(" as ") {

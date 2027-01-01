@@ -118,7 +118,7 @@ fn help(command: &str) -> Result<(), String> {
             "inspect <symbol> [--refs|--callers|--impact|--memory] [--project <directory>] [--locked] [--json]"
         }
         "review" => {
-            "review <baseline> [--project <directory>] [--json]\nCompare two locked projects and replay baseline tests. Exit 0 only for a checked change with no review findings."
+            "review <baseline> [--project <directory>] [--protect <symbol>]... [--json]\nCompare two locked projects and replay baseline tests. Exit 0 only for a checked change with no review findings."
         }
         "diff" => "diff <baseline> [--effects] [--project <directory>] [--locked] [--json]",
         _ => return Err(format!("unknown command '{command}'")),
@@ -200,6 +200,7 @@ pub enum Action {
     },
     Review {
         baseline: PathBuf,
+        protected: BTreeSet<String>,
     },
     Diff {
         baseline: PathBuf,
@@ -274,6 +275,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
     let mut flags = BTreeSet::new();
     let mut values = BTreeMap::new();
     let mut allow_read = BTreeSet::new();
+    let mut protected = BTreeSet::new();
     let mut input = None;
     let mut options = true;
     let mut arguments = vec![];
@@ -310,6 +312,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--rev"
                     | "--version"
                     | "--project"
+                    | "--protect"
                     | "--seed"
                     | "--replay"
             ) || (command == "capabilities" && key == "--find")
@@ -326,6 +329,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     })?;
                 if command == "run" && key == "--allow-read" {
                     !allow_read.insert(text(value)?)
+                } else if command == "review" && key == "--protect" {
+                    !protected.insert(text(value)?)
                 } else {
                     values.insert(key.clone(), value).is_some()
                 }
@@ -481,7 +486,10 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             let baseline = input.take().ok_or("missing baseline directory")?;
             input = values.remove("--project").map(PathBuf::from);
             if command == "review" {
-                Action::Review { baseline }
+                Action::Review {
+                    baseline,
+                    protected,
+                }
             } else {
                 Action::Diff {
                     baseline,

@@ -236,6 +236,59 @@ struct Review {
 }
 
 impl Review {
+    fn protected(
+        &mut self,
+        old: &Index<'_>,
+        new: &Index<'_>,
+        names: &BTreeSet<String>,
+    ) -> Result<()> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let mut comparison = DependencyComparison::new(old, new);
+        let mut protected = vec![];
+        let mut seen = BTreeSet::new();
+        for name in names {
+            let id = old.id(name)?;
+            let symbol = &old.symbols[id];
+            let (source, span) = old.project.locate(symbol.span);
+            let written = crate::nfc(&source.text[span.start..span.end]);
+            if source.package != old.project.name
+                || id.starts_with("std.")
+                || id.rsplit('.').next() != Some(written.as_ref())
+            {
+                return Err(Problem::input(
+                    &old.project.root,
+                    format!(
+                        "expected a source declaration in the baseline root package, got '{id}'"
+                    ),
+                ));
+            }
+            if !seen.insert(id) {
+                continue;
+            }
+            let changes = comparison.changes(id);
+            if changes.is_empty() {
+                writeln!(self.text, "protected {id}  unchanged").unwrap();
+            } else {
+                self.needs_review = true;
+                writeln!(self.text, "protected {id}").unwrap();
+                for change in &changes {
+                    writeln!(
+                        self.text,
+                        "  {} {}",
+                        change["kind"].as_str().unwrap(),
+                        change["name"].as_str().unwrap()
+                    )
+                    .unwrap();
+                }
+            }
+            protected.push(json!({"name":id,"changes":changes}));
+        }
+        self.report.insert("protected".into(), json!(protected));
+        Ok(())
+    }
+
     fn compare(
         &mut self,
         old: &Index<'_>,
@@ -370,7 +423,11 @@ impl Review {
     }
 }
 
-pub fn review(path: &Path, baseline: &Path) -> Result<(bool, Answer)> {
+pub fn review(
+    path: &Path,
+    baseline: &Path,
+    protected: &BTreeSet<String>,
+) -> Result<(bool, Answer)> {
     let baseline = Project::open(baseline, Lock::Locked)?;
     let current = Project::open(path, Lock::Locked)?;
     if baseline.name != current.name {
@@ -383,7 +440,15 @@ pub fn review(path: &Path, baseline: &Path) -> Result<(bool, Answer)> {
     let (after, new) = verify_project(&current, None);
     let mut review = Review::default();
     for (label, verification) in [("baseline", &before), ("current", &after)] {
-        if !verification.ok() {
+        if verification.ok() {
+            let count = verification.tests().len();
+            let tests = match count {
+                0 => "tests skipped (no tests)".into(),
+                1 => "1 test passed".into(),
+                _ => format!("{count} tests passed"),
+            };
+            writeln!(review.text, "{label}  check and lint passed, {tests}").unwrap();
+        } else {
             writeln!(
                 review.text,
                 "{label} verification failed\n{}",
@@ -398,6 +463,7 @@ pub fn review(path: &Path, baseline: &Path) -> Result<(bool, Answer)> {
             old: replay::fixtures(&mut old, before.tests()),
             new: replay::fixtures(&mut new, after.tests()),
         };
+        review.protected(&old, &new, protected)?;
         review.compare(&old, &new, &before, &after)?;
         Some(helpers)
     } else {
