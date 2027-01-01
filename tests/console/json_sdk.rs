@@ -480,3 +480,51 @@ fn main()
     );
     program.verify(br#"{"port":0,"flag":2}"#, "$.port\n", None);
 }
+
+#[test]
+fn generic_json_counts_the_root_delimiters_and_separators_on_all_hosts() {
+    // A custom encoder exercises the generic wire budget even where native
+    // code would otherwise specialize an array of scalars. The root uses one
+    // value. Each 65,535-byte fragment plus its separator costs 65,536 bytes,
+    // with one extra byte for the outer brackets in place of a final comma.
+    let source = r#"use std.json
+use std.text
+
+type Fragment
+  wire: String
+
+extend Fragment as json.Encodable
+  fn encode() -> String => @wire
+
+fn quoted(_ content: String) -> Fragment
+  fails text.TextError
+
+  let prefix = try text.concat("\"", content)
+  Fragment(wire: try text.concat(prefix, "\""))
+
+fn show(_ items: Array[Fragment])
+  uses Console
+
+  match json.encode(items)
+    Ok(output) -> do print(output.bytes().length())
+    Err(problem) -> do print(problem.path())
+
+fn main()
+  fails text.TextError, Bounds
+  uses Console
+
+  let digit = Fragment(wire: "0")
+  do show(Array(65535, digit))
+  do show(Array(65536, digit))
+  let content = try text.repeat("x", times: 65533)
+  let fragment = try quoted(content)
+  mut items = Array(256, fragment)
+  do show(items)
+  let shorter = text.remove_suffix(content, "x")
+  try items.set!(255, try quoted(shorter))
+  do show(items)
+  do show([digit])
+"#;
+    let expected = format!("131071\n$\n$\n{}\n3\n", super::INPUT_LIMIT);
+    Program::new(source).verify(b"", &expected, None);
+}
