@@ -53,6 +53,15 @@ jobs:
         run: python tools/test-distribution.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Compare generated journals and JSON with the Python model
         run: python tools/fuzz-programs.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 128
+      - name: Check offline codecs and streaming reports on three hosts
+        shell: bash
+        run: |
+          exe=${{ runner.os == 'Windows' && '.exe' || '' }}
+          for package in hex base64 url; do
+            python "tools/check-$package.py" --panda "target/release/panda$exe"
+          done
+          python tools/check-csv.py --panda "target/release/panda$exe" --smoke
+          python tools/check-log-summary.py --panda "target/release/panda$exe"
       - name: Exercise collection growth beyond the initial allocation limit
         if: runner.os == 'macOS'
         run: python tools/check-collection-limits.py --panda target/release/panda

@@ -31,6 +31,8 @@ TOOLS = {"tools/" + name for name in (
     "memory-workloads.mjs", "agent-benchmark.py", "benchmark.py", "fuzz-programs.py", "check-workspace.py",
     "check-stream.py", "check-service.py", "check-numbers.py", "check-zlib.py", "check-sqlite.py",
     "check-time.py", "check-collection-limits.py", "test-agent-benchmark.py",
+    "sdk_cases.py", "check-base64.py", "check-csv.py", "check-hex.py", "check-url.py",
+    "check-log-summary.py",
 )}
 
 
@@ -58,7 +60,8 @@ def validate_name(name):
                 and not re.fullmatch(r"(con|prn|aux|nul|com[0-9]|lpt[0-9])",
                                      part.split(".")[0], re.I),
                 f"non-portable archive filename {name!r}")
-    require(name == BIN or name == "README.md" or re.fullmatch(r"tools/[-a-z]+\.(?:py|mjs)", name)
+    require(name == BIN or name == "README.md" or name in TOOLS
+            or re.fullmatch(r"tools/[-a-z]+\.(?:py|mjs)", name)
             or name.split("/", 1)[0] in {"docs", "examples", "benchmarks", "schemas", "sdk"},
             f"unexpected package member {name!r}")
 

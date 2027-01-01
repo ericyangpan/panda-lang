@@ -227,7 +227,11 @@ def exercise(root, compiler):
     for source in scripts:
         run(exe, "check", source, cwd=root)
         run(exe, "lint", source, cwd=root)
-    for check in ("numbers", "service", "sqlite", "stream", "time", "workspace", "zlib"):
+    codecs = ("base64", "csv", "hex", "url")
+    for name in codecs:
+        run(exe, "verify", assets / "sdk" / name, cwd=root)
+    for check in (*codecs, "log-summary", "numbers", "service", "sqlite", "stream", "time",
+                  "workspace", "zlib"):
         run(sys.executable, assets / f"tools/check-{check}.py", "--help", cwd=root)
     run(sys.executable, assets / "tools/test-agent-benchmark.py", exe, cwd=root)
     app = assets / "examples/0.4/report"
@@ -236,7 +240,12 @@ def exercise(root, compiler):
     wasm = root / "report.wasm"
     run(exe, "build", app, "--locked", "-o", wasm, cwd=root)
     assert run("node", assets / "tools/run-wasm.mjs", wasm, cwd=root) == expected
+    assert not (assets / "tools/__pycache__").exists()
     run(exe, "init", "demo", cwd=root)
+    for name in codecs:
+        run(exe, "pkg", "add", name, "--sdk", cwd=root / "demo")
+        source = Path(name) / "src" / f"{name}.panda"
+        assert (root / "demo/vendor" / source).read_bytes() == (assets / "sdk" / source).read_bytes()
     run(exe, "verify", "demo", cwd=root)
     run(exe, "build", "demo", "--locked", "--target", "native", cwd=root)
     assert run(root / ("demo/target/native/demo" + exe.suffix), cwd=root) == b"144\n"

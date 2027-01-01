@@ -1,4 +1,5 @@
 target/
+__pycache__/
 *.wasm
 /examples/1.0/layout_scan/layout.bin
 .DS_Store

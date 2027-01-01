@@ -5,7 +5,9 @@ import base64
 import binascii
 import json
 import random
+import sys
 
+sys.dont_write_bytecode = True
 from sdk_cases import build
 
 

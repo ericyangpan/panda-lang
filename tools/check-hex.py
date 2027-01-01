@@ -3,7 +3,9 @@
 import argparse
 import binascii
 import random
+import sys
 
+sys.dont_write_bytecode = True
 from sdk_cases import build
 
 

@@ -3,9 +3,11 @@
 import argparse
 import json
 import random
+import sys
 import re
 from urllib.parse import quote, unquote_to_bytes
 
+sys.dont_write_bytecode = True
 from sdk_cases import build
 
 

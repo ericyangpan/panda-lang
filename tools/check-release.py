@@ -477,6 +477,12 @@ def prepare(root, cli):
     run(root, cli, "init", "hello")
     verify(root / "hello", cli)
     verify(root / "sdk/macos/webview", cli)
+    for name in codecs:
+        verify(root / "sdk" / name, cli)
+        run(root / "hello", cli, "pkg", "add", name, "--sdk")
+        same(root / "sdk" / name / "src" / f"{name}.panda",
+             root / "hello/vendor" / name / "src" / f"{name}.panda")
+    verify(root / "hello", cli)
     for key in sorted(known):
         verify(examples / key, cli)
     for key in SCRIPTS:
