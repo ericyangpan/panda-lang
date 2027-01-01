@@ -8,6 +8,7 @@ import math
 import operator
 import os
 from pathlib import Path
+import posixpath
 import random
 import re
 import subprocess
@@ -450,7 +451,31 @@ PATH_EDGES = [
     ("a.txt", "\0"), ("file", ".txt"), ("file", "tar.gz"), ("a", "b/c"), ("a", "b\\c"),
     ("a.b", "."), ("a.b", ".."), ("a.b", "../secret"), ("a.b", "C:x"), ("a.b", "🐼:x"),
     ("dir/.env.local", ".cfg"), ("dir/a.tar.gz", "b.v2"), ("a.", "file."), ("a..", "..."),
+    ("C:", "log"), ("C:a/..", "d:name"), ("C:..\\..\\a", "新"), ("d:\\..", "x"),
+    ("//host", "x"), ("//host/share/../..", "a"), (r"\\host\share\file", "b"),
+    ("//host/../x", "x"), ("//?/C:/x", "y"), ("//./x", "y"), ("///host/share/..", "z"),
+    ("//", "x"), ("./C:/foo", "a"), ("a/../C:", "x"), ("\\a/../../", "/"),
+    ("1:/x", "1:foo"), ("猫:/x", "猫:/y"), ("/a\0/../b", "foo"),
 ]
+
+
+def normalize_path(value):
+    """Isolate the lexical root and delegate dot reduction to Python."""
+    if "\0" in value or len(value.encode()) > TEXT_LIMIT:
+        return None
+    value = value.replace("\\", "/")
+    if re.match(r"//[^/]", value):
+        parts = re.split("/+", value[2:], maxsplit=2)
+        if len(parts) < 2 or parts[0] in {".", "..", "?"} or parts[1] in {"", ".", ".."}:
+            return None
+        tail = posixpath.normpath("/" + (parts[2] if len(parts) == 3 else ""))
+        return "//" + "/".join(parts[:2]) + tail.rstrip("/")
+    drive = value[:2] if re.match("[a-zA-Z]:", value) else ""
+    body = value[len(drive):]
+    clean = posixpath.normpath(re.sub("^/+", "/", body))
+    if drive:
+        return drive + (clean if clean != "." else "")
+    return "./" + clean if re.match("[a-zA-Z]:", clean) else clean
 
 
 def paths(seed, index):
@@ -458,14 +483,24 @@ def paths(seed, index):
     if index < len(PATH_EDGES):
         value, replacement = PATH_EDGES[index]
     else:
-        parts = STRINGS + [".", "..", "...", ".env", ".env.local", "a.", "a..b", "file.tar.gz"]
-        value = "".join(rng.choice(parts) + rng.choice(["/", "\\", "/\\", "//"])
-                        for _ in range(rng.randrange(5))) + rng.choice(parts)
+        parts = STRINGS + [".", "..", "...", ".env", ".env.local", "a.", "a..b", "file.tar.gz", "Z:"]
+        prefix = rng.choice(["", "", "", "/", "C:", "D:/", "./", "//", "///", "\\\\s\\a\\", "../"])
+        value = prefix + "".join(rng.choice(parts) + rng.choice(["/", "\\", "/\\", "//"])
+                                 for _ in range(rng.randrange(5))) + rng.choice(parts)
         invalid = rng.choice(["a/b", "a\\b", ".x", "\0"])
         replacement = rng.choice(["", "txt", "🐼", rng.choice(parts), invalid])
 
     # Split into components without interpreting drive prefixes or dot directories.
-    name = re.split(r"[/\\]", value.rstrip("/\\"))[-1]
+    trimmed = value.rstrip("/\\")
+    name = re.split(r"[/\\]", trimmed)[-1]
+    parent = trimmed[:-len(name) - 1] or (value[:1] if value.startswith(("/", "\\")) else "")
+    absolute = bool(re.match(r"(?:[A-Za-z]:)?[/\\]", value))
+    joined = None
+    if (replacement and "\0" not in value + replacement
+            and not re.match(r"[/\\]|[\x00-\x7f]:", replacement)):
+        candidate = posixpath.join(value.replace("\\", "/"), replacement.replace("\\", "/"))
+        if len(candidate.encode()) <= TEXT_LIMIT:
+            joined = candidate
     fields = name.split(".")
     suffix = fields.pop() if "." in name[1:] and name != ".." else ""
     stem = ".".join(fields)
@@ -485,7 +520,8 @@ def paths(seed, index):
             with_name = edit(replacement)
             with_stem = edit(replacement + name[len(stem):])
     request = dict(value=value, replacement=replacement)
-    reply = dict(name=name, stem=stem, extension=suffix, with_name=with_name,
+    reply = dict(name=name, parent=parent, absolute=absolute, normalized=normalize_path(value),
+                 joined=joined, stem=stem, extension=suffix, with_name=with_name,
                  with_stem=with_stem, with_extension=with_extension)
     return wire(request, index % 2 == 0), wire(reply), len(reply)
 

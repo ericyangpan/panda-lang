@@ -40,6 +40,8 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     assert_eq!(result["symbol"]["name"], "example.trim");
     for argument in [
         "std.math.min",
+        "'std.path.absolute?'",
+        "std.path.normalize",
         "std.path.stem",
         "std.path.with_extension",
         "std.path.with_name",

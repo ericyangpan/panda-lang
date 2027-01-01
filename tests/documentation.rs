@@ -258,6 +258,17 @@ fn utc_day_arithmetic_example() {
 }
 
 #[test]
+fn lexical_path_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("path.normalize("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"logs/today.txt\nfalse\n");
+}
+
+#[test]
 fn integer_midpoints_and_bounds_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")

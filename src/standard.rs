@@ -104,6 +104,8 @@ standard! {
     WithStem => "std.path.with_stem", [Text, Text], Text, Some(PATH_ERROR), None;
     WithExtension => "std.path.with_extension", [Text, Text], Text, Some(PATH_ERROR), None;
     PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
+    PathAbsolute => "std.path.absolute?", [Text], Bool, None, None;
+    PathNormalize => "std.path.normalize", [Text], Text, Some(PATH_ERROR), None;
     HttpMethod => "std.http.method", [], Text, Some(HTTP_ERROR), Some("Http");
     HttpTarget => "std.http.target", [], Text, Some(HTTP_ERROR), Some("Http");
     HttpBody => "std.http.body", [], Text, Some(HTTP_ERROR), Some("Http");
@@ -344,8 +346,74 @@ fn split_extension(name: &str) -> (&str, &str) {
         .unwrap_or((name, ""))
 }
 
-fn drive_prefix(part: &str) -> bool {
+// Child names conservatively reserve any ASCII character followed by ':'.
+fn reserved_drive_prefix(part: &str) -> bool {
     part.as_bytes().get(1) == Some(&b':')
+}
+
+fn drive_length(path: &str) -> usize {
+    if reserved_drive_prefix(path) && path.as_bytes()[0].is_ascii_alphabetic() {
+        2
+    } else {
+        0
+    }
+}
+
+fn normalize_path(path: &str) -> Result<String, i32> {
+    if path.len() > INPUT_LIMIT || path.contains('\0') {
+        return Err(PATH_ERROR);
+    }
+    let (drive, rest) = path.split_at(drive_length(path));
+    let tail = rest.trim_start_matches(['/', '\\']);
+    let separators = rest.len() - tail.len();
+    let mut parts = tail.split(['/', '\\']).filter(|s| !s.is_empty());
+    let mut out = String::with_capacity(path.len());
+    out.push_str(drive);
+    if drive.is_empty() && separators == 2 && !tail.is_empty() {
+        let server = parts.next().ok_or(PATH_ERROR)?;
+        let share = parts.next().ok_or(PATH_ERROR)?;
+        if matches!(server, "." | ".." | "?") || matches!(share, "." | "..") {
+            return Err(PATH_ERROR);
+        }
+        out.push_str("//");
+        out.push_str(server);
+        out.push('/');
+        out.push_str(share);
+    } else if separators > 0 {
+        out.push('/');
+    }
+    // The output doubles as the stack. A root or a leading run of parents
+    // cannot be popped. Reverse scans only visit components that we remove.
+    let mut floor = out.len();
+    for part in parts {
+        if part == "." {
+            continue;
+        }
+        if part == ".." {
+            if out.len() > floor {
+                let cut = out[floor..].rfind('/').unwrap_or(0);
+                out.truncate(floor + cut);
+                continue;
+            }
+            if separators > 0 {
+                continue;
+            }
+        }
+        if out.len() > drive.len() && !out.ends_with('/') {
+            out.push('/');
+        }
+        out.push_str(part);
+        if part == ".." {
+            floor = out.len();
+        }
+    }
+    if out.is_empty() {
+        out.push('.');
+    } else if drive.is_empty() && drive_length(&out) > 0 {
+        // Removing a prefix such as "a/../" must not introduce a drive.
+        out.insert_str(0, "./");
+    }
+    Ok(out)
 }
 
 fn edit_path(op: Op, path: &str, replacement: &str) -> Result<String, i32> {
@@ -369,7 +437,7 @@ fn edit_path(op: Op, path: &str, replacement: &str) -> Result<String, i32> {
             replacement,
         )
     } else {
-        if matches!(replacement, "" | "." | "..") || drive_prefix(replacement) {
+        if matches!(replacement, "" | "." | "..") || reserved_drive_prefix(replacement) {
             return Err(PATH_ERROR);
         }
         let suffix = if op == Op::WithStem {
@@ -598,21 +666,23 @@ pub fn invoke(
         Stem => text(split_extension(basename()).0.to_owned()),
         Extension => text(split_extension(basename()).1.to_owned()),
         WithName | WithStem | WithExtension => text(edit_path(op, x, y)?),
+        PathAbsolute => number(i64::from(x[drive_length(x)..].starts_with(['/', '\\']))),
+        PathNormalize => text(normalize_path(x)?),
         PathJoin => {
-            if x.contains('\0')
-                || y.contains('\0')
-                || y.is_empty()
-                || y.starts_with(['/', '\\'])
-                || drive_prefix(y)
-                || x.len() + y.len() + 1 > INPUT_LIMIT
-            {
-                return Err(PATH_ERROR);
-            }
             let sep = if x.is_empty() || x.ends_with(['/', '\\']) {
                 ""
             } else {
                 "/"
             };
+            if x.contains('\0')
+                || y.contains('\0')
+                || y.is_empty()
+                || y.starts_with(['/', '\\'])
+                || reserved_drive_prefix(y)
+                || x.len() + y.len() + sep.len() > INPUT_LIMIT
+            {
+                return Err(PATH_ERROR);
+            }
             text(format!("{x}{sep}{y}").replace('\\', "/"))
         }
         Sqrt => {
@@ -631,6 +701,16 @@ fn text_numeric_tokens_allow_exactly_the_input_limit() {
     assert_eq!(numeric_token(&token).unwrap().len(), INPUT_LIMIT);
     token.push('0');
     assert_eq!(numeric_token(&token).err(), Some(TEXT_ERROR));
+}
+
+#[test]
+fn path_normalization_limits_the_input_before_collapsing_separators() {
+    let mut value = "猫".repeat((INPUT_LIMIT - 1) / 3);
+    value.push('/');
+    assert_eq!(value.len(), INPUT_LIMIT);
+    assert_eq!(normalize_path(&value).unwrap().len(), INPUT_LIMIT - 1);
+    value.push('/');
+    assert_eq!(normalize_path(&value), Err(PATH_ERROR));
 }
 
 #[test]

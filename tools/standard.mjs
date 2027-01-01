@@ -109,8 +109,55 @@ function splitExtension(name) {
   return dot > 0 && name !== ".." ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
 }
 
-const drivePrefix = part => /^[\x00-\x7f]:/.test(part);
+const reservedDrivePrefix = part => /^[\x00-\x7f]:/.test(part);
+const driveLength = path => /^[A-Za-z]:/.test(path) ? 2 : 0;
 const invalidName = name => !name || name === "." || name === "..";
+
+function normalizePath(path) {
+  if (Buffer.byteLength(path) > limit || path.includes("\0")) return fail(pathError);
+  const drive = driveLength(path);
+  // Reuse the UTF-8 bytes, keeping a path with millions of short components
+  // bounded by its byte count. Writes never pass the next unread component.
+  const bytes = Buffer.from(path);
+  const separator = 47, backslash = 92, period = 46, question = 63;
+  for (let i = 0; i < bytes.length; i++) if (bytes[i] === backslash) bytes[i] = separator;
+  let cursor = drive;
+  while (bytes[cursor] === separator) cursor++;
+  const rooted = cursor > drive;
+  let uncNames = !drive && cursor === 2 && cursor < bytes.length ? 2 : 0;
+  let size = uncNames ? 2 : drive + Number(rooted);
+  let floor = size;
+  while (cursor < bytes.length) {
+    const start = cursor;
+    const slashAt = bytes.indexOf(separator, start);
+    const end = slashAt < 0 ? bytes.length : slashAt;
+    cursor = end;
+    while (bytes[cursor] === separator) cursor++;
+    const dot = end === start + 1 && bytes[start] === period;
+    const parent = end === start + 2 && bytes[start] === period && bytes[start + 1] === period;
+    if (uncNames) {
+      const device = uncNames === 2 && end === start + 1 && bytes[start] === question;
+      if (dot || parent || device) return fail(pathError);
+    } else if (dot) {
+      continue;
+    } else if (parent) {
+      if (size > floor) {
+        while (size > floor && bytes[size - 1] !== separator) size--;
+        if (size > floor) size--;
+        continue;
+      }
+      if (rooted) continue;
+    }
+    if (size > drive && bytes[size - 1] !== separator) bytes[size++] = separator;
+    if (size !== start) bytes.copyWithin(size, start, end);
+    size += end - start;
+    if (uncNames || parent) floor = size;
+    if (uncNames) uncNames--;
+  }
+  if (uncNames) return fail(pathError);
+  const normalized = bytes.toString("utf8", 0, size) || ".";
+  return !drive && driveLength(normalized) ? "./" + normalized : normalized;
+}
 
 function editPath(path, replacement, part) {
   const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
@@ -123,7 +170,7 @@ function editPath(path, replacement, part) {
     if (replacement) dot = ".";
     suffix = replacement;
   } else {
-    if (invalidName(replacement) || drivePrefix(replacement)) return fail(pathError);
+    if (invalidName(replacement) || reservedDrivePrefix(replacement)) return fail(pathError);
     if (part === "stem") suffix = name.slice(splitExtension(name)[0].length);
   }
   if (Buffer.byteLength(prefix) + Buffer.byteLength(base) + dot.length + Buffer.byteLength(suffix) > limit) return fail(pathError);
@@ -289,10 +336,13 @@ export function standard(text, memory, grants, args) {
     "std.path.with_name": (x,y) => editPath(x, y, "name"),
     "std.path.with_stem": (x,y) => editPath(x, y, "stem"),
     "std.path.with_extension": (x,y) => editPath(x, y, "extension"),
+    "std.path.absolute?": x => number(slash(x[driveLength(x)])),
+    "std.path.normalize": normalizePath,
     "std.path.join": (x,y) => {
-      if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || drivePrefix(y) ||
-          Buffer.byteLength(x) + Buffer.byteLength(y) + 1 > limit) return fail(pathError);
-      return (x + (x && !slash(x.at(-1)) ? "/" : "") + y).replaceAll("\\", "/");
+      const separator = x && !slash(x.at(-1)) ? "/" : "";
+      if (!y || x.includes("\0") || y.includes("\0") || slash(y[0]) || reservedDrivePrefix(y) ||
+          Buffer.byteLength(x) + Buffer.byteLength(y) + separator.length > limit) return fail(pathError);
+      return (x + separator + y).replaceAll("\\", "/");
     },
     "std.math.sqrt": (x,y,z,a) => {
       const value = Math.sqrt(float(a));

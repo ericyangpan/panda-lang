@@ -272,13 +272,14 @@ fn host_text_rejects_invalid_lengths_before_copy() {
         ("path.parent", "\"é\"", 2),
         ("path.stem", "\"é\"", 2),
         ("path.extension", "\"é\"", 2),
+        ("path.normalize", "\"é\"", limit),
         ("path.with_name", "\"é\", \"新\"", limit),
         ("path.with_stem", "\"é\", \"新\"", limit),
         ("path.with_extension", "\"é\", \"新\"", limit),
         ("text.from_int", "1", limit),
     ] {
         let (library, _) = name.split_once('.').unwrap();
-        let body = if name.starts_with("path.with_") {
+        let body = if name.starts_with("path.with_") || name == "path.normalize" {
             format!("match {name}({arg})\n    Ok(_) -> ()\n    Err(_) -> ()")
         } else {
             format!("discard {name}({arg})")

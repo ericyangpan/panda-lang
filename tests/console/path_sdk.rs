@@ -238,3 +238,177 @@ fn main()
     );
     program.verify(b"", &expected, None);
 }
+
+#[test]
+fn path_join_charges_only_the_separator_it_inserts() {
+    let program = Program::new(
+        r#"use std.path
+use std.text
+
+fn main()
+  fails text.TextError, path.PathError
+  uses Console
+
+  let block = try text.repeat("🐼", times: 4194303)
+  for base in ["猫/", "猫\\", "猫"]
+    do print((try path.join(base, block)).bytes().length())
+  let full = try text.concat(block, "🐼")
+  do print((try path.join("", full)).bytes().length())
+  do print(path.join("🐼", block).err?())
+  do print(path.join("🐼/", block).err?())
+"#,
+    );
+    let sizes = format!("{INPUT_LIMIT}\n").repeat(4);
+    program.verify(b"", &format!("{sizes}true\ntrue\n"), None);
+}
+
+#[test]
+fn path_normalization_and_absolute_prefix_contracts() {
+    for (name, result, fails, forbids) in [
+        ("absolute?", "Bool", json!([]), json!(["HeapAlloc"])),
+        (
+            "normalize",
+            "String",
+            json!(["std.path.PathError"]),
+            json!([]),
+        ),
+    ] {
+        let id = format!("std.path.{name}");
+        let catalog = capabilities(Some(&id));
+        let symbol = &catalog.json["symbols"][0];
+        assert_eq!(symbol["name"], id);
+        assert_eq!(
+            symbol["signature"],
+            format!("{name}(_ arg1: String) -> {result}")
+        );
+        assert_eq!(symbol["uses"], json!([]));
+        assert_eq!(symbol["fails"], fails);
+        assert_eq!(symbol["forbids"], forbids);
+    }
+    let source = r#"use std.path
+  PathError
+  absolute?
+  normalize
+
+fn check_root?(_ input: String)
+  forbids HeapAlloc
+
+  absolute?(input)
+
+fn clean(_ input: String) -> String
+  fails PathError
+
+  try normalize(input)
+"#;
+    check(source).unwrap();
+    for (before, after, code) in [
+        ("absolute?(input)", "absolute?(1)", Code::TYPE),
+        ("absolute?(input)", "do absolute?(input)", Code::PURE),
+        ("normalize(input)", "normalize(path: input)", Code::LABEL),
+        ("normalize(input)", "normalize()", Code::ARITY),
+        ("fails PathError", "", Code::PROPAGATION),
+        (
+            "fails PathError",
+            "fails PathError\n  forbids HeapAlloc",
+            Code::ALLOCATION,
+        ),
+    ] {
+        assert_eq!(
+            check(&source.replace(before, after)).unwrap_err().code,
+            code,
+            "{after}"
+        );
+    }
+}
+
+#[test]
+fn path_normalization_preserves_roots_and_unresolved_parents_on_every_host() {
+    let program = Program::new(
+        r#"use std.path
+use std.text
+
+fn main()
+  fails InputError, text.TextError, path.PathError
+  uses Console
+
+  for value in try text.split(try do read_stdin(), by: "|")
+    do print(path.absolute?(value))
+    match path.normalize(value)
+      Ok(clean) ->
+        do print(clean)
+        let stable = clean == (try path.normalize(clean))
+        do print(stable and path.absolute?(clean) == path.absolute?(value))
+      Err(_) -> do print("invalid")
+  discard try path.normalize("bad\0path")
+"#,
+    );
+    let cases = [
+        ("", false, Some(".")),
+        (".//./", false, Some(".")),
+        ("a/../", false, Some(".")),
+        ("a/b/../../../c", false, Some("../c")),
+        ("../x/../../..", false, Some("../../..")),
+        ("./D:/folder", false, Some("./D:/folder")),
+        ("./path/../d:foo", false, Some("./d:foo")),
+        ("/", true, Some("/")),
+        ("//", true, Some("/")),
+        ("\\..\\..\\🐼\\./é", true, Some("/🐼/é")),
+        ("///a////b/.././c/", true, Some("/a/c")),
+        ("C:", false, Some("C:")),
+        (r"C:foo\..", false, Some("C:")),
+        (r"Z:.\..\a/..", false, Some("Z:..")),
+        (r"d:\\..\\", true, Some("d:/")),
+        ("C:/a/../../etc", true, Some("C:/etc")),
+        ("1:/x", false, Some("1:/x")),
+        ("猫:/x", false, Some("猫:/x")),
+        (r"\\server\share\..", true, Some("//server/share")),
+        ("//甲///乙/../x/..", true, Some("//甲/乙")),
+        (r"\/server\share/a/../b", true, Some("//server/share/b")),
+        ("//server", true, None),
+        ("//server/.", true, None),
+        ("//../share", true, None),
+        (r"\\?\C:\logs", true, None),
+        (r"\\.\NUL", true, None),
+        ("x\0z/..", false, None),
+        ("/bad\0path", true, None),
+    ];
+    let mut input = vec![];
+    let mut expected = String::new();
+    for (value, absolute, clean) in cases {
+        input.push(value);
+        expected.push_str(&format!("{absolute}\n"));
+        if let Some(clean) = clean {
+            expected.push_str(&format!("{clean}\ntrue\n"));
+        } else {
+            expected.push_str("invalid\n");
+        }
+    }
+    program.verify(
+        input.join("|").as_bytes(),
+        &expected,
+        Some("std.path.PathError"),
+    );
+}
+
+#[test]
+fn node_path_normalization_limits_input_bytes_before_reduction() {
+    // A literal can exceed the input limit even when the result would fit.
+    let test = r#"
+import assert from "node:assert/strict";
+import { standard } from "./tools/standard.mjs";
+const limit = 16 * 1024 * 1024;
+const path = "猫".repeat((limit - 1) / 3) + "/";
+function invoke(value) {
+  const host = standard(() => value);
+  return host["std.path.normalize"](0n, 0n, 0, Buffer.byteLength(value));
+}
+assert.deepEqual(invoke(path), [BigInt(limit - 1), 0]);
+assert.deepEqual(invoke(path + "/"), [0n, 15]);
+"#;
+    let out = std::process::Command::new("node")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--input-type=module", "--eval", test])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}

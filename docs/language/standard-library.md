@@ -272,6 +272,8 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try time.from_unix_days(days, millis_of_day: offset)` | Combine a UTC day number and an offset into Unix milliseconds. An invalid offset fails with `Bounds` before checking the result for `Overflow`. |
 | `try time.add_days(ms, days)` | Shift by a signed number of 86,400,000-millisecond days. An out-of-range result fails with `Overflow`. |
 | `path.name(s)`, `path.parent(s)` | Inspect the last component or parent prefix. Ignore trailing separators. |
+| `path.absolute?(s)` | Check for a leading separator or an ASCII drive letter followed by a colon and a separator. |
+| `try path.normalize(s)` | Reduce separators and dot components, preserving the root and unresolved relative parents. |
 | `path.stem(s)`, `path.extension(s)` | Split the last component at its final non-leading dot. The stem excludes the dot and the extension. |
 | `try path.with_name(s, name)` | Replace the entire file name, including any extension. |
 | `try path.with_stem(s, stem)` | Replace the stem and keep the final extension and its dot, if present. |
@@ -362,7 +364,37 @@ Run `python3 tools/check-time.py --panda target/release/panda` to compare the em
 
 ### Lexical paths
 
-`std.path` recognizes both slash and backslash on every host. It performs no filesystem access and leaves dot components unresolved.
+`std.path` recognizes both slash and backslash on every host. Only `normalize` resolves dot components. All operations are lexical. They never inspect symlinks or access the filesystem. [File grants](programs.md#host-backed-standard-modules) still require an exact spelling.
+
+`path.absolute?` checks only the prefix, even on malformed input. It permits `forbids HeapAlloc`. For example, `"C:logs"` is drive-relative and `"C:/logs"` is absolute. To avoid ambiguous drive syntax, `join` rejects any child beginning with an ASCII character followed by a colon. The 16 MiB join limit counts just the UTF-8 bytes of the result, including a separator when one is inserted.
+
+```panda
+use std.path
+
+fn main()
+  fails path.PathError
+  uses Console
+
+  let file = try path.join("logs", "archive/../today.txt")
+  let clean = try path.normalize(file)
+  do print(clean)
+  do print(path.absolute?(clean))
+```
+
+This prints `logs/today.txt` followed by `false`.
+
+`path.normalize` emits slashes, collapses repeated separators and removes trailing separators except on `/` and drive roots. It removes `.` and pairs each `..` with the nearest preceding ordinary component. Extra parents stop at the root or remain at the start of a relative path. An empty relative path becomes `.` or just the original drive prefix. A leading `./` protects a relative component that would otherwise become a drive prefix. Letter case and Unicode spelling are preserved.
+
+Exactly two leading separators before a name introduce a UNC path. Its server and share form the root. Missing names, `.` or `..` in either position, and the `?` device prefix fail with `path.PathError`. Three or more leading separators, or a path of separators alone, give a single root. A NUL anywhere or input over 16 MiB of UTF-8 also fails with `path.PathError`.
+
+| Call | Result |
+| --- | --- |
+| `try path.normalize("assets//./img/../🐼.png")` | `"assets/🐼.png"` |
+| `try path.normalize("../a/../../b")` | `"../../b"` |
+| `try path.normalize("C:\\x\\..\\..")` | `"C:/"` |
+| `try path.normalize("C:x/../..")` | `"C:.."` |
+| `try path.normalize("//server/share/../x")` | `"//server/share/x"` |
+| `try path.normalize("a/../D:/logs")` | `"./D:/logs"` |
 
 `path.stem` and `path.extension` operate on `path.name(s)`. The names `.`, `..` and `.env` are their own stems and have empty extensions. A final dot starts an empty extension, so `path.stem("a.")` returns `"a"`. For `"dir/a.tar.gz/"`, the stem is `"a.tar"` and the extension is `"gz"`.
 

@@ -50,7 +50,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
 | `std.math` | `abs`, `clamp`, `even?`, `gcd`, `lcm`, `max`, `maximum`, `midpoint`, `min`, `minimum`, `odd?`, `pow`, `product`, `sign`, `sqrt`, `sum` |
 | `std.net` | `NetworkError`, `request` |
-| `std.path` | `PathError`, `extension`, `join`, `name`, `parent`, `stem`, `with_extension`, `with_name`, `with_stem` |
+| `std.path` | `PathError`, `absolute?`, `extension`, `join`, `name`, `normalize`, `parent`, `stem`, `with_extension`, `with_name`, `with_stem` |
 | `std.text` | `TextError`, `ascii?`, `ascii_alphanumeric?`, `ascii_digits?`, `ascii_letters?`, `blank?`, `compare`, `concat`, `count`, `ends_with?`, `from_decimal`, `from_float`, `from_int`, `from_int_radix`, `from_utf8`, `join`, `lines`, `lower_ascii`, `parse_decimal`, `parse_float`, `parse_int`, `parse_int_radix`, `remove_prefix`, `remove_suffix`, `repeat`, `replace`, `replace_first`, `replace_last`, `split`, `starts_with?`, `trim`, `trim_end`, `trim_start`, `upper_ascii` |
 | `std.time` | `ClockError`, `add_days`, `day`, `days_in_month`, `from_date`, `from_unix_days`, `leap_year?`, `millis_of_day`, `month`, `parse_utc`, `unix_days`, `unix_millis`, `utc`, `weekday`, `year` |
 
