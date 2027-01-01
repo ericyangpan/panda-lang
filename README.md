@@ -7,6 +7,8 @@
   </a>
 </h1>
 
+**English** · [简体中文](docs/README.zh-CN.md)
+
 Panda is a statically typed programming language. Its code is easy for humans to read, easy for agents to write, and verified by the compiler.
 
 A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
