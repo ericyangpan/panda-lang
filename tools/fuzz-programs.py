@@ -724,9 +724,36 @@ def rotate(seed, index):
     return wire(dict(items=initial, edits=edits), index % 2 == 0), wire(outcomes), len(edits)
 
 
+def transfer(seed, index):
+    rng = random.Random(f"transfer/{seed}/{index}")
+    edits, states, stack, rows = [], [], [], []
+    # Cross the 4/8 capacity boundaries, then reuse vacated and cleared slots.
+    actions = ["pop"] + ["push"] * 9 + ["pop", "append", "cancel", "trim"]
+    actions.extend(rng.choices(["push", "pop", "trim", "clear", "append", "cancel"],
+                               weights=[6, 5, 2, 1, 2, 2], k=rng.randint(0, 16)))
+    for action in actions:
+        value, removed = number(rng), None
+        if action == "push":
+            stack.append([value, value])
+        elif action == "pop" and stack:
+            removed = stack.pop()
+        elif action == "trim":
+            value = rng.choice([0, len(stack), len(stack) + 1, LOW, HIGH, rng.randrange(len(stack) + 1)])
+            if 0 <= value <= len(stack):
+                del stack[value:]
+        elif action == "clear":
+            stack.clear()
+        elif action == "append":
+            rows.extend([[value], [value, 0]])
+        edits.append(dict(action=action, value=value))
+        states.append(dict(count=len(stack), removed=removed, saved=rows.copy()))
+    return wire(edits), wire(states), len(edits)
+
+
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
-            "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic}
+            "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic,
+            "transfer": transfer}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

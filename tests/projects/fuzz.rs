@@ -20,6 +20,8 @@ const PROGRAMS: &[&str] = &[
     include_str!("../../benchmarks/runtime/workload.panda"),
     include_str!("../../benchmarks/fuzz/ordering.panda"),
     include_str!("../../benchmarks/fuzz/ledger.panda"),
+    include_str!("../../benchmarks/fuzz/transfer.panda"),
+    include_str!("../fixtures/owned_array.panda"),
     include_str!("../fixtures/literal_search.panda"),
     include_str!("../fixtures/word_cursor.panda"),
     include_str!("../fixtures/typed_storage.panda"),

@@ -1,0 +1,62 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub action: String
+  pub value: Int
+
+extend type Edit as json.Decodable
+  derive
+
+type State
+  pub count: Int
+  pub removed: Option[Array[Int]]
+  pub saved: Array[Array[Int]]
+
+extend State as json.Encodable
+  derive
+
+fn cancel(mut _ rows: Array[Array[Int]], take _ row: Array[Int])
+  fails Bounds
+
+  rows.push!(take row)
+  fail Bounds
+
+fn evaluate(_ edits: Array[Edit]) -> Array[State]
+  mut stack: Array[Buffer[Int]] = []
+  mut rows: Array[Array[Int]] = []
+  mut states: Array[State] = []
+  for edit in edits
+    mut removed: Option[Array[Int]] = None
+    if edit.action == "push"
+      stack.push!(take Buffer(2, edit.value))
+    if edit.action == "pop"
+      match stack.pop!()
+        Some(buffer) -> removed = Some(Array(take buffer))
+        None -> ()
+    if edit.action == "trim"
+      match stack.truncate!(edit.value)
+        Ok(_) -> ()
+        Err(Bounds) -> ()
+    if edit.action == "clear"
+      stack.clear!()
+    if edit.action == "append"
+      mut row = [edit.value]
+      rows.append!(row)
+      row.push!(take 0)
+      rows.push!(take row)
+    if edit.action == "cancel"
+      match cancel(mut rows, take [edit.value])
+        Ok(_) -> rows.clear!()
+        Err(Bounds) -> ()
+    states.push!(take State(count: stack.length(), removed: removed, saved: rows))
+  states
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let edits = try json.decode[Array[Edit]](line)
+    do print(try json.encode(evaluate(edits)))
