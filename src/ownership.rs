@@ -103,7 +103,7 @@ fn analyze(
         };
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
-            if borrowed_buffer(function, slot) {
+            if borrowed_exclusive(function, slot) {
                 continue;
             }
             for (offset, &ty) in module.scalars(local).iter().enumerate() {
@@ -240,7 +240,7 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
 mod definitions;
 mod results;
 
-fn borrowed_buffer(f: &Function, slot: usize) -> bool {
+fn borrowed_exclusive(f: &Function, slot: usize) -> bool {
     f.locals[slot].exclusive() && matches!(f.params.get(slot), Some(Access::Value | Access::Mut))
 }
 
@@ -647,7 +647,7 @@ impl Flow<'_> {
 
     fn atomicity(&self, entry: Id) -> Result<()> {
         // Value parameters are protected by success-only write-back. An
-        // exclusive buffer aliases its caller and cannot be snapshotted.
+        // exclusive collection aliases its caller and cannot be snapshotted.
         if !self.function.fails
             || !self
                 .function
@@ -667,13 +667,13 @@ impl Flow<'_> {
             *state = true;
             let node = &self.nodes[id];
             match node.event {
-                Event::Write(slot) if borrowed_buffer(self.function, slot) => {
+                Event::Write(slot) if borrowed_exclusive(self.function, slot) => {
                     first.get_or_insert(node.span);
                 }
                 Event::Fail => {
                     if let Some(at) = first {
                         return Err(node.span.issue(Code::ATOMICITY,
-                        "failure can escape after modifying a borrowed buffer")
+                        "failure can escape after modifying a borrowed exclusive collection")
                         .note(at,"first possible in-place write, check all failures before this point"));
                     }
                 }
@@ -704,15 +704,18 @@ impl Flow<'_> {
         let mut moves = BTreeSet::new();
         for (index, node) in self.nodes.iter().enumerate().rev() {
             let (slot, explicit) = match node.event {
-                Event::Define(slot) | Event::Move(slot) if borrowed_buffer(self.function, slot) => {
-                    return Err(node
-                        .span
-                        .issue(Code::BORROW, "cannot replace or move a borrowed buffer"));
+                Event::Define(slot) | Event::Move(slot)
+                    if borrowed_exclusive(self.function, slot) =>
+                {
+                    return Err(node.span.issue(
+                        Code::BORROW,
+                        "cannot replace or move a borrowed exclusive collection",
+                    ));
                 }
                 Event::Load(p, _) if self.module.scalars(&p.ty).iter().any(|t| t.exclusive()) => {
                     return Err(node.span.issue(
                         Code::TAKE,
-                        "an exclusive buffer cannot be copied, use take to transfer it",
+                        "this value owns exclusive storage and cannot be copied, use take to transfer it",
                     ));
                 }
                 Event::Move(slot) => (slot, true),

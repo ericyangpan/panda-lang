@@ -10,6 +10,12 @@ impl Types<'_> {
                 "'{requested}' cannot be a map key, expected Int, String, Bool, a scalar domain or a payload-free enum"
             )).with(serde_json::json!({"requested":requested, "constraint":"mapKey"})));
         }
+        if self.has_exclusive(value) {
+            return Err(at.issue(
+                Code::ESCAPE,
+                "an exclusive buffer cannot be stored in a map",
+            ));
+        }
         if let Some(&id) = self.map_ids.get(&(key, value)) {
             return Ok(Type::Record(id));
         }

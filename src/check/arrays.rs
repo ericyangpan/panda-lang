@@ -42,7 +42,7 @@ impl Checker<'_, '_> {
         let explicit = if type_args.is_empty() {
             hint.filter(|ty| {
                 if buffer {
-                    ty.exclusive()
+                    ty.buffer()
                 } else {
                     ty.array_element(&self.types.elements).is_some()
                 }
@@ -82,6 +82,12 @@ impl Checker<'_, '_> {
                     }
                     _ => checked = true,
                 }
+            }
+            if self.types.has_exclusive(element) {
+                return Err(init.span.issue(
+                    Code::TAKE,
+                    "repeating an exclusive value would copy it, use push!(take value)",
+                ));
             }
             values.push(init);
             if let Some(t) = explicit {
@@ -131,7 +137,7 @@ impl Checker<'_, '_> {
                 if freeze {
                     ty.array_element(&self.types.elements).is_some()
                 } else {
-                    ty.exclusive()
+                    ty.buffer()
                 }
             })
         } else {
@@ -158,7 +164,7 @@ impl Checker<'_, '_> {
             self.value(source)?
         };
         let (op, ty) = match value.ty {
-            Value(t) if freeze && t.exclusive() && !t.byte_storage() => {
+            Value(t) if freeze && t.buffer() && !t.byte_storage() => {
                 let item = t.row_element(&self.types.elements).unwrap();
                 (Collection::Freeze, self.types.array(item, site)?)
             }
@@ -244,7 +250,7 @@ impl Checker<'_, '_> {
             Text => "String",
             Graphemes => "String.Graphemes",
             Scalars => "String.Scalars",
-            _ if ty.exclusive() => "Buffer",
+            _ if ty.buffer() => "Buffer",
             _ if ty.view() => "View",
             _ if ty.array_element(&self.types.elements).is_some() => "Array",
             _ => return None,
@@ -268,6 +274,8 @@ impl Checker<'_, '_> {
                 !matches!(outcome.success, Outcome(_))
                     && !(place && outcome.scalars.iter().any(|ty| ty.exclusive()))
             }),
+            owned_elements: matches!(ty, OwnedArray(_))
+                || (owner == "Option" && self.types.has_exclusive(ty)),
             searchable: ty
                 .array_element(&self.types.elements)
                 .is_some_and(Type::supports_array_search),
@@ -286,6 +294,12 @@ impl Checker<'_, '_> {
         if let Choice(id) = ty
             && self.types.choices[&id].template == crate::records::OPTION
         {
+            if name.text == "value_or" && self.types.has_exclusive(ty) {
+                return Err(name.span.issue(
+                    Code::TAKE,
+                    "value_or requires a copyable fallback, use match to transfer the buffer",
+                ));
+            }
             return Ok(self
                 .signatures
                 .get(&format!("$std.option.{}", name.text))
@@ -342,12 +356,37 @@ impl Checker<'_, '_> {
             return Ok(None);
         };
         let array = ty.array_element(&self.types.elements).is_some();
+        let owned = matches!(ty, OwnedArray(_));
+        if owned
+            && !library::owned_array_method(&name.text)
+            && !(self.library && matches!(name.text.as_str(), "write_next!" | "trim_last!"))
+            && (library::ARRAY_SEARCH.contains(&name.text.as_str())
+                || matches!(name.text.as_str(), "get" | "view" | "fill!" | "set!")
+                || self
+                    .signatures
+                    .contains_key(&format!("$std.array.{}", name.text)))
+        {
+            let reason = if name.text == "append!" {
+                "append! requires a copyable element, use push!(take value) to transfer ownership"
+            } else {
+                "this array operation requires copyable elements"
+            };
+            return Err(name.span.issue(Code::TAKE, reason).with(json!({
+                "constraint": "copyableElement", "requested": self.types.label(element)
+            })));
+        }
         let input = (ty, Input);
         let index = (Int, Input);
         let (op, params, success, checked) = match name.text.as_str() {
+            "pop!" if owned => (
+                Collection::PopOwned,
+                vec![(ty, Mut)],
+                self.types.read_option(element, name.span, false)?,
+                false,
+            ),
             "write_next!" if self.library && array => (
                 Collection::Append,
-                vec![(ty, Mut), (element, Input), index],
+                vec![(ty, Mut), (element, Access::Take), index],
                 Unit,
                 false,
             ),

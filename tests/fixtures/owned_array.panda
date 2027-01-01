@@ -1,0 +1,42 @@
+fn store[T](mut _ items: Array[T], take _ value: T)
+  items.push!(take value)
+
+fn read_last[T](mut _ items: Array[Buffer[T]]) -> Option[Buffer[T]]
+  items.pop!()
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut stack: Array[Buffer[Int]] = []
+  for i in [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    let row = Buffer(1024, i)
+    store(mut stack, take row)
+  do print(stack.length())
+  let removed = read_last(mut stack)
+  match take removed
+    Some(row) ->
+      mut current = take row
+      do print(try current.get(1023).require(Bounds))
+      try current.set!(1023, 42)
+      stack.push!(take current)
+    None -> do print(-1)
+  let last = try stack.pop!().require(Bounds)
+  do print(try last.get(1023).require(Bounds))
+  try stack.truncate!(2)
+  let first = try stack.pop!().require(Bounds)
+  do print(try first.get(0).require(Bounds))
+  stack.clear!()
+  match stack.pop!()
+    Some(_) -> do print(-1)
+    None -> do print(stack.length())
+
+  mut packets = Array[Buffer[Byte]](capacity: 1)
+  packets.push!(take Buffer[Byte](5, 255))
+  let packet = try packets.pop!().require(Bounds)
+  do print(try packet.get(4).require(Bounds))
+
+  mut chunks: Array[Buffer[String]] = []
+  chunks.push!(take Buffer(2, "same"))
+  let chunk = try chunks.pop!().require(Bounds)
+  do print(try chunk.get(1).require(Bounds))

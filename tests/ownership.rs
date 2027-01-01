@@ -525,3 +525,70 @@ fn consuming_temporaries_do_not_permit_partial_moves_or_view_transfers() {
         rejected(&format!("{prefix}{line}"), expected);
     }
 }
+
+#[test]
+fn array_insertion_contracts_never_depend_on_the_argument_expression() {
+    for call in [
+        "items.append!(take item)",
+        "items.append!(take 1)",
+        "items.push!(1)",
+        "items.push!(item)",
+        "items.push!(take take item)",
+    ] {
+        rejected(
+            &format!("fn main()\n  mut items = [1]\n  let item = 2\n  {call}"),
+            Code::TAKE,
+        );
+    }
+    rejected(
+        "fn main()\n  mut items = [1]\n  let item = 2\n  items.push!(take item)\n  discard item",
+        Code::MOVE,
+    );
+    rejected(
+        "fn add[T](mut _ items: Array[T], _ value: T)\n  items.append!(value)\nfn main()\n  mut items: Array[Buffer[Int]] = []\n  let row = Buffer(4, 0)\n  add(mut items, row)",
+        Code::TAKE,
+    );
+}
+
+#[test]
+fn exclusive_rows_cannot_be_duplicated_or_escape_through_composition() {
+    let prefix = "fn main()\n  mut items: Array[Buffer[Int]] = []\n  let b = Buffer(4, 1)\n  ";
+    for operation in [
+        "items.append!(b)",
+        "items.append!(take b)",
+        "items.push!(b)",
+        "items.fill!(b)",
+        "discard items.get(0)",
+        "discard items.last()",
+        "discard items.view()",
+        "let other = items",
+        "let other = [b]",
+        "discard items.pop!().value_or(b)",
+        "let saved = items.pop!()\n  discard saved.some?()",
+        "let other = Array(2, Buffer(1, 0))",
+        "let saved = items.pop!()\n  let copy = saved",
+        "for value in items\n    discard value.length()",
+    ] {
+        rejected(&format!("{prefix}{operation}"), Code::TAKE);
+    }
+    for operation in [
+        "let nested = [take items]",
+        "let nested = Array[Option[Buffer[Int]]]()",
+        "let nested = Map[Int, Option[Buffer[Int]]]()",
+        "let saved = items.pop!()\n  let f = fn() => saved.none?()",
+    ] {
+        rejected(&format!("{prefix}{operation}"), Code::ESCAPE);
+    }
+    rejected(
+        &format!("{prefix}items.push!(take b)\n  discard b.length()"),
+        Code::MOVE,
+    );
+    rejected(
+        &format!("{prefix}let view = b.view()\n  items.push!(take b)\n  discard view.length()"),
+        Code::BORROW,
+    );
+    rejected(
+        "fn cancel(mut _ items: Array[Buffer[Int]])\n  fails Bounds\n\n  items.push!(take Buffer(1, 0))\n  fail Bounds",
+        Code::ATOMICITY,
+    );
+}

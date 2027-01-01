@@ -9,7 +9,7 @@ fn decode_array[T: Decodable](_ input: String) -> Array[T]
     Err(_) -> []
   for part in parts
     match decode_value[T](part)
-      Ok(item) -> result.append!(item)
+      Ok(item) -> result.push!(take item)
       Err(problem) -> fail decode_index(problem, result.length())
   result
 
@@ -42,7 +42,7 @@ fn encode_array[T: Encodable](_ items: Array[T]) -> String
     match encode_value(item)
       Ok(part) ->
         remaining = try wire_spend(remaining, part.bytes().length())
-        parts.append!(part)
+        parts.push!(take part)
       Err(problem) -> fail encode_index(problem, parts.length())
   try encode_items(parts)
 
@@ -77,7 +77,7 @@ fn encode_map[T: Encodable](_ entries: Map[String, T]) -> String
         let prefix = try wire_concat(try wire_string(key), ":")
         let entry = try wire_concat(prefix, part)
         remaining = try wire_spend(remaining, entry.bytes().length())
-        parts.append!(entry)
+        parts.push!(take entry)
       Err(problem) -> fail encode_prefix(problem, key)
   try encode_entries(parts)
 

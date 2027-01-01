@@ -112,13 +112,24 @@ impl Body<'_> {
     }
 
     fn measure_call(&mut self, span: Span, operation: &'static str, id: u32) {
+        self.measure(span, operation, |w| {
+            w.call(id);
+        });
+    }
+
+    fn measure(
+        &mut self,
+        span: Span,
+        operation: &'static str,
+        emit: impl FnOnce(&mut wasm_encoder::InstructionSink),
+    ) {
         if let Some(sites) = &mut self.sites {
             let index = sites.len();
             sites.push((span, operation));
             let entry = std::array::from_fn(|_| self.temp(super::I64));
-            storage::measured_call(&mut self.w, index, id, entry);
+            storage::measured(&mut self.w, index, emit, entry);
         } else {
-            self.w.call(id);
+            emit(&mut self.w);
         }
     }
 
@@ -319,6 +330,14 @@ impl Body<'_> {
             self.release_local(source);
             return;
         }
+        if op == Collection::PopOwned {
+            let root = self.range(writes[0]).start;
+            let count = self.temp(I32);
+            let last = self.temp(I32);
+            let storage = self.storage;
+            self.measure(span, "pop!", |w| storage.pop_owned(w, root, count, last));
+            return;
+        }
         if op == Collection::TrimLast {
             let root = self.range(writes[0]).start;
             let count = self.temp(super::I64);
@@ -357,7 +376,10 @@ impl Body<'_> {
         };
         self.expr(&args[0]);
         match op {
-            Collection::Append | Collection::TrimLast | Collection::Elements(_) => unreachable!(),
+            Collection::Append
+            | Collection::PopOwned
+            | Collection::TrimLast
+            | Collection::Elements(_) => unreachable!(),
             Collection::KeyEqual | Collection::KeyHash => {
                 let text = matches!(
                     args[0].ty,

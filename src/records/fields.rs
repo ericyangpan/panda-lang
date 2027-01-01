@@ -65,10 +65,9 @@ impl<'a> Types<'a> {
                 "recursive generic record or record nesting limit exceeded",
             ));
         }
-        if args
-            .iter()
-            .any(|t| t.view() || t.exclusive() || matches!(t, Type::Outcome(_) | Type::Errors(_)))
-        {
+        if args.iter().any(|t| {
+            t.view() || self.has_exclusive(*t) || matches!(t, Type::Outcome(_) | Type::Errors(_))
+        }) {
             return Err(at.issue(
                 Code::ESCAPE,
                 "generic record arguments must be ordinary storable values",
@@ -132,7 +131,7 @@ impl<'a> Types<'a> {
                 ));
             }
             let ty = self.stored_member(ty, sub, "record", "field", name.span)?;
-            if ty.view() || ty.exclusive() {
+            if ty.view() || self.has_exclusive(ty) {
                 return Err(name.span.issue(
                     Code::ESCAPE,
                     "a view or exclusive buffer cannot be stored in a record",

@@ -94,8 +94,8 @@ fn insert_at[K, V](mut _ table: Map[K, V], _ vacant: Int, take _ key: K, take _ 
   match table.slots.set!(slot, count)
     Ok(_) -> ()
     Err(_) -> invariant_failed()
-  table.keys.append!(key)
-  table.values.append!(value)
+  table.keys.push!(take key)
+  table.values.push!(take value)
 
 ## Return the previous value. A new key has no previous value.
 fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]

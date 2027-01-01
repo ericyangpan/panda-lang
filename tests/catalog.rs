@@ -57,8 +57,8 @@ fn strings(values: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str)]) -> String {
-    let range = matches!(params, [("_", "start..end")]);
+fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> String {
+    let range = matches!(params, [("_", "start..end", false)]);
     let value = |i| {
         if range {
             "start..end".to_owned()
@@ -66,14 +66,17 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str)]) -> String 
             format!("arg{i}")
         }
     };
-    let argument = |label: &str, value: &str| match label {
-        "_" => value.to_owned(),
-        _ => format!("{label}: {value}"),
+    let argument = |label: &str, value: &str, take: bool| {
+        let marker = if take { "take " } else { "" };
+        match label {
+            "_" => format!("{marker}{value}"),
+            _ => format!("{label}: {marker}{value}"),
+        }
     };
     let args = params
         .iter()
         .enumerate()
-        .map(|(i, &(label, _))| argument(label, &value(i)))
+        .map(|(i, &(label, _, take))| argument(label, &value(i), take))
         .collect::<Vec<_>>();
     let probe = |args: &[String]| format!("{prefix}({})\n", args.join(", "));
     let source = probe(&args);
@@ -100,17 +103,21 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str)]) -> String 
         }
     }
 
-    for (i, &(expected, ty)) in params.iter().enumerate() {
+    for (i, &(expected, ty, take)) in params.iter().enumerate() {
         let mut wrong = args.clone();
         let actual = if expected == "_" { "unexpected" } else { "_" };
-        wrong[i] = argument(actual, &value(i));
+        if take {
+            wrong[i] = argument(expected, &value(i), false);
+            rejection(name, &probe(&wrong), Code::TAKE);
+        }
+        wrong[i] = argument(actual, &value(i), take);
         let invalid = probe(&wrong);
         let details = rejection(name, &invalid, Code::LABEL);
         assert_eq!(details["argument"], i, "{invalid}");
         assert_eq!(details["expected"], expected, "{invalid}");
         assert_eq!(details["actual"], actual, "{invalid}");
         if !range {
-            wrong[i] = argument(expected, if ty == "Unit" { "0" } else { "()" });
+            wrong[i] = argument(expected, if ty == "Unit" { "0" } else { "()" }, take);
             rejection(name, &probe(&wrong), Code::TYPE);
         }
     }
@@ -165,14 +172,20 @@ fn check_call(symbol: &Value, form: &Value) {
     for (i, param) in list(params).enumerate() {
         if param == "start..end" {
             inputs.extend(["_ start: Int".into(), "_ end: Int".into()]);
-            parameters.push(("_", param));
+            parameters.push(("_", param, false));
             continue;
         }
         let (label, ty) = param
             .split_once(": ")
             .unwrap_or_else(|| panic!("{signature}"));
         inputs.push(format!("_ arg{i}: {}", instantiate(ty)));
-        parameters.push((label.split_whitespace().next().unwrap(), ty));
+        let consuming = label.strip_prefix("take ");
+        let name = consuming
+            .unwrap_or(label)
+            .split_whitespace()
+            .next()
+            .unwrap();
+        parameters.push((name, ty, consuming.is_some()));
     }
     header += &format!("fn probe({})\n", inputs.join(", "));
     let fails = strings(&form["fails"])

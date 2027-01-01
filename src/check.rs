@@ -174,6 +174,7 @@ pub(crate) struct BuiltinSite {
     place: bool,
     pub packed: bool,
     searchable: bool,
+    owned_elements: bool,
     result_query: bool,
 }
 
@@ -181,6 +182,8 @@ impl BuiltinSite {
     pub fn permits(&self, name: &str) -> bool {
         match name {
             _ if self.owner == "Result" => self.result_query,
+            _ if self.owned_elements && self.owner == "Option" => !self.place && name != "value_or",
+            _ if self.owned_elements && !library::owned_array_method(name) => false,
             "fill!" if self.packed => false,
             "view" if matches!(self.owner, "Array" | "Buffer") => self.place,
             name if name.ends_with('!') => self.writable,
@@ -1215,6 +1218,12 @@ impl<'a, 'm> Checker<'a, 'm> {
                         )
                     })?
                 };
+                if matches!(ty, OwnedArray(_)) {
+                    return Err(source.span.issue(
+                        Code::TAKE,
+                        "iteration would copy an exclusive element, use pop!() to transfer it",
+                    ));
+                }
                 if ty.view() {
                     self.lock_view(&array, source.span)?;
                 } else if ty.exclusive() && matches!(array.kind, Kind::Get(_)) {
@@ -1579,6 +1588,9 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             if name.text.ends_with('!') {
                 self.borrow(&value, source.span)?;
+                if ty.exclusive() {
+                    value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
+                }
             } else if ty.view() {
                 self.lock_view(&value, source.span)?;
             } else if ty == Text && matches!(name.text.as_str(), "bytes" | "graphemes" | "scalars")
@@ -1960,6 +1972,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 Collection::Write
                 | Collection::Fill
                 | Collection::Append
+                | Collection::PopOwned
                 | Collection::TrimLast => {
                     // These helpers replace the caller's handle directly.
                     let (place, _) = self.active_writes[before];
@@ -2448,7 +2461,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             A::Float(n) => (Value(Float), Kind::Float(*n)),
             A::Decimal(n) => (Value(Decimal), Kind::Decimal(*n)),
             A::Text(s) => (Value(Text), Kind::Text(s.clone())),
-            A::Array(values) if matches!(hint, Some(ArrayText | Array(_))) => {
+            A::Array(values) if matches!(hint, Some(ArrayText | Array(_) | OwnedArray(_))) => {
                 let items = values
                     .iter()
                     .map(|&v| ast::Expr {

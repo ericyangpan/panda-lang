@@ -735,3 +735,35 @@ fn main()
     assert!(error.message.contains("nesting limit"), "{error:?}");
     assert_eq!(&source[error.span.start..error.span.end], "get");
 }
+
+#[test]
+fn exclusive_arrays_transfer_buffers_through_generics_and_options_on_all_hosts() {
+    Program::new(include_str!("../fixtures/owned_array.panda")).verify(
+        b"",
+        "9\n9\n42\n2\n0\n255\nsame\n",
+        None,
+    );
+}
+
+#[test]
+fn popping_a_buffer_can_test_the_tag_without_copying_the_payload() {
+    let source = r#"fn main()
+  uses Console
+
+  let head = Buffer(2, "value")
+  mut stack = [take head, Buffer(1, "end")]
+  let top = stack.pop!()
+  do print((take top).some?())
+  do print(stack.pop!().none?())
+  do print(stack.pop!().none?())
+"#;
+    Program::new(source).verify(b"", "true\nfalse\ntrue\n", None);
+    for optimize in [true, false] {
+        let report = trace(source, "popping.panda", optimize)
+            .unwrap()
+            .execute(Vec::new())
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["retains"], 0);
+    }
+}

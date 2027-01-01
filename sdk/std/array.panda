@@ -1,5 +1,9 @@
-## Append one element. The reserve target matters only when the row does not fit.
+## Store an independent value. The caller can keep using the original.
 fn append[T](mut _ items: Array[T], _ value: T)
+  items.push!(take value)
+
+## Transfer an element. Only grow storage when the row does not fit.
+fn push[T](mut _ items: Array[T], take _ value: T)
   let used = items.length()
   let room = if used < 4
     4
@@ -7,7 +11,7 @@ fn append[T](mut _ items: Array[T], _ value: T)
     match used * 2
       Ok(doubled) -> doubled
       Err(_) -> Int.max
-  items.write_next!(value, room)
+  items.write_next!(take value, room)
 
 ## Iterate the original value even when both arguments name the same array.
 fn append_all[T](mut _ items: Array[T], _ values: Array[T])
@@ -18,7 +22,7 @@ fn append_all[T](mut _ items: Array[T], _ values: Array[T])
       Ok(total) -> total
       Err(_) -> invariant_failed()
     for value in values
-      items.write_next!(value, room)
+      items.write_next!(take value, room)
   else
     for value in values
       items.append!(value)
@@ -40,7 +44,7 @@ fn slice[T](_ items: Array[T], from start: Int, to end: Int) -> Array[T]
       # A grown array can exceed the initial reservation limit.
       Err(_) -> []
     for row in rows
-      result.write_next!(row, size)
+      result.write_next!(take row, size)
     result
 
 ## The old value can become unique immediately after a successful exchange.
@@ -75,7 +79,8 @@ fn truncate[T](mut _ items: Array[T], _ length: Int)
       Err(_) -> invariant_failed()
 
 fn clear[T](mut _ items: Array[T])
-  items.trim_last!(items.length())
+  let count = items.length()
+  items.trim_last!(count)
 
 ## Check the original index before any write. Move the suffix to the left.
 fn remove[T](mut _ items: Array[T], _ index: Int) -> T
@@ -294,7 +299,7 @@ fn reversed[T](_ items: Array[T]) -> Array[T]
       Ok(index) ->
         cursor = index
         match items.get(index)
-          Some(value) -> result.write_next!(value, size)
+          Some(value) -> result.write_next!(take value, size)
           None -> invariant_failed()
       Err(_) -> invariant_failed()
   result

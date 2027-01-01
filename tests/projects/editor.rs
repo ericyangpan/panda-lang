@@ -1062,6 +1062,10 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
         (9, "let data = \"🐼\"", "data.bytes()."),
         (10, "let data = [1]", "data.con"),
         (12, "let data = [1]", "data.get(0)."),
+        (13, "mut data: Array[Buffer[Int]] = []", "data."),
+        (14, "let data: Array[Buffer[Int]] = []", "data."),
+        (15, "mut data: Array[Buffer[Int]] = []", "data.pop!()."),
+        (16, "let data: Option[Buffer[Int]] = None", "data."),
     ] {
         let line = format!("  discard {expr}");
         let source = format!("type Row\n  n: Int\n\nfn main()\n  {binding}\n{line}\n");
@@ -1090,6 +1094,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     assert!(labels(1).iter().all(|name| !name.ends_with('!')));
     for name in [
         "append!",
+        "push!",
         "insert!",
         "pop!",
         "truncate!",
@@ -1115,6 +1120,13 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
     assert_eq!(labels(9), ["get", "length", "view"]);
     assert_eq!(labels(10), ["contains?"]);
     assert_eq!(labels(12), ["none?", "require", "some?", "value_or"]);
+    assert_eq!(
+        labels(13),
+        ["clear!", "length", "pop!", "push!", "truncate!"]
+    );
+    assert_eq!(labels(14), ["length"]);
+    assert_eq!(labels(15), ["none?", "require", "some?"]);
+    assert!(labels(16).is_empty());
     for (id, member, signature) in [
         (
             6,
@@ -1127,6 +1139,7 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
             "Array[T].swap!(_ first: Int, _ second: Int) -> Unit fails Bounds",
         ),
         (2, "reverse!", "Array[T].reverse!() -> Unit"),
+        (13, "push!", "Array[T].push!(take _ value: T) -> Unit"),
         (2, "rotate!", "Array[T].rotate!(_ distance: Int) -> Unit"),
         (
             2,

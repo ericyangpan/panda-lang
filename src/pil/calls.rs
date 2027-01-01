@@ -18,9 +18,9 @@ impl Check<'_> {
     pub(super) fn borrow_operand(self, target: Target, index: usize, ty: Ty) -> bool {
         use Collection::*;
         match target {
-            Target::Collection(View | Slice | Length | Read | Append | TrimLast | Fill | Write) => {
-                index == 0
-            }
+            Target::Collection(
+                View | Slice | Length | Read | Append | PopOwned | TrimLast | Fill | Write,
+            ) => index == 0,
             Target::Function(id) => {
                 matches!(ty, Value(t) if t.exclusive())
                     && self.module.functions[id].params[index] != Access::Take
@@ -74,7 +74,11 @@ impl Check<'_> {
         let mutates = matches!(
             target,
             Target::Collection(
-                Collection::Append | Collection::TrimLast | Collection::Fill | Collection::Write
+                Collection::Append
+                    | Collection::PopOwned
+                    | Collection::TrimLast
+                    | Collection::Fill
+                    | Collection::Write
             )
         );
         if mutates {
@@ -369,7 +373,10 @@ impl Check<'_> {
         let elements = &self.module.elements;
         let row = src.row_element(elements);
         let is_array = src.array_element(elements).is_some();
-        let writable = is_array || src.exclusive();
+        if matches!(src, OwnedArray(_)) && !matches!(op, Length | Append | TrimLast | PopOwned) {
+            return false;
+        }
+        let writable = is_array || src.buffer();
         let bounds = |ok| self.numeric_result(t, ok, &[crate::records::BOUNDS_TAG]);
         let same_view = |v: Type| {
             row.is_some()
@@ -385,13 +392,15 @@ impl Check<'_> {
                     && row.is_some_and(|item| signature(rest, &[item, Int]))
                     && t == Value(Unit)
             }
+            PopOwned => matches!(src, OwnedArray(_)) && rest.is_empty() && self.option(t) == row,
             TrimLast => is_array && signature(rest, &[Int]) && t == Value(Unit),
             Allocate { ty, checked } => {
                 self.valid(ty)
                     && !ty.view()
                     && src == Int
                     && ty.row_element(elements).is_some_and(|item| {
-                        (!ty.exclusive() && rest.is_empty()) || signature(rest, &[item])
+                        (!ty.buffer() && rest.is_empty())
+                            || (!item.exclusive() && signature(rest, &[item]))
                     })
                     && if checked {
                         bounds(ty)
@@ -402,7 +411,7 @@ impl Check<'_> {
                     }
             }
             Freeze => {
-                src.exclusive()
+                src.buffer()
                     && !src.byte_storage()
                     && rest.is_empty()
                     && !matches!(first.kind, Kind::Get(_) | Kind::Borrow(_) | Kind::Field(..))
@@ -411,7 +420,7 @@ impl Check<'_> {
             Thaw => {
                 is_array
                     && rest.is_empty()
-                    && matches!(t, Value(buf) if buf.exclusive() && !buf.byte_storage() && buf.row_element(elements) == row)
+                    && matches!(t, Value(buf) if buf.buffer() && !buf.byte_storage() && buf.row_element(elements) == row)
             }
             View => {
                 rest.is_empty()

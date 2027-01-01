@@ -545,7 +545,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
                 matches!(text, "json" | "derive") || text.ends_with(".path"),
                 "{text}"
             ),
-            "new" | "array" | "append!" | "set!" | "replace!" if text == "json" => (), // generated collection codec
+            "new" | "array" | "push!" | "set!" | "replace!" if text == "json" => (), // generated collection codec
             "new" => assert!(matches!(text, "Array" | "Buffer" | "Map")),
             "thaw" => assert_eq!(text, "Buffer"),
             "array" => assert!(matches!(text, "[" | "Array" | "Map")),
@@ -1869,5 +1869,37 @@ fn simple_indices_borrow_and_last_reads_release_nested_owners() {
             last_use,
         );
         assert_eq!(m["copiedBytes"], if last_use { 0 } else { 32 * 8 });
+    }
+}
+
+#[test]
+fn exclusive_array_growth_moves_handles_and_pop_transfers_the_only_reference() {
+    let source = include_str!("fixtures/owned_array.panda");
+    for optimize in [false, true] {
+        let totals = measure_with(source, "9\n9\n42\n2\n0\n255\nsame\n", optimize);
+        // Two growths copy 4 + 8 handles. The nine 8 KiB payloads stay in place.
+        assert_eq!(totals["copiedBytes"], (4 + 8) * 8);
+        assert_eq!(totals["retains"], 0);
+        let report = panda_lang::trace(source, "memory.panda", optimize)
+            .unwrap()
+            .execute(Vec::new())
+            .unwrap();
+        let pops: Vec<_> = report["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|site| site["operation"] == "pop!" && site["executions"] == 1)
+            .collect();
+        assert_eq!(pops.len(), 6);
+        assert_eq!(
+            pops.iter()
+                .filter(|site| site["inPlaceWrites"] == 0)
+                .count(),
+            1
+        );
+        assert!(
+            pops.iter()
+                .all(|site| site["allocations"] == 0 && site["copiedBytes"] == 0)
+        );
     }
 }

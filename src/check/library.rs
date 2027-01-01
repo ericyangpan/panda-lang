@@ -6,6 +6,7 @@ use std::borrow::Cow;
 pub(super) fn operation(name: &str) -> Option<&'static str> {
     match name.rsplit('.').next()? {
         "append!" => Some("append!"),
+        "push!" => Some("push!"),
         "append_all!" => Some("append_all!"),
         "replace!" => Some("replace!"),
         "pop!" => Some("pop!"),
@@ -35,6 +36,10 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "close_gap!" | "shift_indices!" => Some("remove!"),
         _ => None,
     }
+}
+
+pub(super) fn owned_array_method(name: &str) -> bool {
+    matches!(name, "length" | "push!" | "pop!" | "clear!" | "truncate!")
 }
 
 pub(super) const ARRAY_SEARCH: &[&str] = &[
@@ -104,6 +109,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
                             || matches!(
                                 name.text.as_str(),
                                 "append!"
+                                    | "push!"
                                     | "append_all!"
                                     | "pop!"
                                     | "truncate!"
@@ -163,7 +169,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         }
     }
     if let Some(at) = maps {
-        for name in ["append!", "remove!", "clear!"] {
+        for name in ["push!", "remove!", "clear!"] {
             arrays.entry(name.into()).or_insert(at);
         }
         let sdk =

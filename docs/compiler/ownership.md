@@ -13,7 +13,8 @@ panda build examples/0.3/views.panda --target native -o target/views
 
 | Type | Ordinary assignment | Permitted operations |
 | --- | --- | --- |
-| `Array[T]` | Independent value, possibly sharing storage | Read, iterate, update a mutable value, borrow a view |
+| `Array[T]` for copyable `T` | Independent value, possibly sharing storage | Read, iterate, update a mutable value, borrow a view |
+| `Array[Buffer[T]]` | Requires an explicit transfer | Read the length, push or pop one buffer, truncate or clear |
 | `Buffer[T]` | Requires an explicit transfer | Read, iterate, grant one writable loan, borrow a view or transfer ownership |
 | `View[T]` | A read-only borrow with the same source | Read, iterate and take smaller views |
 
@@ -47,7 +48,9 @@ fn main()
 
 For ordinary `T`, `Buffer(array)` acquires unique storage. It can reuse a unique array. A shared array requires a copy to keep its other observers independent. `Array(take buffer)` transfers the same elements into an ordinary value. Buffers cannot be embedded in records or implicitly duplicated.
 
-A `Buffer[T]` parameter grants read access. A `mut` buffer parameter grants an exclusive loan. Neither loan grants permission to consume or replace the caller's binding. The checker rejects overlapping writable and shared loans, including conflicts between earlier and later arguments. Iterating a buffer borrows it through the loop body. Iterating an array observes its value on loop entry.
+`append!(value)` stores an independent copyable value. The implementation may share storage or transfer a last use. `push!(take value)` consumes its argument even when automatic transfers are disabled. The [exclusive array example](../../tests/fixtures/owned_array.panda) transfers buffers through generic calls. Growth moves outer handles. Popping transfers one handle into `Option[Buffer[T]]` without retaining it. Truncation and clearing release the removed handles.
+
+A `Buffer[T]` or `Array[Buffer[T]]` parameter grants read access. A `mut` parameter of either type grants an exclusive loan. Neither loan grants permission to consume or replace the caller's binding. The checker rejects overlapping writable and shared loans, including conflicts between earlier and later arguments. Iterating a buffer borrows it through the loop body. Iterating an ordinary array observes its value on loop entry. An array of buffers cannot be iterated.
 
 A view refers to a named collection or a field of a named record. The source must remain valid and unchanged until the last read, including later arguments and loop iterations. Binding an alias or a checked slice preserves its original source. Views cannot be returned, stored in records, made mutable, consumed or borrowed from temporary collections. A view binding requires one known source. A branch that selects between different sources cannot supply that binding.
 
@@ -62,7 +65,7 @@ The storage contract determines how the compiler protects the caller's inputs.
 | Input | Protection against a recoverable failure |
 | --- | --- |
 | Ordinary `mut` argument or `!` receiver | Commit the updated value only on success. Array storage can detach on the first write. |
-| `mut data: Buffer[T]` | Reject paths where failure may escape after the first possible in-place write. |
+| `mut data: Buffer[T]` or `mut items: Array[Buffer[T]]` | Reject paths where failure may escape after the first possible in-place write. |
 | Owned local or `take` parameter | The function owns its changes and releases unreturned data on exit. |
 
 This function prepares the only fallible computations before committing either write.

@@ -88,8 +88,12 @@ impl Check<'_> {
             Errors(id) => id < m.error_sets.len(),
             Enum(id) => id < m.enums.len(),
             Parameter(id) => id < m.parameters.len(),
-            Array(id) => m.elements.get(id).is_some_and(|t| *t != Text),
-            BufferRows(id) | ViewRows(id) => id < m.elements.len(),
+            Array(id) => m
+                .elements
+                .get(id)
+                .is_some_and(|t| *t != Text && !t.exclusive()),
+            OwnedArray(id) => m.elements.get(id).is_some_and(|t| t.buffer()),
+            BufferRows(id) | ViewRows(id) => m.elements.get(id).is_some_and(|t| !t.exclusive()),
             Domain { id, text } => m
                 .domains
                 .get(id)
@@ -119,10 +123,11 @@ impl Check<'_> {
         }
         for (id, &element) in m.elements.iter().enumerate() {
             if !self.valid(element)
-                || element.exclusive()
+                || matches!(element, OwnedArray(_))
+                || matches!(element, Choice(i) if m.records[i].scalars.iter().any(|t| t.exclusive()))
                 || element.view()
                 || matches!(element, Outcome(_) | Errors(_) | Int)
-                || matches!(element, Array(i) if i >= id)
+                || matches!(element, Array(i) | BufferRows(i) if i >= id)
             {
                 return Err(self.error(ZERO, "invalid collection element layout"));
             }
@@ -141,6 +146,14 @@ impl Check<'_> {
                     return Err(self.error(ZERO, "invalid field type or offset"));
                 }
                 let lanes = m.scalars(&field.ty);
+                if lanes.iter().any(|t| t.exclusive())
+                    && !(r.tagged
+                        && field.ty.buffer()
+                        && m.variants.get(&id).is_some_and(|v| v == &[0, 1, 1])
+                        && r.name.starts_with("Option["))
+                {
+                    return Err(self.error(ZERO, "invalid exclusive payload layout"));
+                }
                 if r.scalars.get(offset..offset + lanes.len()) != Some(lanes) {
                     return Err(self.error(ZERO, "field does not match its storage"));
                 }

@@ -315,8 +315,13 @@ pub enum Target {
 pub enum Collection {
     Elements(Type),
     Append,
+    /// Move the last handle out of an unshared array, if present.
+    PopOwned,
     TrimLast,
-    Allocate { ty: Type, checked: bool },
+    Allocate {
+        ty: Type,
+        checked: bool,
+    },
     Count,
     Words,
     KeyHash,
@@ -406,6 +411,8 @@ pub enum Type {
     ArrayInt,
     ArrayText,
     Array(usize),
+    /// An array whose elements are transferred, never copied.
+    OwnedArray(usize),
     BufferInt,
     BufferRows(usize),
     ViewInt,
@@ -491,7 +498,7 @@ impl Type {
         match self {
             Type::ArrayInt => Some(Type::Int),
             Type::ArrayText => Some(Type::Text),
-            Type::Array(id) => elements.get(id).copied(),
+            Type::Array(id) | Type::OwnedArray(id) => elements.get(id).copied(),
             _ => None,
         }
     }
@@ -533,6 +540,10 @@ impl Type {
     }
 
     pub fn exclusive(self) -> bool {
+        self.buffer() || matches!(self, Type::OwnedArray(_))
+    }
+
+    pub(crate) fn buffer(self) -> bool {
         matches!(
             self,
             Type::BufferInt | Type::BufferRows(_) | Type::BufferByte
@@ -552,6 +563,7 @@ impl Type {
             self,
             Type::ArrayInt
                 | Type::Array(_)
+                | Type::OwnedArray(_)
                 | Type::ArrayText
                 | Type::BufferInt
                 | Type::BufferRows(_)

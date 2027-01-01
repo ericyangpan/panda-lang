@@ -126,7 +126,11 @@ pub(super) fn add(out: &mut Vec<Item>) {
             constraints: vec!["unavailable on Buffer[Byte]"],
             ..method("Buffer.fill!", "fill!(_ value: T) -> Unit")
         },
-        method("Array.append!", "append!(_ value: T) -> Unit"),
+        Item {
+            constraints: vec!["T is copyable"],
+            ..method("Array.append!", "append!(_ value: T) -> Unit")
+        },
+        method("Array.push!", "push!(take _ value: T) -> Unit"),
         method(
             "Array.append_all!",
             "append_all!(_ values: Array[T]) -> Unit",

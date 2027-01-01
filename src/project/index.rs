@@ -783,8 +783,12 @@ fn storage_op(
         K::Array(_) => "literal",
         K::Call {
             target: Target::Function(i),
+            writes,
             ..
         } if library.contains_key(i) => match library[i] {
+            "clear!" | "truncate!" if writes.first().is_some_and(|p| p.ty.exclusive()) => {
+                "exclusiveWrite"
+            }
             "clear!" => "possibleAllocation",
             _ => "possibleCopy",
         },
@@ -817,8 +821,9 @@ fn storage_op(
             C::Allocate { .. } | C::Words | C::Elements(_) => "allocate",
             C::View | C::Slice => "view",
             C::Freeze => "reuse",
+            C::PopOwned => "exclusiveWrite",
             C::Thaw => "possibleCopy",
-            C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
+            C::TrimLast | C::Write | C::Fill if matches!(args[0].ty,ir::Ty::Value(t) if t.exclusive()) => {
                 "exclusiveWrite"
             }
             C::Append | C::TrimLast | C::Write => "possibleCopy",

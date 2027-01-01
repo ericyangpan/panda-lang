@@ -88,10 +88,14 @@ For `let items = ["tea", "pear", "plum"]`, `try items.slice(from: 1, to: 3)` ret
 
 ## Inserting and removing array elements
 
+Choose `items.append!(value)` to keep using a copyable value. Choose `items.push!(take value)` to transfer ownership. Both append one element. A transfer of a named value ends access to that binding. A temporary passed to `push!` needs the same marker.
+
 Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by position. Indices start at zero.
 
 | Call | Result | Updated `items` |
 | --- | --- | --- |
+| `items.append!("plum")` | `Unit` | `["tea", "pear", "plum"]` |
+| `items.push!(take "plum")` | `Unit` | `["tea", "pear", "plum"]` |
 | `try items.insert!(1, "plum")` | `Unit` | `["tea", "plum", "pear"]` |
 | `try items.remove!(0)` | `"tea"` | `["pear"]` |
 | `items.pop!()` | `Some("pear")` | `["tea"]` |
@@ -102,7 +106,26 @@ Each call below starts with `mut items = ["tea", "pear"]`. Pass arguments by pos
 
 `truncate!(length)` keeps the first `length` elements. A negative length or one greater than `items.length()` fails with `Bounds` before any write. `clear!()` removes every element and cannot fail. Truncating to the current length and clearing an empty array both leave shared storage intact.
 
-All five methods preserve the order of the remaining elements, require a writable array and can allocate. Indexed insertion and removal can take O(n) time. On unique storage, `pop!`, `truncate!` and `clear!` preserve capacity and release the removed elements. For elements without managed fields, each takes O(1) time. When storage is shared, these three operations copy only the surviving prefix to preserve [snapshots](../compiler/ownership.md). Clearing copies no elements.
+These methods preserve the order of the remaining elements, require a writable array and can allocate. Indexed insertion and removal can take O(n) time. On unique storage, `pop!`, `truncate!` and `clear!` preserve capacity and release the removed elements. For elements without managed fields, each takes O(1) time. When storage is shared, these three operations copy only the surviving prefix to preserve [snapshots](../compiler/ownership.md). Clearing copies no elements.
+
+### Arrays of exclusive buffers
+
+An `Array[Buffer[T]]` owns its elements. It supports `length()`, `push!`, `pop!`, `truncate!` and `clear!`. Reading an element with `get`, iterating the array or initializing multiple rows from one buffer would duplicate ownership. Use `pop!()` to remove an element and acquire its buffer.
+
+```panda
+fn main()
+  uses Console
+
+  mut packets: Array[Buffer[Int]] = []
+  let packet = Buffer(3, 7)
+  packets.push!(take packet)
+  let removed = packets.pop!()
+  match take removed
+    Some(data) -> do print(data.length())
+    None -> do print(0)
+```
+
+A fresh option can be matched directly. A stored `Option[Buffer[T]]` requires an explicit transfer. Both `packets.pop!().some?()` and `(take removed).some?()` consume their input and release any payload. Use `match` to supply a replacement buffer on `None`. The fallback for `value_or` must be copyable.
 
 ## Reordering arrays
 

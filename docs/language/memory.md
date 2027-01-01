@@ -16,7 +16,8 @@ For a single-element write, both backends check the index before detaching share
 
 | Role | Ownership | Write policy |
 | --- | --- | --- |
-| `Array[T]` and `Map[K, V]` | Independent logical values, possibly sharing a backing allocation | Preserve snapshots, detach when necessary |
+| Arrays and maps of copyable values | Independent logical values, possibly sharing a backing allocation | Preserve snapshots, detach when necessary |
+| `Array[Buffer[T]]` | Exclusive ownership of its buffers | Grow by moving handles, transfer each removed buffer through `pop!` or release it on truncation |
 | `Storage[T]` | Internal representation of initialized elements and spare capacity | Checked operations maintain the initialized range and release managed children |
 | `Buffer[T]` | A fixed-size, exclusive owner or a loan of that owner | In-place access, no implicit duplication |
 | `View[T]` | A read-only range tied to a live source | No writes, ownership transfer or escape |
@@ -83,7 +84,7 @@ Prefer compiler-managed ownership and borrowing without mandatory tracing garbag
 ```panda
 let original = load_data()
 mut edited = original
-edited.append!(item: item)
+edited.append!(item)
 display(original)
 ```
 

@@ -68,13 +68,15 @@ impl<T: Clone> Data<T> {
         }
     }
 
-    fn trim_last(&mut self, count: i64) {
+    fn trim_last(&mut self, count: i64, exclusive: bool) {
         let length = self.length();
         if count <= 0 || count > length {
             return;
         }
         let keep = (length - count) as usize;
-        if let Some(vec) = Rc::get_mut(&mut self.0) {
+        if exclusive {
+            self.0.borrow_mut().truncate(keep);
+        } else if let Some(vec) = Rc::get_mut(&mut self.0) {
             vec.get_mut().truncate(keep);
         } else {
             let prefix = self.0.borrow()[..keep].to_vec();
@@ -82,8 +84,14 @@ impl<T: Clone> Data<T> {
         }
     }
 
-    fn append(&mut self, value: T, reserve: i64) {
-        if let Some(vec) = Rc::get_mut(&mut self.0) {
+    fn pop_owned(&mut self) -> Option<T> {
+        self.0.borrow_mut().pop()
+    }
+
+    fn append(&mut self, value: T, reserve: i64, exclusive: bool) {
+        if exclusive {
+            push_row(&mut self.0.borrow_mut(), value, reserve);
+        } else if let Some(vec) = Rc::get_mut(&mut self.0) {
             push_row(vec.get_mut(), value, reserve);
         } else {
             let mut next = Vec::with_capacity(reserve as usize);

@@ -9,13 +9,13 @@ fn value_or[T](_ item: Option[T], _ fallback: T) -> T
 fn some?[T](_ item: Option[T])
   forbids HeapAlloc
 
-  match item
+  match take item
     Some(_) -> true
     None -> false
 
 fn none?[T](_ item: Option[T])
   forbids HeapAlloc
 
-  match item
+  match take item
     Some(_) -> false
     None -> true

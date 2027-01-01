@@ -205,7 +205,7 @@ impl Check<'_> {
                             ));
                             let item = match source.ty {
                                 Value(Scalars | Graphemes) => Some(Text),
-                                Value(t) => t.row_element(&m.elements),
+                                Value(t) => t.row_element(&m.elements).filter(|t| !t.exclusive()),
                                 Never => None,
                             }
                             .ok_or_else(|| self.error(at, "invalid iteration source"))?;

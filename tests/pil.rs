@@ -89,17 +89,19 @@ fn json_map_requires_typed_ordered_columns_and_the_checked_sdk_setter() {
 #[test]
 fn a_pass_cannot_forge_managed_array_elements() {
     let mut m = check("fn main()\n  let data = [true]\n  discard data.length()").unwrap();
-    for invalid in [
-        Type::Array(0),
-        Type::Record(99),
-        Type::BufferInt,
-        Type::ViewByte,
-    ] {
+    for invalid in [Type::Array(0), Type::Record(99), Type::ViewByte] {
         m.elements[0] = invalid;
         reject(&m, "collection element layout");
     }
+    // A buffer is a valid row only if the outer array is itself exclusive.
+    m.elements[0] = Type::BufferInt;
+    reject(&m, "invalid function signature");
     m.elements[0] = Type::Float;
     reject(&m, "invalid Collection");
+    let mut unique =
+        check("fn main()\n  let rows = [Buffer(1, 7)]\n  discard rows.length()").unwrap();
+    unique.elements[0] = Type::Bool;
+    reject(&unique, "invalid function signature");
 }
 
 #[test]

@@ -98,8 +98,8 @@ fn arrays_enforce_their_element_and_ownership_contracts() {
         "cannot own a view",
     );
     rejected(
-        "fn bad(_ values: Array[Buffer[Byte]]) => ()",
-        "exclusive buffer",
+        "fn bad(_ values: Array[Array[Buffer[Byte]]]) => ()",
+        "nested exclusive",
     );
     rejected(
         "fn bad(_ values: Array[Int, Int]) => ()",

@@ -137,7 +137,7 @@ impl Checker<'_, '_> {
             ast::Type::Applied(n, args) => {
                 let row = match n.text.as_str() {
                     "Array" => actual.array_element(&self.types.elements),
-                    "Buffer" if actual.exclusive() && !actual.byte_storage() => {
+                    "Buffer" if actual.buffer() && !actual.byte_storage() => {
                         actual.row_element(&self.types.elements)
                     }
                     "View" if actual.view() && !actual.byte_storage() => {

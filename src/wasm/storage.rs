@@ -99,10 +99,10 @@ pub(crate) fn site_counters() -> impl Iterator<Item = &'static str> {
 // callback (for example Ordered.before?) may charge its own allocations
 // during a library call. Its charges must stay out of the caller's delta.
 // Each invocation keeps its entry values in its own Wasm stack frame.
-pub(super) fn measured_call(
+pub(super) fn measured(
     w: &mut InstructionSink,
     index: usize,
-    helper: u32,
+    emit: impl FnOnce(&mut InstructionSink),
     entry: [u32; TRACED.len()],
 ) {
     let charged = (1 + COUNTERS.len()) as u32;
@@ -114,7 +114,7 @@ pub(super) fn measured_call(
             .i64_sub()
             .local_set(entry[i]);
     }
-    w.call(helper);
+    emit(w);
     for (i, counter) in TRACED.into_iter().enumerate() {
         let slot = base + 1 + i as u32;
         let total = charged + i as u32;
@@ -282,6 +282,33 @@ impl Storage {
                 add(Op::Category, &[I32], &[I32], segments::category(g));
             }
         }
+    }
+
+    // An exclusive row holds one handle. Shorten the live prefix without
+    // releasing that handle. Return the handle and its Option tag.
+    pub(super) fn pop_owned(self, w: &mut InstructionSink, root: u32, count: u32, last: u32) {
+        w.local_get(root)
+            .i32_load(COUNT)
+            .local_tee(count)
+            .if_(wasm_encoder::BlockType::Result(I32));
+        self.count(w, InPlace, 1);
+        w.local_get(root)
+            .local_get(count)
+            .i32_const(1)
+            .i32_sub()
+            .local_tee(last)
+            .i32_store(COUNT)
+            .local_get(root)
+            .local_get(last)
+            .i32_const(8)
+            .i32_mul()
+            .i32_add()
+            .i32_load(field(HEADER as u64))
+            .else_()
+            .i32_const(0)
+            .end()
+            .local_get(count)
+            .i32_eqz();
     }
 
     fn count(self, w: &mut InstructionSink, counter: Counter, delta: i64) {

@@ -45,12 +45,10 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             Allocate { .. } => Some("collection construction"),
             Words => Some("String.words"),
             Append => Some("array growth or copy-on-write"),
-            TrimLast => Some("array copy-on-write"),
             Thaw => Some("array conversion to exclusive storage"),
-            Fill | Write if !writes[0].ty.exclusive() => Some("array copy-on-write"),
-            Count | Length | Read | KeyHash | KeyEqual | View | Slice | Freeze | Fill | Write => {
-                None
-            }
+            TrimLast | Fill | Write if !writes[0].ty.exclusive() => Some("array copy-on-write"),
+            PopOwned | TrimLast | Count | Length | Read | KeyHash | KeyEqual | View | Slice
+            | Freeze | Fill | Write => None,
         },
         Kind::Call {
             target: Target::Host(Host::Standard(op)),

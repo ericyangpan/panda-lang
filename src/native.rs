@@ -192,7 +192,7 @@ fn rust_type(module: &ir::Module, ty: Type) -> String {
         Type::Bool => "bool".into(),
         Type::Unit => "()".into(),
         Type::ArrayText => "Data<Text>".into(),
-        Type::Array(id) | Type::BufferRows(id) => {
+        Type::Array(id) | Type::OwnedArray(id) | Type::BufferRows(id) => {
             format!("Data<{}>", rust_type(module, module.elements[id]))
         }
         Type::ViewRows(id) => format!("Window<{}>", rust_type(module, module.elements[id])),
@@ -680,15 +680,30 @@ impl<'a> Body<'a> {
                     format!("hash_int(({data}) as i64)")
                 }
             }
+            Collection::PopOwned => {
+                let Ty::Value(Type::Choice(layout)) = ty else {
+                    unreachable!()
+                };
+                let place = self.place(writes[0]);
+                format!(
+                    "{{let item={place}.pop_owned();let tag=i32::from(item.is_none());R{layout}(item,tag)}}"
+                )
+            }
             Collection::TrimLast => {
                 let place = self.place(writes[0]);
-                format!("{{let count={};{place}.trim_last(count)}}", values[1])
+                let exclusive = writes[0].ty.exclusive();
+                format!(
+                    "{{let count={};{place}.trim_last(count,{exclusive})}}",
+                    values[1]
+                )
             }
             Collection::Append => {
                 let place = self.place(writes[0]);
                 format!(
-                    "{{let value={};let reserve={};{place}.append(value,reserve)}}",
-                    values[1], values[2]
+                    "{{let value={};let reserve={};{place}.append(value,reserve,{})}}",
+                    values[1],
+                    values[2],
+                    writes[0].ty.exclusive()
                 )
             }
             Collection::Allocate {

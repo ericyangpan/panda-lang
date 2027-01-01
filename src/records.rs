@@ -295,14 +295,27 @@ impl<'a> Types<'a> {
         self.ids.get(name).copied()
     }
 
+    // Option is the sole payload carrier for a buffer removed by pop!.
+    // It cannot restore copyability or make the buffer a storable field.
+    pub fn has_exclusive(&self, ty: Type) -> bool {
+        match ty {
+            Type::Choice(id) => {
+                self.choices[&id].template == OPTION && self.choices[&id].args[0].buffer()
+            }
+            Type::Outcome(id) => self.outcomes[id].scalars.iter().any(|t| t.exclusive()),
+            _ => ty.exclusive(),
+        }
+    }
+
     pub fn array(&mut self, element: Type, at: Span) -> Result<Type> {
         match element {
             Type::Int => return Ok(Type::ArrayInt),
             Type::Text => return Ok(Type::ArrayText),
-            _ if element.view() || element.exclusive() => {
+            _ if element.buffer() => return self.intern_row(element, at).map(Type::OwnedArray),
+            _ if element.view() || self.has_exclusive(element) => {
                 return Err(at.issue(
                     Code::ESCAPE,
-                    "an array cannot own a view or an exclusive buffer",
+                    "an array cannot own a view or a nested exclusive container",
                 ));
             }
             Type::Outcome(_) | Type::Errors(_) => {
@@ -330,7 +343,7 @@ impl<'a> Types<'a> {
 
     fn checked_row(&mut self, name: &str, element: Type, at: Span) -> Result<usize> {
         if element.view()
-            || element.exclusive()
+            || self.has_exclusive(element)
             || matches!(element, Type::Outcome(_) | Type::Errors(_))
         {
             return Err(at.unsupported_element(name, self.label(element)));
@@ -565,7 +578,7 @@ impl<'a> Types<'a> {
             Type::Bool => "Bool",
             Type::Unit => "Unit",
             Type::ArrayInt => "Array[Int]",
-            Type::Array(i) => &self.row_names[i].array,
+            Type::Array(i) | Type::OwnedArray(i) => &self.row_names[i].array,
             Type::BufferRows(i) => &self.row_names[i].buffer,
             Type::ViewRows(i) => &self.row_names[i].view,
             Type::ArrayText => "Array[String]",

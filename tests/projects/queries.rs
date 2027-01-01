@@ -1577,3 +1577,42 @@ fn main()
         b"6\n-30\n-2\n5\n24\n-9223372036854775808\n"
     );
 }
+
+#[test]
+fn shortening_exclusive_rows_requires_no_heap_and_reports_only_exclusive_writes() {
+    let source = r#"fn trim(mut _ rows: Array[Buffer[Int]], _ size: Int)
+  fails Bounds
+  forbids HeapAlloc
+
+  try rows.truncate!(size)
+  discard rows.pop!()
+  rows.clear!()
+
+fn main()
+  fails Bounds
+
+  mut rows: Array[Buffer[Int]] = []
+  rows.push!(take Buffer(3, 2))
+  try trim(mut rows, 1)
+"#;
+    let (_temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let report = json_output(app, &["inspect", "trim", "--memory", "--json"], 0);
+    let counts = &report["memory"]["counts"];
+    assert_eq!(counts["exclusiveWrite"], 3, "{report}");
+    assert!(counts.get("possibleAllocation").is_none());
+    assert!(counts.get("possibleCopy").is_none());
+    let profile = panda(app, &["run", "--profile", "memory"], 0);
+    let measured: Value = serde_json::from_slice(&profile.stderr).unwrap();
+    for operation in ["pop!", "clear!", "truncate!"] {
+        let site = measured["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["operation"] == operation)
+            .unwrap();
+        assert_eq!(site["allocations"], 0, "{measured}");
+        assert_eq!(site["copiedBytes"], 0, "{measured}");
+    }
+    assert_eq!(measured["memory"]["liveBlocks"], 0);
+}
