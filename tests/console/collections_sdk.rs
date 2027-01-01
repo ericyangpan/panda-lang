@@ -1011,3 +1011,163 @@ fn main()
         );
     }
 }
+
+#[test]
+fn ordered_indices_and_stable_merge_keep_the_first_tied_record_on_all_hosts() {
+    let source = r#"use std.collections
+  Ordered
+  min_index
+  max_index
+  merge_sorted
+use std.json
+
+type Entry
+  rank: Int
+  label: String
+
+extend type Entry as Ordered
+  fn before?(_ left: Entry, _ right: Entry)
+    left.rank > right.rank
+
+fn indices[T: Ordered](_ items: Array[T])
+  uses Console
+
+  do print(min_index(items).value_or(-1))
+  do print(max_index(items).value_or(-1))
+
+fn main()
+  fails Bounds, json.EncodeError
+  uses Console
+
+  do indices[Int]([])
+  do indices([7])
+  do indices([0, Int.max, Int.min, Int.min, Int.max])
+  do indices([1.5d, 1d, 1.00d])
+  do indices(["🐼", "é", "é", "é"])
+  let left = [Entry(rank: 3, label: "a"), Entry(rank: 3, label: "b"), Entry(rank: 0, label: "c")]
+  let right = [Entry(rank: 4, label: "d"), Entry(rank: 3, label: "e"), Entry(rank: 0, label: "f")]
+  mut rows = merge_sorted(left, right)
+  do indices(rows)
+  for item in rows
+    do print(item.label)
+  try rows.set!(0, Entry(rank: 0, label: "changed"))
+  do print((try right.first().require(Bounds)).label)
+  let values = [1, 2, 3]
+  do print(try json.encode(merge_sorted(values, values)))
+  do print(try json.encode(merge_sorted[Int]([], values)))
+  do print(try json.encode(merge_sorted(values, [])))
+  do print(try json.encode(merge_sorted[String]([], [])))
+  do print(try json.encode(merge_sorted(["a", "é"], ["a\0", "🐼"])))
+"#;
+    let expected = concat!(
+        "-1\n-1\n0\n0\n2\n1\n1\n0\n2\n0\n0\n4\n",
+        "d\na\nb\ne\nc\nf\nd\n",
+        "[1,1,2,2,3,3]\n[1,2,3]\n[1,2,3]\n[]\n",
+        r#"["a","a\u0000","é","🐼"]"#,
+        "\n"
+    );
+    Program::new(source).verify(b"", expected, None);
+    for last_use in [true, false] {
+        let mut output = vec![];
+        let report = trace(source, "merge.panda", last_use)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        assert_eq!(report["memory"]["liveBytes"], 0);
+    }
+}
+
+#[test]
+fn ordered_indices_and_merge_use_linear_comparisons_and_only_one_output_array() {
+    let source = r#"use std.collections
+
+type Key
+  rank: Int
+
+extend type Key as collections.Ordered
+  fn before?(_ left: Key, _ right: Key)
+    let scratch = Array(1, left.rank)
+    scratch.length() == 1 and left.rank < right.rank
+
+fn scan[T: collections.Ordered](_ items: Array[T])
+  forbids HeapAlloc
+
+  discard collections.min_index(items)
+  discard collections.max_index(items)
+
+fn main()
+  scan([4, 5])
+  scan(["a", "b"])
+  scan([2d, 3d])
+  let a = [Key(rank: 0), Key(rank: 2), Key(rank: 4)]
+  let b = [Key(rank: 1), Key(rank: 3), Key(rank: 5)]
+  let rows = collections.merge_sorted(a, b)
+  discard collections.min_index(rows)
+  discard collections.max_index(rows)
+  discard collections.merge_sorted(a, [])
+  discard collections.merge_sorted[Key]([], b)
+"#;
+    for last_use in [true, false] {
+        let report = trace(source, "merge.panda", last_use)
+            .unwrap()
+            .execute(std::io::sink())
+            .unwrap();
+        assert_eq!(report["memory"]["liveBlocks"], 0);
+        let sites = report["sites"].as_array().unwrap();
+        let scratch = sites
+            .iter()
+            .find(|site| {
+                site["location"]["startByte"] == source.find("Array(1, left.rank)").unwrap()
+            })
+            .unwrap();
+        // Five for the interleaved merge and five per extremum.
+        assert_eq!(scratch["executions"], 15);
+        for (i, (offset, _)) in source.match_indices("collections.merge_sorted").enumerate() {
+            let op = sites
+                .iter()
+                .find(|s| s["location"]["startByte"] == offset)
+                .unwrap();
+            assert_eq!(op["operation"], "merge_sorted");
+            assert_eq!(op["copiedBytes"], 0);
+            let blocks = op["allocations"].as_u64().unwrap() + op["poolHits"].as_u64().unwrap();
+            assert_eq!(blocks, u64::from(i == 0));
+        }
+    }
+    for name in ["min_index", "max_index"] {
+        let restricted = format!(
+            "{source}\nfn restricted(_ rows: Array[Key])\n  forbids HeapAlloc\n  discard collections.{name}(rows)"
+        );
+        let error = check(&restricted).unwrap_err();
+        assert_eq!(error.code, Code::ALLOCATION);
+        assert_eq!(&restricted[error.span.start..error.span.end], "Array");
+        assert_eq!(
+            error.json("index.panda")["callPath"],
+            serde_json::json!([
+                "restricted",
+                format!("std.collections.{name}"),
+                "Key as std.collections.Ordered.before?"
+            ])
+        );
+    }
+}
+
+#[test]
+fn ordered_indices_and_merge_require_ordered_elements() {
+    for call in [
+        "min_index([true])",
+        "max_index([true])",
+        "merge_sorted([true], [false])",
+    ] {
+        let input = format!("use std.collections\nfn main()\n  discard collections.{call}");
+        let error = check(&input).unwrap_err();
+        assert_eq!(error.code, Code::TYPE);
+        assert!(
+            error.message.contains("std.collections.Ordered"),
+            "{error:?}"
+        );
+    }
+    let private = "use std.collections\nfn main()\n  discard collections.extreme_index([1], false)";
+    assert_eq!(check(private).unwrap_err().code, Code::IMPORT);
+}

@@ -61,6 +61,58 @@ fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
 fn sorted?[T: Ordered](_ items: Array[T])
   ordered?(items.view())
 
+# Replace the current candidate only on a strict improvement.
+fn extreme_index[T: Ordered](_ items: View[T], _ maximum: Bool) -> Option[Int]
+  let size = items.length()
+  if size == 0
+    None
+  else
+    mut best = 0
+    mut cursor = 1
+    while cursor < size
+      let better = if maximum
+        T.before?(at(items, best), at(items, cursor))
+      else
+        T.before?(at(items, cursor), at(items, best))
+      if better
+        best = cursor
+      cursor = advance(cursor, 1, size)
+    Some(best)
+
+## First minimum in input order. Empty arrays have no minimum.
+fn min_index[T: Ordered](_ items: Array[T]) -> Option[Int]
+  extreme_index(items.view(), false)
+
+## First maximum in input order. Empty arrays have no maximum.
+fn max_index[T: Ordered](_ items: Array[T]) -> Option[Int]
+  extreme_index(items.view(), true)
+
+## Merge sorted inputs in one pass. Consume left ties before right ties.
+fn merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]
+  if left.length() == 0
+    right
+  else
+    if right.length() == 0
+      left
+    else
+      let second = right.view()
+      let size = second.length()
+      let count = advance(left.length(), size, Int.max)
+      mut result = match Array[T](capacity: count)
+        Ok(items) -> take items
+        # A grown array can exceed the initial reservation limit.
+        Err(_) -> Array[T](capacity: 4)
+      mut cursor = 0
+      for item in left.view()
+        while cursor < size and T.before?(at(second, cursor), item)
+          result.append!(at(second, cursor))
+          cursor = advance(cursor, 1, size)
+        result.append!(item)
+      while cursor < size
+        result.append!(at(second, cursor))
+        cursor = advance(cursor, 1, size)
+      take result
+
 # The unexamined range is [start, end). Its width always fits in Int.
 fn insertion_index[T: Ordered](_ items: View[T], _ value: T, _ after_ties: Bool) -> Int
   mut start = 0

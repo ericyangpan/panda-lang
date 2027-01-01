@@ -141,6 +141,24 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             "function",
             "sorted?[T: Ordered](_ items: Array[T]) -> Bool",
         ),
+        item(
+            "std.collections.min_index",
+            "function",
+            "min_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+        ),
+        item(
+            "std.collections.max_index",
+            "function",
+            "max_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+        ),
+        Item {
+            constraints: vec!["both inputs sorted by T.before?"],
+            ..item(
+                "std.collections.merge_sorted",
+                "function",
+                "merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+            )
+        },
         Item {
             constraints: vec!["items sorted by T.before?"],
             ..item(

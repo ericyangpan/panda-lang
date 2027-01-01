@@ -158,6 +158,12 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
             "std.collections.sorted",
         ),
         (
+            "discard collections.merge_sorted(items, items)",
+            "collections.merge_sorted",
+            "collection construction",
+            "std.collections.merge_sorted",
+        ),
+        (
             "discard collections.union(items, items)",
             "collections.union",
             "collection construction",

@@ -811,6 +811,9 @@ fn main()
   discard collections.sorted?(rows)
   discard collections.frequencies(rows)
   let ordered = collections.sorted(rows)
+  discard collections.min_index(rows)
+  discard collections.max_index(rows)
+  discard collections.merge_sorted(ordered, ordered)
   discard collections.lower_bound(ordered, 3)
   discard collections.upper_bound(ordered, 3)
   discard collections.unique(rows)
@@ -826,6 +829,13 @@ fn main()
     fs::write(app.join("src/main.panda"), source).unwrap();
     for (name, returns, constraints) in [
         ("std.collections.sorted?", "Bool", json!([])),
+        ("std.collections.min_index", "Option[Int]", json!([])),
+        ("std.collections.max_index", "Option[Int]", json!([])),
+        (
+            "std.collections.merge_sorted",
+            "Array[T]",
+            json!(["both inputs sorted by T.before?"]),
+        ),
         (
             "std.collections.lower_bound",
             "Int",
@@ -888,6 +898,9 @@ fn main()
         if matches!(
             name,
             "std.collections.sorted?"
+                | "std.collections.min_index"
+                | "std.collections.max_index"
+                | "std.collections.merge_sorted"
                 | "std.collections.lower_bound"
                 | "std.collections.upper_bound"
         ) {
@@ -895,6 +908,8 @@ fn main()
         }
         let arity = match name {
             "std.collections.sorted?"
+            | "std.collections.min_index"
+            | "std.collections.max_index"
             | "std.collections.frequencies"
             | "std.collections.unique?"
             | "std.collections.duplicates" => 1,
@@ -921,6 +936,7 @@ fn main()
     let sites = profile["sites"].as_array().unwrap();
     for op in [
         "sorted",
+        "merge_sorted",
         "unique",
         "unique?",
         "duplicates",

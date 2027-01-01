@@ -15,6 +15,7 @@ CASES = {
     "growth": [HALF, HALF + 1, 0, HALF - 1, -7, HALF, "true"],
     "slice": [LIMIT + 2, 37, LIMIT + 1, -7, 31],
     "sort": [LIMIT + 1, -2, 9, 9, 9, -2],
+    "merge": [LIMIT + 2, -1, 9, 9, 11, 9],
     "selected": [LIMIT + 1, 1, LIMIT - 1, LIMIT + 1],
 }
 

@@ -1,0 +1,14 @@
+use std.collections
+
+fn main()
+  fails Bounds
+  uses Console
+
+  let left = Array(16777216, 9)
+  let merged = collections.merge_sorted(left, [-1, 11])
+  do print(merged.length())
+  do print(try merged.first().require(Bounds))
+  do print(try merged.get(1).require(Bounds))
+  do print(try merged.get(16777216).require(Bounds))
+  do print(try merged.last().require(Bounds))
+  do print(try left.last().require(Bounds))

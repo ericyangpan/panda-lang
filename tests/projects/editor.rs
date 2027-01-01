@@ -755,6 +755,9 @@ fn main()
   discard collections.upper_bound([1], 2)
   discard collections.unique?([1])
   discard collections.duplicates([1])
+  discard collections.min_index([1])
+  discard collections.max_index([1])
+  discard collections.merge_sorted([1], [2])
 "#;
     let column = "  discard collections.".len();
     let answers = session(vec![
@@ -772,6 +775,9 @@ fn main()
         ask(11, "hover", &uri, 11, column + 2),
         ask(12, "hover", &uri, 12, column + 2),
         ask(13, "hover", &uri, 13, column + 2),
+        ask(14, "hover", &uri, 14, column + 2),
+        ask(15, "hover", &uri, 15, column + 2),
+        ask(16, "hover", &uri, 16, column + 2),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
@@ -836,6 +842,21 @@ fn main()
             "duplicates",
             "duplicates[T](_ items: Array[T]) -> Array[T]  [T is a Map key]",
         ),
+        (
+            14,
+            "min_index",
+            "min_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+        ),
+        (
+            15,
+            "max_index",
+            "max_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+        ),
+        (
+            16,
+            "merge_sorted",
+            "merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]",
+        ),
     ] {
         let hover = &result(&answers, id)["contents"]["value"];
         assert_eq!(hover, detail);
@@ -845,6 +866,7 @@ fn main()
     }
     for private in [
         "ordered?",
+        "extreme_index",
         "insertion_index",
         "key_set",
         "selected_keys",

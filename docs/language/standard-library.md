@@ -195,6 +195,31 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 All six operations leave the input array unchanged and have no declared effects or failures. See the [record example](../../tests/fixtures/sorted.panda) and the [stock report](../../examples/0.19/stock_report/src/main.panda).
 
+## Selecting extrema and merging sorted arrays
+
+These functions use [`collections.Ordered`](#ordering-and-deduplication), preserve their inputs and declare no effects or failures.
+
+`collections.min_index(items)` and `collections.max_index(items)` return the zero-based position of the minimum or maximum according to `T.before?` as `Option[Int]`. Ties select the first position. For a descending rank order, `min_index` selects the highest rank. Empty arrays return `None`. Each scan accepts an unsorted array, makes exactly `n - 1` comparisons for a nonempty input and uses constant extra space. A custom comparator can allocate.
+
+`collections.merge_sorted(left, right)` merges two arrays already sorted by the same `T.before?`. It retains duplicates and preserves the order within each input. For tied elements, the left input comes first. The merge skips validation. Results for unsorted inputs are unspecified. It takes O(m + n) time for constant-time comparisons and can allocate the output array. If either side is empty, it returns the other array directly.
+
+```panda
+use std.collections
+use std.json
+
+fn main()
+  fails json.EncodeError
+  uses Console
+
+  let values = [4, 1, 1, 4]
+  do print(try json.encode(collections.min_index(values)))
+  do print(try json.encode(collections.max_index(values)))
+  let merged = collections.merge_sorted([1, 3, 3], [2, 3, 4])
+  do print(try json.encode(merged))
+```
+
+The output is `1`, `0` and `[1,2,3,3,3,4]` on separate lines.
+
 ## Searching sorted arrays
 
 `collections.lower_bound(items, value)` and `collections.upper_bound(items, value)` take an `Array[T]` and a `T` as positional arguments, with `T: Ordered`. The array must already be sorted by `T.before?`, the ordering used by [`collections.sorted`](#ordering-and-deduplication). The searches skip validation. Results for unsorted input are unspecified.

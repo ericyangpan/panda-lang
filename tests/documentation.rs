@@ -269,6 +269,17 @@ fn lexical_path_example() {
 }
 
 #[test]
+fn ordered_indices_and_stable_merge_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("collections.merge_sorted("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"1\n0\n[1,2,3,3,3,4]\n");
+}
+
+#[test]
 fn integer_midpoints_and_bounds_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")

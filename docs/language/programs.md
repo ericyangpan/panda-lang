@@ -42,7 +42,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 
 | Module | Members |
 | --- | --- |
-| `std.collections` | `Ordered`, `difference`, `disjoint?`, `duplicates`, `frequencies`, `intersection`, `lower_bound`, `sorted`, `sorted?`, `subset?`, `symmetric_difference`, `union`, `unique`, `unique?`, `upper_bound` |
+| `std.collections` | `Ordered`, `difference`, `disjoint?`, `duplicates`, `frequencies`, `intersection`, `lower_bound`, `max_index`, `merge_sorted`, `min_index`, `sorted`, `sorted?`, `subset?`, `symmetric_difference`, `union`, `unique`, `unique?`, `upper_bound` |
 | `std.env` | `EnvError`, `args`, `value` |
 | `std.fs` | `FileError`, `create`, `list`, `read`, `size` |
 | `std.http` | `HttpError`, `body`, `method`, `respond`, `target` |

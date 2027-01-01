@@ -145,8 +145,12 @@ def ordering(seed, index):
         updated = [value] * size
     elif changed:
         updated[pos] = value
+    ranks = [item["rank"] for item in updated]
     reply = dict(selected=selected, changed=changed,
                  sorted=sorted(updated, key=lambda x: x["rank"]),
+                 merged=sorted(rows + updated, key=lambda x: x["rank"]),
+                 minimum=ranks.index(min(ranks)) if ranks else None,
+                 maximum=ranks.index(max(ranks)) if ranks else None,
                  lower=sum(row["rank"] < value["rank"] for row in updated),
                  upper=sum(row["rank"] <= value["rank"] for row in updated), original=rows)
     return wire(request, index % 2 == 0), wire(reply), size

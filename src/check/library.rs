@@ -19,6 +19,7 @@ pub(super) fn operation(name: &str) -> Option<&'static str> {
         "rotate!" => Some("rotate!"),
         "slice" => Some("slice"),
         "reversed" => Some("reversed"),
+        "merge_sorted" => Some("merge_sorted"),
         "sorted" | "merge" => Some("sorted"),
         "unique" | "key_set" => Some("unique"),
         "unique?" => Some("unique?"),
@@ -275,6 +276,7 @@ pub(super) fn intrinsic(key: &str) -> Option<&'static str> {
         "advance" => Some("$std.collections.advance"),
         "at" => Some("$std.collections.at"),
         "ordered?" => Some("$std.collections.ordered?"),
+        "extreme_index" => Some("$std.collections.extreme_index"),
         "insertion_index" => Some("$std.collections.insertion_index"),
         "merge" => Some("$std.collections.merge"),
         "unique" => Some("std.collections.unique"),
@@ -360,6 +362,7 @@ pub(crate) fn collections_sdk(
                 f.name.text.as_str(),
                 "at" | "advance"
                     | "ordered?"
+                    | "extreme_index"
                     | "insertion_index"
                     | "merge"
                     | "key_set"
