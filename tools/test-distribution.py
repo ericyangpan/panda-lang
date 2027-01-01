@@ -102,7 +102,29 @@ def check_license_inputs(compiler):
                 raise AssertionError("invalid license input survived packaging")
 
 
+def check_build_output(root):
+    expected = root / "isolated" / "release" / Path(dist.BIN).name
+    expected.parent.mkdir(parents=True)
+    expected.write_bytes(b"previous compiler")
+
+    def artifact(path, manifest=dist.ROOT / "Cargo.toml"):
+        return json.dumps({"reason": "compiler-artifact", "target": {"name": "panda", "kind": ["bin"]},
+                           "executable": str(path), "manifest_path": str(manifest), "fresh": True}).encode()
+
+    current = artifact(expected)
+    finished = b'{"reason":"build-finished","success":true}'
+    dist.check_build_output(current + b"\n" + finished, expected)
+    for output in (finished, artifact(root / expected.name), artifact(expected, root / "Cargo.toml")):
+        try:
+            dist.check_build_output(output, expected)
+        except ValueError as error:
+            assert "--target-dir" in str(error)
+        else:
+            raise AssertionError("unconfirmed compiler accepted for distribution")
+
+
 def exercise(root, compiler):
+    check_build_output(root)
     for spelling in [str(root / "private.rs"), "/home/other/.cargo/dep.rs",
                      r"C:\Users\other\project\main.rs"]:
         for encoding in ("utf-8", "utf-16-le"):

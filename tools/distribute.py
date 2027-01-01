@@ -151,6 +151,22 @@ def check_kit_paths(files, compiler_dir):
             require(not contains_path(data, markers), f"local build path in kit resource {name}")
 
 
+def check_build_output(messages, binary):
+    # A previous compiler can still exist at the requested path even when
+    # this Cargo invocation wrote its executable somewhere else.
+    outputs = []
+    for line in messages.splitlines():
+        if not line.startswith(b"{"):
+            continue
+        event = json.loads(line)
+        if (event.get("reason") == "compiler-artifact" and event.get("executable")
+                and event["target"]["name"] == "panda" and "bin" in event["target"]["kind"]
+                and Path(event["manifest_path"]).resolve() == ROOT / "Cargo.toml"):
+            outputs.append(Path(event["executable"]).resolve())
+    require(outputs == [binary.resolve()],
+            "Cargo did not report the expected Panda executable. Use Cargo with --target-dir support.")
+
+
 def build(target, install):
     target = target.resolve()
     rustc = os.getenv("RUSTC", "rustc")
@@ -164,7 +180,7 @@ def build(target, install):
         args = ["install", "--path", str(ROOT), "--root", str(install)]
         binary = install / BIN
     else:
-        args = ["build", "--release"]
+        args = ["build", "--release", "--message-format=json-render-diagnostics"]
         binary = target / "release" / Path(BIN).name
     # Applies to dependencies too. Cargo 1.88 does not accept trim-paths.
     # Last match wins, so bind the most specific directory last.
@@ -176,8 +192,10 @@ def build(target, install):
         require("\x1f" not in key, "invalid build path separator")
         options.append(f"--remap-path-prefix={key}={remaps[key]}")
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(options)
-    subprocess.run(["cargo", *args, "--locked", "--target-dir", str(target)],
-                   cwd=ROOT, env=env, check=True)
+    cargo = subprocess.run(["cargo", *args, "--locked", "--target-dir", str(target)],
+                           cwd=ROOT, env=env, check=True, stdout=None if install else subprocess.PIPE)
+    if not install:
+        check_build_output(cargo.stdout, binary)
     data = binary.read_bytes()
     check_paths(data, [target, sysroot / "lib/rustlib"])
     return {"compiler": str(binary), "version": binary_version(binary), "sha256": digest(data)}
