@@ -12,6 +12,7 @@ The [CLI](cli.md#commands) shares analysis across commands. Each diagnostic iden
 | `panda fix` | Apply all proven-safe repairs for lint and compiler diagnostics. | Verified edits only |
 | `panda test` | Execute the selected tests and report their results. | No |
 | `panda verify` | Combine `check`, `lint` and `test` for one locked project. | No |
+| [`panda review`](agent-interface.md#baseline-review) | Compare two locked projects and replay the baseline's tests on the current implementation. | No |
 
 `lint` compares the source with the exact output of `fmt`. A difference is a lint error. The formatter is the sole definition of canonical layout. Each lint violation is an error. A lint violation alone leaves `check`, `build`, `run` and `test` available.
 
