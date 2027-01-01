@@ -1,0 +1,13 @@
+fn main()
+  fails Bounds
+  uses Console
+
+  mut values = Array(16777216, -7)
+  values.push!(take 31)
+  values.push!(take 37)
+  let part = try values.slice(from: 0, to: 16777217)
+  do print(values.length())
+  do print(try values.last().require(Bounds))
+  do print(part.length())
+  do print(try part.first().require(Bounds))
+  do print(try part.last().require(Bounds))

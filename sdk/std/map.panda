@@ -70,7 +70,11 @@ fn reindex[K, V](mut _ table: Map[K, V])
     Err(_) -> invariant_failed()
   match Array(capacity, -1)
     Ok(fresh) -> table.slots = take fresh
-    Err(_) -> invariant_failed()
+    # Growth can exceed the limit on initial array length.
+    Err(_) ->
+      table.slots.fill!(-1)
+      while table.slots.length() < capacity
+        table.slots.push!(take -1)
   mut index = 0
   for key in table.keys
     let slot = table.probe(key)

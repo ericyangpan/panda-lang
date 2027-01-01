@@ -1,0 +1,18 @@
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  mut table = Map[Int, Int]()
+  mut key = 0
+  while key < 8388608
+    table.set!(key, key)
+    key = try (key + 1)
+  do print(table.length())
+  let snapshot = table
+  table.set!(8388608, -7)
+  do print(table.length())
+  do print(try table.get(0).require(Bounds))
+  do print(try table.get(8388607).require(Bounds))
+  do print(try table.get(8388608).require(Bounds))
+  do print(snapshot.length())
+  do print(snapshot.get(8388608).none?())

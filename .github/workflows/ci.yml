@@ -50,6 +50,9 @@ jobs:
         run: python tools/test-distribution.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Compare generated journals and JSON with the Python model
         run: python tools/fuzz-programs.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 128
+      - name: Exercise collection growth beyond the initial allocation limit
+        if: runner.os == 'macOS'
+        run: python tools/check-collection-limits.py --panda target/release/panda
       - name: Verify transitive edits and offline source rebuilds
         run: python tools/check-workspace.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --width 4 --levels 3
       - name: Export a larger project with a limited descriptor budget

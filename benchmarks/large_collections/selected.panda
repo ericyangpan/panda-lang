@@ -1,0 +1,14 @@
+use std.collections
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut values = Array[Int](capacity: 16777216)
+  while values.length() < 16777216
+    values.append!(values.length())
+  let keys = collections.symmetric_difference(values, [0, 16777216, 16777217])
+  do print(keys.length())
+  do print(try keys.first().require(Bounds))
+  do print(try keys.get(16777214).require(Bounds))
+  do print(try keys.last().require(Bounds))

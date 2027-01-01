@@ -1,0 +1,15 @@
+use std.collections
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut values = Array(16777216, 9)
+  values.push!(take -2)
+  let ordered = collections.sorted(values)
+  do print(ordered.length())
+  do print(try ordered.first().require(Bounds))
+  do print(try ordered.get(1).require(Bounds))
+  do print(try ordered.last().require(Bounds))
+  do print(try values.first().require(Bounds))
+  do print(try values.last().require(Bounds))

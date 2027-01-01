@@ -193,6 +193,8 @@ The [reordering test](../../benchmarks/fuzz/reorder.panda) checks that invalid a
 
 The [rotation test](../../benchmarks/fuzz/rotate.panda) rotates strings by signed distances, saves checked slices in an ordered map and cancels selected edits. It checks that a whole turn performs no writes. Positional reads distinguish missing entries, stored `None` and empty slices.
 
+Run `python3 tools/check-collection-limits.py --panda target/release/panda` for the [large collection cases](../../benchmarks/large_collections). The script runs Node Wasm and native executables one at a time and needs several GiB of free memory. It checks the 8,388,609th distinct map insertion against a retained snapshot. It also checks slicing, sorting and symmetric difference with results longer than the 16,777,216-element initial construction limit.
+
 The [transfer test](../../benchmarks/fuzz/transfer.panda) compares each step with a Python stack and a history of ordinary array values. It exercises growth, empty and nonempty pops, checked truncation, clearing, and transfer of popped buffers into ordinary arrays. Each saved snapshot must survive later changes and cancelled writes.
 
 The [collection shrinking test](../../benchmarks/fuzz/shrink.panda) combines `Array.truncate!`, `Array.clear!` and `Map.clear!` with appends and repeated keys. It retains both collections after each step, checks rollback after a bounds failure or cancellation and verifies insertion order after reuse. Lookups on the previous and current maps use `some?`, `none?` and `value_or` to distinguish absent keys, stored `None` values and empty arrays. Direct truncation checks verify that invalid and unchanged lengths cause no allocations, copies or writes.
