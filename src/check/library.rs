@@ -162,7 +162,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         let Some(&at) = roots.values().next() else {
             continue;
         };
-        let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
+        let mut sdk = crate::parser::parse_sdk(source, at)?;
         select(&mut sdk.functions, &roots, false);
         for mut f in sdk.functions {
             f.name.text = format!("{prefix}{}", f.name.text);
@@ -173,9 +173,8 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         for name in ["push!", "remove!", "clear!"] {
             arrays.entry(name.into()).or_insert(at);
         }
-        let sdk =
-            crate::parser::parse_mapped(include_str!("../../sdk/std/map.panda"), false, |_| at)?;
-        for mut f in sdk.module.functions {
+        let sdk = crate::parser::parse_sdk(include_str!("../../sdk/std/map.panda"), at)?;
+        for mut f in sdk.functions {
             f.name.text = format!("$std.map.{}", method(&f));
             result.to_mut().functions.push(f);
         }
@@ -191,7 +190,7 @@ pub(super) fn link(module: &ast::Module) -> Result<Cow<'_, ast::Module>> {
         let Some(&at) = methods.values().next() else {
             continue;
         };
-        let mut sdk = crate::parser::parse_mapped(source, false, |_| at)?.module;
+        let mut sdk = crate::parser::parse_sdk(source, at)?;
         for f in &mut sdk.functions {
             f.name.text = method(f);
         }
@@ -296,12 +295,10 @@ pub(crate) fn collections_sdk(
     let Some(&at) = roots.values().min_by_key(|span| span.start) else {
         return Ok(());
     };
-    let mut sdk = crate::parser::parse_mapped(
-        include_str!("../../sdk/std/collections.panda"),
-        false,
-        |_| at,
-    )?
-    .module;
+    let source = include_str!("../../sdk/std/collections.panda");
+    let mut sdk = crate::parser::parse_sdk(source, at)?;
+    #[cfg(test)]
+    crate::sdk_audit::inherit_origin(module, source, at);
     // Ordered is also usable on its own as a bound or implementation.
     let ordered = roots.get("Ordered").copied().or_else(|| {
         sdk.functions

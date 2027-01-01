@@ -166,6 +166,8 @@ impl Storage {
             shared: false,
         };
         section.global(mutable(I32), &ConstExpr::i32_const(end as i32));
+        #[cfg(test)]
+        crate::sdk_audit::globals(&mut section, exports, mutable(I32));
         if self.profile {
             for &name in COUNTERS {
                 exports.export(name, ExportKind::Global, section.len());

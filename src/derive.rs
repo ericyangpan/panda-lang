@@ -228,9 +228,8 @@ pub(crate) fn prepare(module: &mut ast::Module, anchor: Option<Span>) -> Result<
         builtin_codec(module, anchor, ty, true);
         builtin_codec(module, anchor, ty, false);
     }
-    let sdk =
-        crate::parser::parse_mapped(include_str!("../sdk/std/json.panda"), false, |_| anchor)?;
-    for mut f in sdk.module.functions {
+    let sdk = crate::parser::parse_sdk(include_str!("../sdk/std/json.panda"), anchor)?;
+    for mut f in sdk.functions {
         f.name.text = format!("$std.json.{}", f.name.text);
         for n in f.bounds.values_mut().chain(&mut f.fails) {
             n.text = format!("std.json.{}", n.text);

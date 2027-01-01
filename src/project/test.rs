@@ -59,6 +59,20 @@ struct Plan<'a> {
 }
 
 impl Project {
+    #[cfg(test)]
+    pub(crate) fn audit_sources(&self) -> impl Iterator<Item = (&Path, &str, usize)> {
+        self.sources
+            .iter()
+            .filter(|s| s.package == self.name)
+            .map(|s| {
+                (
+                    s.path.strip_prefix(&self.root).unwrap(),
+                    s.text.as_str(),
+                    s.base,
+                )
+            })
+    }
+
     pub fn test(&self) -> Result<Vec<Test>> {
         self.test_with(TestMode::default())
     }
@@ -288,6 +302,8 @@ fn run_tests(
                     .ok_or_else(|| setup(root, "missing test export"))?;
                 let args = property::wasm_args(&plan.domains, values);
                 let result = function.call(&mut store, &args, &mut []);
+                #[cfg(test)]
+                crate::sdk_audit::record(plan.name, &instance, &store);
                 Ok(Case {
                     result,
                     assertions: assertions.swap(0, Ordering::Relaxed),

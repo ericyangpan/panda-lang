@@ -125,3 +125,5 @@ Reduction tries zero and smaller magnitudes, with at most 256 additional executi
 Keep reviewed counterexamples as fixed regression tests. The runner never rewrites a property or its expected result.
 
 A passing run covers the cases exercised. Only an exhaustive run over a stated finite domain establishes coverage of that entire domain. Test results never grant the compiler permission to remove failure handling.
+
+The [SDK audit](sdk-audit.md) measures source lines and branch outcomes and replays targeted mutations against the same corpus.

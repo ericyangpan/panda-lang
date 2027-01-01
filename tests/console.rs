@@ -8,6 +8,8 @@ use std::{
 
 #[path = "console/array_sdk.rs"]
 mod array_sdk;
+#[path = "console/audit.rs"]
+mod audit;
 #[path = "console/collections_sdk.rs"]
 mod collections_sdk;
 #[path = "console/json_sdk.rs"]
@@ -71,6 +73,9 @@ impl Program {
     }
 
     fn verify(&self, input: &[u8], expected: &str, error: Option<&str>) {
+        if let Some(root) = std::env::var_os("PANDA_SDK_FIXTURES") {
+            audit::capture(&root, self, input, expected, error);
+        }
         let file = self.work.path().join("input");
         fs::write(&file, input).unwrap();
         let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));

@@ -216,7 +216,7 @@ if (!WebAssembly.validate(bytes)) throw new Error("Invalid WebAssembly module");
 
 const module = await WebAssembly.compile(bytes);
 const json = codec(text, () => instance.exports.memory.buffer);
-const instance = await WebAssembly.instantiate(module, {
+export const instance = await WebAssembly.instantiate(module, {
   "panda.std": standard(text, () => instance.exports.memory.buffer, grants, args),
   "panda.json": json,
   "panda.math": math,

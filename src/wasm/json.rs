@@ -72,6 +72,8 @@ impl Body<'_> {
         if depth > 0
             && let Some(args) = joined(e)
         {
+            #[cfg(test)]
+            crate::sdk_audit::mark(&mut self.w, e.span);
             let left = self.join_size(&args[0], depth - 1, parts);
             let right = self.join_size(&args[1], depth - 1, parts);
             // Both children are bounded by the 16 MiB wire limit.
@@ -85,8 +87,12 @@ impl Body<'_> {
                 .if_(Empty)
                 .i32_const(crate::json::ENCODE)
                 .local_set(self.status);
+            #[cfg(test)]
+            crate::sdk_audit::outcome(&mut self.w, e.span, false);
             self.fail();
             self.w.end();
+            #[cfg(test)]
+            crate::sdk_audit::outcome(&mut self.w, e.span, true);
         } else {
             self.expr(e);
             let handle = self.temp(I32);

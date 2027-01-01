@@ -56,6 +56,15 @@ pub(crate) fn parse_at(source: &str, base: usize, project: bool) -> Result<Unit>
     })
 }
 
+/// Attribute SDK diagnostics to the user operation that linked the body.
+pub(crate) fn parse_sdk(source: &str, anchor: Span) -> Result<Module> {
+    #[cfg(test)]
+    if let Some(module) = crate::sdk_audit::parse(source, anchor) {
+        return module;
+    }
+    Ok(parse_mapped(source, false, |_| anchor)?.module)
+}
+
 /// Map lexer positions before parsing so insertion points, syntax errors and
 /// expressions in executable examples use the original UTF-8 source ranges.
 pub(crate) fn parse_mapped(

@@ -25,6 +25,8 @@ mod parser;
 pub mod pil;
 pub mod project;
 mod records;
+#[cfg(test)]
+mod sdk_audit;
 mod sets;
 mod stack;
 mod standard;

@@ -327,6 +327,10 @@ fn module(
                 .filter(|_| !program.library.contains_key(&index)),
         ));
     }
+    #[cfg(test)]
+    if crate::sdk_audit::enabled() && data.is_empty() {
+        data.extend(storage::static_header(0));
+    }
     if profile && data.is_empty() {
         data.extend(storage::static_header(0));
     }
@@ -608,21 +612,25 @@ impl Body<'_> {
         self.w.local_get(self.status).return_();
     }
 
-    fn branch(&mut self, ty: Ty, yes: &ir::Block, no: &ir::Block) {
+    fn branch(&mut self, expr: &Expr, yes: &ir::Block, no: &ir::Block) {
         self.depth += 1;
-        self.w.if_(block_type(ty, self.program));
+        self.w.if_(block_type(expr.ty, self.program));
+        #[cfg(test)]
+        crate::sdk_audit::outcome(&mut self.w, expr.span, true);
         self.block(yes, true);
         self.w.else_();
+        #[cfg(test)]
+        crate::sdk_audit::outcome(&mut self.w, expr.span, false);
         self.block(no, true);
         self.w.end();
         self.depth -= 1;
-        if ty == Ty::Never {
+        if expr.ty == Ty::Never {
             // Wasm validation resumes at the end of an if even if both arms return.
             self.w.unreachable();
         }
     }
 
-    fn repeat(&mut self, ty: Ty, control: &ir::Loop, body: &ir::Block, otherwise: &ir::Block) {
+    fn repeat(&mut self, expr: &Expr, control: &ir::Loop, body: &ir::Block, otherwise: &ir::Block) {
         const LOAD: MemArg = MemArg {
             offset: 0,
             align: 2,
@@ -681,7 +689,7 @@ impl Body<'_> {
         };
 
         self.w
-            .block(block_type(ty, self.program))
+            .block(block_type(expr.ty, self.program))
             .loop_(BlockType::Empty);
         if !matches!(control, ir::Loop::Forever) {
             if let ir::Loop::While(condition) = control {
@@ -707,6 +715,8 @@ impl Body<'_> {
                 self.release_local(root);
                 self.w.i32_const(0).local_set(root);
             }
+            #[cfg(test)]
+            crate::sdk_audit::outcome(&mut self.w, expr.span, false);
             self.block(otherwise, true);
             self.w.br(2).end();
         }
@@ -758,6 +768,8 @@ impl Body<'_> {
             }
         }
         self.depth = 0;
+        #[cfg(test)]
+        crate::sdk_audit::outcome(&mut self.w, expr.span, true);
         self.block(body, false);
         self.w.br(0).end().unreachable().end();
         self.depth = outer;
@@ -765,12 +777,14 @@ impl Body<'_> {
             self.pending.pop();
             self.release_local(root);
         }
-        if ty == Ty::Never {
+        if expr.ty == Ty::Never {
             self.w.unreachable();
         }
     }
 
     fn expr(&mut self, e: &Expr) {
+        #[cfg(test)]
+        crate::sdk_audit::mark(&mut self.w, e.span);
         // A child leaves its result on the operand stack. Its scratch
         // registers can be reused by the next sibling, even in a long block.
         let mark = self.active.len();
@@ -878,7 +892,7 @@ impl Body<'_> {
                 control,
                 body,
                 otherwise,
-            } => self.repeat(e.ty, control, body, otherwise),
+            } => self.repeat(e, control, body, otherwise),
             Kind::Break(value) => {
                 if let Some(value) = value {
                     self.expr(value);
@@ -897,7 +911,7 @@ impl Body<'_> {
                 otherwise,
             } => {
                 self.expr(condition);
-                self.branch(e.ty, then, otherwise);
+                self.branch(e, then, otherwise);
             }
             Kind::Tag(code) => {
                 self.w.i32_const(*code);
@@ -961,8 +975,12 @@ impl Body<'_> {
                 self.expr(value);
                 // The if consumes the tag, leaving the success value on the stack.
                 self.w.local_tee(self.status).if_(BlockType::Empty);
+                #[cfg(test)]
+                crate::sdk_audit::outcome(&mut self.w, e.span, false);
                 self.fail();
                 self.w.end();
+                #[cfg(test)]
+                crate::sdk_audit::outcome(&mut self.w, e.span, true);
             }
             Kind::Match {
                 error_slot,
@@ -986,7 +1004,7 @@ impl Body<'_> {
                 if let Some(slot) = error_slot {
                     self.w.local_tee(self.slots[*slot].start);
                 }
-                self.branch(e.ty, err, ok);
+                self.branch(e, err, ok);
             }
         }
     }
