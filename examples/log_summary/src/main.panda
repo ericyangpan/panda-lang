@@ -1,0 +1,74 @@
+use std.env
+use std.io
+use std.json
+use std.text
+
+alias Level = String where valid_level?(@)
+alias Millis = Int[0..=Int.max]
+
+fn valid_level?(_ level: String)
+  level.bytes().length() <= 64 and text.blank?(level) == false
+
+type Event
+  pub init
+  pub level: Level
+  pub service: Option[String]
+  pub timestamp: Option[String]
+  pub message: Option[String]
+  pub duration_ms: Option[Millis]
+
+extend type Event as json.Decodable
+  derive
+
+type Summary
+  pub mut accepted: Int = 0
+  pub mut rejected: Int = 0
+  pub mut timed: Int = 0
+  pub mut total_ms: Int = 0
+  pub mut by_level: Map[String, Int]
+
+extend Summary as json.Encodable
+  derive
+
+type LogError
+  InvalidArguments
+  TooManyLevels
+  TooManyErrors
+
+fn add(mut _ summary: Summary, _ line: String, skip_invalid: Bool)
+  fails LogError, json.DecodeError, Overflow
+
+  match json.decode[Event](line)
+    Err(problem) ->
+      if skip_invalid == false
+        fail problem
+      # Distinct JSON error paths remain in the host for the run.
+      if summary.rejected >= 1000
+        fail TooManyErrors
+      try summary.rejected += 1
+    Ok(event) ->
+      let previous = summary.by_level.get(event.level)
+      if previous.none?() and summary.by_level.length() >= 256
+        fail TooManyLevels
+      try summary.accepted += 1
+      match event.duration_ms
+        None -> ()
+        Some(millis) ->
+          try summary.timed += 1
+          try summary.total_ms += millis
+      summary.by_level.set!(event.level, try (previous.value_or(0) + 1))
+
+fn main()
+  fails LogError, InputError, json.DecodeError, json.EncodeError, Overflow
+  uses Arguments, Console
+
+  let args = do env.args()
+  let skip_invalid = args.length() == 1 and args.first().value_or("") == "--skip-invalid"
+  if args.length() > 0 and skip_invalid == false
+    fail InvalidArguments
+  mut summary = Summary(by_level: Map[String, Int]())
+  loop
+    match try do io.read_line()
+      None -> break
+      Some(line) -> try add(mut summary, line, skip_invalid: skip_invalid)
+  do print(try json.encode(summary))

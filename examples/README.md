@@ -326,6 +326,27 @@ python3 -c 'import pathlib,struct,sys; print(list(struct.iter_unpack("<BII", pat
 
 The supplied input produces ten 9-byte records. Each holds a tag, then two little-endian unsigned 32-bit offsets. Tags 0 through 3 mean end of file, indent, dedent and newline. The first record is `(3, 9, 9)` and the final record is `(0, 134, 134)`. Reusing the same output name raises `std.fs.FileError` and preserves the prior bytes. See [the compiler comparison](../docs/compiler/bootstrap.md#layout-scanner) for scope and limits.
 
+## Streaming log summary
+
+The [log summary](log_summary/src/main.panda) reads one JSON object per UTF-8 line and prints a single report at EOF. It counts exact `level` strings in first-seen order. `timed` counts events with a duration, including zero. `total_ms` sums those durations.
+
+```sh
+panda verify examples/log_summary
+panda run examples/log_summary --locked < examples/log_summary/events.jsonl
+```
+
+The [four events](log_summary/events.jsonl) produce this report.
+
+```json
+{"accepted":4,"rejected":0,"timed":3,"total_ms":18,"by_level":{"INFO":2,"警告":1,"ERROR":1}}
+```
+
+Each event requires a nonblank `level` of at most 64 UTF-8 bytes. Optional fields are `service`, `timestamp` and `message` (strings) and `duration_ms` (a nonnegative `Int`). Omitted and null optional fields are equivalent. Blank lines, malformed JSON, unknown or duplicate keys and schema violations count as bad records.
+
+By default a bad record stops the run. Pass `-- --skip-invalid` after `--locked` to count up to 1,000 bad records as `rejected` and continue. Both modes stop on more than 256 distinct levels, integer overflow or an [input error](../docs/language/standard-library.md#line-input), including invalid UTF-8 and lines over 16 MiB. An unsuccessful run exits with status 1 and prints no partial report.
+
+Run `python3 tools/check-log-summary.py --panda target/release/panda` to compare all three hosts against Python and check embedded Wasm memory use on a stream larger than 16 MiB.
+
 ## macOS desktop application
 
 [DeepSeek Chat](macos/deepseek/README.md) loads a single HTTPS site with the experimental [WebView SDK](../sdk/macos/README.md). The [Panda entry](macos/deepseek/src/main.panda) declares a window and opts in to external browser links. The native AppKit host embeds WebKit and delegates site policy to the compiled Panda program. The application protocol can be tested offline on all three Panda execution hosts.

@@ -249,6 +249,18 @@ PROGRAMS = {
         Case(stdin=b'{"samples_ms":[1,false],"limits_ms":[]}', failure="std.json.DecodeError at $.samples_ms[1]"),
         Case(stdin=b'{"samples_ms":[]}', failure="std.json.DecodeError at $.limits_ms"),
     ],
+    "log_summary": [
+        Case('{"accepted":4,"rejected":0,"timed":3,"total_ms":18,'
+             '"by_level":{"INFO":2,"警告":1,"ERROR":1}}\n',
+             (ROOT / "examples/log_summary/events.jsonl").read_bytes()),
+        Case('{"accepted":0,"rejected":0,"timed":0,"total_ms":0,"by_level":{}}\n'),
+        Case('{"accepted":2,"rejected":1,"timed":1,"total_ms":2,"by_level":{"OK":2}}\n',
+             b'{"level":"OK"}\r\nbad\n{"level":"OK","duration_ms":2}', grants=("--", "--skip-invalid")),
+        Case(stdin=b'{"level":"OK"}\n{"level":"x","duration_ms":-1}',
+             failure="std.json.DecodeError at $.duration_ms"),
+        Case(stdin=b'{"level":"OK"}\n\xff', grants=("--", "--skip-invalid"), failure="InputError"),
+        Case(failure="log_summary.LogError.InvalidArguments", grants=("--", "--bad")),
+    ],
     "macos/deepseek": [
         Case('{"title":"DeepSeek","host":"chat.deepseek.com","width":1140,"height":800,'
              '"min_width":600,"min_height":440,"external_links":true}\n',

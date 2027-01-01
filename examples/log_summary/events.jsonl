@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-01T00:00:00Z","service":"api","level":"INFO","duration_ms":12}
+{"service":"api","level":"警告","message":"连接超时"}
+{"service":"worker","level":"INFO","duration_ms":0}
+{"service":"worker","level":"ERROR","duration_ms":6,"message":"queue full"}

@@ -1,0 +1,7 @@
+format = 1
+root = "log_summary"
+
+[[package]]
+name = "log_summary"
+version = "0.1.0"
+dependencies = []
