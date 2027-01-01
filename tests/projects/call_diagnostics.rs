@@ -359,3 +359,79 @@ fn unknown_calls_never_guess_among_modules_or_reinterpret_bound_receivers() {
         "std.path"
     );
 }
+
+#[test]
+fn one_report_restores_qualified_calls_hidden_behind_missing_standard_types() {
+    let temp = Temp::new();
+    let path = temp.0.join("bounds.panda");
+    let program = include_str!("../../benchmarks/fuzz/bounds.panda");
+    let (_, body) = program.split_once("\n\n").unwrap();
+    let source = format!("# 🐼\r\n{}", body.replace('\n', "\r\n"));
+    fs::write(&path, &source).unwrap();
+    let report = json_output(&temp.0, &["check", "bounds.panda", "--json"], 1);
+    let mut imports = std::collections::BTreeSet::new();
+    for issue in report["diagnostics"].as_array().unwrap() {
+        let name = issue["importCandidate"]["path"].as_str().unwrap();
+        let at = &issue["primary"];
+        let bytes =
+            at["startByte"].as_u64().unwrap() as usize..at["endByte"].as_u64().unwrap() as usize;
+        assert_eq!(at["file"], "bounds.panda");
+        assert_eq!(source[bytes].split('.').next(), name.strip_prefix("std."));
+        assert!(issue.get("suggestions").is_none());
+        assert!(imports.insert(name));
+    }
+    let clauses: String = imports.iter().map(|name| format!("use {name}\n")).collect();
+    assert_eq!(clauses.trim_end(), program.split_once("\n\n").unwrap().0);
+    json_output(&temp.0, &["fix", "bounds.panda", "--json"], 1);
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+    fs::write(path, clauses + &source).unwrap();
+    json_output(&temp.0, &["check", "bounds.panda", "--json"], 0);
+}
+
+#[test]
+fn missing_module_reports_preserve_the_source_of_each_use() {
+    let main = "fn main()\n  fails text.TextError\n\n  discard try text.parse_int(\"0\")\n";
+    let helper =
+        "pub fn number(_ s: String) -> Int\n  fails text.TextError\n\n  try text.parse_int(s)\n";
+    let (_temp, project) = program(&[("main", main), ("helper", helper)]);
+    let files = [
+        project.directory().join("src/main.panda"),
+        module_path(project.directory(), "helper"),
+    ];
+    let problems = project.diagnostics();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    for file in files {
+        let issue = problems
+            .iter()
+            .map(|p| &p.diagnostic)
+            .find(|d| d["primary"]["file"] == file.to_str().unwrap())
+            .unwrap();
+        assert_eq!(issue["importCandidate"]["path"], "std.text");
+        assert_eq!(issue["code"], "E0204");
+    }
+    assert!(project.check(true).is_err());
+    assert!(project.compile(false, true).is_err());
+    let verified = json_output(project.directory(), &["verify", "--json"], 1);
+    assert_eq!(verified["diagnostics"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn import_recovery_never_reports_speculative_body_errors_or_bound_receivers() {
+    let main = r#"fn main()
+  fails text.TextError
+
+  let path = 1
+  discard try text.parse_int("0")
+  discard path.join("a", "b")
+  discard join("a", "b")
+  discard math.midpoint(1, 2)
+  discard 1 + "bad"
+"#;
+    let (_temp, project) = program(&[("main", main)]);
+    let errors = project.diagnostics();
+    let candidates: Vec<_> = errors
+        .iter()
+        .map(|p| p.diagnostic["importCandidate"]["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(candidates, ["std.text", "std.math"]);
+}

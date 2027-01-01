@@ -1193,7 +1193,13 @@ impl Project {
         mut select: impl FnMut(&super::Source, &mut Unit) -> bool,
     ) -> Result<Linked> {
         if self.packages.is_empty() {
-            return script(parser::parse_at(&self.sources[0].text, 0, false)?, refs);
+            let source = &self.sources[0];
+            let mut unit = parser::parse_at(&source.text, 0, false)?;
+            if !select(source, &mut unit) {
+                unit.imports.clear();
+                unit.module = ast::Module::default();
+            }
+            return script(unit, refs);
         }
         let mut table = standard();
         let mut units = vec![];

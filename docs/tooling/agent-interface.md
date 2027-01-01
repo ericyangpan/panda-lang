@@ -168,6 +168,8 @@ For a resolved call, `callee` identifies the target and `callSignature` can show
 
 For an unknown call, `importCandidate` can describe one exact, unique match in the standard library. Its `path` is the part after `use`, `name` identifies the catalog item, and `signature` describes the candidate. For example, `path.join(a, b)` can suggest `use std.path`. A bare `join(a, b)` is ambiguous and has no candidate. Verify the intended target and review its requirements before adding an import.
 
+A missing module in a type can hide other unresolved names. The check stage in the CLI and editor can report additional qualified standard modules in the same response. Group candidates by source file and path. A module may be needed in more than one file. The compiler uses at most three extra in-memory passes, preserves original source locations and never adds an import automatically. Only a fresh check of the edited source can pass.
+
 An unknown member on an imported standard module or a built-in receiver can have a `catalogFilter`. Pass it as the name argument to `panda capabilities` to list the public choices. For example, `panda capabilities String --json` describes how to count bytes, scalar values or grapheme clusters.
 
 | Diagnostic | Context |

@@ -1,6 +1,7 @@
 //! Tool responses use stable symbol names, locations and expanded contracts.
 //! Reverse breadth-first traversal picks a shortest witness for each caller.
 mod functions;
+mod imports;
 pub(super) use functions::same_example_tokens;
 mod validators;
 pub(super) use validators::{DependencyComparison, describe_change};
@@ -502,12 +503,10 @@ impl Index<'_> {
 }
 
 impl Project {
-    /// A failed project check can still show which callers to review before
-    /// changing a declaration. Never treat a partial index as success.
     /// A diagnostic snapshot is read-only. Syntax errors in separate files
     /// are independent. Ill-formed declarations block dependent analysis.
     pub fn diagnostics(&self) -> Vec<Problem> {
-        match self.index(true, false) {
+        let mut problems: Vec<Problem> = match self.index(true, false) {
             Ok(index) => index.problem.into_iter().chain(index.additional).collect(),
             Err(problem) => {
                 let syntax: Vec<_> = self
@@ -526,7 +525,9 @@ impl Project {
                     vec![problem]
                 }
             }
-        }
+        };
+        imports::complete(self, &mut problems);
+        problems
     }
 
     pub fn diagnose(&self) -> Result<()> {
@@ -536,6 +537,8 @@ impl Project {
         }
     }
 
+    /// A failed project check can still show which callers to review before
+    /// changing a declaration. Never treat a partial index as success.
     pub fn query(&self, query: Query, name: &str) -> Result<Answer> {
         let index = match query {
             Query::Inspect | Query::Memory => {
