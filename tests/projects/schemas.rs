@@ -538,6 +538,13 @@ fn diff_schema_requires_checked_validator_and_host_evidence() {
         assert!(!schema.is_valid(&invalid));
     }
     let mut malformed = report.clone();
+    let scalar = json!({"type":"Int", "before":"18", "after":"16"});
+    let entry_change = &mut malformed["changes"][0]["validatorChanges"][0];
+    entry_change["constantChange"] = scalar;
+    assert!(schema.is_valid(&malformed));
+    malformed["changes"][0]["validatorChanges"][0]["constantChange"]["before"] = json!(18);
+    assert!(!schema.is_valid(&malformed));
+    let mut malformed = report.clone();
     malformed["changes"][0]["validatorChanges"][0]["kind"] = json!("added");
     assert!(!schema.is_valid(&malformed));
     malformed["changes"][0]["validatorChanges"] = json!([]);

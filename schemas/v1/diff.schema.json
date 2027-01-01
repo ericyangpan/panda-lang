@@ -45,9 +45,21 @@
     "validatorChange": {
       "type": "object",
       "required": ["name", "kind"],
+      "dependentSchemas": {
+        "constantChange": {"properties": {"kind": {"const": "changed"}, "evidence": false}}
+      },
       "properties": {
         "name": {"type": "string", "minLength": 1},
         "evidence": {"const": "package"},
+        "constantChange": {
+          "type": "object",
+          "required": ["type", "before", "after"],
+          "properties": {
+            "type": {"enum": ["Int", "Float", "Decimal", "Bool"]},
+            "before": {"type": "string", "minLength": 1},
+            "after": {"type": "string", "minLength": 1}
+          }
+        },
         "beforeLocation": {"$ref": "common.schema.json#/$defs/location"},
         "afterLocation": {"$ref": "common.schema.json#/$defs/location"}
       },

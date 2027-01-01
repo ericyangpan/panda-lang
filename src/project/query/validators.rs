@@ -5,6 +5,18 @@ use super::{Contract, Index, Visibility, functions::FunctionComparison};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(in crate::project) fn describe_change(change: &Value) -> String {
+    let kind = change["kind"].as_str().unwrap();
+    let name = change["name"].as_str().unwrap();
+    let mut text = format!("{kind} {name}");
+    if let Some(values) = change.get("constantChange") {
+        let before = values["before"].as_str().unwrap();
+        let after = values["after"].as_str().unwrap();
+        text.push_str(&format!("  {before} -> {after}"));
+    }
+    text
+}
+
 struct Dependencies<'a> {
     index: &'a Index<'a>,
     references: BTreeMap<&'a str, Vec<&'a str>>,
@@ -139,6 +151,21 @@ impl<'a> DependencyComparison<'a> {
             let mut change = json!({"name":id, "kind":kind});
             if package {
                 change["evidence"] = json!("package");
+            } else if let (Some(a), Some(b)) = (before, after)
+                && let Contract::Constant { ty, value: left } = &a.contract
+                && let Contract::Constant {
+                    ty: next,
+                    value: right,
+                } = &b.contract
+                && ty == next
+                && left != right
+                && matches!(ty.as_str(), "Int" | "Decimal" | "Float" | "Bool")
+                && old.project.locate(a.span).0.package == old.project.name
+                && new.project.locate(b.span).0.package == new.project.name
+            {
+                // Keep the compiler's exact spelling. A JSON number can lose
+                // precision, and private string or array data may be large.
+                change["constantChange"] = json!({"type":ty, "before":left, "after":right});
             }
             if let Some(item) = before {
                 change["beforeLocation"] = old.project.location(item.span);

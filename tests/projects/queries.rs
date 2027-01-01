@@ -1710,6 +1710,16 @@ fn main()
             [format!("demo.identity.{changed}")]
         );
         assert_eq!(evidence[0]["kind"], "changed");
+        if changed == "minimum" {
+            assert_eq!(
+                evidence[0]["constantChange"],
+                json!({"type":"Int","before":"18","after":"19"})
+            );
+            let text = String::from_utf8(panda(app, &["diff", "../old"], 0).stdout).unwrap();
+            assert!(text.contains("validator changed demo.identity.minimum  18 -> 19"));
+        } else {
+            assert!(evidence[0].get("constantChange").is_none());
+        }
         let at = |s: &str| {
             let prefix = if changed == "minimum" {
                 "const "

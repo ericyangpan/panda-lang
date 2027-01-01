@@ -437,7 +437,57 @@ fn protecting_a_private_business_rule_traces_its_dependencies() {
     for selected in protected {
         assert_eq!(selected["changes"][0]["name"], "demo.cutoff", "{selected}");
         assert_eq!(selected["changes"][0]["kind"], "changed");
+        assert_eq!(
+            selected["changes"][0]["constantChange"],
+            json!({"type":"Int","before":"18","after":"16"})
+        );
     }
+    let out = panda(&app, &["review", "../old", "--protect", "eligible?"], 1);
+    let text = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+    assert!(text.contains("changed demo.cutoff  18 -> 16"));
+    assert!(text.contains("baseline replay  1 test, 0 failed"));
+}
+
+#[test]
+fn protected_scalar_evidence_retains_precision_and_omits_string_contents() {
+    let src = "const amount = 9007199254740993\n\nconst enabled = false\n\nconst label = \"before\"\n\nfn test_ok() => assert(true)\n";
+    let after = src
+        .replace("0993", "0994")
+        .replace("false", "true")
+        .replace("before", "after");
+    let (_temp, app) = pair(src, &after);
+    let result = json_output(
+        &app,
+        &[
+            "review",
+            "../old",
+            "--protect",
+            "amount",
+            "--protect",
+            "enabled",
+            "--protect",
+            "label",
+            "--json",
+        ],
+        1,
+    );
+    assert_eq!(result["status"], "reviewRequired");
+    let changes = &result["protected"];
+    assert_eq!(
+        changes[0]["changes"][0]["constantChange"]["before"],
+        "9007199254740993"
+    );
+    assert_eq!(
+        changes[0]["changes"][0]["constantChange"]["after"],
+        "9007199254740994"
+    );
+    assert_eq!(
+        changes[1]["changes"][0]["constantChange"],
+        json!({"type":"Bool","before":"false","after":"true"})
+    );
+    let label = &changes[2]["changes"][0];
+    assert_eq!(label["name"], "demo.label");
+    assert!(label.get("constantChange").is_none());
 }
 
 #[test]

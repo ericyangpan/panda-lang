@@ -274,13 +274,7 @@ impl Review {
                 self.needs_review = true;
                 writeln!(self.text, "protected {id}").unwrap();
                 for change in &changes {
-                    writeln!(
-                        self.text,
-                        "  {} {}",
-                        change["kind"].as_str().unwrap(),
-                        change["name"].as_str().unwrap()
-                    )
-                    .unwrap();
+                    writeln!(self.text, "  {}", super::query::describe_change(change)).unwrap();
                 }
             }
             protected.push(json!({"name":id,"changes":changes}));
@@ -397,8 +391,9 @@ impl Review {
         };
         writeln!(
             self.text,
-            "baseline replay  {} tests, {} failed",
+            "baseline replay  {} {}, {} failed",
             results.len(),
+            if results.len() == 1 { "test" } else { "tests" },
             failures.len()
         )
         .unwrap();
@@ -490,7 +485,15 @@ pub fn review(
     Ok((
         ok,
         Answer {
-            text: format!("review  {status}\n{}", review.text.trim_end()),
+            text: format!(
+                "review  {}\n{}",
+                if status == "reviewRequired" {
+                    "required"
+                } else {
+                    status
+                },
+                review.text.trim_end()
+            ),
             json: Value::Object(review.report),
         },
     ))

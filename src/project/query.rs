@@ -3,7 +3,7 @@
 mod functions;
 pub(super) use functions::same_example_tokens;
 mod validators;
-pub(super) use validators::DependencyComparison;
+pub(super) use validators::{DependencyComparison, describe_change};
 
 use super::{
     Problem, Project, Result,
@@ -844,13 +844,7 @@ impl Project {
                 writeln!(out, "  + {}", c.signature(id)).unwrap();
             }
             for edge in &validator_changes {
-                writeln!(
-                    out,
-                    "  validator {} {}",
-                    edge["kind"].as_str().unwrap(),
-                    edge["name"].as_str().unwrap()
-                )
-                .unwrap();
+                writeln!(out, "  validator {}", describe_change(edge)).unwrap();
             }
             for name in &affected {
                 writeln!(out, "  affects {name}").unwrap();
