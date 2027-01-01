@@ -88,6 +88,20 @@ impl Decimal {
         Self::new(negative, coefficient, scale as u32, PRECISION_LOSS)
     }
 
+    /// Convert a complete decimal token after the caller checks its grammar.
+    /// A zero coefficient stays exact even if the exponent cannot fit in i32.
+    pub fn from_token(token: &str) -> Option<Self> {
+        let digits = token.strip_prefix(['+', '-']).unwrap_or(token);
+        Self::parse(digits, token.starts_with('-'))
+            .ok()
+            .or_else(|| {
+                digits
+                    .trim_start_matches(['0', '.'])
+                    .starts_with(['e', 'E'])
+                    .then_some(Self(0))
+            })
+    }
+
     pub fn from_int(n: i64) -> Self {
         Self(u128::from(n.unsigned_abs()) | if n < 0 { SIGN } else { 0 })
     }

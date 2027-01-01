@@ -370,19 +370,7 @@ fn wrong() -> String {
 }
 
 fn decimal_token(token: &str) -> Parse<Decimal> {
-    let digits = token.trim_start_matches('-');
-    // The JSON grammar has already been checked. Zero is exact even when
-    // the exponent itself is too large for Decimal's literal parser.
-    Decimal::parse(digits, token.starts_with('-')).or_else(|_| {
-        if digits
-            .trim_start_matches(['0', '.'])
-            .starts_with(['e', 'E'])
-        {
-            Ok(Decimal::from_int(0))
-        } else {
-            Err(wrong())
-        }
-    })
+    Decimal::from_token(token).ok_or_else(wrong)
 }
 
 fn integer_token(token: &str) -> Parse<i64> {
@@ -393,59 +381,8 @@ fn integer_token(token: &str) -> Parse<i64> {
     }
 }
 
-// Every binary64 rounding midpoint has at most 768 significant decimal
-// digits. For negative powers of two its coefficient is below 2^54 * 5^1075
-// (< 10^768), and positive powers need at most 309 digits.
-const MIDPOINT_DIGITS: usize = 768;
-
-fn compact_float(token: &str) -> String {
-    // Some float parsers bound the exponent before accounting for the
-    // mantissa length. Combine them first. An exponent outside i32 cannot
-    // be cancelled by the digits of a document limited to 16 MiB.
-    let (base, exp) = token.split_once(['e', 'E']).unwrap_or((token, "0"));
-    let power = exp.parse::<i32>().unwrap_or(if exp.starts_with('-') {
-        i32::MIN
-    } else {
-        i32::MAX
-    });
-    let fraction = base.split_once('.').map_or(0, |(_, tail)| tail.len());
-    let mut exponent = i64::from(power) - fraction as i64;
-    let mut digits = base
-        .bytes()
-        .filter(u8::is_ascii_digit)
-        .skip_while(|&d| d == b'0');
-    let mut text = String::with_capacity(MIDPOINT_DIGITS + 16);
-    if base.starts_with('-') {
-        text.push('-');
-    }
-    text.extend(digits.by_ref().take(MIDPOINT_DIGITS).map(char::from));
-    if text.is_empty() || text == "-" {
-        text.push('0');
-        return text;
-    }
-    // Beyond the last possible midpoint digit, one nonzero digit preserves
-    // which side of every tie the original token lies on.
-    let mut nonzero = false;
-    for digit in digits {
-        exponent += 1;
-        nonzero |= digit != b'0';
-    }
-    if nonzero {
-        text.push('1');
-        exponent -= 1;
-    }
-    write!(text, "e{exponent}").unwrap();
-    text
-}
-
 fn float_token(token: &str) -> Parse<f64> {
-    let value = if token.len() <= MIDPOINT_DIGITS {
-        token.parse::<f64>()
-    } else {
-        compact_float(token).parse()
-    }
-    .map_err(|_| wrong())?;
-    value.is_finite().then_some(value).ok_or_else(wrong)
+    numbers::float_token(token).ok_or_else(wrong)
 }
 
 impl<'a> Parser<'a> {

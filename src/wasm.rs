@@ -32,6 +32,9 @@ type Import = (&'static str, &'static [ValType], &'static [ValType]);
 
 fn abi(host: Host) -> &'static [Import] {
     match host {
+        Host::Standard(crate::standard::Op::ParseDecimal) => {
+            &[("invoke", &[I32, I32], &[I64, I64, I32])]
+        }
         Host::Standard(op) if !op.uses_memory() => &[(
             "invoke",
             &[I64, I64, I32, I32, I32, I32, I32, I32],

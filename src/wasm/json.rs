@@ -363,6 +363,20 @@ impl Body<'_> {
         if op.uses_memory() {
             self.ensure_memory();
         }
+        // Decimal returns two i64s and the error tag. Use a dedicated
+        // string-to-pair import and preserve every existing standard ABI.
+        if op == Std::ParseDecimal {
+            let input = self.temp(I32);
+            self.w
+                .local_tee(input)
+                .i32_const(HEADER)
+                .i32_add()
+                .local_get(input)
+                .i32_load(BYTES)
+                .call(id);
+            self.release_local(input);
+            return;
+        }
         let c = op.contract();
         // These infallible operations cannot grow their first string input.
         // Save its byte count before the host call and the handle release.

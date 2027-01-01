@@ -111,6 +111,8 @@ standard! {
     NativeInt => "std.ffi.int", [Text, Text, Strings], Int, Some(NATIVE_ERROR), Some("Native");
     NativeText => "std.ffi.string", [Text, Text, Strings], Text, Some(NATIVE_ERROR), Some("Native");
     Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
+    ParseDecimal => "std.text.parse_decimal", [Text], Decimal, Some(TEXT_ERROR), None;
+    ParseFloat => "std.text.parse_float", [Text], Float, Some(TEXT_ERROR), None;
 }
 
 impl Op {
@@ -129,6 +131,7 @@ impl Op {
 #[derive(Default)]
 pub struct Output {
     pub number: i64,
+    pub high: i64,
     pub text: Option<String>,
     pub items: Vec<String>,
 }
@@ -401,6 +404,40 @@ fn entries(grants: &Grants, path: &str) -> Option<Output> {
     Some(Output::strings(items))
 }
 
+// Text accepts an initial plus and leading zeroes. Like JSON, it requires
+// digits on both sides of a decimal point and a complete decimal exponent.
+fn numeric_token(input: &str) -> Result<&str, i32> {
+    fn unsigned(s: &str) -> &str {
+        s.strip_prefix(['+', '-']).unwrap_or(s)
+    }
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if input.len() > INPUT_LIMIT {
+        return Err(TEXT_ERROR);
+    }
+    let mut base = unsigned(input);
+    if let Some((mantissa, exponent)) = base.split_once(['e', 'E']) {
+        if !digits(unsigned(exponent)) {
+            return Err(TEXT_ERROR);
+        }
+        base = mantissa;
+    }
+    let valid = match base.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(base),
+    };
+    valid.then_some(input).ok_or(TEXT_ERROR)
+}
+
+pub fn parse_decimal(input: &str) -> Result<Output, i32> {
+    let value = crate::decimal::Decimal::from_token(numeric_token(input)?)
+        .ok_or(TEXT_ERROR)?
+        .0;
+    Ok(Output {
+        high: (value >> 64) as i64,
+        ..Output::scalar(value as i64)
+    })
+}
+
 pub fn invoke(
     op: Op,
     grants: &Grants,
@@ -523,6 +560,11 @@ pub fn invoke(
         Upper => text(x.to_ascii_uppercase()),
         Compare => number(x.cmp(y) as i64),
         Parse => number(x.parse().map_err(|_| TEXT_ERROR)?),
+        ParseDecimal => parse_decimal(x)?,
+        ParseFloat => {
+            let value = crate::numbers::float_token(numeric_token(x)?).ok_or(TEXT_ERROR)?;
+            number(value.to_bits() as i64)
+        }
         ParseRadix => number(i64::from_str_radix(x, radix(b)?).map_err(|_| TEXT_ERROR)?),
         FromUtf8 => {
             if bytes.len() > INPUT_LIMIT {
@@ -581,6 +623,14 @@ pub fn invoke(
             number(n.to_bits() as i64)
         }
     })
+}
+
+#[test]
+fn text_numeric_tokens_allow_exactly_the_input_limit() {
+    let mut token = "0".repeat(INPUT_LIMIT);
+    assert_eq!(numeric_token(&token).unwrap().len(), INPUT_LIMIT);
+    token.push('0');
+    assert_eq!(numeric_token(&token).err(), Some(TEXT_ERROR));
 }
 
 #[test]

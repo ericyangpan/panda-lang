@@ -18,6 +18,72 @@ pub fn float_text(value: f64) -> String {
     shortest
 }
 
+// Every binary64 rounding midpoint has at most 768 significant decimal
+// digits. For negative powers of two its coefficient is below 2^54 * 5^1075
+// (< 10^768), and positive powers need at most 309 digits.
+const MIDPOINT_DIGITS: usize = 768;
+
+/// Convert a complete decimal token after the caller checks its grammar.
+pub fn float_token(token: &str) -> Option<f64> {
+    let value = if token.len() <= MIDPOINT_DIGITS {
+        token.parse().ok()?
+    } else {
+        long_float(token)?
+    };
+    value.is_finite().then_some(value)
+}
+
+fn long_float(token: &str) -> Option<f64> {
+    use std::io::Write;
+
+    // Some float parsers bound the exponent before accounting for the
+    // mantissa length. Combine them first. An exponent outside i32 cannot
+    // be cancelled by the digits of a token limited to 16 MiB.
+    let (base, exp) = token.split_once(['e', 'E']).unwrap_or((token, "0"));
+    let power = exp.parse::<i32>().unwrap_or(if exp.starts_with('-') {
+        i32::MIN
+    } else {
+        i32::MAX
+    });
+    let fraction = base.split_once('.').map_or(0, |(_, tail)| tail.len());
+    let mut exponent = i64::from(power) - fraction as i64;
+    let mut digits = base
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .skip_while(|&d| d == b'0');
+    // Allow space for the sign, a sticky digit, 'e' and a signed i64.
+    let mut buffer = [0u8; MIDPOINT_DIGITS + 24];
+    let negative = base.starts_with('-');
+    buffer[0] = b'-';
+    let mut end = usize::from(negative);
+    for digit in digits.by_ref().take(MIDPOINT_DIGITS) {
+        buffer[end] = digit;
+        end += 1;
+    }
+    if end == usize::from(negative) {
+        return Some(if negative { -0.0 } else { 0.0 });
+    }
+    // Beyond the last possible midpoint digit, one nonzero digit preserves
+    // which side of every tie the original token lies on.
+    let mut nonzero = false;
+    for digit in digits {
+        exponent += 1;
+        nonzero |= digit != b'0';
+    }
+    if nonzero {
+        buffer[end] = b'1';
+        end += 1;
+        exponent -= 1;
+    }
+    let mut tail = &mut buffer[end..];
+    write!(tail, "e{exponent}").ok()?;
+    let remaining = tail.len();
+    std::str::from_utf8(&buffer[..buffer.len() - remaining])
+        .ok()?
+        .parse()
+        .ok()
+}
+
 pub fn exact_float(n: i64) -> Result<f64, i32> {
     let value = n as f64;
     if value as i128 == i128::from(n) {

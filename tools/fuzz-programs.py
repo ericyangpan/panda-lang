@@ -1,6 +1,7 @@
 """Check typed JSON, collection edits, rollback, sorting and standard library calls against Python."""
 import argparse
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 import json
 import math
@@ -724,6 +725,57 @@ def rotate(seed, index):
     return wire(dict(items=initial, edits=edits), index % 2 == 0), wire(outcomes), len(edits)
 
 
+def parsing(seed, index):
+    # Print Python's independently rounded binary64 value in fixed notation.
+    # Decimal constructs from a string without applying the context precision.
+    def fixed(number):
+        text = format(number, "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+
+    edges = [
+        "0", "-0", "+0.000", "001.2", "1e-34", "10e-35", "1e-35", "1e34",
+        "-0.00e2147483648", "1e2147483648", "-1e-2147483649", "9" * 34, "9" * 35,
+        "9007199254740993", "-9007199254740995", "1.7976931348623157e308",
+        "1.7976931348623159e308", "2.4703282292062327e-324", "2.4703282292062328e-324",
+        "1.00000000000000011102230246251565404236316680908203125" + "0" * 1024 + "1",
+        "1" + "0" * 2048 + "e-2048", "0." + "0" * 4095 + "1e4096",
+        "", "+", ".1", "1.", "1_0", "0e+", "1e.1", "NaN", "Inf", "-inf", "４", "1\n",
+    ]
+    if index < len(edges):
+        token = edges[index]
+    else:
+        rng = random.Random(f"parsing/{seed}/{index}")
+        def digits():
+            return "".join(rng.choices("0123456789", k=rng.choice([1, 2, 8, 17, 33, 34, 35, 64])))
+        token = rng.choice(["", "-", "+", "-000", "000"]) + digits()
+        if rng.randrange(2):
+            token += "." + digits()
+        if rng.randrange(2):
+            exponent = rng.choice([-324, -35, -34, 0, 33, 34, 308, rng.randint(-400, 400)])
+            token += rng.choice(["e", "E"]) + f"{exponent:+}"
+        if rng.randrange(4) == 0:
+            pos = rng.randint(0, len(token))
+            token = token[:pos] + rng.choice([" ", "_", "e", "-", "\0", "１", "d"]) + token[pos:]
+    exact, binary = None, None
+    if re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", token):
+        f = float(token)
+        try:
+            d = Decimal(token)
+        except InvalidOperation:
+            # An inserted 'e' can turn a long digit suffix into an exponent
+            # outside Python's decimal range. Only exact zero can still fit.
+            d = Decimal(0) if Decimal(re.split("[eE]", token)[0]).is_zero() else None
+        if d is not None and d.is_zero():
+            exact = "0"
+        elif d is not None and -34 <= d.adjusted() <= 33:
+            text = fixed(d)
+            if len(text.partition(".")[2]) <= 34 and len(text.replace(".", "").lstrip("-0")) <= 34:
+                exact = text
+        if math.isfinite(f):
+            binary = fixed(Decimal(repr(f)))
+    return wire(token), wire(dict(exact=exact, binary=binary)), 2
+
+
 def transfer(seed, index):
     rng = random.Random(f"transfer/{seed}/{index}")
     edits, states, stack, rows = [], [], [], []
@@ -753,7 +805,7 @@ def transfer(seed, index):
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
             "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic,
-            "transfer": transfer}
+            "transfer": transfer, "parsing": parsing}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

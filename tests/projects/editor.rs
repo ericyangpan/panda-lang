@@ -1202,3 +1202,33 @@ fn open_dependency_overlays_disambiguate_equal_filenames_and_revert_on_close() {
     );
     assert_eq!(fs::read_to_string(foreign).unwrap(), disk);
 }
+
+#[test]
+fn text_numeric_parsers_offer_the_checked_token_signatures() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("numeric.panda"));
+    let source = r#"use std.text
+fn main()
+  fails text.TextError
+
+  discard try text.parse_decimal("-0.75")
+  discard try text.parse_float("1e-6")
+"#;
+    let column = "  discard try text.parse_".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 4, column),
+        ask(2, "hover", &uri, 5, column),
+        ask(3, "completion", &uri, 4, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let offered = result(&answers, 3).as_array().unwrap();
+    for (id, name, ty) in [(1, "parse_decimal", "Decimal"), (2, "parse_float", "Float")] {
+        let signature =
+            format!("{name}(_ arg1: String) -> {ty} fails std.text.TextError forbids HeapAlloc");
+        assert_eq!(result(&answers, id)["contents"]["value"], signature);
+        let mut matches = offered.iter().filter(|item| item["label"] == name);
+        assert_eq!(matches.next().unwrap()["detail"], signature);
+        assert!(matches.next().is_none());
+    }
+}

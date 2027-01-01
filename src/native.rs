@@ -1000,7 +1000,8 @@ impl Body<'_> {
             Unit => "()",
             Int => "r.number",
             Float => "f64::from_bits(r.number as u64)",
-            Decimal | Bytes => unreachable!(),
+            Decimal => "decimal::Decimal::unpack(r.number, r.high).unwrap()",
+            Bytes => unreachable!(),
         };
         write!(code, "reply.map(|r|{value})").unwrap();
         if c.failure.is_none() {

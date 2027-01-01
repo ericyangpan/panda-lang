@@ -1,0 +1,26 @@
+use std.json
+use std.text
+
+type Parsed
+  pub exact: Option[String]
+  pub binary: Option[String]
+
+extend Parsed as json.Encodable
+  derive
+
+fn parse(_ token: String) -> Parsed
+  let exact: Option[String] = match text.parse_decimal(token)
+    Ok(n) -> Some(text.from_decimal(n))
+    Err(text.TextError) -> None
+  let binary: Option[String] = match text.parse_float(token)
+    Ok(n) -> Some(text.from_float(n))
+    Err(text.TextError) -> None
+  Parsed(exact: exact, binary: binary)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let token = try json.decode[String](line)
+    do print(try json.encode(parse(token)))

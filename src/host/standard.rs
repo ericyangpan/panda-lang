@@ -3,7 +3,7 @@
 use super::{Console, generate::charge, memory};
 use crate::{
     Grants,
-    standard::{Lane, OPS, Parts, invoke},
+    standard::{Lane, OPS, Op, Parts, invoke, parse_decimal},
 };
 use std::sync::{Arc, Mutex};
 use wasmi::{Caller, Error, Linker};
@@ -68,6 +68,21 @@ pub(super) fn link<R, W>(linker: &mut Linker<Option<Console<R, W>>>) -> Result<(
     for &op in OPS {
         let state = state.clone();
         let contract = op.contract();
+        if op == Op::ParseDecimal {
+            linker.func_wrap(
+                "panda.std",
+                contract.name,
+                |mut caller: Caller<'_, Option<Console<R, W>>>, p: i32, n: i32| {
+                    charge(caller.data_mut(), n as u32 as usize)?;
+                    let input = text(memory(&caller)?.data(&caller), p, n)?;
+                    Ok::<_, Error>(match parse_decimal(input) {
+                        Ok(value) => (value.number, value.high, 0),
+                        Err(e) => (0, 0, e),
+                    })
+                },
+            )?;
+            continue;
+        }
         linker.func_wrap(
             "panda.std",
             contract.name,

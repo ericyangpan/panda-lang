@@ -253,6 +253,8 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `try text.replace_first(s, old, with: new)`, `try text.replace_last(s, old, with: new)` | Replace only the leftmost or rightmost match, including when matches overlap. |
 | `try text.count(s, pattern)` | Count nonoverlapping occurrences of a nonempty literal from left to right. The scan permits `forbids HeapAlloc`. |
 | `try text.repeat(s, times: n)` | Repeat `s` exactly `n` times. A negative count or a result larger than 16 MiB fails with `text.TextError`. Zero yields an empty string. |
+| `try text.parse_decimal(s)` | Read an exact `Decimal`. Reject overflow and precision loss. |
+| `try text.parse_float(s)` | Read a finite binary64 `Float`, rounding to nearest with ties to even. |
 | `try text.parse_int(s)` | Parse decimal digits with an optional sign. No spaces, separators or rounding. |
 | `try text.parse_int_radix(s, base: b)` | Parse an optional `+` or `-` followed by one or more ASCII digits in base 2–36. Letters are case-insensitive. Leading zeros are allowed. Spaces and separators are invalid. Parsing permits `forbids HeapAlloc`. |
 | `try text.from_int_radix(n, base: b)` | Format an `Int` in base 2–36 using lowercase digits, a minus sign for negative values and no padding or prefix. For example, `try text.from_int_radix(-255, base: 16)` returns `"-ff"`. |
@@ -285,6 +287,25 @@ For example, `try text.replace_first("ababa", "aba", with: "X")` returns `"Xba"`
 `text.remove_prefix` and `text.remove_suffix` take two positional `String` arguments. Both are infallible and can allocate their `String` result. They compare exact UTF-8 bytes, including NUL, without normalizing Unicode. For example, `text.remove_prefix("ababcd", "ab")` returns `"abcd"` and `text.remove_suffix("tea.tar.tar", ".tar")` returns `"tea.tar"`.
 
 `text.trim`, `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent`, `path.stem` and `path.extension` return at most as many UTF-8 bytes as their first argument, even for string literals larger than 16 MiB.
+
+### Parsing decimals and floats
+
+Both functions take one positional `String` of at most 16 MiB. Use ASCII digits with an optional sign, fractional part and decimal exponent. Leading zeros and an initial `+` are valid. A decimal point requires digits on both sides. An exponent begins with `e` or `E`, an optional sign and at least one digit. The entire string must match. Spaces, separators, a trailing `d`, `NaN` and infinities fail with `text.TextError`. Both functions permit `forbids HeapAlloc`.
+
+Use `parse_decimal` for exact quantities. It accepts `"10e-35"` because the value fits at scale 34, but `"1e-35"` fails with `text.TextError`. Zero has no sign. `parse_float` follows [binary64 literal rounding](numeric-conversions.md#compatibility-and-literals). Overflow to infinity fails with `text.TextError`. Underflow can produce signed zero.
+
+```panda
+use std.text
+
+fn main()
+  fails text.TextError
+  uses Console
+
+  do print(try text.parse_decimal("+0019.9500"))
+  do print(try text.parse_float("1.5e-2"))
+```
+
+The output is `19.95` and `0.015` on separate lines.
 
 ### UTC dates and weekdays
 

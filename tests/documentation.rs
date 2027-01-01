@@ -278,3 +278,14 @@ fn integer_array_reductions_example() {
     execute(&compile(source).unwrap(), &mut output).unwrap();
     assert_eq!(output, b"6\n-30\n-2\n");
 }
+
+#[test]
+fn decimal_and_float_parsing_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("text.parse_decimal("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"19.95\n0.015\n");
+}

@@ -30,6 +30,30 @@ export function pack(n, scale, loss = precision) {
   return [BigInt.asIntN(64, raw), BigInt.asIntN(64, raw >> 64n), 0];
 }
 
+// The caller has checked the complete token, including the optional sign.
+export function exactDecimal(token) {
+  const [base, exp = "0"] = token.split(/[eE]/);
+  let digits = base.replace(/^[+-]/, "").replace(".", "").replace(/^0+/, "");
+  if (!digits) return [0n, 0];
+  const exponent = Number(exp);
+  if (exponent < -2147483648 || exponent > 2147483647) return null;
+  const trailing = countZeroes(digits);
+  let scale = (base.split(".")[1]?.length ?? 0) - exponent - trailing;
+  digits = digits.slice(0, digits.length - trailing);
+  if (digits.length > 34 || scale > 34 || digits.length - scale > 34) return null;
+  if (scale < 0) {
+    digits += "0".repeat(-scale);
+    scale = 0;
+  }
+  return [BigInt(digits) * (base.startsWith("-") ? -1n : 1n), scale];
+}
+
+function countZeroes(digits) {
+  let end = digits.length - 1;
+  while (digits[end] === "0") end--;
+  return digits.length - 1 - end;
+}
+
 function nearest(x, y) {
   const q = x / y;
   const twice = 2n * abs(x % y);

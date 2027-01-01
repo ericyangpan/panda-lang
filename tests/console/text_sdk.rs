@@ -476,6 +476,12 @@ function invoke(name, ...args) {
   const slices = args.flatMap((s, i) => [i, Buffer.byteLength(s)]);
   return host["std.text." + name](0n, 0n, ...slices);
 }
+const zeros = "0".repeat(limit);
+const decimal = x => standard(() => x)["std.text.parse_decimal"](0, x.length);
+assert.deepEqual(decimal(zeros), [0n, 0n, 0]);
+assert.deepEqual(decimal(zeros + "0"), [0n, 0n, 12]);
+assert.deepEqual(invoke("parse_float", zeros), [0n, 0]);
+assert.deepEqual(invoke("parse_float", zeros + "0"), error);
 const half = "é".repeat(limit / 4);
 const lines = half + "\r\n" + half;
 assert.deepEqual(invoke("lines", lines), [2n, 0]);
@@ -676,4 +682,89 @@ fn main()
         "0".repeat(63)
     );
     program.verify(input.as_bytes(), &expected, Some("std.text.TextError"));
+}
+
+#[test]
+fn text_numeric_parsers_check_complete_tokens_and_preserve_precision_on_all_hosts() {
+    let program = Program::new(
+        r#"use std.text
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  let invalid_tokens = ["", " ", "+", "-", " 1", "1 ", "1\n", "1\0", "２", "−1", "+-7", "++1"]
+  let invalid_fractions = [".", ".4", "2.", "2.3.4"]
+  let invalid_exponents = ["e5", "2e", "4.e3", "3e+", "1e--2", "1e2e3", "0.0e9x"]
+  let unsupported = ["0xff", "1_000", "10d", "NaN", "-inf", "+Infinity", "1e9999"]
+  for group in [invalid_tokens, invalid_fractions, invalid_exponents, unsupported]
+    for token in group
+      match text.parse_decimal(token)
+        Ok(n) -> do print(n)
+        Err(text.TextError) -> ()
+      match text.parse_float(token)
+        Ok(n) -> do print(n)
+        Err(text.TextError) -> ()
+  let padded = try do read_stdin()
+  do print(try text.parse_decimal(padded))
+  do print(try text.parse_float(padded))
+  do print(try text.parse_decimal("+00004.200e-1"))
+  do print(try text.parse_float("+00004.200e-1"))
+  do print(try text.parse_decimal("-0E+99999999999"))
+  do print(try text.parse_float("-1e-99999999999"))
+  do print(try text.parse_decimal("9007199254740993"))
+  do print(try text.parse_float("9007199254740993"))
+  do print(try text.parse_decimal("-9999999999999999999999999999999999"))
+  do print(try text.parse_decimal("10e-35"))
+  do print(text.parse_decimal("1e-35").err?())
+  do print(text.parse_decimal("1e34").err?())
+  do print(text.parse_decimal("1.0000000000000000000000000000000001").err?())
+  do print(text.parse_float("1.7976931348623159e308").err?())
+  do print(text.parse_float("1.7976931348623157e308").ok?())
+  do print(try text.parse_float("1.00000000000000011102230246251565404236316680908203125"))
+  discard try text.parse_decimal("0.01 dollars")
+"#,
+    );
+    let input = format!("-1{}e-65536", "0".repeat(65536));
+    program.verify(
+        input.as_bytes(),
+        concat!(
+            "-1\n-1\n0.42\n0.42\n0\n-0\n9007199254740993\n9007199254740992\n",
+            "-9999999999999999999999999999999999\n0.0000000000000000000000000000000001\n",
+            "true\ntrue\ntrue\ntrue\ntrue\n1\n",
+        ),
+        Some("std.text.TextError"),
+    );
+}
+
+#[test]
+fn text_numeric_parsers_allow_heap_free_calls_and_propagate_text_errors() {
+    let source = r#"use std.text
+
+fn main()
+  fails text.TextError
+  forbids HeapAlloc
+
+  discard try text.parse_decimal("-123.45")
+  discard try text.parse_float("+001.23E-3")
+"#;
+    for optimized in [false, true] {
+        let report = trace(source, "numeric.panda", optimized)
+            .unwrap()
+            .execute(Vec::new())
+            .unwrap();
+        for counter in ["allocations", "poolHits", "copiedBytes", "heapBytes"] {
+            assert_eq!(report["memory"][counter], 0, "{counter}");
+        }
+    }
+    for name in ["parse_decimal", "parse_float"] {
+        let id = format!("std.text.{name}");
+        let item = &capabilities(Some(&id)).json["symbols"][0];
+        assert_eq!(item["name"], id);
+        assert_eq!(item["fails"], json!(["std.text.TextError"]));
+        assert_eq!(item["forbids"], json!(["HeapAlloc"]));
+        assert_eq!(item["uses"], json!([]));
+        let invalid = format!("use {id}\nfn main()\n  discard try {name}(\"2\")");
+        assert_eq!(check(&invalid).unwrap_err().code, Code::PROPAGATION);
+    }
 }

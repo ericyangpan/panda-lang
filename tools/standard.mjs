@@ -2,10 +2,11 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, opendirSync, realpathSync } from "node:fs";
 import { isUtf8 } from "node:buffer";
-import { decimalText, floatText } from "./decimal.mjs";
+import { decimalText, exactDecimal, floatText, pack } from "./decimal.mjs";
 
 const limit = 16 * 1024 * 1024;
 const maxItems = 65535;
+const numericToken = /^[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
 const file = 8, textError = 12, envError = 13, clockError = 14, pathError = 15;
 const fail = code => [0n, code];
 const number = n => [BigInt(n), 0];
@@ -261,6 +262,13 @@ export function standard(text, memory, grants, args) {
     "std.text.lower_ascii": x => x.replace(/[A-Z]/g, c => c.toLowerCase()),
     "std.text.upper_ascii": x => x.replace(/[a-z]/g, c => c.toUpperCase()),
     "std.text.compare": (x,y) => number(order(x,y)),
+    "std.text.parse_float": x => {
+      if (x.length > limit || !numericToken.test(x)) return fail(textError);
+      const value = Number(x);
+      if (!Number.isFinite(value)) return fail(textError);
+      bits.setFloat64(0, value);
+      return number(bits.getBigInt64(0));
+    },
     "std.text.parse_int": x => {
       if (!/^[+-]?[0-9]+$/.test(x)) return fail(textError);
       const digits = x.replace(/^[+-]?0*/, "");
@@ -294,6 +302,12 @@ export function standard(text, memory, grants, args) {
     },
   };
   const adapter = {
+    "std.text.parse_decimal"(p, n) {
+      if ((n >>> 0) > limit) return [0n, 0n, textError];
+      const x = text(p, n);
+      const value = numericToken.test(x) && exactDecimal(x);
+      return value ? pack(...value) : [0n, 0n, textError];
+    },
     "std.text.from_utf8"(_, _b, p, n) {
       const view = new Uint8Array(memory(), p >>> 0, n >>> 0);
       if (view.length > limit || !isUtf8(view)) return fail(textError);

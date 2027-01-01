@@ -1,6 +1,6 @@
 // Independent implementation of the Panda JSON ABI. Object members
 // retain their raw value slices. Only a single string token uses JSON.parse.
-import { decimalText, floatText, pack } from "./decimal.mjs";
+import { decimalText, exactDecimal, floatText, pack } from "./decimal.mjs";
 
 const decode = 10, encode = 11;
 const limit = 16 * 1024 * 1024;
@@ -138,26 +138,9 @@ function scan(source) {
 }
 
 function exact(token) {
-  const [base, exp = "0"] = token.split(/[eE]/);
-  let digits = base.replace("-", "").replace(".", "").replace(/^0+/, "");
-  if (!digits) return [0n, 0];
-  const exponent = Number(exp);
-  if (exponent < -2147483648 || exponent > 2147483647) throw new Invalid();
-  const trailing = countZeroes(digits);
-  let scale = (base.split(".")[1]?.length ?? 0) - exponent - trailing;
-  digits = digits.slice(0, digits.length - trailing);
-  if (digits.length > 34 || scale > 34 || digits.length - scale > 34) throw new Invalid();
-  if (scale < 0) {
-    digits += "0".repeat(-scale);
-    scale = 0;
-  }
-  return [BigInt(digits) * (base.startsWith("-") ? -1n : 1n), scale];
-}
-
-function countZeroes(digits) {
-  let end = digits.length - 1;
-  while (digits[end] === "0") end--;
-  return digits.length - 1 - end;
+  const value = exactDecimal(token);
+  if (!value) throw new Invalid();
+  return value;
 }
 
 export function errorClass(tag) {
