@@ -25,6 +25,8 @@ type Report
   pub odd: Bool
   pub gcd: Option[Int]
   pub lcm: Option[Int]
+  pub ceiling: String
+  pub nearest: String
   pub power: String
   pub root: String
 
@@ -35,6 +37,12 @@ fn checked(_ result: Result[Int, Overflow]) -> Option[Int]
   match result
     Ok(value) -> Some(value)
     Err(Overflow) -> None
+
+fn quotient(_ result: Result[Int, DivisionByZero | Overflow]) -> String
+  match result
+    Ok(value) -> text.from_int(value)
+    Err(Overflow) -> "Overflow"
+    Err(DivisionByZero) -> "DivisionByZero"
 
 fn power(_ base: Int, _ exponent: Int) -> String
   match math.pow(base, exponent)
@@ -58,7 +66,9 @@ fn evaluate(_ request: Request) -> Report
   let common = checked(math.gcd(a, b))
   let multiple = checked(math.lcm(a, b))
   let result = power(request.base, request.exponent)
-  Report(low: math.min(a, b), high: math.max(a, b), middle: math.midpoint(a, b), bounded: bounded, magnitude: checked(math.abs(v)), sign: math.sign(v), even: math.even?(v), odd: math.odd?(v), gcd: common, lcm: multiple, power: result, root: root(request.square))
+  let ceiling = quotient(math.ceil_div(a, b))
+  let nearest = quotient(math.round_div_even(a, b))
+  Report(low: math.min(a, b), high: math.max(a, b), middle: math.midpoint(a, b), bounded: bounded, magnitude: checked(math.abs(v)), sign: math.sign(v), even: math.even?(v), odd: math.odd?(v), gcd: common, lcm: multiple, ceiling: ceiling, nearest: nearest, power: result, root: root(request.square))
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

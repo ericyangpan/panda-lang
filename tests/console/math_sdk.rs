@@ -234,6 +234,8 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
         ("odd?", "Bool", 2),
         ("gcd", "Int", 2),
         ("lcm", "Int", 3),
+        ("ceil_div", "Int", 1),
+        ("round_div_even", "Int", 2),
         ("pow", "Int", 2),
     ] {
         let id = format!("std.math.{name}");
@@ -250,6 +252,14 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
                 "_ base: Int, _ exponent: Int",
                 "base, exponent",
                 "  fails DivisionByZero, InexactDivision, Overflow\n",
+                "try ",
+            )
+        } else if matches!(name, "ceil_div" | "round_div_even") {
+            assert_eq!(item["fails"], json!(["DivisionByZero", "Overflow"]));
+            (
+                "_ dividend: Int, _ divisor: Int",
+                "dividend, divisor",
+                "  fails DivisionByZero, Overflow\n",
                 "try ",
             )
         } else if name == "midpoint" {
@@ -312,6 +322,10 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
         ("math.even?(1.0)", Code::TYPE),
         ("math.odd?(1d)", Code::TYPE),
         ("math.gcd(1, false)", Code::TYPE),
+        ("math.ceil_div(1, 2.0)", Code::TYPE),
+        ("math.round_div_even(1d, 2)", Code::TYPE),
+        ("math.ceil_div(1, 2)", Code::UNHANDLED),
+        ("math.round_div_even(1, 2)", Code::UNHANDLED),
         ("math.pow(1.0, 2)", Code::TYPE),
         ("math.pow(2, 3d)", Code::TYPE),
         ("math.pow(2)", Code::ARITY),
@@ -341,6 +355,97 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
             "{fails}"
         );
     }
+    for name in ["ceil_div", "round_div_even"] {
+        for fails in ["DivisionByZero", "Overflow"] {
+            let source = format!(
+                "use std.math\nfn main()\n  fails {fails}\n\n  discard try math.{name}(1, 2)"
+            );
+            assert_eq!(
+                check(&source).unwrap_err().code,
+                Code::PROPAGATION,
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn integer_quotients_match_wide_arithmetic_on_all_hosts() {
+    use std::fmt::Write;
+    let values = [
+        i64::MIN,
+        i64::MIN + 1,
+        -(1 << 62) - 1,
+        -(1 << 62),
+        -(1 << 62) + 1,
+        -(1 << 53) - 1,
+        -7,
+        -5,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        3,
+        5,
+        7,
+        (1 << 53) + 1,
+        (1 << 62) - 1,
+        1 << 62,
+        (1 << 62) + 1,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    let program = Program::new(&format!(
+        r#"use std.math
+  ceil_div
+  round_div_even
+
+fn even?(_ n: Int) => false
+
+fn show(_ result: Result[Int, DivisionByZero | Overflow])
+  uses Console
+
+  match result
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+    Err(DivisionByZero) -> do print("DivisionByZero")
+
+fn main()
+  uses Console
+
+  let values = {values:?}
+  for a in values
+    for b in values
+      do show(ceil_div(a, b))
+      do show(round_div_even(a, b))
+"#,
+    ));
+    let mut expected = String::new();
+    for a in values {
+        for b in values {
+            if b == 0 {
+                expected.push_str("DivisionByZero\nDivisionByZero\n");
+                continue;
+            }
+            // Work on unsigned magnitudes in a wider type. Doubling the
+            // remainder and negating either signed limit are both exact.
+            let n = i128::from(a).abs();
+            let d = i128::from(b).abs();
+            let negative = (a < 0) != (b < 0);
+            let (q, r) = (n / d, n % d);
+            let ceil = if negative { -q } else { q + i128::from(r != 0) };
+            let nearest = q + i128::from(2 * r > d || 2 * r == d && q % 2 == 1);
+            for value in [ceil, if negative { -nearest } else { nearest }] {
+                match i64::try_from(value) {
+                    Ok(value) => writeln!(expected, "{value}").unwrap(),
+                    Err(_) => expected.push_str("Overflow\n"),
+                }
+            }
+        }
+    }
+    program.verify(b"", &expected, None);
 }
 
 #[test]

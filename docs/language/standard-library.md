@@ -488,6 +488,34 @@ fn main()
 
 The output is `-1`, `true`, `true`, `2` and `24` on separate lines.
 
+## Rounded integer quotients
+
+Use `try math.ceil_div(count, size)` to count pages, including a partial last page. It works for `Int.max` items even when adding `size - 1` to the count would overflow. Use `try math.round_div_even(sum, count)` for the nearest integer average, choosing the even neighbor on a tie.
+
+| Dividend | Divisor | `//` | `math.ceil_div` | `math.round_div_even` |
+| --- | --- | --- | --- | --- |
+| 5 | 2 | 2 | 3 | 2 |
+| 7 | 2 | 3 | 4 | 4 |
+| −5 | 2 | −3 | −2 | −2 |
+| 7 | −2 | −4 | −3 | −4 |
+| −6 | −2 | 3 | 3 | 3 |
+
+Both [functions](../../sdk/std/math.panda) take two positional `Int` arguments and return an `Int` without floating-point conversion. Each declares `forbids HeapAlloc` and has no external effects. A zero divisor fails with `DivisionByZero`. Only `Int.min` divided by −1 fails with `Overflow`. Use [exact division](arithmetic.md#exact-division--accepted-design) when a fractional result must report `InexactDivision`.
+
+```panda
+use std.math
+
+fn main()
+  fails DivisionByZero, Overflow
+  uses Console
+
+  do print(try math.ceil_div(101, 25))
+  do print(try math.round_div_even(5, 2))
+  do print(try math.round_div_even(-7, 2))
+```
+
+The output is `5`, `2` and `-4` on separate lines.
+
 ## Integer powers
 
 [`math.pow(_ base: Int, _ exponent: Int) -> Int`](../../sdk/std/math.panda) returns the exact integer power. It takes positional arguments, has no external effects and declares `forbids HeapAlloc`.

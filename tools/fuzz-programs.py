@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from hashlib import sha256
 import json
 import math
@@ -244,11 +245,19 @@ def arithmetic(seed, index):
     request = dict(left=a, right=b, value=value, base=base, exponent=exponent, square=square)
     gcd = math.gcd(a, b)
     lcm = abs(a * b) // gcd if gcd else 0
+    if b == 0:
+        ceiling = nearest = "DivisionByZero"
+    elif a == LOW and b == -1:
+        ceiling = nearest = "Overflow"
+    else:
+        ratio = Fraction(a, b)
+        ceiling, nearest = str(math.ceil(ratio)), str(round(ratio))
     result = dict(low=min(a, b), high=max(a, b), middle=(a + b) // 2,
                   bounded=min(b, max(a, value)) if a <= b else None,
                   magnitude=abs(value) if value != LOW else None,
                   sign=(value > 0) - (value < 0), even=value % 2 == 0, odd=value % 2 != 0,
                   gcd=gcd if gcd <= HIGH else None, lcm=lcm if lcm <= HIGH else None,
+                  ceiling=ceiling, nearest=nearest,
                   power=integer_power(base, exponent), root=str(root) if square >= 0 else "NonFinite")
     return wire(request), wire(result), len(result)
 

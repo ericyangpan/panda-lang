@@ -20,6 +20,14 @@ EXPRESSIONS = [
     ("Int(x)", ("Overflow", "PrecisionLoss")),
     ("Int(x, rounding: HalfEven)", ("Overflow",)),
 ]
+QUOTIENT_ERRORS = ("DivisionByZero", "Overflow")
+DIVISIONS = [
+    ("left / right", (*QUOTIENT_ERRORS, "InexactDivision")),
+    ("left // right", QUOTIENT_ERRORS),
+    ("left % right", ("DivisionByZero",)),
+    ("math.ceil_div(left, right)", QUOTIENT_ERRORS),
+    ("math.round_div_even(left, right)", QUOTIENT_ERRORS),
+]
 
 
 def canonical(x, failure):
@@ -55,17 +63,33 @@ def power(base, exponent):
     return integer(pow(base, exponent))
 
 
+def rounded(x, y, digits):
+    if not y:
+        return "DivisionByZero"
+    scale = 10**digits
+    return canonical(Fraction(round(x * scale / y), scale), "InexactDivision")
+
+
+def rounding_cases():
+    for digits in range(35):
+        # Include values on both sides of even and odd ties. At the last
+        # scale the exact quotient can be too small for Decimal.
+        for n in (49, 50, 51, 149, 150, 151, 950):
+            for divisor in (100, -100):
+                yield digits, f"{n}e-{digits}", str(divisor)
+        yield digits, "-1", "0"
+        yield digits, str(MAXIMUM), "0.1"
+        yield digits, str(MAXIMUM), "2"
+        yield digits, str(MAXIMUM - 1), "-2"
+
+
 def expected(a, b, left, right):
     x, y = Fraction(a), Fraction(b)
     for z in [x + y, x - y, x * y]:
         yield canonical(z, "PrecisionLoss")
-    if y:
-        yield canonical(x / y, "InexactDivision")
-        for digits in [2, 34]:
-            scale = 10**digits
-            yield canonical(Fraction(round(x * scale / y), scale), "InexactDivision")
-    else:
-        yield from ["DivisionByZero"] * 3
+    yield canonical(x / y, "InexactDivision") if y else "DivisionByZero"
+    for digits in (2, 34):
+        yield rounded(x, y, digits)
     yield integer(x)
     yield integer(Fraction(round(x)))
     yield "exact" if Fraction(float(x)) == x else "PrecisionLoss"
@@ -78,6 +102,16 @@ def expected(a, b, left, right):
     yield power(left, right)
     yield str((left + right) // 2)
     yield str(min(max(0, left), right)) if left <= right else "Bounds"
+    if right:
+        q, r = divmod(left, right)
+        yield "InexactDivision" if r else integer(q)
+        yield integer(q)
+        yield str(r)
+        ratio = Fraction(left, right)
+        yield integer(math.ceil(ratio))
+        yield integer(round(ratio))
+    else:
+        yield from ["DivisionByZero"] * len(DIVISIONS)
 
 
 def samples(seed, count):
@@ -127,13 +161,17 @@ def radix_cases():
             yield base, token, ("-" if n < 0 else "") + digits
 
 
-def program(pairs, radices):
+def show(expression, errors):
+    yield f"  match {expression}"
+    yield "    Ok(n) -> do print(n)"
+    for error in errors:
+        yield f'    Err({error}) -> do print("{error}")'
+
+
+def program(pairs, rounding, radices):
     yield "use std.math\nuse std.text\n\nfn sample(_ x: Decimal, _ y: Decimal, _ left: Int, _ right: Int)\n  uses Console\n"
     for expression, errors in EXPRESSIONS:
-        yield f"  match {expression}"
-        yield "    Ok(n) -> do print(n)"
-        for error in errors:
-            yield f'    Err({error}) -> do print("{error}")'
+        yield from show(expression, errors)
     yield """  match Float(x)
     Ok(_) -> do print("exact")
     Err(PrecisionLoss) -> do print("PrecisionLoss")
@@ -161,8 +199,16 @@ def program(pairs, radices):
   do print(math.midpoint(left, right))
   match math.clamp(0, min: left, max: right)
     Ok(value) -> do print(value)
-    Err(Bounds) -> do print("Bounds")
-
+    Err(Bounds) -> do print("Bounds")"""
+    for expression, errors in DIVISIONS:
+        yield from show(expression, errors)
+    # Panda requires a literal rounding scale, and scale zero has a
+    # narrower failure set because its result cannot have a fraction.
+    for digits in sorted({digits for digits, _, _ in rounding}):
+        yield f"\nfn scale_{digits}(_ x: Decimal, _ y: Decimal)\n  uses Console\n"
+        errors = (*QUOTIENT_ERRORS, "InexactDivision") if digits else QUOTIENT_ERRORS
+        yield from show(f"x.divide(y, scale: {digits}, rounding: HalfEven)", errors)
+    yield """
 fn convert(_ base: Int, _ token: String)
   fails text.TextError
   uses Console
@@ -179,6 +225,8 @@ fn main()
 """
     for a, b, left, right in pairs:
         yield f"  do sample({a}d, {b}d, {left}, {right})"
+    for digits, a, b in rounding:
+        yield f"  do scale_{digits}({a}d, {b}d)"
     for base, token, _ in radices:
         yield f'  try do convert({base}, "{token}")'
 
@@ -188,27 +236,43 @@ def main():
     parser.add_argument("--panda", default="panda")
     parser.add_argument("--seed", type=int, default=20261229)
     parser.add_argument("--cases", type=int, default=256)
+    parser.add_argument("--replay", type=int, help="run only the zero-based input reported on failure")
     args = parser.parse_args()
     if not 0 <= args.cases <= 4096:
         parser.error("--cases must be between 0 and 4096")
     pairs = list(samples(args.seed, args.cases))
+    rounding = list(rounding_cases())
+    radices = list(radix_cases())
+    groups = (pairs, rounding, radices)
+    if args.replay is not None:
+        count = sum(map(len, groups))
+        if not 0 <= args.replay < count:
+            parser.error(f"--replay must be between 0 and {count - 1}")
+        start = 0
+        for group in groups:
+            end = start + len(group)
+            group[:] = [group[args.replay - start]] if start <= args.replay < end else []
+            start = end
     labels = [expr for expr, _ in EXPRESSIONS] + [
         "Float(x)", "compare", "sign", "even?", "odd?", "gcd", "lcm", "pow",
         "midpoint", "clamp"
-    ]
-    checks = [(labels[i], pair, v) for pair in pairs for i, v in enumerate(expected(*pair))]
-    radices = list(radix_cases())
-    for base, token, formatted in radices:
+    ] + [expr for expr, _ in DIVISIONS]
+    checks = [(case, labels[i], pair, v) for case, pair in enumerate(pairs)
+              for i, v in enumerate(expected(*pair))]
+    for case, (digits, a, b) in enumerate(rounding, len(pairs)):
+        reference = rounded(Fraction(a), Fraction(b), digits)
+        checks.append((case, f"divide scale {digits}", (a, b), reference))
+    for case, (base, token, formatted) in enumerate(radices, len(pairs) + len(rounding)):
         value = int(token, base)
         fits = -(1 << 63) <= value < (1 << 63)
-        checks.append(("parse_int_radix", (token, base), str(value) if fits else "TextError"))
+        checks.append((case, "parse_int_radix", (token, base), str(value) if fits else "TextError"))
         if fits:
-            checks.append(("from_int_radix", (value, base), formatted))
-    oracle = ("\n".join(v for _, _, v in checks) + "\n").encode()
+            checks.append((case, "from_int_radix", (value, base), formatted))
+    oracle = ("\n".join(v for _, _, _, v in checks) + "\n").encode()
     runner = Path(__file__).resolve().with_name("run-wasm.mjs")
     with tempfile.TemporaryDirectory() as work:
         code = Path(work, "numbers.panda")
-        code.write_text("\n".join(program(pairs, radices)) + "\n", encoding="utf-8")
+        code.write_text("\n".join(program(pairs, rounding, radices)) + "\n", encoding="utf-8")
         wasm = code.with_suffix(".wasm")
         native = code.with_suffix(".exe")
         for target, path in [("wasm", wasm), ("native", native)]:
@@ -219,10 +283,13 @@ def main():
                 raise SystemExit(f"{cmd[0]} failed, {result.stderr.decode()}")
             if result.stdout != oracle:
                 lines = result.stdout.decode().splitlines()
-                for actual, (name, inputs, reference) in zip(lines, checks):
+                for i, (case, name, inputs, reference) in enumerate(checks):
+                    actual = lines[i] if i < len(lines) else "<missing>"
                     if actual != reference:
+                        index = args.replay if args.replay is not None else case
                         raise SystemExit(
-                            f"{cmd[0]} {name} {inputs} expected {reference}, got {actual}"
+                            f"{cmd[0]} {name} {inputs} expected {reference}, got {actual}\n"
+                            f"--seed {args.seed} --cases {args.cases} --replay {index}"
                         )
                 raise SystemExit(f"{cmd[0]} unexpected line endings or length {len(lines)}")
             print(f"{cmd[0]} passed {len(checks)} checks, seed {args.seed}")

@@ -684,6 +684,8 @@ fn main()
   discard try math.gcd(4, 6)
   discard try math.lcm(4, 6)
   discard try math.pow(-2, 63)
+  discard try math.ceil_div(-5, 2)
+  discard try math.round_div_even(5, -2)
 "#;
     let answers = session(vec![
         open(&uri, source),
@@ -696,6 +698,8 @@ fn main()
         ask(7, "hover", &uri, 10, 20),
         ask(8, "hover", &uri, 11, 20),
         ask(9, "hover", &uri, 12, 20),
+        ask(10, "hover", &uri, 13, 20),
+        ask(11, "hover", &uri, 14, 20),
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     assert_eq!(
@@ -728,6 +732,16 @@ fn main()
             9,
             "pow",
             "pow(_ base: Int, _ exponent: Int) -> Int fails DivisionByZero, InexactDivision, Overflow forbids HeapAlloc",
+        ),
+        (
+            10,
+            "ceil_div",
+            "ceil_div(_ dividend: Int, _ divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
+        ),
+        (
+            11,
+            "round_div_even",
+            "round_div_even(_ dividend: Int, _ divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);

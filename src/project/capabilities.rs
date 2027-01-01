@@ -324,6 +324,24 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            fails: vec!["DivisionByZero", "Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.ceil_div",
+                "function",
+                "ceil_div(_ dividend: Int, _ divisor: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["DivisionByZero", "Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.math.round_div_even",
+                "function",
+                "round_div_even(_ dividend: Int, _ divisor: Int) -> Int",
+            )
+        },
+        Item {
             fails: vec!["DivisionByZero", "InexactDivision", "Overflow"],
             forbids: vec!["HeapAlloc"],
             ..item(

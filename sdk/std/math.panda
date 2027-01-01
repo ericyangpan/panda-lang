@@ -112,6 +112,40 @@ fn lcm(_ left: Int, _ right: Int) -> Int
       Err(_) -> invariant_failed()
     try abs(try (reduced * right))
 
+## The floor and ceiling of a noninteger quotient are adjacent.
+fn ceil_div(_ dividend: Int, _ divisor: Int) -> Int
+  fails DivisionByZero, Overflow
+  forbids HeapAlloc
+
+  let lower = try (dividend // divisor)
+  let remainder = try (dividend % divisor)
+  if remainder == 0
+    lower
+  else
+    try (lower + 1)
+
+## Round to the nearest integer, choosing the even neighbor on a tie.
+fn round_div_even(_ dividend: Int, _ divisor: Int) -> Int
+  fails DivisionByZero, Overflow
+  forbids HeapAlloc
+
+  let lower = try (dividend // divisor)
+  let remainder = try (dividend % divisor)
+  # Both distances have the divisor's sign. Subtraction fits even for
+  # Int.min, whereas doubling the remainder or taking abs(divisor) may fail.
+  let gap = try (divisor - remainder)
+  let choose_lower = if remainder == gap
+    even?(lower)
+  else
+    if divisor > 0
+      remainder < gap
+    else
+      remainder > gap
+  if choose_lower
+    lower
+  else
+    try (lower + 1)
+
 fn pow(_ base: Int, _ exponent: Int) -> Int
   fails DivisionByZero, InexactDivision, Overflow
   forbids HeapAlloc

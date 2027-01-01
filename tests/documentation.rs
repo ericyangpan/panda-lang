@@ -302,6 +302,17 @@ fn integer_sign_parity_and_factors_example() {
 }
 
 #[test]
+fn rounded_integer_quotients_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("math.ceil_div("))
+        .unwrap();
+    let mut output = vec![];
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"5\n2\n-4\n");
+}
+
+#[test]
 fn integer_powers_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")
