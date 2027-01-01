@@ -1,0 +1,205 @@
+use std.text
+
+## A quote in a bare field, unexpected text after a closing quote, an
+## unfinished quoted field or a document outside the supported limits.
+pub type Error
+  UnexpectedQuote
+  UnexpectedText
+  UnclosedQuote
+  LimitExceeded
+
+const max_bytes = 16777216
+const max_items = 65535
+const quote = 34
+const comma = 44
+const cr = 13
+const lf = 10
+
+type Scan
+  Complete(_ rows: Array[Array[String]])
+  Rejected(kind: Error, offset: Int)
+
+fn byte_at(_ bytes: View[Byte], _ position: Int) -> Int
+  bytes.get(position).value_or(-1)
+
+fn line_end?(_ byte: Int) => byte == cr or byte == lf
+
+fn delimiter?(_ byte: Int) => byte == -1 or byte == comma or line_end?(byte)
+
+# Leave cursor at a delimiter, the first invalid byte or the end of input.
+fn scan_field(_ bytes: View[Byte], mut _ cursor: Int) -> Option[Error]
+  fails Overflow
+
+  if byte_at(bytes, cursor) == quote
+    try cursor += 1
+    loop
+      let byte = byte_at(bytes, cursor)
+      if byte == -1
+        break Some(UnclosedQuote)
+      try cursor += 1
+      if byte == quote
+        let next = byte_at(bytes, cursor)
+        if delimiter?(next)
+          break None
+        if (next == quote) == false
+          break Some(UnexpectedText)
+        try cursor += 1
+  else
+    loop
+      let byte = byte_at(bytes, cursor)
+      if delimiter?(byte)
+        break None
+      if byte == quote
+        break Some(UnexpectedQuote)
+      try cursor += 1
+
+fn decode_field(_ bytes: View[Byte], from start: Int, to end: Int) -> String
+  fails Bounds, Overflow, text.TextError
+
+  if byte_at(bytes, start) == quote
+    let inside = try bytes.view(try (start + 1)..try (end - 1))
+    let raw = try text.from_utf8(inside)
+    if raw.contains?("\"")
+      try text.replace(raw, "\"\"", with: "\"")
+    else
+      raw
+  else
+    try text.from_utf8(try bytes.view(start..end))
+
+fn scan(_ bytes: View[Byte], collect: Bool) -> Scan
+  fails Bounds, Overflow, text.TextError
+
+  mut rows: Array[Array[String]] = []
+  mut row: Array[String] = []
+  mut cursor = 0
+  mut remaining = max_items
+  mut after_comma = false
+  loop
+    let first = byte_at(bytes, cursor)
+    if after_comma == false
+      if first == -1
+        break Complete(rows)
+      if remaining == 0
+        break Rejected(kind: LimitExceeded, offset: cursor)
+      try remaining -= 1
+
+    # A blank record has zero fields. A separator always introduces a field.
+    if after_comma or line_end?(first) == false
+      if remaining == 0
+        break Rejected(kind: LimitExceeded, offset: cursor)
+      try remaining -= 1
+      let start = cursor
+      match try scan_field(bytes, mut cursor)
+        Some(problem) -> break Rejected(kind: problem, offset: cursor)
+        None -> ()
+      if collect
+        let field = try decode_field(bytes, from: start, to: cursor)
+        row.push!(take field)
+
+    let separator = byte_at(bytes, cursor)
+    after_comma = separator == comma
+    if collect and after_comma == false
+      rows.append!(row)
+      row = []
+    if separator == -1
+      break Complete(rows)
+    try cursor += 1
+    if separator == cr and byte_at(bytes, cursor) == lf
+      try cursor += 1
+
+fn read(_ input: String, collect: Bool) -> Scan
+  let size = input.bytes().length()
+  if size > max_bytes
+    Rejected(kind: LimitExceeded, offset: max_bytes)
+  else
+    match scan(input.bytes(), collect: collect)
+      Ok(result) -> result
+      Err(_) -> Rejected(kind: LimitExceeded, offset: size)
+
+## Read comma-separated rows. Preserve empty cells, quoted line endings and
+## field order. An empty document has no rows. A blank line has no cells.
+##
+## ```panda
+## match parse("one,two\nthree,")
+##   Ok(rows) -> assert(rows.length() == 2)
+##   Err(_) -> assert(false)
+## ```
+pub fn parse(_ input: String) -> Array[Array[String]]
+  fails Error
+
+  match read(input, collect: true)
+    Complete(rows) -> rows
+    Rejected(kind: problem, offset: _) -> fail problem
+
+## Return the first error's zero-based UTF-8 byte offset, or None on success.
+## A missing closing quote points one past the last byte.
+##
+## ```panda
+## assert(error_offset("a,\"b").value_or(-1) == 4)
+## ```
+pub fn error_offset(_ input: String) -> Option[Int]
+  match read(input, collect: false)
+    Complete(_) -> None
+    Rejected(kind: _, offset: at) -> Some(at)
+
+fn escape(_ field: String, single: Bool) -> String
+  fails text.TextError
+
+  let quoted = field.contains?("\"")
+  let special = quoted or field.contains?(",") or field.contains?("\r") or field.contains?("\n")
+  if special or (single and field == "")
+    let body = if quoted
+      try text.replace(field, "\"", with: "\"\"")
+    else
+      field
+    try text.join(["\"", body, "\""], with: "")
+  else
+    field
+
+fn write(_ rows: Array[Array[String]]) -> String
+  fails Overflow, text.TextError, Error
+
+  mut lines: Array[String] = []
+  mut remaining = max_items
+  mut budget = max_bytes
+  for row in rows
+    if row.length() >= remaining
+      fail LimitExceeded
+    try remaining -= try (row.length() + 1)
+    # Charge CRLF and any field separators before allocating the line.
+    try budget -= 2
+    if row.length() > 0
+      try budget -= try (row.length() - 1)
+    if budget < 0
+      fail LimitExceeded
+
+    mut parts: Array[String] = []
+    for field in row
+      if field.bytes().length() > budget
+        fail LimitExceeded
+      let part = try escape(field, single: row.length() == 1)
+      try budget -= part.bytes().length()
+      if budget < 0
+        fail LimitExceeded
+      parts.push!(take part)
+    let line = try text.join(parts, with: ",")
+    lines.push!(take line)
+
+  if lines.length() == 0
+    ""
+  else
+    try text.concat(try text.join(lines, with: "\r\n"), "\r\n")
+
+## Write comma-separated rows with minimal quoting and a CRLF per row.
+##
+## ```panda
+## match encode([["a,b", ""]])
+##   Ok(wire) -> assert(wire == "\"a,b\",\r\n")
+##   Err(_) -> assert(false)
+## ```
+pub fn encode(_ rows: Array[Array[String]]) -> String
+  fails Error
+
+  match write(rows)
+    Ok(output) -> output
+    Err(_) -> fail LimitExceeded

@@ -1,0 +1,74 @@
+use std.text
+
+fn expect_rows(_ input: String, _ expected: Array[Array[String]])
+  assert(error_offset(input).none?())
+  match parse(input)
+    Ok(rows) ->
+      assert(rows.length() == expected.length())
+      mut position = 0
+      for cells in expected
+        match rows.get(position)
+          Some(actual) ->
+            assert(actual.length() == cells.length())
+            assert(actual.starts_with?(cells))
+          None -> assert(false)
+        match position + 1
+          Ok(next) -> position = next
+          Err(_) -> assert(false)
+    Err(_) -> assert(false)
+
+fn expect_csv(_ rows: Array[Array[String]], _ output: String)
+  match encode(rows)
+    Ok(wire) ->
+      assert(wire == output)
+      expect_rows(wire, rows)
+    Err(_) -> assert(false)
+
+fn expect_error(_ input: String, kind: Error, offset: Int)
+  match parse(input)
+    Ok(_) -> assert(false)
+    Err(problem) -> assert(problem == kind)
+  assert(error_offset(input).value_or(-1) == offset)
+
+fn test_empty_records()
+  expect_csv([], "")
+  expect_csv([[]], "\r\n")
+  expect_csv([[""]], "\"\"\r\n")
+  expect_csv([[], ["", ""], [""], []], "\r\n,\r\n\"\"\r\n\r\n")
+  expect_rows("a,", [["a", ""]])
+  expect_rows(",,,", [["", "", "", ""]])
+  expect_rows(",\r\n\n\rA\rB", [["", ""], [], [], ["A"], ["B"]])
+
+fn test_quotes_and_line_endings()
+  expect_csv([["a,b", "c\"d", "\""], [" ", "end"]], "\"a,b\",\"c\"\"d\",\"\"\"\"\r\n ,end\r\n")
+  expect_csv([["a\rb\nc\r\n", "end"]], "\"a\rb\nc\r\n\",end\r\n")
+  expect_rows("\"a\",\"b\"\"c\"", [["a", "b\"c"]])
+  expect_rows("\"\n\r\",a\n\n", [["\n\r", "a"], []])
+
+fn test_utf8_and_nul()
+  expect_csv([["熊猫", "🐼\0", "a\0,b"]], "熊猫,🐼\0,\"a\0,b\"\r\n")
+  expect_rows("\"é\"\"中\",🐼", [["é\"中", "🐼"]])
+
+fn test_invalid_quotes()
+  expect_error("\"", kind: UnclosedQuote, offset: 1)
+  expect_error("a,\"b\r\nc", kind: UnclosedQuote, offset: 7)
+  expect_error("\"a\"\"", kind: UnclosedQuote, offset: 4)
+  expect_error("熊猫\"\n", kind: UnexpectedQuote, offset: 6)
+  expect_error(" \"a\"", kind: UnexpectedQuote, offset: 1)
+  expect_error("x,\r\n\"b\" ", kind: UnexpectedText, offset: 7)
+  expect_error("\"🐼\"z", kind: UnexpectedText, offset: 6)
+
+fn test_round_trip(number: Int, quote_number: Bool)
+  let digits = text.from_int(number)
+  let cell = if quote_number
+    match text.concat("\"\n,", digits)
+      Ok(value) -> value
+      Err(_) ->
+        assert(false)
+        ""
+  else
+    digits
+  let rows = [[digits, "", cell], [cell]]
+  match encode(rows)
+    Ok(wire) -> expect_rows(wire, rows)
+    Err(_) -> assert(false)

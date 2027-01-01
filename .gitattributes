@@ -8,6 +8,7 @@ Panda.toml text eol=lf
 *.c text eol=lf
 *.json text eol=lf
 *.jsonl text eol=lf
+*.csv text eol=lf
 *.yml text eol=lf
 
 # Keep offline archives identical across checkouts.

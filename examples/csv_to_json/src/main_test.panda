@@ -1,0 +1,35 @@
+use std.text
+
+fn test_no_header()
+  match convert("a,,1\r\nb\n\n", header: false)
+    Ok(result) -> assert(result == "[[\"a\",\"\",\"1\"],[\"b\"],[]]")
+    Err(_) -> assert(false)
+
+fn test_header()
+  match convert("name,code\n\"熊,猫\",007\n", header: true)
+    Ok(result) -> assert(result == "[{\"name\":\"熊,猫\",\"code\":\"007\"}]")
+    Err(_) -> assert(false)
+
+fn test_invalid_table()
+  for input in ["", "\n", ",b", "a,a", "a,b\n1", "x\na,b", "x\n\"unfinished"]
+    assert(convert(input, header: true).err?())
+
+fn test_large_header()
+  match text.repeat("x", times: 4097)
+    Ok(key) ->
+      mut rows = Array(4097, ["a"])
+      match rows.set!(0, [key])
+        Ok(_) ->
+          match objects(rows)
+            Ok(_) -> assert(false)
+            Err(error) ->
+              match error
+                OutputTooLarge -> assert(true)
+                WrongColumnCount -> assert(false)
+                InvalidArguments -> assert(false)
+                MissingHeader -> assert(false)
+                EmptyName -> assert(false)
+                DuplicateName -> assert(false)
+                Overflow -> assert(false)
+        Err(_) -> assert(false)
+    Err(_) -> assert(false)

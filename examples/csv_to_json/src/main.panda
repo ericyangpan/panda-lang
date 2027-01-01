@@ -1,0 +1,68 @@
+use csv
+use std.env
+use std.json
+
+type ConversionError
+  InvalidArguments
+  MissingHeader
+  EmptyName
+  DuplicateName
+  WrongColumnCount
+  OutputTooLarge
+
+fn objects(_ rows: Array[Array[String]]) -> Array[Map[String, String]]
+  fails ConversionError, Overflow
+
+  let names = try rows.first().require(MissingHeader)
+  if names.length() == 0
+    fail MissingHeader
+  mut seen = Map[String, Bool]()
+  mut key_bytes = 0
+  for name in names
+    if name == ""
+      fail EmptyName
+    if seen.contains?(name)
+      fail DuplicateName
+    seen.set!(name, true)
+    try key_bytes += name.bytes().length()
+
+  # Each object repeats the keys. Reject an impossible JSON size before
+  # hashing a very large heading once for every data row.
+  if try (key_bytes * try (rows.length() - 1)) > 16777216
+    fail OutputTooLarge
+
+  mut result: Array[Map[String, String]] = []
+  mut first = true
+  for row in rows
+    if first
+      first = false
+      continue
+    if (row.length() == names.length()) == false
+      fail WrongColumnCount
+    mut record = Map[String, String]()
+    for name in names
+      let field = try row.get(record.length()).require(WrongColumnCount)
+      record.set!(name, field)
+    result.push!(take record)
+  result
+
+fn convert(_ input: String, header: Bool) -> String
+  fails csv.Error, ConversionError, Overflow, json.EncodeError
+
+  let rows = try csv.parse(input)
+  if header
+    try json.encode(try objects(rows))
+  else
+    try json.encode(rows)
+
+fn main()
+  fails InputError, csv.Error, ConversionError, Overflow, json.EncodeError
+  uses Arguments, Console
+
+  let args = do env.args()
+  if args.length() > 1
+    fail InvalidArguments
+  let header = args.first().value_or("") == "--header"
+  if args.length() == 1 and header == false
+    fail InvalidArguments
+  do print(try convert(try do read_stdin(), header: header))

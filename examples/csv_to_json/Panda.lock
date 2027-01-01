@@ -1,0 +1,13 @@
+format = 1
+root = "csv_to_json"
+
+[[package]]
+name = "csv"
+version = "0.1.0"
+dependencies = []
+sha256 = "40d04e8e162523b189cc8ebf0cec6869fec157e607ae2a85d86910b4b59b4c90"
+
+[[package]]
+name = "csv_to_json"
+version = "0.1.0"
+dependencies = ["csv ^0.1"]

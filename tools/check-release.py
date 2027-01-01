@@ -188,6 +188,19 @@ PROGRAMS = {
         Case(stdin=b"{}", failure="std.json.DecodeError at $"),
         Case(stdin=b"\xff", failure="InputError"),
     ],
+    "csv_to_json": [
+        Case('[]\n'),
+        Case('[["a",""],["1","a\\r\\nb"],[]]\n', b'a,\r\n1,"a\r\nb"\r\n\n'),
+        Case('[{"order":"001","name":"熊猫","note":"blue, green"},'
+             '{"order":"002","name":"Ada","note":"first\\nsecond"}]\n',
+             (ROOT / "examples/csv_to_json/orders.csv").read_bytes(), grants=("--", "--header")),
+        Case(stdin=b'a,b\n1,"x', failure="csv.Error.UnclosedQuote"),
+        Case(stdin=b"a,a\n1,2", failure="csv_to_json.ConversionError.DuplicateName",
+             grants=("--", "--header")),
+        Case(stdin=b"a,b\n1", failure="csv_to_json.ConversionError.WrongColumnCount",
+             grants=("--", "--header")),
+        Case(stdin=b"\xff", failure="InputError"),
+    ],
     "0.20/dispatch": [
         Case('{"schedule":[{"id":"C","recipient":"Café"},{"id":"A","recipient":"书店"}],'
              '"waiting":{"B":"Market","D":"花店"},"rejected":['
@@ -449,7 +462,9 @@ def source_package(root, cli, version, producer, consumer):
 
 def prepare(root, cli):
     root.mkdir()
-    for path in ("examples", "sdk/zlib", "sdk/sqlite", "sdk/macos/webview"):
+    codecs = ("base64", "csv", "hex", "url")
+    for path in ("examples", "sdk/zlib", "sdk/sqlite", "sdk/macos/webview",
+                 *(f"sdk/{name}" for name in codecs)):
         shutil.copytree(ROOT / path, root / path,
                         ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
     examples = root / "examples"
