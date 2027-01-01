@@ -4,7 +4,14 @@ use serde_json::json;
 
 #[test]
 fn utc_day_contracts_are_pure_and_link_only_the_required_functions() {
-    for (name, linked) in [("unix_days", 1), ("weekday", 2)] {
+    for (name, linked) in [
+        ("unix_days", 1),
+        ("weekday", 2),
+        ("millis_of_day", 1),
+        ("year", 6),
+        ("month", 6),
+        ("day", 6),
+    ] {
         let id = format!("std.time.{name}");
         let catalog = capabilities(Some(&id));
         let item = &catalog.json["symbols"][0];
@@ -16,7 +23,7 @@ fn utc_day_contracts_are_pure_and_link_only_the_required_functions() {
         assert_eq!(item["forbids"], json!(["HeapAlloc"]));
 
         let source =
-            format!("use {id}\nfn day(_ ms: Int) -> Int\n  forbids HeapAlloc\n\n  {name}(ms)");
+            format!("use {id}\nfn probe(_ ms: Int) -> Int\n  forbids HeapAlloc\n\n  {name}(ms)");
         let checked = check(&source).unwrap();
         assert!(checked.hosts.is_empty());
         assert_eq!(checked.functions.len(), linked + 1);
@@ -29,6 +36,27 @@ fn utc_day_contracts_are_pure_and_link_only_the_required_functions() {
         ] {
             let invalid = source.replace(&format!("{name}(ms)"), &call);
             assert_eq!(check(&invalid).unwrap_err().code, code, "{call}");
+        }
+    }
+}
+
+fn verify_without_allocations(source: &str, expected: &str) {
+    Program::new(source).verify(b"", expected, None);
+    for optimized in [false, true] {
+        let mut output = Vec::new();
+        let profile = trace(source, "time.panda", optimized)
+            .unwrap()
+            .execute(&mut output)
+            .unwrap();
+        assert_eq!(output, expected.as_bytes());
+        for counter in [
+            "allocations",
+            "poolHits",
+            "heapBytes",
+            "copiedBytes",
+            "retains",
+        ] {
+            assert_eq!(profile["memory"][counter], 0, "{counter}");
         }
     }
 }
@@ -47,6 +75,7 @@ fn show(_ ms: Int)
 
   do print(time.unix_days(ms))
   do print(time.weekday(ms))
+  do print(time.millis_of_day(ms))
 
 fn main()
   uses Console
@@ -77,26 +106,181 @@ fn main()
         (i64::MAX, 106_751_991_167, 7),
     ] {
         writeln!(source, "  do show({ms})").unwrap();
-        writeln!(expected, "{days}\n{weekday}").unwrap();
+        writeln!(expected, "{days}\n{weekday}\n{}", ms.rem_euclid(86_400_000)).unwrap();
     }
-    Program::new(&source).verify(b"", &expected, None);
-    for optimized in [false, true] {
-        let mut output = Vec::new();
-        let profile = trace(&source, "time.panda", optimized)
-            .unwrap()
-            .execute(&mut output)
-            .unwrap();
-        assert_eq!(output, expected.as_bytes());
-        for counter in [
-            "allocations",
-            "poolHits",
-            "heapBytes",
-            "copiedBytes",
-            "retains",
+    verify_without_allocations(&source, &expected);
+}
+
+#[test]
+fn utc_day_arithmetic_checks_only_the_final_millisecond_range() {
+    use std::fmt::Write;
+
+    const DAY: i128 = 86_400_000;
+    let mut source = String::from(
+        r#"use std.time
+
+fn compose_millis(_ days: Int, _ offset: Int) -> Int => 0
+
+fn millis_of_day(_ ms: Int) -> Int => -1
+
+fn join(_ days: Int, _ offset: Int)
+  uses Console
+
+  match time.from_unix_days(days, millis_of_day: offset)
+    Ok(ms) -> do print(ms)
+    Err(error) ->
+      match error
+        Bounds -> do print("Bounds")
+        Overflow -> do print("Overflow")
+
+fn shift(_ ms: Int, _ days: Int)
+  uses Console
+
+  match time.add_days(ms, days)
+    Ok(result) -> do print(result)
+    Err(Overflow) -> do print("Overflow")
+
+fn main()
+  uses Console
+
+"#,
+    );
+    let mut expected = String::new();
+    let narrow = |ms: i128| match i64::try_from(ms) {
+        Ok(ms) => ms.to_string(),
+        Err(_) => "Overflow".to_owned(),
+    };
+    // Midnight one day before the first representable midnight overflows,
+    // but its last 25,975,808 milliseconds are representable.
+    let (last, tail) = (i64::MAX / DAY as i64, i64::MAX % DAY as i64);
+    let first = -last - 1;
+    let head = DAY as i64 - tail - 1;
+    for days in [i64::MIN, first - 1, first, -1, 0, last, last + 1, i64::MAX] {
+        for offset in [
+            i64::MIN,
+            -1,
+            0,
+            tail,
+            tail + 1,
+            head - 1,
+            head,
+            86_399_999,
+            86_400_000,
+            i64::MAX,
         ] {
-            assert_eq!(profile["memory"][counter], 0, "{counter}");
+            writeln!(source, "  do join({days}, {offset})").unwrap();
+            let want = if (0..86_400_000).contains(&offset) {
+                narrow(i128::from(days) * DAY + i128::from(offset))
+            } else {
+                "Bounds".to_owned()
+            };
+            writeln!(expected, "{want}").unwrap();
         }
     }
+    for ms in [i64::MIN, -1, 0, i64::MAX] {
+        for days in [i64::MIN, first, -1, 0, 1, last + 1, i64::MAX] {
+            writeln!(source, "  do shift({ms}, {days})").unwrap();
+            let want = narrow(i128::from(ms) + DAY * i128::from(days));
+            writeln!(expected, "{want}").unwrap();
+        }
+    }
+    verify_without_allocations(&source, &expected);
+}
+
+#[test]
+fn gregorian_dates_validate_components_before_checking_the_instant() {
+    use std::fmt::Write;
+
+    let mut source = String::from(
+        r#"use std.time
+
+fn leap_year?(_ year: Int) => false
+
+fn calendar_part(_ ms: Int, _ field: Int) -> Int => -1
+
+fn show(_ y: Int, _ m: Int, _ d: Int, _ offset: Int)
+  uses Console
+
+  match time.from_date(year: y, month: m, day: d, millis_of_day: offset)
+    Ok(ms) ->
+      do print(ms)
+      do print(time.year(ms))
+      do print(time.month(ms))
+      do print(time.day(ms))
+      do print(time.millis_of_day(ms))
+    Err(error) ->
+      match error
+        Bounds -> do print("Bounds")
+        Overflow -> do print("Overflow")
+
+fn february(_ y: Int)
+  uses Console
+
+  do print(time.leap_year?(y))
+  match time.days_in_month(year: y, month: 2)
+    Ok(last) -> do print(last)
+    Err(_) -> do print("invalid")
+
+fn main()
+  uses Console
+
+"#,
+    );
+    let mut expected = String::new();
+    for (year, last) in [
+        (i64::MIN, 29),
+        (-400, 29),
+        (-100, 28),
+        (-4, 29),
+        (-1, 28),
+        (0, 29),
+        (1900, 28),
+        (2000, 29),
+        (2100, 28),
+        (i64::MAX, 28),
+    ] {
+        writeln!(source, "  do february({year})").unwrap();
+        writeln!(expected, "{}\n{last}", last == 29).unwrap();
+    }
+    for (year, month, day, offset, ms) in [
+        (-292275055, 5, 16, 60424192, i64::MIN),
+        (-400, 2, 29, 0, -74784902400000),
+        (-1, 12, 31, 86399999, -62167219200001),
+        (0, 1, 1, 0, -62167219200000),
+        (0, 2, 29, 86399999, -62162035200001),
+        (400, 2, 29, 0, -49539340800000),
+        (1582, 10, 10, 0, -12219724800000),
+        (1969, 12, 31, 86399999, -1),
+        (1970, 1, 1, 0, 0),
+        (2000, 2, 29, 45296789, 951827696789),
+        (10000, 2, 29, 0, 253407398400000),
+        (292278994, 8, 17, 25975807, i64::MAX),
+    ] {
+        writeln!(source, "  do show({year}, {month}, {day}, {offset})").unwrap();
+        writeln!(expected, "{ms}\n{year}\n{month}\n{day}\n{offset}").unwrap();
+    }
+    for (year, month, day, offset, want) in [
+        (i64::MIN, 0, 1, 0, "Bounds"),
+        (i64::MAX, 13, 1, 0, "Bounds"),
+        (-100, 2, 29, 0, "Bounds"),
+        (1900, 2, 29, 0, "Bounds"),
+        (2000, 2, 30, 0, "Bounds"),
+        (2000, 4, 31, 0, "Bounds"),
+        (2000, 12, 0, 0, "Bounds"),
+        (i64::MIN, 1, 1, -1, "Bounds"),
+        (i64::MAX, 1, 1, 86400000, "Bounds"),
+        (i64::MIN, 1, 1, 0, "Overflow"),
+        (i64::MAX, 12, 31, 0, "Overflow"),
+        // Whole 365-day years still fit. Including leap days exceeds either limit.
+        (i64::MIN / 365, 3, 1, 0, "Overflow"),
+        (i64::MAX / 365, 3, 1, 0, "Overflow"),
+        (-292275055, 5, 16, 60424191, "Overflow"),
+        (292278994, 8, 17, 25975808, "Overflow"),
+    ] {
+        writeln!(source, "  do show({year}, {month}, {day}, {offset})").unwrap();
+        writeln!(expected, "{want}").unwrap();
+    }
+    verify_without_allocations(&source, &expected);
 }
 
 #[test]

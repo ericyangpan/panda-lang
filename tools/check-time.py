@@ -1,4 +1,4 @@
-"""Check UTC conversion, Unix days and ISO weekdays on all three hosts against datetime."""
+"""Check UTC timestamps, ISO weekdays and day arithmetic on three hosts against datetime."""
 
 import argparse
 import calendar
@@ -28,6 +28,7 @@ PROGRAM = f"""use std.time
 use std.text
 
 fn show(_ ms: Int)
+  fails Bounds, Overflow
   uses Console
 
   match time.utc(ms)
@@ -35,21 +36,56 @@ fn show(_ ms: Int)
     Err(time.ClockError) -> do print("ClockError")
   do print(time.unix_days(ms))
   do print(time.weekday(ms))
+  let offset = time.millis_of_day(ms)
+  do print(offset)
+  match time.from_unix_days(time.unix_days(ms), millis_of_day: offset)
+    Ok(value) -> do print(value)
+    Err(_) -> do print("invalid")
+  match time.add_days(ms, 1)
+    Ok(value) -> do print(value)
+    Err(Overflow) -> do print("Overflow")
+  let y = time.year(ms)
+  let m = time.month(ms)
+  let d = time.day(ms)
+  do print(y)
+  do print(m)
+  do print(d)
+  do print(time.leap_year?(y))
+  let last = try time.days_in_month(year: y, month: m)
+  do print(last)
+  do print(try time.from_date(year: y, month: m, day: d, millis_of_day: offset))
+  match time.from_date(year: y, month: m, day: try (last + 1), millis_of_day: 0)
+    Ok(_) -> do print("accepted invalid day")
+    Err(error) ->
+      match error
+        Bounds -> ()
+        Overflow -> do print("wrong error")
 
 fn main()
-  fails InputError, text.TextError
+  fails InputError, text.TextError, Bounds, Overflow
   uses Console
 
   for ms in [{", ".join(map(str, OUTSIDE))}]
-    do show(ms)
+    try do show(ms)
   let stamps = try text.split(try do read_stdin(), by: "|")
   for stamp in stamps
     match time.parse_utc(stamp)
       Ok(ms) ->
         do print(ms)
-        do show(ms)
+        try do show(ms)
       Err(time.ClockError) -> do print("ClockError")
 """
+
+
+def day_results(ms, instant, year):
+    days, offset = divmod(ms, DAY_MS)
+    tomorrow = ms + DAY_MS
+    if tomorrow >= 1 << 63:
+        tomorrow = "Overflow"
+    leap = str(calendar.isleap(year)).lower()
+    last = calendar.monthrange(instant.year, instant.month)[1]
+    return (f"{days}\n{instant.isoweekday()}\n{offset}\n{ms}\n{tomorrow}\n"
+            f"{year}\n{instant.month}\n{instant.day}\n{leap}\n{last}\n{ms}\n").encode()
 
 
 def expected(stamp):
@@ -64,14 +100,16 @@ def expected(stamp):
     delta = instant - EPOCH
     if zero:
         delta -= ERA
-    return f"{delta // MILLISECOND}\n{stamp}\n{delta.days}\n{instant.isoweekday()}\n".encode()
+    ms = delta // MILLISECOND
+    return f"{ms}\n{stamp}\n".encode() + day_results(ms, instant, int(stamp[:4]))
 
 
 def outside_expected(ms):
     days = ms // DAY_MS
     # Each Gregorian era contains a whole number of weeks.
-    equivalent = EPOCH + timedelta(days=days % ERA.days)
-    return INVALID + f"{days}\n{equivalent.isoweekday()}\n".encode()
+    eras, remainder = divmod(days, ERA.days)
+    equivalent = EPOCH + timedelta(days=remainder)
+    return INVALID + day_results(ms, equivalent, equivalent.year + 400 * eras)
 
 
 def samples(smoke):
@@ -88,12 +126,12 @@ def samples(smoke):
             yield (f"{year:04}-{month:02}-{day:02}T{rng.randrange(24):02}:"
                    f"{rng.randrange(60):02}:{rng.randrange(60):02}.{rng.randrange(1000):03}Z")
 
-        # Month lengths repeat every 400 years.
+        # All Gregorian month lengths and weekdays repeat every 400 years.
         if year >= 400:
             continue
         for month in range(1, 13):
             last = calendar.monthrange(year, month)[1]
-            for day in (last, last + 1):
+            for day in (last, last + 1) if smoke else range(1, last + 2):
                 yield f"{year:04}-{month:02}-{day:02}T23:59:59.999Z"
 
     for base in ("0000-01-01T00:00:00.000Z", "1969-12-31T23:59:59.999Z",
@@ -135,7 +173,7 @@ def check(host, command, cases, zone):
         offset = 0
         for sample, want in probes + chunk:
             if not output.startswith(want, offset):
-                got = b"".join(output[offset:offset + 64].splitlines(True)[:want.count(b"\n")])
+                got = b"".join(output[offset:offset + len(want) + 64].splitlines(True)[:want.count(b"\n")])
                 raise SystemExit(f"{label} {sample!a}: expected {want!r}, got {got!r}")
             offset += len(want)
         if offset != len(output):

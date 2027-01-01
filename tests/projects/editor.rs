@@ -570,6 +570,90 @@ fn main()
 }
 
 #[test]
+fn utc_arithmetic_hover_and_completion_use_the_same_checked_contracts() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("dates.panda"));
+    let source = r#"use std.time
+fn main()
+  fails Bounds, Overflow
+
+  let offset = time.millis_of_day(-1)
+  let ms = try time.from_unix_days(0, millis_of_day: offset)
+  discard try time.add_days(ms, -1)
+  let y = time.year(ms)
+  let m = time.month(ms)
+  let d = time.day(ms)
+  discard time.leap_year?(y)
+  discard try time.days_in_month(year: y, month: m)
+  discard try time.from_date(year: y, month: m, day: d, millis_of_day: offset)
+"#;
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 4, 21),
+        ask(2, "hover", &uri, 5, 21),
+        ask(3, "hover", &uri, 6, 20),
+        ask(4, "completion", &uri, 4, "  let offset = time.".len()),
+        ask(5, "hover", &uri, 7, 16),
+        ask(6, "hover", &uri, 8, 16),
+        ask(7, "hover", &uri, 9, 16),
+        ask(8, "hover", &uri, 10, 16),
+        ask(9, "hover", &uri, 11, 20),
+        ask(10, "hover", &uri, 12, 20),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let offered = result(&answers, 4).as_array().unwrap();
+    for (id, name, detail) in [
+        (
+            1,
+            "millis_of_day",
+            "millis_of_day(_ millis: Int) -> Int forbids HeapAlloc",
+        ),
+        (
+            2,
+            "from_unix_days",
+            "from_unix_days(_ days: Int, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
+        ),
+        (
+            3,
+            "add_days",
+            "add_days(_ millis: Int, _ days: Int) -> Int fails Overflow forbids HeapAlloc",
+        ),
+        (5, "year", "year(_ millis: Int) -> Int forbids HeapAlloc"),
+        (6, "month", "month(_ millis: Int) -> Int forbids HeapAlloc"),
+        (7, "day", "day(_ millis: Int) -> Int forbids HeapAlloc"),
+        (
+            8,
+            "leap_year?",
+            "leap_year?(_ year: Int) -> Bool forbids HeapAlloc",
+        ),
+        (
+            9,
+            "days_in_month",
+            "days_in_month(year: Int, month: Int) -> Int fails Bounds forbids HeapAlloc",
+        ),
+        (
+            10,
+            "from_date",
+            "from_date(year: Int, month: Int, day: Int, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
+        ),
+    ] {
+        assert_eq!(result(&answers, id)["contents"]["value"], detail);
+        let mut matches = offered.iter().filter(|item| item["label"] == name);
+        assert_eq!(matches.next().unwrap()["detail"], detail);
+        assert!(matches.next().is_none());
+    }
+    for helper in [
+        "compose_millis",
+        "calendar_div",
+        "calendar_mod",
+        "march_start",
+        "calendar_part",
+    ] {
+        assert!(!offered.iter().any(|item| item["label"] == helper));
+    }
+}
+
+#[test]
 fn math_calls_offer_their_checked_signatures() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("math.panda"));

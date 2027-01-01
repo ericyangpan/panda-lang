@@ -365,6 +365,70 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             )
         },
         Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.millis_of_day",
+                "function",
+                "millis_of_day(_ millis: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Bounds", "Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.from_unix_days",
+                "function",
+                "from_unix_days(_ days: Int, millis_of_day: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.add_days",
+                "function",
+                "add_days(_ millis: Int, _ days: Int) -> Int",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.leap_year?",
+                "function",
+                "leap_year?(_ year: Int) -> Bool",
+            )
+        },
+        Item {
+            fails: vec!["Bounds"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.days_in_month",
+                "function",
+                "days_in_month(year: Int, month: Int) -> Int",
+            )
+        },
+        Item {
+            fails: vec!["Bounds", "Overflow"],
+            forbids: vec!["HeapAlloc"],
+            ..item(
+                "std.time.from_date",
+                "function",
+                "from_date(year: Int, month: Int, day: Int, millis_of_day: Int) -> Int",
+            )
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.time.year", "function", "year(_ millis: Int) -> Int")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.time.month", "function", "month(_ millis: Int) -> Int")
+        },
+        Item {
+            forbids: vec!["HeapAlloc"],
+            ..item("std.time.day", "function", "day(_ millis: Int) -> Int")
+        },
+        Item {
             uses: vec!["Console"],
             constraints: vec!["T is Int, Float, Decimal, Bool or String"],
             ..item("print", "function", "print[T](_ value: T) -> Unit")

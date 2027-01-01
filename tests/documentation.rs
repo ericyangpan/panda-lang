@@ -236,6 +236,28 @@ fn failure_examples_preserve_each_layer_and_handle_input_locally() {
 }
 
 #[test]
+fn utc_calendar_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("time.from_date("))
+        .unwrap();
+    let mut output = Vec::new();
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"2000-02-29T12:00:00.000Z\n1\n");
+}
+
+#[test]
+fn utc_day_arithmetic_example() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("time.from_unix_days("))
+        .unwrap();
+    let mut output = Vec::new();
+    execute(&compile(source).unwrap(), &mut output).unwrap();
+    assert_eq!(output, b"86399999\n-1\n86399999\n");
+}
+
+#[test]
 fn integer_midpoints_and_bounds_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")

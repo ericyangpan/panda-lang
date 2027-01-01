@@ -18,3 +18,167 @@ fn weekday(_ millis: Int) -> Int
   match index + 1
     Ok(day) -> day
     Err(_) -> invariant_failed()
+
+## The remainder is nonnegative even for pre-epoch instants.
+fn millis_of_day(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  match millis % 86400000
+    Ok(offset) -> offset
+    Err(_) -> invariant_failed()
+
+## For negative days count back from the next midnight. The midnight at
+## the start of Int.min's day is itself outside the signed range.
+fn compose_millis(_ days: Int, _ offset: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  if days < 0
+    let next = try (days + 1)
+    let backward = try (offset - 86400000)
+    try (try (next * 86400000) + backward)
+  else
+    try (try (days * 86400000) + offset)
+
+fn from_unix_days(_ days: Int, millis_of_day offset: Int) -> Int
+  fails Bounds, Overflow
+  forbids HeapAlloc
+
+  if offset < 0 or offset >= 86400000
+    fail Bounds
+  try compose_millis(days, offset)
+
+fn add_days(_ millis: Int, _ days: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  let target = try (unix_days(millis) + days)
+  try compose_millis(target, millis_of_day(millis))
+
+# Calendar periods are fixed positive divisors. Floor division places the
+# last days before an era boundary in the preceding era, also for year 0.
+fn calendar_div(_ value: Int, _ period: Int) -> Int
+  forbids HeapAlloc
+
+  match value // period
+    Ok(quotient) -> quotient
+    Err(_) -> invariant_failed()
+
+fn calendar_mod(_ value: Int, _ period: Int) -> Int
+  forbids HeapAlloc
+
+  match value % period
+    Ok(remainder) -> remainder
+    Err(_) -> invariant_failed()
+
+fn leap_year?(_ year: Int)
+  forbids HeapAlloc
+
+  calendar_mod(year, 4) == 0 and (calendar_mod(year, 100) > 0 or calendar_mod(year, 400) == 0)
+
+fn days_in_month(year: Int, month: Int) -> Int
+  fails Bounds
+  forbids HeapAlloc
+
+  if month < 1 or month > 12
+    fail Bounds
+  if month == 2
+    if leap_year?(year)
+      29
+    else
+      28
+  else
+    if month == 4 or month == 6 or month == 9 or month == 11
+      30
+    else
+      31
+
+# March = 0 through February = 11 puts the leap day last. The first two
+# five-month blocks each have 153 days. Month starts count from March 1.
+fn march_start(_ index: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  let scaled = try (153 * index)
+  calendar_div(try (scaled + 2), 5)
+
+fn from_date(year: Int, month: Int, day: Int, millis_of_day offset: Int) -> Int
+  fails Bounds, Overflow
+  forbids HeapAlloc
+
+  let last = try days_in_month(year: year, month: month)
+  if day < 1 or day > last or offset < 0 or offset >= 86400000
+    fail Bounds
+  let cycle_year = if month <= 2
+    try (year - 1)
+  else
+    year
+  let index = calendar_mod(try (month + 9), 12)
+  let start = try march_start(index)
+  mut days = try (365 * cycle_year)
+  try days += calendar_div(cycle_year, 4)
+  try days -= calendar_div(cycle_year, 100)
+  try days += calendar_div(cycle_year, 400)
+  try days += start
+  try days += day
+  # 1970-01-01 is 719468 days after 0000-03-01. Day is one-based.
+  try days -= 719469
+  try compose_millis(days, offset)
+
+# Fields 1, 2 and 3 are year, month and day. Split the signed day number
+# into complete 400-year eras and a nonnegative day within the last era.
+fn calendar_part(_ millis: Int, _ field: Int) -> Int
+  fails Overflow
+  forbids HeapAlloc
+
+  let days = try (unix_days(millis) + 719468)
+  let elapsed = calendar_mod(days, 146097)
+  # Keep century boundaries and the era's final leap day in their actual year.
+  mut adjusted = try (elapsed - calendar_div(elapsed, 1460))
+  try adjusted += calendar_div(elapsed, 36524)
+  try adjusted -= calendar_div(elapsed, 146096)
+  let y = calendar_div(adjusted, 365)
+  mut ordinal = try (elapsed - try (365 * y))
+  try ordinal -= calendar_div(y, 4)
+  try ordinal += calendar_div(y, 100)
+  let scaled = try (5 * ordinal)
+  let index = calendar_div(try (scaled + 2), 153)
+  if field == 3
+    let start = try march_start(index)
+    try (try (ordinal - start) + 1)
+  else
+    if field == 2
+      if index < 10
+        try (index + 3)
+      else
+        try (index - 9)
+    else
+      let era = try (calendar_div(days, 146097) * 400)
+      let base = try (era + y)
+      if index < 10
+        base
+      else
+        try (base + 1)
+
+# A signed millisecond is within 106751991168 days of the epoch. The era
+# contributes fewer than 293 million years and all local terms are smaller.
+fn year(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  match calendar_part(millis, 1)
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+
+fn month(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  match calendar_part(millis, 2)
+    Ok(value) -> value
+    Err(_) -> invariant_failed()
+
+fn day(_ millis: Int) -> Int
+  forbids HeapAlloc
+
+  match calendar_part(millis, 3)
+    Ok(value) -> value
+    Err(_) -> invariant_failed()

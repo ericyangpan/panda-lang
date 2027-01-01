@@ -262,8 +262,15 @@ Each operation reads each input at most once and leaves both unchanged. Union an
 | `text.from_int(n)`, `text.from_float(f)`, `text.from_decimal(d)` | Format as the console does, without the newline. |
 | `try time.utc(ms)` | Format signed Unix milliseconds as UTC with millisecond precision. Years outside 0000–9999 fail with `time.ClockError`. |
 | `try time.parse_utc(s)` | Convert exactly the 24 ASCII bytes emitted by `time.utc` to signed Unix milliseconds (`Int`). Invalid Gregorian dates, hours outside 00–23, leap seconds, offsets and any other spelling fail with `time.ClockError`. |
+| `time.year(ms)`, `time.month(ms)`, `time.day(ms)` | Read the signed year, month (1–12) and day of the month (1–31) of a UTC instant. |
+| `time.leap_year?(y)` | Return whether Gregorian year `y` has February 29. |
+| `try time.days_in_month(year: y, month: m)` | Return 28–31 days. An invalid month fails with `Bounds`. |
+| `try time.from_date(year: y, month: m, day: d, millis_of_day: offset)` | Construct Unix milliseconds from a UTC date and a millisecond offset from midnight. Invalid components fail with `Bounds`. An out-of-range instant fails with `Overflow`. |
 | `time.unix_days(ms)` | Return the UTC day number as an `Int`. Day zero is 1970-01-01. Divide Unix milliseconds by 86,400,000 and round down. |
 | `time.weekday(ms)` | Return the ISO weekday of the UTC date as an `Int`, from Monday (1) through Sunday (7). |
+| `time.millis_of_day(ms)` | Return the milliseconds since midnight UTC, from 0 through 86,399,999. |
+| `try time.from_unix_days(days, millis_of_day: offset)` | Combine a UTC day number and an offset into Unix milliseconds. An invalid offset fails with `Bounds` before checking the result for `Overflow`. |
+| `try time.add_days(ms, days)` | Shift by a signed number of 86,400,000-millisecond days. An out-of-range result fails with `Overflow`. |
 | `path.name(s)`, `path.parent(s)` | Inspect the last component or parent prefix. Ignore trailing separators. |
 | `path.stem(s)`, `path.extension(s)` | Split the last component at its final non-leading dot. The stem excludes the dot and the extension. |
 | `try path.with_name(s, name)` | Replace the entire file name, including any extension. |
@@ -311,7 +318,22 @@ The output is `19.95` and `0.015` on separate lines.
 
 `time.utc` and `time.parse_utc` use the proleptic Gregorian calendar, including leap year 0000. Neither needs the `Clock` grant. For example, `try time.parse_utc("1969-12-31T23:59:59.999Z")` returns `-1`. Parsing permits `forbids HeapAlloc`.
 
-The [day functions](../../sdk/std/time.panda) accept a single positional `Int` in Unix milliseconds. Both are pure, declare `forbids HeapAlloc` and succeed for every value from `Int.min` through `Int.max`, including dates outside the range of `time.utc`. The day changes at midnight UTC regardless of the host time zone.
+The [calendar functions](../../sdk/std/time.panda) are pure and declare `forbids HeapAlloc`. The day changes at midnight UTC regardless of the host time zone. `year`, `month`, `day`, `unix_days`, `weekday` and `millis_of_day` accept every `Int` in Unix milliseconds, including dates outside the four-digit years of `time.utc`.
+
+`from_date` accepts signed years. Year −1 immediately precedes year 0. A year divisible by 4 is a leap year unless it is divisible by 100 and not by 400. Month and day start at 1. The offset ranges from 0 through 86,399,999. Invalid dates such as 1900-02-29 fail before the timestamp range check. Dates never roll into another month.
+
+```panda
+use std.time
+
+fn main()
+  fails Bounds, Overflow, time.ClockError
+  uses Console
+
+  let last = try time.days_in_month(year: 2000, month: 2)
+  let noon = try time.from_date(year: 2000, month: 2, day: last, millis_of_day: 43200000)
+  do print(try time.utc(noon))
+  do print(time.day(try time.add_days(noon, 1)))
+```
 
 | Unix milliseconds | UTC date | `time.unix_days(ms)` | `time.weekday(ms)` |
 | --- | --- | --- | --- |
@@ -320,7 +342,23 @@ The [day functions](../../sdk/std/time.panda) accept a single positional `Int` i
 | `345599999` | Sunday, 1970-01-04 | `3` | `7` |
 | `345600000` | Monday, 1970-01-05 | `4` | `1` |
 
-Run `python3 tools/check-time.py --panda target/release/panda` to compare the embedded runner, Node and native executable with Python's `datetime` under two `TZ` settings. The [UTC check](../../tools/check-time.py) covers year boundaries and February 29 in years 0000–9999, month ends over a 400-year cycle, malformed timestamps, and day and weekday changes at the first and last UTC midnights in the `Int` range. Add `--smoke` to sample representative years.
+Splitting with `unix_days` and `millis_of_day` and recombining with `from_unix_days` preserves every signed millisecond. Even `Int.min` round-trips, although the midnight at the start of that day is too early for `Int`. Both `from_unix_days` and `add_days` check the final instant for overflow. For example, `try time.add_days(Int.min, 106751991168)` returns `60424192`.
+
+```panda
+use std.time
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+
+  let days = time.unix_days(-1)
+  let offset = time.millis_of_day(-1)
+  do print(offset)
+  do print(try time.from_unix_days(days, millis_of_day: offset))
+  do print(try time.add_days(-1, 1))
+```
+
+Run `python3 tools/check-time.py --panda target/release/panda` to compare the embedded runner, Node and native executable with Python's `datetime` under two `TZ` settings. The [UTC check](../../tools/check-time.py) covers year boundaries and February 29 in years 0000–9999, every day of a 400-year cycle, invalid dates, malformed timestamps, and splitting and reconstructing instants near both ends of the `Int` range. Add `--smoke` to sample representative years.
 
 ### Lexical paths
 
