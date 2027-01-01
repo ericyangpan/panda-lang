@@ -1134,6 +1134,44 @@ impl<'a> Scope<'a> {
 }
 
 impl Project {
+    fn missing_sdk_import(
+        &self,
+        source: &super::Source,
+        path: &[Name],
+        table: &BTreeMap<String, Symbols>,
+    ) -> bool {
+        use crate::lexer::{Kind::*, lex};
+        let name = match path {
+            [name] => name,
+            [prefix, name] if prefix.text == "std" => name,
+            _ => return false,
+        };
+        let conflicts = |s: &str| s.eq_ignore_ascii_case(&name.text);
+        if source.package != self.name
+            || source.bundle.is_some()
+            || !super::manifest::is_sdk_package(&name.text)
+            || self.packages.keys().any(|p| conflicts(p))
+            || self.sources.iter().any(|s| {
+                s.package == self.name && s.module.split('.').next().is_some_and(conflicts)
+            })
+            // A later enum import can expose a bare variant without
+            // mentioning its name anywhere in this source.
+            || table.values().flat_map(BTreeMap::values)
+                .flat_map(|s| &s.variants).any(|v| v.text == name.text)
+        {
+            return false;
+        }
+        // Import errors precede binding checks. Suppress advice for any
+        // other unqualified occurrence, including a later import or local.
+        lex(&source.text).is_ok_and(|tokens| {
+            tokens.windows(2).all(|pair| {
+                pair[0].kind != Word(&name.text)
+                    || source.base + pair[0].span.start == name.span.start
+                    || pair[1].kind == Symbol(".")
+            })
+        })
+    }
+
     pub(super) fn link(&self) -> Result<Linked> {
         self.resolve_names(None, false)
     }
@@ -1247,9 +1285,19 @@ impl Project {
                             format!("'{}' is not a direct dependency", head.text),
                         ));
                     }
-                    return Err(name
-                        .span
-                        .issue(Code::IMPORT, format!("unknown import '{spelling}'")));
+                    let mut message = format!("unknown import '{spelling}'");
+                    let package = &name.text;
+                    if self.missing_sdk_import(source, path, &table)
+                        && !exists(&local)
+                        && !exists(&format!("{}.{package}", self.name))
+                        && !symbols.contains_key(package)
+                        && !modules.contains_key(package)
+                    {
+                        message += &format!(
+                            ". For the SDK package, run 'panda pkg add {package} --sdk' in the project root and write 'use {package}'"
+                        );
+                    }
+                    return Err(name.span.issue(Code::IMPORT, message));
                 }
                 if let Some(prev) = symbols.get(&name.text) {
                     return Err(duplicate(name, prev.span));

@@ -3,7 +3,7 @@ use super::{Batch, Change, Guards, Problem, Project, Result, names, tree};
 use crate::project::{install::CreatedDirectories, layout, paths};
 use std::path::Path;
 
-fn package(root: &Path, name: &str) -> Result<tree::Tree> {
+pub(super) fn bundled(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
     macro_rules! bundled {
         ($name:literal) => {
             (
@@ -13,18 +13,22 @@ fn package(root: &Path, name: &str) -> Result<tree::Tree> {
             )
         };
     }
-    let (manifest, lock, source) = match name {
+    Some(match name {
         "base64" => bundled!("base64"),
         "csv" => bundled!("csv"),
         "hex" => bundled!("hex"),
         "url" => bundled!("url"),
-        _ => {
-            return Err(Problem::input(
-                &root.join(names::MANIFEST),
-                format!("unknown SDK package '{name}', expected base64, csv, hex or url"),
-            ));
-        }
-    };
+        _ => return None,
+    })
+}
+
+fn package(root: &Path, name: &str) -> Result<tree::Tree> {
+    let (manifest, lock, source) = bundled(name).ok_or_else(|| {
+        Problem::input(
+            &root.join(names::MANIFEST),
+            format!("unknown SDK package '{name}', expected base64, csv, hex or url"),
+        )
+    })?;
     Ok(tree::Tree::from([
         (names::MANIFEST.into(), manifest.into()),
         (names::LOCKFILE.into(), lock.into()),

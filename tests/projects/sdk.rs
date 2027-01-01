@@ -6,6 +6,131 @@ fn snapshot(app: &Path) -> [Vec<u8>; 2] {
 }
 
 #[test]
+fn missing_sdk_imports_explain_both_steps_without_editing_the_project() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    let main = app.join("src/main.panda");
+    let before = snapshot(&app);
+    for name in ["base64", "csv", "hex", "url"] {
+        for spelling in [name.to_owned(), format!("std.{name}")] {
+            let source = format!("use {spelling}\n\nfn main()\n  fails {name}.Error\n\n  ()\n");
+            fs::write(&main, &source).unwrap();
+            let report = json_output(&app, &["check", "--locked", "--json"], 1);
+            let error = &report["diagnostics"][0];
+            assert_eq!(error["code"], "E0204", "{report}");
+            assert_eq!(error["primary"]["startByte"], source.find(name).unwrap());
+            assert_eq!(
+                error["primary"]["endByte"],
+                source.find(name).unwrap() + name.len()
+            );
+            assert!(error.get("suggestions").is_none());
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains(&format!("'panda pkg add {name} --sdk'")),
+                "{message}"
+            );
+            assert!(message.contains(&format!("'use {name}'")), "{message}");
+            let text = panda(&app, &["check"], 1);
+            assert!(String::from_utf8_lossy(&text.stderr).contains(message));
+            json_output(&app, &["fix", "--json"], 1);
+            assert_eq!(snapshot(&app), before);
+            assert_eq!(fs::read_to_string(&main).unwrap(), source);
+            assert!(!app.join("vendor").exists());
+        }
+    }
+    // Both decisions are explicit, and the resulting project runs offline.
+    panda(&app, &["pkg", "add", "csv", "--sdk"], 0);
+    fs::write(&main, "use csv\nfn main()\n  fails csv.Error\n  uses Console\n\n  let rows = try csv.parse(\"a,b\")\n  do print(rows.length())\n").unwrap();
+    assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"1\n");
+}
+
+fn no_sdk_hint(root: &Path, source: &str, code: &str) -> Value {
+    fs::write(root.join("src/main.panda"), source).unwrap();
+    let report = json_output(root, &["check", "--json"], 1);
+    assert_eq!(report["diagnostics"][0]["code"], code, "{source}\n{report}");
+    assert!(!report.to_string().contains("--sdk"), "{source}\n{report}");
+    report["diagnostics"][0].clone()
+}
+
+#[test]
+fn sdk_advice_is_limited_to_unambiguous_root_package_imports() {
+    let temp = Temp::new();
+    let app = temp.package("app", false);
+    for source in [
+        "use gui",
+        "use std.unknown",
+        "use csv.parse",
+        "use std.csv.parse",
+        "use other.csv",
+        "use csv\n  parse",
+        "use CSV",
+        "use std.csv\nfn csv() => ()",
+        "use csv\nfn main()\n  let csv = 1",
+        "use csv\nfn f(_ csv: String) => csv",
+        "use std.csv\nuse other.csv",
+        "use csv\nuse std.csv",
+    ] {
+        no_sdk_hint(&app, source, "E0204");
+    }
+    fs::write(module_path(&app, "csv"), "fn parse() => ()\n").unwrap();
+    no_sdk_hint(&app, "use csv\nfn main() => csv.parse()", "E0203");
+    no_sdk_hint(&app, "use std.csv", "E0204");
+    let formats = temp.package("formats", false);
+    fs::write(
+        module_path(&formats, "data"),
+        "pub type Format\n  csv\n  tsv\n",
+    )
+    .unwrap();
+    no_sdk_hint(&formats, "use csv\nuse data.Format", "E0204");
+    let nested = app.join("src/hex/data");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("value.panda"), "pub fn get() => ()\n").unwrap();
+    no_sdk_hint(&app, "use hex", "E0204");
+    fs::write(app.join("src/main.panda"), "fn main() => ()\n").unwrap();
+    fs::write(
+        module_path(&app, "tools"),
+        "use url\nfn f()\n  fails url.Error\n  ()\n",
+    )
+    .unwrap();
+    let report = json_output(&app, &["check", "--json"], 1);
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("panda pkg add url --sdk")
+    );
+    for spelling in ["csv", "std.csv"] {
+        fs::write(temp.0.join("single.panda"), format!("use {spelling}\n")).unwrap();
+        let report = json_output(&temp.0, &["check", "--json", "single.panda"], 1);
+        assert!(!report.to_string().contains("--sdk"), "{report}");
+    }
+}
+
+#[test]
+fn sdk_advice_never_replaces_an_existing_package_or_repairs_a_dependency() {
+    let temp = Temp::new();
+    let csv = temp.package("csv", false);
+    no_sdk_hint(&csv, "use std.csv", "E0204");
+    fs::write(csv.join("src/main.panda"), "pub fn read() => ()").unwrap();
+    let lib = temp.package("lib", true);
+    edit_dependency(&lib, "csv", Some(("../csv", "*"))).unwrap();
+    no_sdk_hint(&lib, "use std.csv", "E0204");
+    fs::write(
+        lib.join("src/main.panda"),
+        "use csv\npub fn load() => csv.read()\n",
+    )
+    .unwrap();
+    let app = temp.package("app", false);
+    edit_dependency(&app, "lib", Some(("../lib", "*"))).unwrap();
+    let issue = no_sdk_hint(&app, "use csv", "E0204");
+    assert_eq!(issue["message"], "'csv' is not a direct dependency");
+    no_sdk_hint(&app, "use std.csv", "E0204");
+    fs::write(lib.join("src/main.panda"), "use hex").unwrap();
+    let issue = no_sdk_hint(&app, "fn main() => ()", "E0204");
+    assert_eq!(issue["message"], "unknown import 'hex'");
+}
+
+#[test]
 fn bundled_packages_need_only_the_compiler_and_move_with_the_application() {
     let temp = Temp::new();
     let app = temp.package("app", false);

@@ -611,6 +611,10 @@ pub fn add_sdk(root: &Path, name: &str, version: &str) -> Result<()> {
     edit(root, name, Edit::AddSdk(version))
 }
 
+pub(super) fn is_sdk_package(name: &str) -> bool {
+    sdk::bundled(name).is_some()
+}
+
 pub fn update_git(root: &Path, name: &str, rev: &str) -> Result<()> {
     edit(root, name, Edit::Update(rev))
 }
