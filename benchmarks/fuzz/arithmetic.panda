@@ -1,0 +1,69 @@
+use std.json
+use std.math
+use std.text
+
+type Request
+  pub init
+  pub left: Int
+  pub right: Int
+  pub value: Int
+  pub base: Int
+  pub exponent: Int
+  pub square: Int
+
+extend type Request as json.Decodable
+  derive
+
+type Report
+  pub low: Int
+  pub high: Int
+  pub middle: Int
+  pub bounded: Option[Int]
+  pub magnitude: Option[Int]
+  pub sign: Int
+  pub even: Bool
+  pub odd: Bool
+  pub gcd: Option[Int]
+  pub lcm: Option[Int]
+  pub power: String
+  pub root: String
+
+extend Report as json.Encodable
+  derive
+
+fn checked(_ result: Result[Int, Overflow]) -> Option[Int]
+  match result
+    Ok(value) -> Some(value)
+    Err(Overflow) -> None
+
+fn power(_ base: Int, _ exponent: Int) -> String
+  match math.pow(base, exponent)
+    Ok(value) -> text.from_int(value)
+    Err(Overflow) -> "Overflow"
+    Err(DivisionByZero) -> "DivisionByZero"
+    Err(InexactDivision) -> "InexactDivision"
+
+fn root(_ square: Int) -> String
+  match math.sqrt(Float(square, rounding: HalfEven))
+    Ok(value) -> text.from_float(value)
+    Err(NonFinite) -> "NonFinite"
+
+fn evaluate(_ request: Request) -> Report
+  let a = request.left
+  let b = request.right
+  let v = request.value
+  let bounded: Option[Int] = match math.clamp(v, min: a, max: b)
+    Ok(n) -> Some(n)
+    Err(Bounds) -> None
+  let common = checked(math.gcd(a, b))
+  let multiple = checked(math.lcm(a, b))
+  let result = power(request.base, request.exponent)
+  Report(low: math.min(a, b), high: math.max(a, b), middle: math.midpoint(a, b), bounded: bounded, magnitude: checked(math.abs(v)), sign: math.sign(v), even: math.even?(v), odd: math.odd?(v), gcd: common, lcm: multiple, power: result, root: root(request.square))
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(evaluate(request)))

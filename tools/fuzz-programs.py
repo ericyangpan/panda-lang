@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from hashlib import sha256
 import json
+import math
 import operator
 import os
 from pathlib import Path
@@ -201,6 +202,49 @@ def checked_fold(items, initial, operation):
         if not LOW <= value <= HIGH:
             return None
     return value
+
+
+def integer_power(base, exponent):
+    if exponent < 0 and abs(base) != 1:
+        return "DivisionByZero" if base == 0 else "InexactDivision"
+    if base in (-1, 1):
+        return str(base if exponent % 2 else 1)
+    # For |base| >= 2, even 2**64 is too large, including with a minus sign.
+    # Bound the independent calculation before calling Python's arbitrary-precision pow.
+    if base and exponent >= 64:
+        return "Overflow"
+    result = pow(base, exponent)
+    return str(result) if LOW <= result <= HIGH else "Overflow"
+
+
+def arithmetic(seed, index):
+    rng = random.Random(f"arithmetic/{seed}/{index}")
+    edges = [0, 1, -1, LOW, HIGH, LOW + 1, HIGH - 1, -2, 2]
+    if index < len(edges) ** 2:
+        a, b = edges[index // len(edges)], edges[index % len(edges)]
+    else:
+        a, b = number(rng), number(rng)
+    value = rng.choice([a, b, number(rng), number(rng)])
+    powers = [(0, 0), (0, LOW), (2, -1), (-1, LOW), (-1, HIGH), (-2, 63),
+              (2, 63), (LOW, 1), (HIGH, 1), (0, HIGH), (2, 62), (2, HIGH)]
+    if index < len(powers):
+        base, exponent = powers[index]
+    else:
+        base = rng.choice([-2, -1, 0, 1, 2, number(rng)])
+        exponent = rng.choice([number(rng), rng.randrange(-4, 68)])
+    # Exactly representable integer squares isolate sqrt from parsing and rounding.
+    root = rng.randrange(1 << 26)
+    square = -(root * root + 1) if index % 3 == 0 else root * root
+    request = dict(left=a, right=b, value=value, base=base, exponent=exponent, square=square)
+    gcd = math.gcd(a, b)
+    lcm = abs(a * b) // gcd if gcd else 0
+    result = dict(low=min(a, b), high=max(a, b), middle=(a + b) // 2,
+                  bounded=min(b, max(a, value)) if a <= b else None,
+                  magnitude=abs(value) if value != LOW else None,
+                  sign=(value > 0) - (value < 0), even=value % 2 == 0, odd=value % 2 != 0,
+                  gcd=gcd if gcd <= HIGH else None, lcm=lcm if lcm <= HIGH else None,
+                  power=integer_power(base, exponent), root=str(root) if square >= 0 else "NonFinite")
+    return wire(request), wire(result), len(result)
 
 
 def stdlib(seed, index):
@@ -682,7 +726,7 @@ def rotate(seed, index):
 
 PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
-            "shrink": shrink, "bounds": bounds, "rotate": rotate}
+            "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

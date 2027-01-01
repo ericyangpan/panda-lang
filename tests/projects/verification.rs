@@ -1115,3 +1115,23 @@ fn diagnostics_are_bounded_and_ownership_checks_are_independent() {
         result["diagnostics"][1]["code"]
     );
 }
+
+#[test]
+fn standard_integer_properties_cover_both_orders_and_extremes() {
+    let temp = Temp::new();
+    let app = temp.package("laws", false);
+    let source = include_str!("../fixtures/standard_properties.panda");
+    fs::write(app.join("src/main.panda"), source).unwrap();
+    let run = json_output(&app, &["test", "--json", "--seed", "1729"], 0);
+    for name in ["test_extrema", "test_midpoint", "test_sign_and_magnitude"] {
+        let law = run["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["name"] == format!("laws.{name}"))
+            .unwrap();
+        assert_eq!(law["kind"], "property");
+        assert_eq!(law["caseCount"], 128);
+        assert_eq!(law["status"], "passed");
+    }
+}

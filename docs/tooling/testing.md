@@ -94,6 +94,10 @@ For the full quotient and remainder pair, test reconstruction and the signed rem
 
 Use a wider, independent arithmetic reference for the full-domain reconstruction check. For `Int.min // 3`, the product of the quotient and 3 falls one below `Int.min`, even though the final sum fits. An ordinary checked `Int` assertion would fail inside the test itself. Check exceptional inputs separately against their declared outcomes.
 
+## Example · Integer extrema
+
+For `math.min(a, b)`, check that the result is one of the inputs and that it is at most both inputs. A constant `Int.min` passes the second condition alone. Always returning the first argument passes the first condition alone. Two calls with a zero second argument can exercise both branches of a comparison while missing a mistaken comparison against zero. The [standard library properties](../../tests/fixtures/standard_properties.panda) check both obligations with generated inputs and also cover maxima, signed midpoints and magnitudes.
+
 ## Counterexamples and replay
 
 `panda test --seed 42 --json` selects a 64-bit unsigned seed. The default for `test` and `verify` is 0. Generator version 1 exhausts Boolean tuples up to seven arguments. Other properties run 128 cases, starting with integer extrema, zero, both signs and mixed positions, then using SplitMix64. Each property starts from the same seed and is independent of test order. A failing case ends that property. Other tests still run.
