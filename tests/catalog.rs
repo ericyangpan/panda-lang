@@ -334,6 +334,53 @@ fn standard_function_catalog_calls_typecheck_with_their_published_contracts() {
 }
 
 #[test]
+fn import_candidates_resolve_to_the_published_target_and_signature() {
+    let report = capabilities(None);
+    let mut by_member = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for symbol in report.json["symbols"].as_array().unwrap() {
+        let name = symbol["name"].as_str().unwrap();
+        if symbol["kind"] == "function"
+            && symbol.get("receiver").is_none()
+            && name.starts_with("std.")
+        {
+            by_member
+                .entry(name.rsplit('.').next().unwrap())
+                .or_default()
+                .push(name);
+        }
+    }
+    assert!(!by_member.is_empty());
+    for (member, names) in by_member {
+        let unique = names.len() == 1;
+        for name in names {
+            let module = name.rsplit_once('.').unwrap().0;
+            for (spelling, path) in [
+                (name.strip_prefix("std.").unwrap(), Some(module)),
+                (member, unique.then_some(name)),
+            ] {
+                let source = format!("fn main()\n  discard {spelling}()\n");
+                let issue = rejection(name, &source, Code::UNKNOWN);
+                assert!(issue.get("suggestions").is_none(), "{issue}");
+                let Some(path) = path else {
+                    assert!(issue.get("importCandidate").is_none(), "{issue}");
+                    continue;
+                };
+                let candidate = &issue["importCandidate"];
+                assert_eq!(candidate["path"], path, "{issue}");
+                assert_eq!(candidate["name"], name, "{issue}");
+                // Zero arguments can still violate the contract. The
+                // resolved call must identify the same public declaration.
+                if let Err(error) = check(&format!("use {path}\n{source}")) {
+                    let resolved = error.json(name);
+                    assert_eq!(resolved["callee"], name, "{resolved}");
+                    assert_eq!(resolved["callSignature"], candidate["signature"], "{name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn instance_method_catalog_calls_typecheck_with_their_published_contracts() {
     let report = capabilities(None);
     let methods = report.json["symbols"]

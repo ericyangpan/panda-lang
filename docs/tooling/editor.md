@@ -11,7 +11,7 @@ The `initialize` response identifies the running compiler. `result.serverInfo.na
 | Definition and references | The declaration and resolved uses of a project or script symbol. The reference request honors `includeDeclaration`. |
 | Document symbols | Top-level declarations and methods from this file. |
 | Semantic tokens | Resolved names in the open file, including declarations, imported symbols and built-in methods. |
-| Completion | Names in the current module, imports and prelude. Standard module members remain available while typing an incomplete qualified name. The server inserts identifiers only. |
+| Completion | Names in the current module, imports and prelude. Standard module members remain available while typing an incomplete qualified name. For an imported project module or dependency, a partial name such as `hex.In` offers visible members and enum variants when the rest of the project resolves. The server inserts identifiers only. |
 | Formatting | A whole-document text edit using the same layout rules as `panda fmt`. A canonical file or a syntax error yields no edits. |
 
 A file under `src/` uses the enclosing `Panda.toml` and all open source revisions in that package. Other files use the script rules. The compiler analyzes snapshots in memory. It does not run an application, generator or test, refresh the lockfile or write source. A diagnostic carries the original [structured report item](agent-interface.md#json-schemas) in `data`, including UTF-8 byte offsets. Its LSP `range` uses UTF-16 code units.

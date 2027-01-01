@@ -5,18 +5,15 @@ use crate::ast::Visibility;
 use crate::check::BuiltinSite;
 use crate::project::{
     capabilities::{CATALOG, instance_methods},
-    index::{Contract, Index},
+    index::{Contract, Index, contracts},
 };
+use std::ops::Range;
 
 fn same_source(source: &Source, path: &Path) -> bool {
     source.path.file_name() == path.file_name() && normalize(&source.path) == path
 }
 
-// Complete only the in-memory parse for the request. An unfinished member
-// still needs a call node so the checker can resolve the whole receiver.
-fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usize> {
-    let source = project.sources.iter_mut().find(|s| same_source(s, path))?;
-    let text = &mut source.text;
+fn member_range(text: &str, offset: usize) -> Option<Range<usize>> {
     let member = |c: char| unicode_ident::is_xid_continue(c) || matches!(c, '!' | '?');
     let before = text[..offset].trim_end_matches(member);
     if !before.ends_with('.')
@@ -27,8 +24,15 @@ fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usi
     }
     let start = before.len();
     let suffix = text[offset..].trim_start_matches(member);
-    let end = text.len() - suffix.len();
-    let insertion = match (start == end, suffix.starts_with(['(', '['])) {
+    Some(start..text.len() - suffix.len())
+}
+
+// Complete only the in-memory parse for the request. An unfinished member
+// still needs a call node so the checker can resolve the whole receiver.
+fn member_start(project: &mut Project, file: usize, member: Range<usize>) -> usize {
+    let text = &mut project.sources[file].text;
+    let Range { start, end } = member;
+    let insertion = match (start == end, text[end..].starts_with(['(', '['])) {
         (true, true) => "member",
         (true, false) => "member()",
         (false, false) => "()",
@@ -38,7 +42,107 @@ fn member_start(project: &mut Project, path: &Path, offset: usize) -> Option<usi
         text.insert_str(end, insertion);
         project.rebase();
     }
-    Some(start)
+    start
+}
+
+// A partial module member cannot link. Replace only that token pair in the
+// request snapshot and use the linker's actual import and visibility rules.
+fn namespace_completion(
+    project: &mut Project,
+    file: usize,
+    member: &Range<usize>,
+    offset: usize,
+) -> Option<Value> {
+    use crate::lexer::{Kind, lex};
+    let text = &project.sources[file].text;
+    let before = &text[..member.start - 1];
+    let qualifier = before
+        .rsplit(|c: char| !unicode_ident::is_xid_continue(c))
+        .next()?;
+    if !names::identifier(qualifier)
+        || !project.sources.iter().any(|s| {
+            if s.module.is_empty() {
+                s.package == qualifier
+            } else {
+                s.module.rsplit('.').next() == Some(qualifier)
+            }
+        })
+    {
+        return None;
+    }
+    let start = before.len() - qualifier.len();
+    let tokens = lex(text).ok()?;
+    let index = tokens
+        .iter()
+        .position(|t| t.span.start == start && t.kind == Kind::Word(qualifier))?;
+    if index > 0 && matches!(tokens[index - 1].kind, Kind::Symbol("." | "@")) {
+        return None;
+    }
+    let probe = "Completion";
+    let original = text[start..member.end].to_owned();
+    let qualifier = &original[..qualifier.len()];
+    let prefix = &original[member.start - start..offset - start];
+    project.sources[file]
+        .text
+        .replace_range(start..member.end, probe);
+    project.rebase();
+    let items = namespace_items(project, &project.sources[file], qualifier, prefix);
+    if items.is_none() {
+        project.sources[file]
+            .text
+            .replace_range(start..start + probe.len(), &original);
+        project.rebase();
+    }
+    items
+}
+
+fn namespace_items(
+    project: &Project,
+    file: &Source,
+    qualifier: &str,
+    prefix: &str,
+) -> Option<Value> {
+    let linked = project.resolve_names(None, false).ok()?;
+    let scope = linked.module.variant_imports.get(&file.base)?;
+    let module = scope.iter().find(|id| {
+        id.rsplit('.').next() == Some(qualifier)
+            && project.sources.iter().any(|s| s.module_id() == **id)
+    })?;
+    let mut items = Candidates::new(prefix);
+    let docs = project.documentation_by_name(&linked.module);
+    let site = Span {
+        start: file.base,
+        end: file.base,
+    };
+    for (id, symbol) in contracts(&linked, &mut vec![]).ok()? {
+        let Some((owner, name)) = id.rsplit_once('.') else {
+            continue;
+        };
+        if owner != module
+            || project.locate(symbol.span).0.module_id() != *module
+            || symbol.visibility < linked.module.boundary(site, symbol.span)
+        {
+            continue;
+        }
+        let ty = match symbol.contract {
+            Contract::Function { .. } => 3,
+            Contract::Enum { .. } => 13,
+            _ => 7,
+        };
+        let signature = symbol.contract.exported().signature(&id);
+        items.insert(name, ty, documented(signature, &docs, &id));
+        if let Contract::Enum { variants, .. } = symbol.contract {
+            for variant in variants {
+                let label = variant.split('(').next().unwrap();
+                items.insert(
+                    label,
+                    20,
+                    format!("{qualifier}.{variant} -> {qualifier}.{name}"),
+                );
+            }
+        }
+    }
+    Some(items.list())
 }
 
 fn builtin_completion(site: &BuiltinSite, prefix: &str) -> Value {
@@ -83,20 +187,51 @@ fn display(index: &Index<'_>, source: &Source, id: &str) -> Option<String> {
     }
     let symbol = index.symbols.get(id)?;
     let file = index.project.locate(symbol.span).0;
-    let mut text = if file.bundle.is_some() || source.module_id() != file.module_id() {
+    let text = if file.bundle.is_some() || source.module_id() != file.module_id() {
         symbol.contract.exported().signature(id)
     } else {
         symbol.contract.signature(id)
     };
-    if let Some(docs) = index
-        .documentation
-        .get(id)
-        .filter(|docs| !docs.text.is_empty())
-    {
+    Some(documented(text, &index.documentation, id))
+}
+
+fn documented(
+    mut text: String,
+    docs: &BTreeMap<String, crate::project::docs::Documentation>,
+    id: &str,
+) -> String {
+    if let Some(doc) = docs.get(id).filter(|doc| !doc.text.is_empty()) {
         text.push_str("\n\n");
-        text.push_str(&docs.text);
+        text.push_str(&doc.text);
     }
-    Some(text)
+    text
+}
+
+struct Candidates<'a> {
+    prefix: &'a str,
+    items: BTreeMap<String, Value>,
+}
+
+impl<'a> Candidates<'a> {
+    fn new(prefix: &'a str) -> Self {
+        Self {
+            prefix,
+            items: BTreeMap::new(),
+        }
+    }
+
+    fn insert(&mut self, name: &str, kind: u8, detail: String) {
+        if name.starts_with(self.prefix) && !name.contains(['.', ':', ' ']) {
+            self.items.insert(
+                name.to_owned(),
+                json!({"label":name,"detail":detail,"kind":kind}),
+            );
+        }
+    }
+
+    fn list(self) -> Value {
+        Value::Array(self.items.into_values().collect())
+    }
 }
 
 fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>) -> Value {
@@ -111,15 +246,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
         .filter_map(|line| line.strip_prefix("use "))
         .map(|s| s.split('#').next().unwrap().trim())
         .collect();
-    let mut items = BTreeMap::new();
-    let mut add = |name: &str, kind: u8, detail: String| {
-        if name.starts_with(prefix) && !name.contains(['.', ':', ' ']) {
-            items.insert(
-                name.to_owned(),
-                json!({"label":name,"detail":detail,"kind":kind}),
-            );
-        }
-    };
+    let mut items = Candidates::new(prefix);
     if before.starts_with("use std.") && qualifier == "std" {
         for item in CATALOG.iter() {
             if let Some((module, _)) = item
@@ -127,7 +254,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
                 .strip_prefix("std.")
                 .and_then(|n| n.split_once('.'))
             {
-                add(module, 9, format!("std.{module}"));
+                items.insert(module, 9, format!("std.{module}"));
             }
         }
     }
@@ -141,7 +268,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
     };
     for item in CATALOG.iter() {
         if item.receiver.is_none() && matches(item.name, !item.name.contains('.')) {
-            add(
+            items.insert(
                 item.name.rsplit('.').next().unwrap(),
                 if item.kind == "function" { 3 } else { 7 },
                 item.display(),
@@ -164,7 +291,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
                 )
                 && let Some(signature) = display(index, file, id)
             {
-                add(
+                items.insert(
                     id.rsplit('.').next().unwrap(),
                     if kind(&s.contract) == 12 { 3 } else { 7 },
                     signature,
@@ -172,7 +299,7 @@ fn completion(text: &str, offset: usize, semantic: Option<(&Index<'_>, &Source)>
             }
         }
     }
-    Value::Array(items.into_values().collect())
+    items.list()
 }
 
 impl Session {
@@ -212,10 +339,15 @@ impl Session {
             byte(&doc.text, &params["position"])?
         };
         let mut snapshot = self.snapshot(&path).ok();
-        let member = if method == "textDocument/completion" {
-            snapshot
-                .as_mut()
-                .and_then(|p| member_start(p, &path, offset))
+        let member = if method == "textDocument/completion"
+            && let Some(project) = snapshot.as_mut()
+            && let Some(range) = member_range(&doc.text, offset)
+            && let Some(file) = project.sources.iter().position(|s| same_source(s, &path))
+        {
+            if let Some(items) = namespace_completion(project, file, &range, offset) {
+                return Some(items);
+            }
+            Some(member_start(project, file, range))
         } else {
             None
         };

@@ -1469,3 +1469,106 @@ fn module_qualified_variants_navigate_to_their_visible_owner() {
         ])
     );
 }
+
+#[test]
+fn incomplete_namespace_completion_exposes_only_visible_members_and_variants() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let lib = temp.package("hex", true);
+    let library = r#"pub type Error
+  InvalidDigit
+  TooLarge
+
+pub type Entry[T]
+  Found(_ value: T)
+  Empty
+
+pkg type Internal
+  Secret
+
+type Hidden
+  PrivateCase
+
+## Encode a byte sequence.
+pub fn encode() -> Int => 42
+pkg fn local() => ()
+fn private() => ()
+"#;
+    fs::write(lib.join("src/codec.panda"), library).unwrap();
+    edit_dependency(&app, "hex", Some(("../hex", "*"))).unwrap();
+    let main = app.join("src/main.panda");
+    let previous = fs::read(&main).unwrap();
+    let uri = file_uri(&main);
+    let replies = session(vec![
+        open(&uri, "use hex\n\nfn main()\n  discard hex.\n"),
+        ask(1, "completion", &uri, 3, "  discard hex.".len()),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"use hex\n\nfn main()\n  match hex.TooLarge\n    hex.In -> ()\n"}]}}),
+        ask(2, "completion", &uri, 4, "    hex.In".len()),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":"use hex\n\nfn main()\n  discard hex.en"}]}}),
+        ask(3, "completion", &uri, 3, "  discard hex.en".len()),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":4},"contentChanges":[{"text":"fn main()\n  discard hex."}]}}),
+        ask(4, "completion", &uri, 1, "  discard hex.".len()),
+    ]);
+    let items = result(&replies, 1).as_array().unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .map(|i| i["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "Empty",
+            "Entry",
+            "Error",
+            "Found",
+            "InvalidDigit",
+            "TooLarge",
+            "encode"
+        ]
+    );
+    assert_eq!(items[2]["kind"], 13);
+    assert!(
+        items[6]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Encode a byte sequence.")
+    );
+    let found = &items[3];
+    assert_eq!(found["kind"], 20);
+    assert!(found["detail"].as_str().unwrap().contains("Found(_: T)"));
+    assert!(found.get("insertText").is_none());
+    assert_eq!(result(&replies, 2), &json!([items[4]]));
+    assert_eq!(result(&replies, 3), &json!([items[6]]));
+    assert_eq!(result(&replies, 4), &json!([]));
+    assert_eq!(fs::read(&main).unwrap(), previous);
+}
+
+#[test]
+fn local_module_completion_shows_package_variants_without_private_cases() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "data"),
+        "pkg type State\n  Ready\n  Waiting\n\ntype Hidden\n  Secret\n",
+    )
+    .unwrap();
+    let uri = file_uri(&app.join("src/main.panda"));
+    let replies = session(vec![
+        open(&uri, "use data\n\nfn main()\n  discard data.\n"),
+        ask(1, "completion", &uri, 3, "  discard data.".len()),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":"fn main()\n  let data = [1]\n  discard data.vi"}]}}),
+        ask(2, "completion", &uri, 2, "  discard data.vi".len()),
+        json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":3},"contentChanges":[{"text":"use data.State\n\nfn main()\n  discard data."}]}}),
+        ask(3, "completion", &uri, 3, "  discard data.".len()),
+    ]);
+    let items = result(&replies, 1).as_array().unwrap();
+    assert_eq!(
+        items
+            .iter()
+            .map(|i| i["label"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Ready", "State", "Waiting"]
+    );
+    assert_eq!(result(&replies, 2)[0]["label"], "view");
+    assert_eq!(result(&replies, 2)[0]["kind"], 2);
+    assert_eq!(result(&replies, 3), &json!([]));
+}

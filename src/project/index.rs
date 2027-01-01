@@ -270,7 +270,7 @@ fn ty(ty: &Type, from: &str, refs: &mut Vec<Reference>, sets: &crate::sets::Sets
     }
 }
 
-fn contracts(
+pub(super) fn contracts(
     linked: &Linked,
     refs: &mut Vec<Reference>,
 ) -> crate::diagnostic::Result<BTreeMap<String, Symbol>> {
