@@ -1,0 +1,94 @@
+use std.math
+use std.text
+
+## Limits apply to UTF-8 bytes. A size error takes precedence over malformed input.
+pub type Error
+  TooLarge
+  InvalidLength
+  InvalidDigit
+
+const max_encoded = 16777216
+const max_bytes = max_encoded // 2
+
+fn encode_pairs(_ bytes: View[Byte]) -> String
+  fails Bounds, Overflow, DivisionByZero, text.TextError
+
+  let alphabet = "0123456789abcdef"
+  let digits = alphabet.bytes()
+  mut output = try Buffer[Byte](try (bytes.length() * 2), 0)
+  mut index = 0
+  for byte in bytes
+    let high = try digits.get(try (byte // 16)).require(Bounds)
+    let low = try digits.get(try (byte % 16)).require(Bounds)
+    try output.set!(index, high)
+    try output.set!(try (index + 1), low)
+    try index += 2
+  try text.from_utf8(output.view())
+
+## Write two lowercase ASCII digits per byte. At most 8 MiB of input fits.
+##
+## ```panda
+## let message = "🐼"
+## match encode(message.bytes())
+##   Ok(encoded) -> assert(encoded == "f09f90bc")
+##   Err(_) -> assert(false)
+## ```
+pub fn encode(_ bytes: View[Byte]) -> String
+  fails Error
+
+  if bytes.length() > max_bytes
+    fail TooLarge
+  # Each byte indexes two digits in 0..15 and produces exactly two ASCII bytes.
+  match encode_pairs(bytes)
+    Ok(encoded) -> encoded
+    Err(_) -> fail TooLarge
+
+fn digit(_ byte: Int) -> Int
+  fails Bounds, Overflow
+  forbids HeapAlloc
+
+  loop
+    if byte >= 48 and byte <= 57
+      break try (byte - 48)
+    if byte >= 65 and byte <= 70
+      break try (byte - 55)
+    if byte >= 97 and byte <= 102
+      break try (byte - 87)
+    fail Bounds
+
+fn decode_pairs(_ bytes: View[Byte]) -> Buffer[Byte]
+  fails Bounds, Overflow, DivisionByZero
+
+  mut output = try Buffer[Byte](try (bytes.length() // 2), 0)
+  mut index = 0
+  while index < output.length()
+    let start = try (index * 2)
+    let high = try digit(try bytes.get(start).require(Bounds))
+    let low = try digit(try bytes.get(try (start + 1)).require(Bounds))
+    try output.set!(index, try (try (high * 16) + low))
+    try index += 1
+  take output
+
+## Read pairs of ASCII hex digits of either case into an owned byte buffer.
+## The input may contain at most 16 MiB and must have even byte length.
+##
+## ```panda
+## match decode("00Ff")
+##   Ok(bytes) ->
+##     assert(bytes.get(0).value_or(-1) == 0)
+##     assert(bytes.get(1).value_or(-1) == 255)
+##   Err(_) -> assert(false)
+## ```
+pub fn decode(_ encoded: String) -> Buffer[Byte]
+  fails Error
+
+  let bytes = encoded.bytes()
+  if bytes.length() > max_encoded
+    fail TooLarge
+  if math.odd?(bytes.length())
+    fail InvalidLength
+  # Every pair has two bytes and a matching output slot. Only an ASCII
+  # code outside the three digit ranges can fail the remaining checks.
+  match decode_pairs(bytes)
+    Ok(output) -> take output
+    Err(_) -> fail InvalidDigit

@@ -1,0 +1,87 @@
+use std.text
+
+fn check_encoding(_ bytes: View[Byte], _ expected: String)
+  match encode(bytes)
+    Ok(actual) -> assert(actual == expected)
+    Err(_) -> assert(false)
+
+fn test_empty()
+  let input = ""
+  check_encoding(input.bytes(), "")
+  match decode("")
+    Ok(bytes) -> assert(bytes.length() == 0)
+    Err(_) -> assert(false)
+
+fn test_mixed_case()
+  match decode("00aBfFCd80")
+    Ok(bytes) ->
+      assert(bytes.length() == 5)
+      assert(bytes.get(0).value_or(-1) == 0)
+      assert(bytes.get(1).value_or(-1) == 171)
+      assert(bytes.get(2).value_or(-1) == 255)
+      assert(bytes.get(3).value_or(-1) == 205)
+      assert(bytes.get(4).value_or(-1) == 128)
+      check_encoding(bytes.view(), "00abffcd80")
+    Err(_) -> assert(false)
+
+fn test_utf8_and_partial_scalar()
+  let input = "A\0🐼"
+  check_encoding(input.bytes(), "4100f09f90bc")
+  match input.bytes().view(1..4)
+    Ok(slice) -> check_encoding(slice, "00f09f")
+    Err(_) -> assert(false)
+  match decode("4100F09f90BC")
+    Ok(bytes) ->
+      match text.from_utf8(bytes.view())
+        Ok(message) -> assert(message == input)
+        Err(_) -> assert(false)
+    Err(_) -> assert(false)
+
+fn test_all_bytes()
+  # Two digits per byte in numerical order, independent of the codec.
+  mut chunks: Array[String] = []
+  chunks.append!("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+  chunks.append!("202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f")
+  chunks.append!("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")
+  chunks.append!("606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f")
+  chunks.append!("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f")
+  chunks.append!("a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf")
+  chunks.append!("c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf")
+  chunks.append!("e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff")
+  match text.join(chunks, with: "")
+    Ok(expected) -> check_all_bytes(expected)
+    Err(_) -> assert(false)
+
+fn check_all_bytes(_ expected: String)
+  match decode(text.upper_ascii(expected))
+    Ok(bytes) ->
+      assert(bytes.length() == 256)
+      mut index = 0
+      for byte in bytes
+        assert(byte == index)
+        match index + 1
+          Ok(next) -> index = next
+          Err(_) -> assert(false)
+      check_encoding(bytes.view(), expected)
+    Err(_) -> assert(false)
+
+fn test_bad_length()
+  for encoded in ["0", "012", "0g!", "猫", "00\0"]
+    match decode(encoded)
+      Ok(_) -> assert(false)
+      Err(error) -> assert(error == InvalidLength)
+
+fn test_bad_digits()
+  let decorated = ["0x01", " 0", "0 ", "1\n", "\t9", "00ff+1", "-0", "00\00"]
+  let invalid = ["é", "🐼", "Ｆ０", "/0", ":0", "@0", "G0", "`0", "g0"]
+  for group in [decorated, invalid]
+    for encoded in group
+      match decode(encoded)
+        Ok(_) -> assert(false)
+        Err(error) -> assert(error == InvalidDigit)
+
+fn test_oversize()
+  let bytes = Buffer[Byte](8388609, 0)
+  match encode(bytes.view())
+    Ok(_) -> assert(false)
+    Err(error) -> assert(error == TooLarge)

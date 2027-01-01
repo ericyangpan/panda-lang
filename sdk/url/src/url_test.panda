@@ -1,0 +1,93 @@
+use std.text
+
+fn expect_text(_ result: Result[String, Error], _ expected: String)
+  match result
+    Ok(value) -> assert(value == expected)
+    Err(_) -> assert(false)
+
+fn expect_error[T](_ result: Result[T, Error], _ expected: Error)
+  match result
+    Ok(_) -> assert(false)
+    Err(problem) -> assert(problem == expected)
+
+fn test_component_bytes()
+  let safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+  expect_text(encode_component(safe), safe)
+  expect_text(decode_component(safe), safe)
+  expect_text(encode_component(""), "")
+  expect_text(decode_component(""), "")
+  expect_text(encode_component(" /?=+%&#"), "%20%2F%3F%3D%2B%25%26%23")
+  expect_text(encode_component("猫🐼\0"), "%E7%8C%AB%F0%9F%90%BC%00")
+  expect_text(decode_component("%e7%8c%ab🐼%00"), "猫🐼\0")
+  expect_text(decode_component("a+b%2bc%2520"), "a+b+c%20")
+  expect_text(decode_component("%0A%0D"), "\n\r")
+
+fn test_reject_malformed_escapes()
+  let broken = ["%", "%0", "x%z1", "%1g", "%+1", "% A", "%/0"]
+  let invalid_digits = ["%0:", "%0@", "%0G", "%0`", "%%41", "%FF%"]
+  for group in [broken, invalid_digits]
+    for input in group
+      expect_error(decode_component(input), InvalidEscape)
+  for input in ["%80", "%FF", "%E7%8C", "%c0%80", "%ED%A0%80", "%F4%90%80%80"]
+    expect_error(decode_component(input), InvalidUtf8)
+  expect_error(parse_query("first=1&second=%"), InvalidEscape)
+  expect_error(parse_query("k%3=1"), InvalidEscape)
+  expect_error(parse_query("%f0=ok"), InvalidUtf8)
+  expect_error(parse_query("a=b&bad=%c0%af"), InvalidUtf8)
+
+fn expect_parameter(_ item: Option[Parameter], key: String, value: Option[String])
+  match item
+    Some(parameter) ->
+      assert(parameter.key == key)
+      match value
+        None -> assert(parameter.value.none?())
+        Some(expected) ->
+          match parameter.value
+            None -> assert(false)
+            Some(actual) -> assert(actual == expected)
+    None -> assert(false)
+
+fn test_ordered_query()
+  let query = "&&flag&x=&flag=two+words&a%26b=%00%3d&=a=b&猫=猫&&"
+  match parse_query(query)
+    Err(_) -> assert(false)
+    Ok(items) ->
+      assert(items.length() == 6)
+      expect_parameter(items.get(0), key: "flag", value: None)
+      expect_parameter(items.get(1), key: "x", value: Some(""))
+      expect_parameter(items.get(2), key: "flag", value: Some("two+words"))
+      expect_parameter(items.get(3), key: "a&b", value: Some("\0="))
+      expect_parameter(items.get(4), key: "", value: Some("a=b"))
+      expect_parameter(items.get(5), key: "猫", value: Some("猫"))
+      let expected = "flag&x=&flag=two%2Bwords&a%26b=%00%3D&=a%3Db&%E7%8C%AB=%E7%8C%AB"
+      expect_text(build_query(items), expected)
+
+fn test_empty_query()
+  expect_text(build_query([]), "")
+  for query in ["", "&", "&&&"]
+    match parse_query(query)
+      Ok(parameters) -> assert(parameters.length() == 0)
+      Err(_) -> assert(false)
+  expect_text(build_query([Parameter(key: "", value: Some(""))]), "=")
+  expect_error(build_query([Parameter(key: "", value: None)]), EmptyParameter)
+
+fn test_exact_encoding_budget()
+  expect_text(checked(encode("a🐼", budget: 13)), "a%F0%9F%90%BC")
+  expect_error(checked(encode("a🐼", budget: 12)), TooLarge)
+  expect_error(checked(encode("abc", budget: 2)), TooLarge)
+  expect_error(build_query(Array(65536, Parameter(key: "k", value: None))), TooLarge)
+
+fn test_query_round_trip(_ n: Int, _ present: Bool)
+  let number = text.from_int(n)
+  let value = if present
+    Some(number)
+  else
+    None
+  match build_query([Parameter(key: "k+%\0", value: value)])
+    Err(_) -> assert(false)
+    Ok(query) ->
+      match parse_query(query)
+        Err(_) -> assert(false)
+        Ok(parameters) ->
+          assert(parameters.length() == 1)
+          expect_parameter(parameters.first(), key: "k+%\0", value: value)

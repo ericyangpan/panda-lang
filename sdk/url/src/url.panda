@@ -1,0 +1,210 @@
+use std.text
+
+const max_bytes = 16777216
+const max_parameters = 65535
+
+## An absent value represents a bare key. An empty string represents a trailing equals sign.
+pub type Parameter
+  pub init
+  pub key: String
+  pub value: Option[String]
+
+pub type Error
+  InvalidEscape
+  InvalidUtf8
+  EmptyParameter
+  TooLarge
+
+errors CodecError = Error, Bounds, Overflow, DivisionByZero, text.TextError
+
+# Keep bounded storage and arithmetic checks private to the codec.
+fn checked[T](_ result: Result[T, CodecError]) -> T
+  fails Error
+
+  match result
+    Ok(value) -> value
+    Err(problem) ->
+      match problem
+        InvalidEscape -> fail InvalidEscape
+        InvalidUtf8 -> fail InvalidUtf8
+        EmptyParameter -> fail EmptyParameter
+        TooLarge -> fail TooLarge
+        Bounds -> fail TooLarge
+        Overflow -> fail TooLarge
+        DivisionByZero -> fail TooLarge
+        text.TextError -> fail TooLarge
+
+fn unreserved?(_ byte: Int)
+  let letter = (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+  let digit = byte >= 48 and byte <= 57
+  letter or digit or byte == 45 or byte == 46 or byte == 95 or byte == 126
+
+fn encode(_ input: String, budget: Int) -> String
+  fails CodecError
+
+  let bytes = input.bytes()
+  mut size = bytes.length()
+  if size > budget
+    fail TooLarge
+  for byte in bytes
+    if unreserved?(byte) == false
+      try size += 2
+      if size > budget
+        fail TooLarge
+  if size == bytes.length()
+    input
+  else
+    let digits = "0123456789ABCDEF".bytes()
+    mut output = try Buffer[Byte](size, 0)
+    mut cursor = 0
+    for byte in bytes
+      if unreserved?(byte)
+        try output.set!(cursor, byte)
+      else
+        try output.set!(cursor, 37)
+        try cursor += 1
+        try output.set!(cursor, try digits.get(try (byte // 16)).require(Bounds))
+        try cursor += 1
+        try output.set!(cursor, try digits.get(try (byte % 16)).require(Bounds))
+      try cursor += 1
+    try text.from_utf8(output.view())
+
+## Encode UTF-8 bytes with uppercase escapes, leaving only ASCII letters, digits and -._~.
+##
+## ```panda
+## match encode_component("a + b")
+##   Ok(value) -> assert(value == "a%20%2B%20b")
+##   Err(_) -> assert(false)
+## ```
+pub fn encode_component(_ input: String) -> String
+  fails Error
+
+  try checked(encode(input, budget: max_bytes))
+
+fn hex_digit(_ byte: Int) -> Int
+  fails Error, Overflow
+
+  loop
+    if byte >= 48 and byte <= 57
+      break try (byte - 48)
+    if byte >= 65 and byte <= 70
+      break try (byte - 55)
+    if byte >= 97 and byte <= 102
+      break try (byte - 87)
+    fail InvalidEscape
+
+fn decode(_ bytes: View[Byte]) -> String
+  fails CodecError
+
+  mut output = try Buffer[Byte](bytes.length(), 0)
+  mut cursor = 0
+  mut written = 0
+  while cursor < bytes.length()
+    let first = try bytes.get(cursor).require(Bounds)
+    try cursor += 1
+    let byte = if first == 37
+      let high = try hex_digit(try bytes.get(cursor).require(InvalidEscape))
+      try cursor += 1
+      let low = try hex_digit(try bytes.get(cursor).require(InvalidEscape))
+      try cursor += 1
+      try (try (high * 16) + low)
+    else
+      first
+    try output.set!(written, byte)
+    try written += 1
+  match text.from_utf8(try output.view(0..written))
+    Ok(value) -> value
+    Err(_) -> fail InvalidUtf8
+
+## Decode each %HH exactly once. A literal plus sign remains a plus sign.
+##
+## ```panda
+## match decode_component("a+%e7%8c%ab")
+##   Ok(value) -> assert(value == "a+猫")
+##   Err(_) -> assert(false)
+## ```
+pub fn decode_component(_ input: String) -> String
+  fails Error
+
+  try checked(decode(input.bytes()))
+
+fn parse(_ bytes: View[Byte]) -> Array[Parameter]
+  fails CodecError
+
+  let size = bytes.length()
+  if size > max_bytes
+    fail TooLarge
+  mut result: Array[Parameter] = []
+  mut start = 0
+  mut equals = size
+  mut cursor = 0
+  while cursor <= size
+    # An implicit ampersand closes the final field. Split before decoding escapes.
+    let byte = bytes.get(cursor).value_or(38)
+    if byte == 61 and equals == size
+      equals = cursor
+    if byte == 38
+      if cursor > start
+        if result.length() == max_parameters
+          fail TooLarge
+        let parameter = if equals < cursor
+          let key = try decode(try bytes.view(start..equals))
+          let value_start = try (equals + 1)
+          let value = try decode(try bytes.view(value_start..cursor))
+          Parameter(key: key, value: Some(value))
+        else
+          Parameter(key: try decode(try bytes.view(start..cursor)), value: None)
+        result.push!(take parameter)
+      equals = size
+      start = try (cursor + 1)
+    try cursor += 1
+  take result
+
+## Parse a query without the leading question mark. Empty fields between ampersands are skipped.
+##
+## ```panda
+## match parse_query("tag=a&tag=b&flag")
+##   Ok(parameters) -> assert(parameters.length() == 3)
+##   Err(_) -> assert(false)
+## ```
+pub fn parse_query(_ query: String) -> Array[Parameter]
+  fails Error
+
+  try checked(parse(query.bytes()))
+
+fn build(_ parameters: Array[Parameter]) -> String
+  fails CodecError
+
+  if parameters.length() > max_parameters
+    fail TooLarge
+  mut fields: Array[String] = []
+  mut remaining = max_bytes
+  for parameter in parameters
+    if fields.length() > 0
+      try remaining -= 1
+    let key = try encode(parameter.key, budget: remaining)
+    let field = match parameter.value
+      None ->
+        if key == ""
+          fail EmptyParameter
+        key
+      Some(value) ->
+        let size = try (key.bytes().length() + 1)
+        let encoded = try encode(value, budget: try (remaining - size))
+        try text.concat(try text.concat(key, "="), encoded)
+    try remaining -= field.bytes().length()
+    fields.push!(take field)
+  try text.join(fields, with: "&")
+
+## Join parameters in order. Only a bare empty key would have no wire representation.
+##
+## ```panda
+## let flag = Parameter(key: "all", value: None)
+## match build_query([flag, Parameter(key: "q", value: Some("a & b"))])
+##   Ok(query) -> assert(query == "all&q=a%20%26%20b")
+##   Err(_) -> assert(false)
+## ```
+pub fn build_query(_ parameters: Array[Parameter]) -> String
+  fails Error
+
+  try checked(build(parameters))

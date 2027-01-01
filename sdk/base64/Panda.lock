@@ -1,0 +1,7 @@
+format = 1
+root = "base64"
+
+[[package]]
+name = "base64"
+version = "0.1.0"
+dependencies = []

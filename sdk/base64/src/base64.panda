@@ -1,0 +1,179 @@
+use std.text
+
+## Compare UTF-8 byte length with the size limit before checking the input shape.
+## InvalidPadding covers misplaced padding and nonzero unused bits.
+pub type Error
+  TooLarge
+  InvalidLength
+  InvalidDigit
+  InvalidPadding
+
+const max_encoded = 16777216
+const max_bytes = max_encoded // 4 * 3
+
+errors IndexError = Bounds, Overflow, DivisionByZero
+
+## Encode up to 12 MiB of bytes as padded Base64.
+##
+## ```panda
+## match encode("fo".bytes())
+##   Ok(encoded) -> assert(encoded == "Zm8=")
+##   Err(_) -> assert(false)
+## ```
+pub fn encode(_ bytes: View[Byte]) -> String
+  fails Error
+
+  match encode_bytes(bytes, url: false)
+    Ok(encoded) -> encoded
+    Err(_) -> fail TooLarge
+
+## Encode up to 12 MiB of bytes as unpadded URL-safe Base64.
+##
+## ```panda
+## let data = Buffer[Byte](2, 255)
+## match encode_url(data.view())
+##   Ok(encoded) -> assert(encoded == "__8")
+##   Err(_) -> assert(false)
+## ```
+pub fn encode_url(_ bytes: View[Byte]) -> String
+  fails Error
+
+  match encode_bytes(bytes, url: true)
+    Ok(encoded) -> encoded
+    Err(_) -> fail TooLarge
+
+fn encode_bytes(_ bytes: View[Byte], url: Bool) -> String
+  fails IndexError, text.TextError
+
+  if bytes.length() > max_bytes
+    fail Bounds
+  let alphabet = if url
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+  else
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  let digits = alphabet.bytes()
+  let size = if url
+    try (try (try (bytes.length() * 4) + 2) // 3)
+  else
+    try (try (try (bytes.length() + 2) // 3) * 4)
+  # Leave any trailing '=' bytes in place after writing the digits.
+  mut result = try Buffer[Byte](size, 61)
+  mut cursor = 0
+  # scale is 2 raised to the number of unconsumed bits in tail.
+  # Each byte adds eight bits. Emit six at a time, leaving zero, two or four.
+  mut tail = 0
+  mut scale = 1
+  for byte in bytes
+    tail = try (try (tail * 256) + byte)
+    try scale *= 256
+    while scale >= 64
+      scale = try (scale // 64)
+      let symbol = try digits.get(try (tail // scale)).require(Bounds)
+      try result.set!(cursor, symbol)
+      try cursor += 1
+      tail = try (tail % scale)
+  if scale > 1
+    let final = try (try (tail * 64) // scale)
+    try result.set!(cursor, try digits.get(final).require(Bounds))
+  try text.from_utf8(result.view())
+
+## Decode up to 16 MiB of padded Base64. Reject whitespace and nonzero unused bits.
+##
+## ```panda
+## match decode("AA==")
+##   Ok(data) -> assert(data.get(0).value_or(-1) == 0)
+##   Err(_) -> assert(false)
+## ```
+pub fn decode(_ encoded: String) -> Buffer[Byte]
+  fails Error
+
+  try decode_text(encoded, url: false)
+
+## Decode up to 16 MiB of unpadded URL-safe Base64. Reject '+', '/' and '='.
+##
+## ```panda
+## match decode_url("_w")
+##   Ok(data) -> assert(data.get(0).value_or(-1) == 255)
+##   Err(_) -> assert(false)
+## ```
+pub fn decode_url(_ encoded: String) -> Buffer[Byte]
+  fails Error
+
+  try decode_text(encoded, url: true)
+
+fn decode_text(_ encoded: String, url: Bool) -> Buffer[Byte]
+  fails Error
+
+  if encoded.bytes().length() > max_encoded
+    fail TooLarge
+  match decode_bytes(encoded, url: url)
+    Ok(data) -> take data
+    Err(problem) ->
+      match problem
+        InvalidLength -> fail InvalidLength
+        InvalidDigit -> fail InvalidDigit
+        InvalidPadding -> fail InvalidPadding
+        TooLarge -> fail TooLarge
+        Bounds -> fail TooLarge
+        Overflow -> fail TooLarge
+        DivisionByZero -> fail TooLarge
+
+fn digit(_ byte: Int, url: Bool) -> Int
+  fails Error, Overflow
+  forbids HeapAlloc
+
+  loop
+    if byte >= 65 and byte <= 90
+      break try (byte - 65)
+    if byte >= 97 and byte <= 122
+      break try (byte - 71)
+    if byte >= 48 and byte <= 57
+      break try (byte + 4)
+    if byte == 61
+      fail InvalidPadding
+    if url
+      if byte == 45
+        break 62
+      if byte == 95
+        break 63
+    else
+      if byte == 43
+        break 62
+      if byte == 47
+        break 63
+    fail InvalidDigit
+
+fn decode_bytes(_ encoded: String, url: Bool) -> Buffer[Byte]
+  fails Error, IndexError
+
+  let bytes = encoded.bytes()
+  mut count = bytes.length()
+  if url
+    if try (count % 4) == 1
+      fail InvalidLength
+  else
+    if try (count % 4) > 0
+      fail InvalidLength
+    if text.ends_with?(encoded, "==")
+      try count -= 2
+    else
+      if text.ends_with?(encoded, "=")
+        try count -= 1
+
+  let size = try (try (count * 3) // 4)
+  mut result = try Buffer[Byte](size, 0)
+  mut cursor = 0
+  mut tail = 0
+  mut scale = 1
+  for byte in try bytes.view(0..count)
+    tail = try (try (tail * 64) + try digit(byte, url: url))
+    try scale *= 64
+    if scale >= 256
+      scale = try (scale // 256)
+      try result.set!(cursor, try (tail // scale))
+      try cursor += 1
+      tail = try (tail % scale)
+  # Reject aliases that set bits outside the final complete byte.
+  if tail > 0
+    fail InvalidPadding
+  take result
