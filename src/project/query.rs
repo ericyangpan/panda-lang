@@ -106,6 +106,39 @@ fn effect_bindings(
         .collect()
 }
 
+/// JSON Pointers into the exported snapshots. Descend through named fields
+/// only while both sides still identify the same field at that index.
+/// Comparing shifted records positionally would invent default changes.
+fn changed_paths(a: &Value, b: &Value, path: &str, out: &mut Vec<String>) {
+    if a == b {
+        return;
+    }
+    match (a, b) {
+        (Value::Object(left), Value::Object(right)) => {
+            for key in left.keys().chain(right.keys()).collect::<BTreeSet<_>>() {
+                let escaped = key.replace('~', "~0").replace('/', "~1");
+                let next = format!("{path}/{escaped}");
+                match (left.get(key), right.get(key)) {
+                    (Some(x), Some(y)) => changed_paths(x, y, &next, out),
+                    _ => out.push(next),
+                }
+            }
+        }
+        (Value::Array(left), Value::Array(right))
+            if left.len() == right.len()
+                && (path == "/parameters"
+                    || left.iter().zip(right).all(|(x, y)| {
+                        x.get("name").is_some() && x.get("name") == y.get("name")
+                    })) =>
+        {
+            for (i, (x, y)) in left.iter().zip(right).enumerate() {
+                changed_paths(x, y, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => out.push(path.to_owned()),
+    }
+}
+
 impl Contract {
     pub(super) fn exported(&self) -> Self {
         match self {
@@ -402,6 +435,12 @@ impl Index<'_> {
         json!({"from":r.from,"to":r.to,"kind":r.kind,"location":self.project.location(r.span)})
     }
 
+    fn impact_reference(&self, r: &Reference, depth: usize) -> Value {
+        let mut item = self.reference(r);
+        item["depth"] = json!(depth);
+        item
+    }
+
     fn affected<'a>(&'a self, name: &'a str) -> Vec<(&'a Reference, usize)> {
         let mut queue = VecDeque::from([(name, 0)]);
         let mut seen = BTreeSet::from([name]);
@@ -435,11 +474,7 @@ impl Index<'_> {
             let affected = self
                 .affected(id)
                 .into_iter()
-                .map(|(r, depth)| {
-                    let mut item = self.reference(r);
-                    item["depth"] = json!(depth);
-                    item
-                })
+                .map(|(r, depth)| self.impact_reference(r, depth))
                 .collect();
             problem.diagnostic["reviewImpact"] = Value::Array(affected);
         }
@@ -640,9 +675,7 @@ impl Project {
                         self.describe(r.span)
                     )
                     .unwrap();
-                    let mut reference = index.reference(r);
-                    reference["depth"] = json!(depth);
-                    affected.push(reference);
+                    affected.push(index.impact_reference(r, depth));
                 }
                 data["affected"] = Value::Array(affected);
             }
@@ -825,9 +858,16 @@ impl Project {
             let mut change = json!({
                 "name":id,"kind":kind,"before":before,"after":after,
                 "addedEffects":added,"removedEffects":removed,"affected":affected,
-                "beforeSites":previous.iter().map(|(r,_)|old.reference(r)).collect::<Vec<_>>(),
-                "afterSites":current.iter().map(|(r,_)|new.reference(r)).collect::<Vec<_>>(),
+                "beforeSites":previous.iter().map(|&(r,d)|old.impact_reference(r,d)).collect::<Vec<_>>(),
+                "afterSites":current.iter().map(|&(r,d)|new.impact_reference(r,d)).collect::<Vec<_>>(),
             });
+            if kind == "changed" {
+                let mut paths = vec![];
+                changed_paths(&change["before"], &change["after"], "", &mut paths);
+                if !paths.is_empty() {
+                    change["changedPaths"] = json!(paths);
+                }
+            }
             if before.is_some() {
                 change["beforeLocation"] = baseline.location(old.symbols[id].span);
             }

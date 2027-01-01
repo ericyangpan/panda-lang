@@ -1326,6 +1326,7 @@ fn public_labels_survive_local_parameter_renaming() {
     let change = &diff["changes"][0];
     assert_eq!(change["before"]["parameters"][0]["name"], "from");
     assert_eq!(change["after"]["parameters"][0]["name"], "at");
+    assert_eq!(change["changedPaths"], json!(["/parameters/0/name"]));
 }
 
 #[test]
@@ -1550,6 +1551,91 @@ fn main()
 }
 
 #[test]
+fn diff_locates_evaluated_defaults_bounds_and_restrictions() {
+    let source = r#"const factor = 3
+
+pub type Options
+  pub init
+  pub size: Int = factor * 2
+  hidden: Int = 7
+  pub count: Int = 4
+
+pub alias Pixel = Int[0..=255]
+
+pub interface Label
+  fn label() -> String
+
+pub interface Title
+  fn label() -> String
+
+pub fn show[T: Label](_ item: T) -> String => item.label()
+
+pub fn size(_ input: String) -> Int
+  forbids HeapAlloc
+
+  input.bytes().length()
+"#;
+    let main = "use data\n\nfn main()\n  discard data.Options()\n  let pixel: data.Pixel = 200\n  discard pixel\n";
+    let (temp, p) = program(&[("main", main), ("data", source)]);
+    let app = p.directory();
+    let file = module_path(app, "data");
+    snapshot(&temp, app);
+    let equivalent = source
+        .replace("factor * 2", "6")
+        .replace("hidden: Int = 7", "secret: Int = 8");
+    fs::write(&file, equivalent).unwrap();
+    let unchanged = change(app, false);
+    assert_eq!(unchanged["checked"], true, "{unchanged}");
+    assert_eq!(unchanged["changes"], json!([]));
+    let updated = source
+        .replace("factor = 3", "factor = 4")
+        .replace("0..=255", "0..=250")
+        .replace("T: Label", "T: Title")
+        .replace("  forbids HeapAlloc\n\n", "");
+    fs::write(&file, &updated).unwrap();
+    let diff = change(app, false);
+    assert_eq!(diff["checked"], true, "{diff}");
+    let changes = &diff["changes"];
+    assert_eq!(
+        field(changes, "name"),
+        [
+            "demo.data.Options",
+            "demo.data.Pixel",
+            "demo.data.show",
+            "demo.data.size"
+        ]
+    );
+    for (i, path) in ["/fields/0/default", "/base", "/bounds/T", "/forbids"]
+        .iter()
+        .enumerate()
+    {
+        let item = &changes[i];
+        assert_eq!(item["changedPaths"], json!([path]), "{item}");
+        assert_ne!(item["before"].pointer(path), item["after"].pointer(path));
+    }
+    assert_eq!(changes[0]["before"]["fields"][0]["default"], "6");
+    assert_eq!(changes[0]["after"]["fields"][0]["default"], "8");
+    assert_eq!(changes[0]["affected"], json!(["demo.main"]));
+    assert!(!changes.to_string().contains("hidden"));
+    assert_eq!(change(app, true)["changes"], json!([]));
+    fs::write(
+        &file,
+        source.replace("pub size:", "pub max: Int = 8\n  pub size:"),
+    )
+    .unwrap();
+    let added = change(app, false);
+    assert_eq!(added["checked"], true, "{added}");
+    assert_eq!(added["changes"][0]["changedPaths"], json!(["/fields"]));
+    fs::write(&file, source.replace("0..=255", "0..=100")).unwrap();
+    let partial = change(app, false);
+    assert_eq!(partial["checked"], false);
+    let pixel = &partial["changes"][0];
+    assert_eq!(pixel["name"], "demo.data.Pixel");
+    assert_eq!(pixel["changedPaths"], json!(["/base"]));
+    assert_eq!(pixel["affected"], json!(["demo.main"]));
+}
+
+#[test]
 fn diff_tracks_checked_validators_and_private_dependencies() {
     let source = r#"pub type Age = Int where valid?(@)
 
@@ -1606,9 +1692,12 @@ fn main()
         let item = &diff["changes"][0];
         assert_eq!(item["kind"], "changed");
         assert_eq!(item["before"], item["after"]);
+        assert!(item.get("changedPaths").is_none());
         assert_eq!(item["affected"], json!(["demo.main", "demo.parse"]));
         for side in ["beforeSites", "afterSites"] {
-            assert!(field(&item[side], "from").contains(&"demo.parse"));
+            assert_eq!(field(&item[side], "from"), ["demo.parse", "demo.main"]);
+            assert_eq!(item[side][0]["depth"], 1);
+            assert_eq!(item[side][1]["depth"], 2);
         }
         let evidence = &item["validatorChanges"];
         assert_eq!(
@@ -1637,6 +1726,74 @@ fn main()
     let partial = change(app, false);
     assert_eq!(partial["checked"], false);
     assert_eq!(partial["changes"], json!([]));
+}
+
+#[test]
+fn diff_follows_private_constructor_defaults_and_ignores_layout() {
+    let source = r#"pub type Token = String where valid?(@)
+
+type Rule
+  prefix: String = "test"
+
+fn valid?(_ text: String) => text.contains?(Rule().prefix) and text.contains?("a#b")
+"#;
+    let (temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let main = app.join("src/main.panda");
+    snapshot(&temp, app);
+    let wrapped = source.replace("=> text.contains?", "\n  text.contains?");
+    fs::write(&main, &wrapped).unwrap();
+    let same = change(app, false);
+    assert_eq!(same["checked"], true, "{same}");
+    assert_eq!(same["changes"], json!([]));
+    let updated = wrapped.replace("test", "live");
+    fs::write(&main, &updated).unwrap();
+    let diff = change(app, false);
+    assert_eq!(diff["checked"], true, "{diff}");
+    assert_eq!(field(&diff["changes"], "name"), ["demo.Token"]);
+    let evidence = &diff["changes"][0]["validatorChanges"];
+    assert_eq!(field(evidence, "name"), ["demo.Rule"]);
+    assert!(!evidence.to_string().contains("live"));
+}
+
+#[test]
+fn diff_tracks_the_specialized_validator_implementation_only() {
+    let source = r#"pub type Age = Int where valid?(@)
+
+fn valid?(_ n: Int) => accept?(Candidate(score: n))
+
+interface Within
+  fn enough?()
+
+type Candidate
+  score: Int
+
+extend Candidate as Within
+  fn enough?() => @score >= 18
+
+type Other
+  score: Int
+
+extend Other as Within
+  fn enough?() => true
+
+fn accept?[T: Within](_ value: T) => value.enough?()
+"#;
+    let (temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let main = app.join("src/main.panda");
+    snapshot(&temp, app);
+    fs::write(&main, source.replace("true", "false")).unwrap();
+    let other = change(app, false);
+    assert_eq!(other["checked"], true, "{other}");
+    assert_eq!(other["changes"], json!([]));
+    fs::write(&main, source.replace(">=", ">")).unwrap();
+    let diff = change(app, false);
+    assert_eq!(field(&diff["changes"], "name"), ["demo.Age"]);
+    assert_eq!(
+        field(&diff["changes"][0]["validatorChanges"], "name"),
+        ["demo.Candidate as demo.Within.enough?"]
+    );
 }
 
 #[test]
@@ -1823,7 +1980,14 @@ fn main() => ()
     }
     snapshot(&temp, &app);
     fs::write(&main, code.replace("8080", "8081")).unwrap();
-    assert!(field(&change(&app, false)["changes"], "name").contains(&key));
+    let diff = change(&app, false);
+    let wire = diff["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == key)
+        .unwrap();
+    assert_eq!(wire["changedPaths"], json!(["/wireFields/0/default"]));
     assert_eq!(change(&app, true)["changes"], json!([]));
     let hidden = code.replace("pub port", "port");
     fs::write(&main, &hidden).unwrap();

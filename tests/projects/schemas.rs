@@ -527,6 +527,16 @@ fn diff_schema_requires_checked_validator_and_host_evidence() {
         .remove("entryHostChange")
         .unwrap();
     let schema = command_schema("diff");
+    for paths in [
+        json!([]),
+        json!(["fields/0"]),
+        json!(["/fields/~2"]),
+        json!(["/base", "/base"]),
+    ] {
+        let mut invalid = report.clone();
+        invalid["changes"][0]["changedPaths"] = paths;
+        assert!(!schema.is_valid(&invalid));
+    }
     let mut malformed = report.clone();
     malformed["changes"][0]["validatorChanges"][0]["kind"] = json!("added");
     assert!(!schema.is_valid(&malformed));
