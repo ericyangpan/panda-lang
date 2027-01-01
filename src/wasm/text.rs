@@ -57,9 +57,9 @@ impl Body<'_> {
                 self.w.call(id);
             }
             Host::ReadStdin => {
-                self.read_text(id, span, crate::records::INPUT_TAG, "read_stdin", false)
+                self.read_input(id, span, crate::records::INPUT_TAG, "read_stdin", false)
             }
-            Host::ReadLine => self.read_text(
+            Host::ReadLine => self.read_input(
                 id,
                 span,
                 crate::records::INPUT_TAG,
@@ -86,21 +86,16 @@ impl Body<'_> {
                     .end();
                 self.release_local(path);
             }
-            Host::ReadFile | Host::NetworkRequest => {
+            Host::ReadFile | Host::ReadFileBytes | Host::NetworkRequest => {
                 let text = self.temp(I32);
                 self.w.local_tee(text).i32_const(HEADER).i32_add();
                 self.w.local_get(text).i32_load(BYTES);
-                if host == Host::ReadFile {
-                    self.read_text(id, span, crate::records::FILE_TAG, "std.fs.read", false);
-                } else {
-                    self.read_text(
-                        id,
-                        span,
-                        crate::records::NETWORK_TAG,
-                        "std.net.request",
-                        false,
-                    );
-                }
+                let (tag, operation) = match host {
+                    Host::ReadFile => (crate::records::FILE_TAG, "std.fs.read"),
+                    Host::ReadFileBytes => (crate::records::FILE_TAG, "std.fs.read_bytes"),
+                    _ => (crate::records::NETWORK_TAG, "std.net.request"),
+                };
+                self.read_input(id, span, tag, operation, false);
                 self.release_local(text);
             }
             Host::PrintText => {
@@ -112,9 +107,10 @@ impl Body<'_> {
         }
     }
 
-    // Query the byte count before allocating. The host retains the validated
+    // Text and owned byte buffers share a packed payload and byte length.
+    // The host validates text before reporting the size, then retains the
     // bytes until the copy and cannot grow the module's heap itself.
-    fn read_text(
+    fn read_input(
         &mut self,
         id: u32,
         span: crate::Span,

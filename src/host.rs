@@ -1,5 +1,5 @@
 //! Wasm host with explicit per-invocation grants.
-use crate::Grants;
+use crate::{Grants, ir::Host};
 
 mod decimal;
 pub(crate) mod generate;
@@ -121,7 +121,7 @@ impl MemoryTrace {
 pub(crate) struct Console<R, W> {
     input: R,
     output: W,
-    pending: Option<String>,
+    pending: Option<Vec<u8>>,
     grants: Grants,
     generation: Option<generate::Generation>,
     worker: Option<worker::Limits>,
@@ -207,7 +207,7 @@ pub(crate) fn linker<R: io::BufRead, W: Write>(
             Ok(match crate::input::read_line(&mut state.input) {
                 Ok(Some(line)) => {
                     let size = line.len() as i32;
-                    state.pending = Some(line);
+                    state.pending = Some(line.into_bytes());
                     size
                 }
                 Ok(None) => -2,
@@ -223,7 +223,7 @@ pub(crate) fn linker<R: io::BufRead, W: Write>(
             if state.generation.is_some() {
                 return Err(Error::new("generator has no stdin"));
             }
-            state.pending = crate::input::read_text(&mut state.input);
+            state.pending = crate::input::read_text(&mut state.input).map(String::into_bytes);
             Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
         },
     )?;
@@ -251,7 +251,11 @@ pub(crate) fn linker<R: io::BufRead, W: Write>(
             Ok::<_, Error>(i32::from(result.is_none()))
         },
     )?;
-    for (name, file) in [("file_read", true), ("network_request", false)] {
+    for (name, host) in [
+        ("file_read", Host::ReadFile),
+        ("file_read_bytes", Host::ReadFileBytes),
+        ("network_request", Host::NetworkRequest),
+    ] {
         linker.func_wrap(
             "panda",
             name,
@@ -264,34 +268,36 @@ pub(crate) fn linker<R: io::BufRead, W: Write>(
                     .ok_or_else(|| Error::new("invalid Panda request text"))?;
                 let state = console(state)?;
                 state.pending = if let Some(g) = &mut state.generation {
-                    if !file {
+                    if host == Host::NetworkRequest {
                         return Err(Error::new("generator has no network access"));
                     }
-                    Some(g.read(arg)?)
-                } else if file {
-                    state.grants.read_file(arg)
+                    Some(g.read(arg)?.into_bytes())
+                } else if host == Host::ReadFileBytes {
+                    state.grants.read_file_bytes(arg)
+                } else if host == Host::ReadFile {
+                    state.grants.read_file(arg).map(String::into_bytes)
                 } else {
-                    state.grants.network(arg)
+                    state.grants.network(arg).map(String::into_bytes)
                 };
                 Ok::<_, Error>(state.pending.as_ref().map_or(-1, |s| s.len() as i32))
             },
         )?;
     }
-    for copy in ["stdin_copy", "text_copy"] {
+    for copy in ["stdin_copy", "text_copy", "bytes_copy"] {
         linker.func_wrap(
             "panda",
             copy,
             |mut caller: Caller<'_, Option<Console<R, W>>>, offset: i32, length: i32| {
                 let (data, state) = memory(&caller)?.data_and_store_mut(&mut caller);
-                let text = console(state)?
+                let bytes = console(state)?
                     .pending
                     .take()
-                    .filter(|text| text.len() == length as u32 as usize)
-                    .ok_or_else(|| Error::new("no matching stdin read"))?;
+                    .filter(|bytes| bytes.len() == length as u32 as usize)
+                    .ok_or_else(|| Error::new("no matching input read"))?;
                 data.get_mut(offset as u32 as usize..)
-                    .and_then(|s| s.get_mut(..text.len()))
-                    .ok_or_else(|| Error::new("stdin destination outside Panda memory"))?
-                    .copy_from_slice(text.as_bytes());
+                    .and_then(|s| s.get_mut(..bytes.len()))
+                    .ok_or_else(|| Error::new("input destination outside Panda memory"))?
+                    .copy_from_slice(&bytes);
                 Ok::<_, Error>(())
             },
         )?;

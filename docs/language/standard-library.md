@@ -34,10 +34,31 @@ Pass host options before `--` and program arguments after it. Use `panda run . -
 | `try do io.read_line()` | `Option[String]` | `Console` | One UTF-8 line from standard input. Fails with `InputError`. |
 | `try do env.value("REGION")` | `String` | `Environment` | `--allow-env REGION`. Missing, invalid or denied values fail with `env.EnvError`. |
 | `try do time.unix_millis()` | `Int` | `Clock` | `--allow-clock`. An unavailable or denied system clock fails with `time.ClockError`. |
+| `try do fs.read("config.json")` | `String` | `FileSystem.Read` | `--allow-read config.json`. Invalid UTF-8 fails with `fs.FileError`. |
+| `try do fs.read_bytes("input.bin")` | `Buffer[Byte]` | `FileSystem.Read` | `--allow-read input.bin`. Accepts arbitrary bytes up to 16 MiB. |
 | `try do fs.size("orders.json")` | `Int` bytes | `FileSystem.Read` | `--allow-read orders.json` for that exact ordinary file. |
 | `try do fs.list("data")` | `Array[String]` | `FileSystem.Read` | `--allow-list data` for that exact directory. Returns direct child names in UTF-8 byte order. |
 
 Both metadata operations fail with `fs.FileError` when access is unavailable. Listing a directory grants no read access to its children. It accepts at most 65,535 names and 16 MiB of UTF-8 names. Supply a trusted directory. See [reading and creating files](programs.md#host-backed-standard-modules) for the separate operations and filesystem limits.
+
+## Binary files
+
+`try do fs.read_bytes(path)` returns a newly owned buffer for an [exactly granted ordinary file](programs.md#host-backed-standard-modules). An empty file gives a zero-length buffer. A missing grant, a final symlink, a read error or more than 16 MiB fails with `fs.FileError`. NUL, byte order marks and invalid UTF-8 are ordinary bytes. Use `fs.read(path)` when the input must be UTF-8.
+
+Save this as `copy.panda` and run `panda run copy.panda --allow-read input.bin --allow-create copy.bin`. The output must be a new file.
+
+```panda
+use std.fs
+
+fn main()
+  fails fs.FileError
+  uses FileSystem.Read, FileSystem.Write
+
+  let data = try do fs.read_bytes("input.bin")
+  try do fs.create("copy.bin", data: data.view())
+```
+
+Pass the same view to [`hex.encode`](../../sdk/hex/README.md) or [`base64.encode`](../../sdk/base64/README.md) after [adding the package](../compiler/projects.md#bundled-sdk-packages). Each encoder has its own size limit.
 
 ## Line input
 

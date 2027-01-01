@@ -86,6 +86,40 @@ fn generation_is_explicit_reproducible_and_checked_across_targets() {
 }
 
 #[test]
+fn generator_read_bytes_uses_only_the_declared_utf8_snapshot() {
+    let temp = Temp::new();
+    let dir = app(&temp);
+    let script = r#"use std.fs
+
+fn main()
+  fails fs.FileError
+  uses FileSystem.Read, Console
+
+  let input = try do fs.read_bytes("options.json")
+  if input.get(0).value_or(-1) == 123
+    do print("fn logging?() => true")
+"#;
+    let generator = dir.join("generate.panda");
+    fs::write(&generator, script).unwrap();
+    panda(&dir, COMMAND, 0);
+    let output = fs::read(dir.join(OUTPUT)).unwrap();
+    fs::write(dir.join("options.json"), [0xff]).unwrap();
+    panda(&dir, COMMAND, 1);
+    assert_eq!(fs::read(dir.join(OUTPUT)).unwrap(), output);
+    fs::write(dir.join("options.json"), "{}").unwrap();
+    fs::write(dir.join("secret.txt"), "{").unwrap();
+    fs::write(&generator, script.replace("options.json", "secret.txt")).unwrap();
+    let report = json_output(&dir, COMMAND, 1);
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("undeclared input")
+    );
+    assert_eq!(fs::read(dir.join(OUTPUT)).unwrap(), output);
+}
+
+#[test]
 fn generator_cannot_inherit_resources_or_catch_a_grant_violation() {
     let temp = Temp::new();
     let dir = app(&temp);

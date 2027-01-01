@@ -55,7 +55,7 @@ function readLine() {
   return line.length <= inputLimit && isUtf8(line) ? line : null;
 }
 
-function readText(fd, prefix = Buffer.alloc(0)) {
+function readBytes(fd, prefix = Buffer.alloc(0)) {
   const chunks = [prefix];
   let length = prefix.length;
   let chunk = Buffer.allocUnsafe(65536);
@@ -71,8 +71,7 @@ function readText(fd, prefix = Buffer.alloc(0)) {
     }
     if (n === 0) {
       chunks.push(chunk.subarray(0, filled));
-      const input = Buffer.concat(chunks, length);
-      return isUtf8(input) ? input : null;
+      return Buffer.concat(chunks, length);
     }
     filled += n;
     length += n;
@@ -83,6 +82,10 @@ function readText(fd, prefix = Buffer.alloc(0)) {
     }
   }
   return null;
+}
+
+function checkedText(bytes) {
+  return bytes && isUtf8(bytes) ? bytes : null;
 }
 
 function usage() {
@@ -152,7 +155,7 @@ function readFileGrant(path) {
     fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const after = fstatSync(fd, { bigint: true });
     if (!after.isFile() || before.dev !== after.dev || before.ino !== after.ino) return null;
-    return readText(fd);
+    return readBytes(fd);
   } catch {
     return null;
   } finally {
@@ -199,7 +202,7 @@ function text(offset, length) {
 }
 
 function copy(offset, length) {
-  if (pending?.length !== length) throw new Error("No matching text read");
+  if (pending?.length !== length) throw new Error("No matching input read");
   const dest = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length);
   dest.set(pending);
   pending = null;
@@ -227,7 +230,7 @@ export const instance = await WebAssembly.instantiate(module, {
     stdin_size() {
       const input = buffered;
       buffered = Buffer.alloc(0);
-      pending = readText(0, input);
+      pending = checkedText(readBytes(0, input));
       return pending?.length ?? -1;
     },
     stdin_line_size() {
@@ -237,11 +240,16 @@ export const instance = await WebAssembly.instantiate(module, {
     },
     stdin_copy: copy,
     text_copy: copy,
+    bytes_copy: copy,
     file_create(path, size, offset, length) {
       const bytes = new Uint8Array(instance.exports.memory.buffer, offset >>> 0, length >>> 0);
       return createFileGrant(text(path, size), bytes);
     },
     file_read(offset, length) {
+      pending = checkedText(readFileGrant(text(offset, length)));
+      return pending?.length ?? -1;
+    },
+    file_read_bytes(offset, length) {
       pending = readFileGrant(text(offset, length));
       return pending?.length ?? -1;
     },

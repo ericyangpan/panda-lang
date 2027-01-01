@@ -78,6 +78,10 @@ fn abi(host: Host) -> &'static [Import] {
             ("file_read", &[I32, I32], &[I32]),
             ("text_copy", &[I32, I32], &[]),
         ],
+        Host::ReadFileBytes => &[
+            ("file_read_bytes", &[I32, I32], &[I32]),
+            ("bytes_copy", &[I32, I32], &[]),
+        ],
         Host::NetworkRequest => &[
             ("network_request", &[I32, I32], &[I32]),
             ("text_copy", &[I32, I32], &[]),
@@ -240,6 +244,7 @@ fn module(
             | Host::PrintFloat
             | Host::PrintDecimal
             | Host::ReadFile
+            | Host::ReadFileBytes
             | Host::CreateFile
             | Host::NetworkRequest
             | Host::ReadStdin
@@ -266,6 +271,7 @@ fn module(
                     | Host::ReadStdin
                     | Host::ReadLine
                     | Host::ReadFile
+                    | Host::ReadFileBytes
                     | Host::CreateFile
                     | Host::NetworkRequest
             )

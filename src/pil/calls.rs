@@ -110,7 +110,7 @@ impl Check<'_> {
                     PrintInt | PrintFloat | PrintText | PrintDecimal | ReadStdin | ReadLine => {
                         "Console"
                     }
-                    ReadFile => "FileSystem.Read",
+                    ReadFile | ReadFileBytes => "FileSystem.Read",
                     CreateFile => "FileSystem.Write",
                     NetworkRequest => "Network",
                     _ => return Ok(false),
@@ -147,6 +147,10 @@ impl Check<'_> {
                     ReadFile => {
                         signature(args, &[Text])
                             && self.numeric_result(t, Text, &[crate::records::FILE_TAG])
+                    }
+                    ReadFileBytes => {
+                        signature(args, &[Text])
+                            && self.numeric_result(t, BufferByte, &[crate::records::FILE_TAG])
                     }
                     NetworkRequest => {
                         signature(args, &[Text])

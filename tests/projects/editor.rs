@@ -540,6 +540,30 @@ fn refuses_invalid_or_oversized_frames() {
 }
 
 #[test]
+fn file_read_bytes_hover_and_completion_include_the_owned_result_and_permissions() {
+    let temp = Temp::new();
+    let uri = file_uri(&temp.0.join("files.panda"));
+    let source = "use std.fs\nfn main()\n  fails fs.FileError\n  uses FileSystem.Read\n\n  discard try do fs.read_bytes(\"blob\")\n";
+    let column = "  discard try do fs.".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "hover", &uri, 5, column + 2),
+        ask(2, "completion", &uri, 5, column),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let detail =
+        "read_bytes(_ path: String) -> Buffer[Byte] fails std.fs.FileError uses FileSystem.Read";
+    assert_eq!(result(&answers, 1)["contents"]["value"], detail);
+    let item = result(&answers, 2)
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["label"] == "read_bytes")
+        .unwrap();
+    assert_eq!(item["detail"], detail);
+}
+
+#[test]
 fn path_hover_and_completion_expose_positional_parameters_and_failures() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("paths.panda"));

@@ -44,7 +44,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | --- | --- |
 | `std.collections` | `Ordered`, `difference`, `disjoint?`, `duplicates`, `frequencies`, `intersection`, `lower_bound`, `max_index`, `merge_sorted`, `min_index`, `sorted`, `sorted?`, `subset?`, `symmetric_difference`, `union`, `unique`, `unique?`, `upper_bound` |
 | `std.env` | `EnvError`, `args`, `value` |
-| `std.fs` | `FileError`, `create`, `list`, `read`, `size` |
+| `std.fs` | `FileError`, `create`, `list`, `read`, `read_bytes`, `size` |
 | `std.http` | `HttpError`, `body`, `method`, `respond`, `target` |
 | `std.io` | `read_line` |
 | `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode`, `validate` |
@@ -63,12 +63,13 @@ Import `std.fs` or `std.net` in the source file that uses it. Grouped imports of
 | Operation | Success | Failure | Requirement |
 | --- | --- | --- | --- |
 | `fs.read("config.json")` | Exact UTF-8 text | `fs.FileError` | `FileSystem.Read` |
+| `fs.read_bytes("input.bin")` | Owned `Buffer[Byte]` | `fs.FileError` | `FileSystem.Read` |
 | `fs.create("artifact.bin", data: bytes.view())` | `Unit` | `fs.FileError` | `FileSystem.Write` |
 | `net.request("sample-order")` | Host-supplied text | `net.NetworkError` | `Network` |
 
-The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable accept the same per-run options. With no grant, the operation fails. `--allow-read config.json` permits that exact spelling relative to the host working directory. `./config.json` is a different request. A final symlink, directory, invalid UTF-8, excess over 16 MiB or read error yields `FileError`. The host chooses the path. Use trusted input directories. This check does not isolate the executable from the operating system or protect against a hostile filesystem.
+The embedded runner, [Node host](../../tools/run-wasm.mjs) and native executable accept the same per-run options. With no grant, the operation fails. `--allow-read config.json` permits that exact spelling relative to the host working directory. `./config.json` is a different request. A final symlink, directory, excess over 16 MiB or read error yields `FileError` for both readers. `fs.read` also rejects invalid UTF-8. [`fs.read_bytes`](standard-library.md#binary-files) preserves every byte. The host chooses the path. Use trusted input directories. This check does not isolate the executable from the operating system or protect against a hostile filesystem.
 
-Use `--allow-read orders.csv --allow-read prices.csv` to grant two ordinary files to the same invocation. The host checks `fs.read` and `fs.size` against that set. Repeating the same spelling is a usage error. Values after `--` are program arguments and grant no access. Rust embedders of 0.18 supply `Grants::allow_read` as a `BTreeSet<String>`. A single-file initializer is `allow_read: ["config.json".to_owned()].into()`.
+Use `--allow-read orders.csv --allow-read prices.csv` to grant two ordinary files to the same invocation. The host checks `fs.read`, `fs.read_bytes` and `fs.size` against that set. Repeating the same spelling is a usage error. Values after `--` are program arguments and grant no access. Rust embedders of 0.18 supply `Grants::allow_read` as a `BTreeSet<String>`. A single-file initializer is `allow_read: ["config.json".to_owned()].into()`.
 
 `--allow-create artifact.bin` authorizes one exact output spelling in an existing, trusted directory. `fs.create` accepts a read-only `View[Byte]` of at most 16 MiB. Pass `text.bytes()` to preserve the complete UTF-8 encoding. The host stages and flushes a sibling file before publishing with a hard link. Existing entries, including symlinks, fail unchanged. Concurrent creators have at most one winner. A missing grant or directory, unsupported link operation or I/O failure returns `FileError`. Creation grants no read access. The [generator](../compiler/module-interfaces.md#bounded-source-generation) has no creation grant. A later failure in the program cannot roll back an external file creation.
 

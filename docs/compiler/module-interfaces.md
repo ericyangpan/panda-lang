@@ -137,7 +137,7 @@ For the [sample input](../../examples/0.9/features/options.json) the program pri
 | Resource | Grant or bound |
 | --- | --- |
 | Generator and input | Two UTF-8 regular files of at most 1 MiB each. The input has a portable ASCII name in the package root. Paths, links, project metadata and Panda sources are excluded. |
-| File reads | `try do fs.read("options.json")` reads the declared snapshot. Another spelling aborts generation even if the generator handles `fs.FileError`. |
+| File reads | `try do fs.read("options.json")` and `try do fs.read_bytes("options.json")` read the same declared UTF-8 snapshot as text or bytes. Another spelling aborts generation even if the generator handles `fs.FileError`. |
 | Console | `do print(...)` appends one line of source. Standard input, the process console, network, other capabilities and direct writes are unavailable. |
 | Execution | 5,000,000 Wasm fuel units, 16 MiB linear memory, 8 MiB cumulative file and JSON input budget including one byte per operation. These are invocation limits. Host compilation and checking run separately. |
 | Output | At most 256 KiB before formatting. The only destination is `src/generated.panda`. |

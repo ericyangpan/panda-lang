@@ -47,3 +47,24 @@ executable API examples. Run `python3 tools/check-base64.py --panda target/relea
 to compare both alphabets with Python on the embedded Wasm, Node and native
 hosts. Add `--limits` to check the largest accepted sizes and the first
 oversized inputs.
+
+## Encoding a binary file
+
+With the package installed, put this program in `src/main.panda`. It reads up to
+16 MiB under the existing file grant. The Base64 output limit permits up to
+12 MiB of input.
+
+```panda
+use base64
+use std.fs
+
+fn main()
+  fails fs.FileError, base64.Error
+  uses FileSystem.Read, Console
+
+  let input = try do fs.read_bytes("input.bin")
+  do print(try base64.encode(input.view()))
+```
+
+Run `panda run --locked --allow-read input.bin`. A file containing the three
+bytes `00 ff 41` produces `AP9B`. Omitting the grant raises `fs.FileError`.

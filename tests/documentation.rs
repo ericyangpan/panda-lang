@@ -253,6 +253,33 @@ fn failure_examples_preserve_each_layer_and_handle_input_locally() {
 }
 
 #[test]
+fn binary_file_example_preserves_every_byte() {
+    let guide = include_str!("../docs/language/standard-library.md");
+    let source = snippets(guide, "panda")
+        .find(|s| s.contains("fs.read_bytes("))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let bytes = [0xff, 0, 0x80, 10];
+    std::fs::write(path.join("input.bin"), bytes).unwrap();
+    std::fs::write(path.join("copy.panda"), source).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_panda"))
+        .current_dir(path)
+        .args([
+            "run",
+            "copy.panda",
+            "--allow-read",
+            "input.bin",
+            "--allow-create",
+            "copy.bin",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read(path.join("copy.bin")).unwrap(), bytes);
+}
+
+#[test]
 fn utc_calendar_example() {
     let guide = include_str!("../docs/language/standard-library.md");
     let source = snippets(guide, "panda")

@@ -244,6 +244,7 @@ pub enum Host {
     ReadStdin,
     ReadLine,
     ReadFile,
+    ReadFileBytes,
     CreateFile,
     NetworkRequest,
     Standard(crate::standard::Op),

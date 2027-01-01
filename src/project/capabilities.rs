@@ -544,6 +544,15 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item("std.fs.read", "function", "read(_ path: String) -> String")
         },
         Item {
+            uses: vec!["FileSystem.Read"],
+            fails: vec!["std.fs.FileError"],
+            ..item(
+                "std.fs.read_bytes",
+                "function",
+                "read_bytes(_ path: String) -> Buffer[Byte]",
+            )
+        },
+        Item {
             uses: vec!["FileSystem.Write"],
             fails: vec!["std.fs.FileError"],
             ..item(

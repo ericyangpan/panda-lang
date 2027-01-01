@@ -228,3 +228,28 @@ fn bundled_readme_examples_run_with_only_the_documented_dependency() {
         assert_eq!(result.stdout, expected.as_bytes(), "{name}");
     }
 }
+
+#[test]
+fn bundled_base64_consumes_a_granted_binary_file() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    panda(&app, &["pkg", "add", "base64", "--sdk"], 0);
+    let example = include_str!("../../sdk/base64/README.md")
+        .split_once("## Encoding a binary file")
+        .unwrap()
+        .1
+        .split_once("```panda\n")
+        .unwrap()
+        .1
+        .split_once("```")
+        .unwrap()
+        .0;
+    fs::write(app.join("src/main.panda"), example).unwrap();
+    panda(&app, &["verify"], 0);
+    fs::write(app.join("input.bin"), [0x00, 0xff, 0x41]).unwrap();
+    let denied = panda(&app, &["run", "--locked"], 1);
+    assert!(denied.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("fs.FileError"));
+    let allowed = panda(&app, &["run", "--locked", "--allow-read", "input.bin"], 0);
+    assert_eq!(allowed.stdout, b"AP9B\n");
+}

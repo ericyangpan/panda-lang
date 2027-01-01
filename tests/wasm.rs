@@ -258,6 +258,49 @@ fn main()
 }
 
 #[test]
+fn file_read_bytes_checks_host_status_before_allocating_or_copying() {
+    use wasmi::{Caller, Engine, Linker, Module, Store};
+    let source = "use std.fs\nfn main()\n  fails fs.FileError\n  uses FileSystem.Read\n\n  discard try do fs.read_bytes(\"blob\")";
+    let engine = Engine::default();
+    let module = Module::new(&engine, &compile(source).unwrap()[..]).unwrap();
+    let mut linker = Linker::<(i32, Vec<i32>)>::new(&engine);
+    linker
+        .func_wrap(
+            "panda",
+            "file_read_bytes",
+            |c: Caller<'_, (i32, Vec<i32>)>, _: i32, _: i32| c.data().0,
+        )
+        .unwrap();
+    linker
+        .func_wrap(
+            "panda",
+            "bytes_copy",
+            |mut c: Caller<'_, (i32, Vec<i32>)>, _: i32, length: i32| c.data_mut().1.push(length),
+        )
+        .unwrap();
+    let limit = panda_lang::INPUT_LIMIT as i32;
+    for size in [i32::MIN, -2, -1, 0, 7, limit, limit + 1, i32::MAX] {
+        let mut store = Store::new(&engine, (size, vec![]));
+        let instance = linker
+            .instantiate(&mut store, &module)
+            .unwrap()
+            .ensure_no_start(&mut store)
+            .unwrap();
+        let start = instance
+            .get_typed_func::<(), i32>(&store, "_start")
+            .unwrap();
+        let status = start.call(&mut store, ()).unwrap();
+        if (0..=limit).contains(&size) {
+            assert_eq!(status, 0);
+            assert_eq!(store.data().1, [size]);
+        } else {
+            assert_ne!(status, 0);
+            assert!(store.data().1.is_empty());
+        }
+    }
+}
+
+#[test]
 fn host_text_rejects_invalid_lengths_before_copy() {
     use wasmi::{Caller, Engine, Linker, Module, Store};
     let engine = Engine::default();

@@ -12,6 +12,8 @@ mod array_sdk;
 mod audit;
 #[path = "console/collections_sdk.rs"]
 mod collections_sdk;
+#[path = "console/fs_sdk.rs"]
+mod fs_sdk;
 #[path = "console/json_sdk.rs"]
 mod json_sdk;
 #[path = "console/map_sdk.rs"]
@@ -495,13 +497,17 @@ impl Program {
         self.with_grants(args, i32::from(error.is_some()), expected, error);
     }
 
-    fn with_grants(&self, args: &[&str], status: i32, expected: &str, error: Option<&str>) {
+    fn grant_commands(&self) -> [Command; 3] {
         let mut embedded = Command::new(env!("CARGO_BIN_EXE_panda"));
         embedded.arg("run").arg(&self.source);
         let mut node = Command::new("node");
         node.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tools/run-wasm.mjs"))
             .arg(&self.wasm);
-        for mut command in [embedded, node, Command::new(&self.native)] {
+        [embedded, node, Command::new(&self.native)]
+    }
+
+    fn with_grants(&self, args: &[&str], status: i32, expected: &str, error: Option<&str>) {
+        for mut command in self.grant_commands() {
             let out = command
                 .current_dir(self.work.path())
                 .args(args)

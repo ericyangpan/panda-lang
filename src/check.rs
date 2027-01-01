@@ -303,16 +303,25 @@ fn lower_inner(
             param_spans: vec![],
         },
     );
-    for (name, host, effect, tag) in [
+    for (name, host, success, effect, tag) in [
         (
             "std.fs.read",
             Host::ReadFile,
+            Text,
+            "FileSystem.Read",
+            crate::records::FILE_TAG,
+        ),
+        (
+            "std.fs.read_bytes",
+            Host::ReadFileBytes,
+            BufferByte,
             "FileSystem.Read",
             crate::records::FILE_TAG,
         ),
         (
             "std.net.request",
             Host::NetworkRequest,
+            Text,
             "Network",
             crate::records::NETWORK_TAG,
         ),
@@ -323,8 +332,8 @@ fn lower_inner(
             Signature {
                 target: Target::Host(host),
                 params: vec![(Text, Access::Value)],
-                result: types.outcome(Text, errors),
-                success: Text,
+                result: types.outcome(success, errors),
+                success,
                 failures: Some(errors),
                 effects: Effects::from([effect.to_owned()]),
                 span: None,

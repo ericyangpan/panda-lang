@@ -253,6 +253,31 @@ fn numeric_witnesses_and_switch_tags_are_checked() {
 }
 
 #[test]
+fn file_read_bytes_cannot_be_substituted_for_text_in_pil() {
+    use panda_lang::ir::{Host, Target};
+    for (name, other) in [
+        ("read", Host::ReadFileBytes),
+        ("read_bytes", Host::ReadFile),
+    ] {
+        let mut module = check(&format!(
+            "use std.fs\nfn main()\n  fails fs.FileError\n  uses FileSystem.Read\n\n  discard try do fs.{name}(\"blob\")"
+        )).unwrap();
+        let Kind::Discard(value) = &mut module.functions[module.entry.unwrap()].body[0].kind else {
+            panic!("expected discard");
+        };
+        let Kind::Try(inner) = &mut value.kind else {
+            panic!("expected try")
+        };
+        let Kind::Call { target, .. } = &mut inner.kind else {
+            panic!("expected host call")
+        };
+        *target = Target::Host(other);
+        module.hosts = [other].into();
+        reject(&module, "call, arguments or result");
+    }
+}
+
+#[test]
 fn allocations_and_host_calls_cannot_be_introduced_by_a_pass() {
     let mut module=check("fn count(_ a: Array[Int]) -> Int\n  forbids HeapAlloc\n  a.length()\nfn main()\n  discard count([1])\n").unwrap();
     let Kind::Call { args, .. } = &mut module.functions[0].body[0].kind else {

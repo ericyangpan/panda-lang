@@ -860,6 +860,7 @@ fn storage_op(
             target:
                 Target::Host(
                     ir::Host::ReadFile
+                    | ir::Host::ReadFileBytes
                     | ir::Host::ReadStdin
                     | ir::Host::ReadLine
                     | ir::Host::NetworkRequest,

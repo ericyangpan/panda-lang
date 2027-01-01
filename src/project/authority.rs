@@ -21,6 +21,7 @@ pub(super) fn external(host: Host) -> Option<(&'static str, &'static str)> {
             .map(|effect| (op.contract().name, effect)),
         Host::CreateFile => Some(("std.fs.create", "FileSystem.Write")),
         Host::ReadFile => Some(("std.fs.read", "FileSystem.Read")),
+        Host::ReadFileBytes => Some(("std.fs.read_bytes", "FileSystem.Read")),
         Host::NetworkRequest => Some(("std.net.request", "Network")),
         Host::ReadStdin => Some(("read_stdin", "Console")),
         Host::ReadLine => Some(("std.io.read_line", "Console")),

@@ -1,14 +1,34 @@
 // Shared by the embedded host and generated native programs.
 pub const INPUT_LIMIT: usize = 16 * 1024 * 1024;
 
-pub(crate) fn read_text(reader: impl std::io::Read) -> Option<String> {
+fn read_bytes(reader: impl std::io::Read) -> Option<Vec<u8>> {
     use std::io::Read;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     reader
         .take(INPUT_LIMIT as u64 + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .ok()?;
-    (text.len() <= INPUT_LIMIT).then_some(text)
+    (bytes.len() <= INPUT_LIMIT).then_some(bytes)
+}
+
+#[test]
+fn read_bytes_rejects_a_growing_stream_after_exactly_one_extra_byte() {
+    use std::io::{self, Read};
+    let mut input = io::repeat(0xff).take(INPUT_LIMIT as u64 + 2);
+    assert!(read_bytes(&mut input).is_none());
+    assert_eq!(input.limit(), 1);
+
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("read failed"))
+        }
+    }
+    assert!(read_bytes(b"partial".as_slice().chain(Broken)).is_none());
+}
+
+pub(crate) fn read_text(reader: impl std::io::Read) -> Option<String> {
+    String::from_utf8(read_bytes(reader)?).ok()
 }
 
 /// Read at most one UTF-8 line. A final CR without LF is data. Consume an
@@ -64,6 +84,10 @@ impl Grants {
     }
 
     pub(crate) fn read_file(&self, requested: &str) -> Option<String> {
+        String::from_utf8(self.read_file_bytes(requested)?).ok()
+    }
+
+    pub(crate) fn read_file_bytes(&self, requested: &str) -> Option<Vec<u8>> {
         let path = self.allow_read.get(requested)?;
         let before = std::fs::symlink_metadata(path).ok()?;
         if !before.is_file() || before.len() > INPUT_LIMIT as u64 {
@@ -81,7 +105,8 @@ impl Grants {
                 return None;
             }
         }
-        read_text(file)
+        // A file may grow after either metadata check. Bound the stream too.
+        read_bytes(file)
     }
 
     pub fn valid_network(&self) -> bool {

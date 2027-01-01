@@ -142,6 +142,10 @@ fn capability_find_shows_source_imports_labels_and_receiver_types() {
         find("read"),
         "use std.fs  |  try do fs.read(_ path: String) -> String fails fs.FileError uses FileSystem.Read\n"
     );
+    assert_eq!(
+        find("read_bytes"),
+        "use std.fs  |  try do fs.read_bytes(_ path: String) -> Buffer[Byte] fails fs.FileError uses FileSystem.Read\n"
+    );
     assert!(find("print").starts_with("do print[T](_ value: T) -> Unit uses Console"));
     assert!(find("SORTED?").contains("collections.sorted?["));
     assert!(!find("sorted").contains("sorted?"));
@@ -200,6 +204,7 @@ fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     let result = json_output(&app, &["inspect", "trim", "--json"], 0);
     assert_eq!(result["symbol"]["name"], "example.trim");
     for argument in [
+        "std.fs.read_bytes",
         "std.math.min",
         "'std.path.absolute?'",
         "std.path.normalize",
@@ -1869,6 +1874,47 @@ fn diff_tracks_resolved_validator_calls_when_imports_change() {
     assert_eq!(field(changes, "kind"), ["removed", "added", "changed"]);
     assert!(changes[0].get("afterLocation").is_none());
     assert!(changes[1].get("beforeLocation").is_none());
+}
+
+#[test]
+fn file_read_bytes_changes_the_host_route_without_adding_authority() {
+    let source = r#"use std.fs
+
+pub fn length() -> Int
+  fails fs.FileError
+  uses FileSystem.Read
+
+  let data = try do fs.read("input")
+  data.bytes().length()
+"#;
+    let (temp, project) = program(&[("main", source)]);
+    let app = project.directory();
+    snapshot(&temp, app);
+    let bytes = source
+        .replace("fs.read(", "fs.read_bytes(")
+        .replace("data.bytes()", "data");
+    fs::write(app.join("src/main.panda"), bytes).unwrap();
+    let report = json_output(app, &["inspect", "length", "--memory", "--json"], 0);
+    assert_eq!(report["checked"], true);
+    assert_eq!(
+        report["bodyRequirements"]["calls"][0]["name"],
+        "std.fs.read_bytes"
+    );
+    assert_eq!(
+        report["hostRequirements"]["effects"],
+        json!(["FileSystem.Read"])
+    );
+    assert_eq!(report["memory"]["counts"]["allocate"], 1);
+    let diff = change(app, true);
+    let call = &diff["changes"][0];
+    assert_eq!(call["name"], "demo.length");
+    assert_eq!(call["addedHostEffects"], json!([]));
+    assert_eq!(call["removedHostEffects"], json!([]));
+    assert_eq!(
+        call["beforeHostRequirements"]["paths"][0]["via"],
+        json!(["demo.length", "std.fs.read"])
+    );
+    assert_eq!(call["afterHostRequirements"], report["hostRequirements"]);
 }
 
 #[test]

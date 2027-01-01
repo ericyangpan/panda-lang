@@ -71,6 +71,10 @@ pub(crate) fn allocation(expr: &Expr) -> Option<&'static str> {
             ..
         } => Some("std.fs.read"),
         Kind::Call {
+            target: Target::Host(Host::ReadFileBytes),
+            ..
+        } => Some("std.fs.read_bytes"),
+        Kind::Call {
             target: Target::Host(Host::CreateFile),
             ..
         } => Some("std.fs.create staging"),

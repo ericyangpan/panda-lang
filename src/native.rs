@@ -569,6 +569,12 @@ impl<'a> Body<'a> {
                     crate::records::INPUT_TAG
                 );
             }
+            Target::Host(Host::ReadFileBytes) => {
+                return format!(
+                    "grants().read_file_bytes(({args}).as_str()).map(|bytes|Bytes(Rc::new(RefCell::new(bytes)))).ok_or({}i32)",
+                    crate::records::FILE_TAG
+                );
+            }
             Target::Host(host @ (Host::ReadFile | Host::NetworkRequest)) => {
                 let (method, tag) = if host == Host::ReadFile {
                     ("read_file", crate::records::FILE_TAG)
