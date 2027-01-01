@@ -465,7 +465,14 @@ impl<'a> Scope<'a> {
         };
         module.used.set(true);
         let Some(symbol) = module.symbols.get(name) else {
-            return Err(at.issue(Code::IMPORT, format!("unknown member '{prefix}.{name}'")));
+            let mut issue = at.issue(Code::IMPORT, format!("unknown member '{prefix}.{name}'"));
+            if let Some(symbol) = module.symbols.values().next()
+                && let Some((owner, _)) = symbol.id.rsplit_once('.')
+                && owner.starts_with("std.")
+            {
+                issue = issue.field("catalogFilter", owner);
+            }
+            return Err(issue);
         };
         visible(symbol, module.minimum, at)?;
         // A namespace and a direct import can expose the same declaration.
@@ -622,7 +629,13 @@ impl<'a> Scope<'a> {
             return Ok(());
         }
         let symbol = if let Some((prefix, item)) = name.text.split_once('.') {
-            Some(self.member(prefix, item, name.span)?)
+            Some(self.member(prefix, item, name.span).map_err(|issue| {
+                if self.modules.contains_key(prefix) {
+                    issue
+                } else {
+                    super::import_candidate(issue, Some(prefix), item, "type")
+                }
+            })?)
         } else {
             self.symbols.get(&name.text)
         };

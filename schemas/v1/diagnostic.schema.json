@@ -67,6 +67,7 @@
     "failureTypes": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "canPropagate": {"type": "boolean"},
     "missingCases": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "remainingCases": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "missingFailures": {"type": "array", "items": {"type": "string", "minLength": 1}},
     "declaredEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "requiredEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -74,6 +75,17 @@
     "callerEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "missingEffects": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "callee": {"type": "string", "minLength": 1},
+    "callSignature": {"type": "string", "minLength": 1},
+    "catalogFilter": {"type": "string", "minLength": 1},
+    "importCandidate": {
+      "type": "object",
+      "required": ["path", "name", "signature"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "signature": {"type": "string", "minLength": 1}
+      }
+    },
     "name": {"type": "string", "minLength": 1},
     "declaration": {"type": "string", "minLength": 1}
   },

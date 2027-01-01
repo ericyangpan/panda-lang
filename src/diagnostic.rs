@@ -145,6 +145,11 @@ impl Diagnostic {
         self
     }
 
+    pub(crate) fn field(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.details.get_or_insert_with(Default::default).fields[key] = value.into();
+        self
+    }
+
     pub(crate) fn enclosing(mut self, name: String, span: Span) -> Self {
         self.details.get_or_insert_with(Default::default).function = Some((name, span));
         self
@@ -274,6 +279,22 @@ impl Diagnostic {
         if let Some(details) = &self.details {
             for (span, message) in &details.extra {
                 label(*span, "note", message);
+            }
+            if let Some(signature) = details.fields["callSignature"].as_str() {
+                writeln!(out, "  signature: {signature}").unwrap();
+            }
+            let import = &details.fields["importCandidate"];
+            if let (Some(path), Some(signature)) =
+                (import["path"].as_str(), import["signature"].as_str())
+            {
+                writeln!(
+                    out,
+                    "  standard library candidate: use {path}  ({signature})"
+                )
+                .unwrap();
+            }
+            if let Some(filter) = details.fields["catalogFilter"].as_str() {
+                writeln!(out, "  see: panda capabilities {filter} --json").unwrap();
             }
         }
         out

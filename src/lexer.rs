@@ -44,6 +44,7 @@ pub(crate) const SYMBOLS: &str = "|$@()[],:+-*/%<>=.";
 pub(crate) const COMPOUND_SYMBOLS: &[&str] = &[
     "..=", "..", "//", "->", "=>", "|>", "-=", "+=", "*=", "==", "<=", ">=",
 ];
+
 pub(crate) const ESCAPES: &[(char, char)] = &[
     ('"', '"'),
     ('\\', '\\'),
@@ -52,6 +53,27 @@ pub(crate) const ESCAPES: &[(char, char)] = &[
     ('r', '\r'),
     ('0', '\0'),
 ];
+
+pub(crate) fn inequality_error(start: usize) -> crate::Diagnostic {
+    Span {
+        start,
+        end: start + 2,
+    }
+    .error("unknown operator '!='. For values that support equality, write '(a == b) == false'")
+    .field("actual", "!=")
+}
+
+pub(crate) fn logical_error(start: usize, actual: &str, expected: &str) -> crate::Diagnostic {
+    Span {
+        start,
+        end: start + actual.len(),
+    }
+    .error(format!(
+        "unknown operator '{actual}'. For Bool operands use '{expected}'"
+    ))
+    .field("actual", actual)
+    .field("expected", expected)
+}
 
 /// '#' begins a comment only between tokens. Keep the literal spelling
 /// (including escapes) in the lexer so formatting never rewrites data.
@@ -92,6 +114,16 @@ pub(crate) fn unquote(raw: &str) -> String {
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
+    tokenize(source, false)
+}
+
+// Raw lexing reports the first invalid scalar, as does the Panda frontend.
+// The parser can instead explain a complete unsupported operator.
+pub(crate) fn lex_for_parser(source: &str) -> Result<Vec<Token<'_>>> {
+    tokenize(source, true)
+}
+
+fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
     use Kind::*;
     let mut tokens = Vec::new();
     let mut levels = vec![0];
@@ -226,6 +258,12 @@ pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
                         return Err(invisible(start + index, c));
                     }
                     Word(name)
+                }
+                '!' if explain_operators && code[i..].starts_with("!=") => {
+                    return Err(inequality_error(start));
+                }
+                '&' if explain_operators && code[i..].starts_with("&&") => {
+                    return Err(logical_error(start, "&&", "and"));
                 }
                 c if SYMBOLS.contains(c) => {
                     // Longest spelling first, e.g. "..=" before "..".

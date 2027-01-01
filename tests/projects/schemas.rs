@@ -127,6 +127,29 @@ fn diagnostic_schema_matches_the_compiler_catalog_exactly() {
 }
 
 #[test]
+fn diagnostic_schema_checks_optional_call_context() {
+    let temp = Temp::new();
+    fs::write(
+        temp.0.join("sample.panda"),
+        "fn main()\n  discard path.join(\"a\", \"b\")\n",
+    )
+    .unwrap();
+    let report = json_output(&temp.0, &["check", "--json", "sample.panda"], 1);
+    for (key, invalid) in [
+        ("callSignature", json!("")),
+        ("catalogFilter", json!(["std.path"])),
+        (
+            "importCandidate",
+            json!({"path":"std.path", "name":"std.path.join"}),
+        ),
+    ] {
+        let mut malformed = report.clone();
+        malformed["diagnostics"][0][key] = invalid;
+        assert!(!SCHEMAS["check"].is_valid(&malformed), "{malformed}");
+    }
+}
+
+#[test]
 fn schema_examples_and_runtime_profile_match_real_commands() {
     let temp = Temp::new();
     let guide = include_str!("../../docs/tooling/agent-interface.md");

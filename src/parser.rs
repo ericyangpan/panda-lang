@@ -2,7 +2,7 @@ use crate::{
     Span,
     ast::*,
     diagnostic::Result,
-    lexer::{Kind as TokenKind, Kind::*, Token, lex},
+    lexer::{Kind as TokenKind, Kind::*, Token, lex_for_parser},
 };
 
 const CONTRACT_ORDER: [&str; 3] = ["fails", "uses", "forbids"];
@@ -72,7 +72,7 @@ pub(crate) fn parse_mapped(
     project: bool,
     map: impl Fn(Span) -> Span,
 ) -> Result<Unit> {
-    let mut tokens = lex(source).map_err(|mut e| {
+    let mut tokens = lex_for_parser(source).map_err(|mut e| {
         e.span = map(e.span);
         e
     })?;
@@ -1355,6 +1355,16 @@ impl<'s> Parser<'s> {
                 };
                 continue;
             }
+            if self.peek() == Symbol("|")
+                && self.tokens[self.pos + 1].kind == Symbol("|")
+                && self.current().span.end == self.tokens[self.pos + 1].span.start
+            {
+                return Err(crate::lexer::logical_error(
+                    self.current().span.start,
+                    "||",
+                    "or",
+                ));
+            }
             if let Word(word @ ("and" | "or")) = self.peek() {
                 let is_or = word == "or";
                 let precedence = if is_or { 1 } else { 2 };
@@ -1485,6 +1495,15 @@ impl<'s> Parser<'s> {
         while self.eat(Symbol(".")).is_some() {
             let name = self.name()?;
             value = self.member(start, value, name, depth)?;
+        }
+        // In a compact comparison like x!=y, the lexer takes ! as a
+        // word suffix. Keep that spelling available outside expressions.
+        if self.peek() == Symbol("=")
+            && let Kind::Name(name) | Kind::Field(_, name) = &value.kind
+            && name.text.ends_with('!')
+            && name.span.end == self.current().span.start
+        {
+            return Err(crate::lexer::inequality_error(name.span.end - 1));
         }
         if self.peek() == Symbol("[")
             && let Some(error) = self.subscript(self.pos)

@@ -48,6 +48,8 @@ fn main()
 
 **Absence is a value. Failure is a contract. Results are data.** A successful lookup may yield `None`. A `Result[T, E]` retains a completed success or failure. Use `Some(value)` and `None` for `Option[T]` and match `Ok(value)` and `Err(error)` for `Result[T, E]`. Both types are built in. The [single-payload label rule](control-flow.md#enum-patterns) also applies to user-defined enums.
 
+Match arms must be disjoint. Both `Err(_)` and `Err(error)` match every failure, even when an earlier arm names one case. For `Result[Int, Bounds | Overflow]`, use separate `Err(Bounds)` and `Err(Overflow)` arms for different handling, or one `Err(error)` arm for shared handling. For overlapping top-level `Err` arms, `check --json` reports `failureTypes`. When the remaining patterns can be spelled unambiguously, `remainingCases` lists the cases left after the explicit arms. An empty list means all cases already have explicit arms.
+
 The built-in result type supports immutable local bindings, parameters and returns. Each outstanding result still requires handling. `discard` alone cannot settle that obligation. [Readings](../../examples/0.2/readings.panda) demonstrates recovery from two failure types. A normal return can itself carry a failed result.
 
 ```panda

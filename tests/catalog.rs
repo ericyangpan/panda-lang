@@ -45,7 +45,12 @@ fn rejection(name: &str, source: &str, code: Code) -> Value {
         panic!("{name} accepted an invalid call:\n{source}");
     };
     assert_eq!(issue.code, code, "{source}\n{issue:?}");
-    issue.json(name)
+    let details = issue.json(name);
+    if matches!(code, Code::ARITY | Code::LABEL | Code::MARKER | Code::TAKE) {
+        assert_eq!(details["callee"], name, "{source}\n{details}");
+        assert!(details["callSignature"].is_string(), "{source}\n{details}");
+    }
+    details
 }
 
 fn strings(values: &Value) -> Vec<&str> {
@@ -118,7 +123,8 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> S
         assert_eq!(details["actual"], actual, "{invalid}");
         if !range {
             wrong[i] = argument(expected, if ty == "Unit" { "0" } else { "()" }, take);
-            rejection(name, &probe(&wrong), Code::TYPE);
+            let details = rejection(name, &probe(&wrong), Code::TYPE);
+            assert_eq!(details["callee"], name, "{source}\n{details}");
         }
     }
     source

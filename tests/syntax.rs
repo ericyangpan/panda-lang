@@ -68,6 +68,42 @@ fn main()
 }
 
 #[test]
+fn unsupported_operators_show_valid_boolean_forms_at_the_whole_token() {
+    for (expr, operator, form) in [
+        ("parts.length() != 3", "!=", "(a == b) == false"),
+        ("数量!=3", "!=", "(a == b) == false"),
+        ("row.数量!=3", "!=", "(a == b) == false"),
+        ("true&&false", "&&", "and"),
+        ("true || false", "||", "or"),
+    ] {
+        let source = format!("fn main()\n  discard {expr}\n");
+        let issue = parse(&source).unwrap_err();
+        assert_eq!(issue.code, panda_lang::Code::SYNTAX);
+        assert_eq!(&source[issue.span.start..issue.span.end], operator);
+        assert!(issue.message.contains(form), "{issue:?}");
+        let report = issue.json("main.panda");
+        assert_eq!(report["actual"], operator);
+        if operator != "!=" {
+            assert_eq!(report["expected"], form);
+        }
+        assert!(report.get("suggestions").is_none());
+    }
+
+    // The declaration still tokenizes as a suffixed name and an equals sign.
+    panda_lang::check(
+        r#"effects Output!=Console
+fn main()
+  mut parts = [1, 2]
+  parts.append!(3)
+  discard (parts.length() == 3) == false
+  discard true and false or true
+  discard "!= && ||"  # != && ||
+"#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn operators_and_grouping() {
     let module = parse("fn main()\n  1 - 2 - 3 * (4 + 5)").unwrap();
     let Kind::Binary {

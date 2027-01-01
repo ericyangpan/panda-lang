@@ -177,6 +177,8 @@ fn panda_frontend_rejects_the_same_first_invalid_source_range() {
         ("z\r", "unexpected", "unexpected"),
         ("\u{301}x", "unexpected", "unexpected"),
         ("ok??", "unexpected", "unexpected"),
+        ("n != 1", "unexpected", "unexpected"),
+        ("on && off", "unexpected", "unexpected"),
     ] {
         let error = lex(text).unwrap_err();
         assert!(error.message.starts_with(prefix), "{error:?}");

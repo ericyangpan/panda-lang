@@ -186,6 +186,53 @@ impl Checker<'_, '_> {
         Ok(body)
     }
 
+    fn overlapping_failures(
+        &self,
+        set: usize,
+        arms: &[(&Pattern, Row<'_>)],
+        catch_all: usize,
+    ) -> crate::Diagnostic {
+        let failures = self.types.error_sets[set]
+            .iter()
+            .map(|&i| &self.types.enums[i]);
+        let names = failures.clone().map(|e| &e.name).collect::<Vec<_>>();
+        let pattern = &arms[catch_all].0.name.text;
+        let at = arms[catch_all.max(1)].1.at;
+        let mut issue = at.issue(Code::TYPE, format!(
+            "duplicate or overlapping payload patterns. Err({pattern}) matches every failure. Use one Err arm or match each case separately."
+        ))
+        .note(arms[0].1.at, "overlapping pattern here")
+        .field("failureTypes", json!(names));
+
+        // List alternatives only if all other arms are distinct, known
+        // cases and spelling the remaining names requires no import choice.
+        let mut cases = failures
+            .flat_map(|e| &e.variants)
+            .map(|(name, _)| name.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        if arms.iter().enumerate().all(|(i, (p, _))| {
+            i == catch_all || p.fields.is_empty() && cases.remove(p.name.text.as_str())
+        }) && cases
+            .iter()
+            .all(|name| !name.contains('.') && name.starts_with(char::is_uppercase))
+        {
+            let remaining = cases
+                .into_iter()
+                .map(|name| format!("Err({name})"))
+                .collect::<Vec<_>>();
+            if remaining.is_empty() {
+                issue.message += " All cases already have explicit arms.";
+            } else {
+                issue.message += &format!(
+                    " The explicit arms leave {} unmatched.",
+                    remaining.join(", ")
+                );
+            }
+            issue = issue.field("remainingCases", json!(remaining));
+        }
+        issue
+    }
+
     fn result_rows(
         &mut self,
         value: Expr,
@@ -226,6 +273,15 @@ impl Checker<'_, '_> {
             let name = ["Ok", "Err"][i];
             if group.is_empty() {
                 return Err(missing(span, vec![path.replace('$', name)]));
+            }
+            if i == 1
+                && path == "$"
+                && group.len() > 1
+                && let Some(index) = group
+                    .iter()
+                    .position(|(p, _)| p.binding() || p.name.text == "_")
+            {
+                return Err(self.overlapping_failures(set, &group, index));
             }
             let child_path = path.replace('$', &format!("{name}($)"));
             let mut rows = vec![];

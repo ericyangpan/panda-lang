@@ -2,6 +2,7 @@
 mod authority;
 mod capabilities;
 pub use capabilities::capabilities;
+pub(crate) use capabilities::{call_diagnostic, import_candidate};
 mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};

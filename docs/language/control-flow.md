@@ -18,6 +18,8 @@ An `if` that produces a value covers the false case. `match` covers every case o
 
 `and` and `or` require `Bool` operands. Evaluate the left operand once. `and` skips the right operand when the left is false. `or` skips it when the left is true. Both operands must type-check and satisfy the enclosing contracts. Comparisons bind more tightly than `and`, which binds more tightly than `or`. A pipeline binds more loosely than either.
 
+For values that support equality, write `(a == b) == false` to test for inequality. The checker reports `!=`, `&&` and `||` as unsupported operators and shows the corresponding Panda form.
+
 ```panda
 let label = match status
   Pending -> "Waiting"

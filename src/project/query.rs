@@ -413,6 +413,16 @@ impl Index<'_> {
     }
 
     pub(super) fn annotate(&self, problem: &mut Problem) {
+        if let Some(id) = problem.diagnostic.get("callee").and_then(Value::as_str)
+            && problem.diagnostic.get("callSignature").is_none()
+            && !id.starts_with("std.")
+            && let Some(symbol) = self.symbols.get(id)
+            && matches!(symbol.contract, Contract::Function { .. })
+        {
+            let signature = symbol.contract.signature(id);
+            writeln!(problem.rendered, "  signature: {signature}").unwrap();
+            problem.diagnostic["callSignature"] = Value::String(signature);
+        }
         if self.project.packages.is_empty() {
             return;
         }

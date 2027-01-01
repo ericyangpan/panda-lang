@@ -98,6 +98,8 @@ Run `panda check --json sample.panda`. This mode writes one JSON object to stand
 {
   "diagnostics": [
     {
+      "callSignature": "print[T](_ value: T) -> Unit uses Console  [T is Int, Float, Decimal, Bool or String]",
+      "callee": "print",
       "code": "E0502",
       "enclosingFunction": {
         "location": {
@@ -141,6 +143,12 @@ Run `panda check --json sample.panda`. This mode writes one JSON object to stand
 Each suggestion is an edit set against the original file. Apply insertions in descending byte order and recheck the program. For an unmarked effectful receiver in `read().n`, the two insertions yield `(do read()).n`. A marker never grants its enclosing function an external capability.
 
 Diagnostic fields depend on the check. `related` contains a location and a message for each supporting declaration or previous use. Errors inside named functions can carry `enclosingFunction`. A project `check --json` can also report `reviewImpact`, the callers to revisit if the enclosing contract changes.
+
+For a resolved call, `callee` identifies the target and `callSignature` can show its full display signature. Read all labels and clauses before editing. For example, the first error on `math.clamp(3, 1, 2)` identifies `min` and the signature also shows `max` and `fails Bounds`. A missing `do` can include `missingEffects` if the caller lacks permissions. Adding the marker alone cannot grant them.
+
+For an unknown call, `importCandidate` can describe one exact, unique match in the standard library. Its `path` is the part after `use`, `name` identifies the catalog item, and `signature` describes the candidate. For example, `path.join(a, b)` can suggest `use std.path`. A bare `join(a, b)` is ambiguous and has no candidate. Verify the intended target and review its requirements before adding an import.
+
+An unknown member on an imported standard module or a built-in receiver can have a `catalogFilter`. Pass it as the name argument to `panda capabilities` to list the public choices. For example, `panda capabilities String --json` describes how to count bytes, scalar values or grapheme clusters.
 
 | Diagnostic | Context |
 | --- | --- |

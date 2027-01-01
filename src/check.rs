@@ -1156,9 +1156,43 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
+    // The call itself succeeded. Attribute failures to handle its result
+    // only when the original source expression is still a direct call.
+    fn describe_result(
+        &self,
+        source: &ast::Expr,
+        result: &Expr,
+        issue: crate::Diagnostic,
+    ) -> crate::Diagnostic {
+        let ast::Kind::Call { receiver, name, .. } = &source.kind else {
+            return issue;
+        };
+        if receiver.is_none()
+            && self.scopes.lookup(name).is_none()
+            && (name.text.starts_with("std.") || self.signatures.contains_key(&name.text))
+        {
+            return crate::project::call_diagnostic(issue, &name.text, None);
+        }
+        if receiver
+            .as_deref()
+            .is_some_and(|r| self.static_owner(r).is_none())
+            && let Kind::Call { args, .. } = &result.kind
+            && let Some(Value(ty)) = args.first().map(|v| v.ty)
+            && let Some(owner) = self.builtin_owner(ty)
+        {
+            return crate::project::call_diagnostic(
+                issue,
+                &name.text,
+                Some((owner, ty.byte_storage())),
+            );
+        }
+        issue
+    }
+
     fn value(&mut self, source: &ast::Expr) -> Result<Expr> {
         let expr = self.expr(source)?;
-        self.require_handled(expr.ty, source.span)?;
+        self.require_handled(expr.ty, source.span)
+            .map_err(|issue| self.describe_result(source, &expr, issue))?;
         Ok(expr)
     }
 
@@ -1172,7 +1206,8 @@ impl<'a, 'm> Checker<'a, 'm> {
     fn expect(&mut self, source: &ast::Expr, ty: Type) -> Result<Expr> {
         let expr = self.expr_hint(source, Some(ty))?;
         if !matches!(ty, Outcome(_)) {
-            self.require_handled(expr.ty, source.span)?;
+            self.require_handled(expr.ty, source.span)
+                .map_err(|issue| self.describe_result(source, &expr, issue))?;
         }
         if expr.ty != Value(ty) {
             return Err(self.mismatch(source.span, ty, expr.ty));
@@ -1422,12 +1457,21 @@ impl<'a, 'm> Checker<'a, 'm> {
         marker: Option<Span>,
         chain_end: Option<usize>,
     ) -> Result<()> {
+        let missing = |allowed: &Effects| {
+            effects::display(&sig.effects.difference(allowed).cloned().collect())
+        };
         match (!sig.effects.is_empty(), marker) {
             (true, None) => {
-                return Err(site
+                let mut issue = site
                     .issue(Code::MARKER, format!("call to '{}' requires do", name.text))
                     .with(json!({"requiredEffects":effects::display(&sig.effects)}))
-                    .suggest_marker(chain_end));
+                    .suggest_marker(chain_end);
+                if !sig.effects.is_subset(&self.effects) {
+                    issue = issue
+                        .field("callerEffects", json!(effects::display(&self.effects)))
+                        .field("missingEffects", json!(missing(&self.effects)));
+                }
+                return Err(issue);
             }
             // A marker checked in the generic declaration stays valid
             // when its associated effect set specializes to the empty set.
@@ -1436,10 +1480,7 @@ impl<'a, 'm> Checker<'a, 'm> {
             _ => {}
         }
         if !sig.effects.is_subset(&self.effects) {
-            let missing =
-                effects::display(&sig.effects.difference(&self.effects).cloned().collect())
-                    .into_iter()
-                    .collect::<Vec<_>>();
+            let missing = missing(&self.effects).into_iter().collect::<Vec<_>>();
             let mut issue = name
                 .span
                 .issue(
@@ -1533,7 +1574,20 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(if let Some(source) = receiver {
             let static_owner = self.static_owner(source);
             let mut receiver = if static_owner.is_none() {
-                Some(self.expr(source)?)
+                Some(self.expr(source).map_err(|issue| {
+                    if issue.code == Code::UNKNOWN
+                        && let ast::Kind::Name(module) = &source.kind
+                    {
+                        crate::project::import_candidate(
+                            issue,
+                            Some(&module.text),
+                            &name.text,
+                            "function",
+                        )
+                    } else {
+                        issue
+                    }
+                })?)
             } else {
                 None
             };
@@ -1752,6 +1806,19 @@ impl<'a, 'm> Checker<'a, 'm> {
             self.call_key(receiver, name, args, site, &mut values)?
         };
         let type_args = type_args.as_slice();
+        let receiver_type = values.first().map(|v| v.ty);
+        let describe = |checker: &Self, issue| {
+            if receiver.is_none() && checker.scopes.lookup(name).is_some() {
+                return issue;
+            }
+            let owner = match receiver_type {
+                Some(Value(ty)) => checker
+                    .builtin_owner(ty)
+                    .map(|owner| (owner, ty.byte_storage())),
+                _ => None,
+            };
+            crate::project::call_diagnostic(issue, &key, owner)
+        };
         if let Some(ty @ Domain { .. }) = constructor {
             if let Some(at) = marker {
                 return Err(at.issue(Code::PURE, "domain construction is pure"));
@@ -1776,16 +1843,29 @@ impl<'a, 'm> Checker<'a, 'm> {
             let ok = match name.text.as_str() {
                 "ok?" => true,
                 "err?" => false,
-                _ => return Err(self.unhandled_value(id, source.span)),
+                _ => {
+                    return Err(self.describe_result(
+                        source,
+                        &values[0],
+                        self.unhandled_value(id, source.span),
+                    ));
+                }
             };
             if let Some(at) = marker {
-                self.redundant_marker(name, at)?;
+                self.redundant_marker(name, at)
+                    .map_err(|issue| describe(self, issue))?;
             }
             if !type_args.is_empty() {
-                return Err(site.issue(Code::ARITY, "Result predicates accept no type arguments"));
+                return Err(describe(
+                    self,
+                    site.issue(Code::ARITY, "Result predicates accept no type arguments"),
+                ));
             }
             if !args.is_empty() {
-                return Err(argument_count_error(name.span, &key, 0, args.len()));
+                return Err(describe(
+                    self,
+                    argument_count_error(name.span, &key, 0, args.len()),
+                ));
             }
             return self.result_predicate(id, values.pop().unwrap(), site, ok);
         }
@@ -1795,21 +1875,34 @@ impl<'a, 'm> Checker<'a, 'm> {
             && self.types.choices[&id].template == crate::records::OPTION
         {
             if let Some(at) = marker {
-                self.redundant_marker(name, at)?;
+                self.redundant_marker(name, at)
+                    .map_err(|issue| describe(self, issue))?;
             }
             if !type_args.is_empty() {
-                return Err(site.issue(Code::ARITY, "Option.require accepts no type arguments"));
+                return Err(describe(
+                    self,
+                    site.issue(Code::ARITY, "Option.require accepts no type arguments"),
+                ));
             }
             let [arg] = args.as_slice() else {
-                return Err(argument_count_error(
-                    name.span,
-                    "Option.require",
-                    1,
-                    args.len(),
+                return Err(describe(
+                    self,
+                    argument_count_error(name.span, "Option.require", 1, args.len()),
                 ));
             };
             let payload = self.types.choices[&id].args[0];
-            return self.require(site, payload, values.pop().unwrap(), arg);
+            return self
+                .require(site, payload, values.pop().unwrap(), arg)
+                .map_err(|issue| {
+                    if issue.code == Code::LABEL
+                        && arg.label.as_ref().is_some_and(|n| n.span == issue.span)
+                        || issue.code == Code::TYPE && issue.span == arg.value.span
+                    {
+                        describe(self, issue)
+                    } else {
+                        issue
+                    }
+                });
         }
         let closure = if receiver.is_none() {
             self.local_closure(name)?
@@ -1867,9 +1960,20 @@ impl<'a, 'm> Checker<'a, 'm> {
             } else {
                 "function"
             };
-            return Err(name
+            let mut issue = name
                 .span
-                .issue(Code::UNKNOWN, format!("unknown {category} '{key}'")));
+                .issue(Code::UNKNOWN, format!("unknown {category} '{key}'"));
+            if receiver.is_none() {
+                issue = crate::project::import_candidate(issue, None, &key, "function");
+            } else if let Some(Value(ty)) = receiver_type
+                && let Some(owner) = self.builtin_owner(ty)
+            {
+                issue = issue.field("catalogFilter", owner);
+                if ty == Text && name.text == "length" {
+                    issue.message += ". Choose a unit with bytes().length(), scalars().count() or graphemes().count()";
+                }
+            }
+            return Err(issue);
         };
         if let (Target::Constructor, Record(id)) = (sig.target, sig.result) {
             self.call_effects(sig, &key, name, site, marker, chain_end)?;
@@ -1878,14 +1982,24 @@ impl<'a, 'm> Checker<'a, 'm> {
         // The SDK's generic parameters belong to the receiver. Reject
         // explicit arguments before checking the helper's private arity.
         if receiver.is_some() && intrinsic.is_some() && !type_args.is_empty() {
-            return Err(site
-                .issue(
+            return Err(describe(
+                self,
+                site.issue(
                     Code::ARITY,
                     "collection methods infer their types from the receiver",
                 )
-                .with(json!({"expected": 0, "actual": type_args.len()})));
+                .with(json!({"expected": 0, "actual": type_args.len()})),
+            ));
         }
-        let mut generic = self.application(sig, receiver, type_args, site)?;
+        let mut generic = self
+            .application(sig, receiver, type_args, site)
+            .map_err(|issue| {
+                if issue.code == Code::ARITY {
+                    describe(self, issue)
+                } else {
+                    issue
+                }
+            })?;
         if let Some(app) = &mut generic
             && let Some(Value(receiver)) = values.first().map(|v| v.ty)
         {
@@ -1893,16 +2007,16 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         let params = &sig.params[values.len()..];
         if args.len() != params.len() {
-            return Err(argument_count_error(
-                name.span,
-                &key,
-                params.len(),
-                args.len(),
+            return Err(describe(
+                self,
+                argument_count_error(name.span, &key, params.len(), args.len()),
             ));
         }
-        sig.check_labels(values.len(), args)?;
+        sig.check_labels(values.len(), args)
+            .map_err(|issue| describe(self, issue))?;
         if generic.is_none() {
-            self.call_effects(sig, &key, name, site, marker, chain_end)?;
+            self.call_effects(sig, &key, name, site, marker, chain_end)
+                .map_err(|issue| describe(self, issue))?;
         }
         let mut target = sig.target;
         let receiver_count = values.len();
@@ -1912,9 +2026,17 @@ impl<'a, 'm> Checker<'a, 'm> {
                 Some(&at) => issue.note(at, "parameter declared here"),
                 None => issue,
             };
-            let input = self.argument_access(arg, access, i).map_err(parameter)?;
+            let input = self
+                .argument_access(arg, access, i)
+                .map_err(|issue| describe(self, parameter(issue)))?;
             if matches!(target, Target::Host(Host::PrintInt)) {
-                let (host, value) = self.print_argument(&arg.value)?;
+                let (host, value) = self.print_argument(&arg.value).map_err(|issue| {
+                    if issue.code == Code::TYPE && issue.span == arg.value.span {
+                        describe(self, issue)
+                    } else {
+                        issue
+                    }
+                })?;
                 target = Target::Host(host);
                 values.push(value);
                 continue;
@@ -1926,8 +2048,8 @@ impl<'a, 'm> Checker<'a, 'm> {
                 self.expect(input, ty)
             };
             let mut value = checked.map_err(|e| {
-                if e.code == Code::TYPE && e.related.is_none() {
-                    parameter(e)
+                if e.code == Code::TYPE && e.span == input.span && e.related.is_none() {
+                    describe(self, parameter(e))
                 } else {
                     e
                 }
@@ -1954,7 +2076,8 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         let result = if let Some(g) = generic {
             let specialized = g.finish(self, hint, site)?;
-            self.call_effects(&specialized, &key, name, site, marker, chain_end)?;
+            self.call_effects(&specialized, &key, name, site, marker, chain_end)
+                .map_err(|issue| describe(self, issue))?;
             target = specialized.target;
             specialized.result
         } else {
@@ -2328,16 +2451,18 @@ impl<'a, 'm> Checker<'a, 'm> {
         let success = hint.filter(|_| matches!(inner.kind, ast::Kind::Call { .. }));
         let expr = self.expression(inner, success)?;
         let Value(Outcome(id)) = expr.ty else {
-            return Err(span.issue(
+            let issue = span.issue(
                 Code::PROPAGATION,
                 format!(
                     "try requires a fallible expression, found {}",
                     self.types.describe(expr.ty)
                 ),
-            ));
+            );
+            return Err(self.describe_result(inner, &expr, issue));
         };
         let outcome = &self.types.outcomes[id];
-        self.propagate(span, &self.types.error_sets[outcome.errors])?;
+        self.propagate(span, &self.types.error_sets[outcome.errors])
+            .map_err(|issue| self.describe_result(inner, &expr, issue))?;
         Ok(Expr::new(
             span,
             Value(outcome.success),

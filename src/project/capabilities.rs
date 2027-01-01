@@ -3,7 +3,7 @@ mod methods;
 
 use super::Answer;
 use crate::{
-    ir,
+    Diagnostic, ir,
     records::BUILTIN_ERRORS,
     standard::{Lane, OPS},
 };
@@ -603,6 +603,65 @@ pub(super) fn instance_methods(
         let (owner, name) = item.name.rsplit_once('.')?;
         (owner == receiver).then_some((name, item))
     })
+}
+
+// Diagnostics must use the same public contracts as hover and capabilities.
+// In particular the internal helper signature includes a synthetic receiver.
+pub(crate) fn call_diagnostic(
+    issue: Diagnostic,
+    key: &str,
+    receiver: Option<(&str, bool)>,
+) -> Diagnostic {
+    if key.starts_with('$') {
+        return issue;
+    }
+    if let Some((owner, packed)) = receiver {
+        let member = key.trim_end_matches("..").rsplit('.').next().unwrap();
+        if let Some((_, item)) = instance_methods(owner).find(|(name, _)| *name == member) {
+            return issue
+                .field("callee", item.name)
+                .field("callSignature", item.method_display(packed));
+        }
+        return issue;
+    }
+    let issue = issue.field("callee", key);
+    if let Ok(i) = CATALOG.binary_search_by_key(&key, |item| item.name)
+        && CATALOG[i].kind == "function"
+    {
+        return issue.field("callSignature", CATALOG[i].display());
+    }
+    issue
+}
+
+/// An exact unique catalog match is one possible interpretation of a name,
+/// never evidence of the caller's intent or permission to change an import.
+pub(crate) fn import_candidate(
+    issue: Diagnostic,
+    module: Option<&str>,
+    member: &str,
+    kind: &str,
+) -> Diagnostic {
+    let mut matches = CATALOG.iter().filter(|item| {
+        item.kind == kind
+            && item.receiver.is_none()
+            && item.name.strip_prefix("std.").is_some_and(|path| {
+                path.rsplit_once('.').is_some_and(|(owner, name)| {
+                    name == member && module.is_none_or(|m| m == owner)
+                })
+            })
+    });
+    if let (Some(item), None) = (matches.next(), matches.next()) {
+        let path = if module.is_some() {
+            item.name.rsplit_once('.').unwrap().0
+        } else {
+            item.name
+        };
+        return issue.field(
+            "importCandidate",
+            json!({"path":path, "name":item.name, "signature":item.display()}),
+        );
+    }
+    issue
 }
 
 pub fn capabilities(filter: Option<&str>) -> Answer {

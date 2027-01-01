@@ -910,6 +910,9 @@ mod modules;
 #[path = "projects/queries.rs"]
 mod queries;
 
+#[path = "projects/call_diagnostics.rs"]
+mod call_diagnostics;
+
 #[path = "projects/verification.rs"]
 mod verification;
 
