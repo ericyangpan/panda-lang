@@ -119,6 +119,138 @@ def codec(seed, index):
     return wire(data, index % 2 == 0), expected, 1
 
 
+def quote_result(document):
+    # Keep duplicate members and parse all numeric tokens without binary64 rounding.
+    class Members(list):
+        pass
+
+    class Invalid(Exception):
+        pass
+
+    def checked(value, location, depth):
+        if depth > 64:
+            raise Invalid(location + " wire")
+        if isinstance(value, Members):
+            fields = {}
+            for key, child in value:
+                field = location + path(key)
+                if key in fields:
+                    raise Invalid(field + " wire")
+                fields[key] = checked(child, field, depth + 1)
+            return fields
+        if isinstance(value, list):
+            return [checked(item, location + f"[{i}]", depth + 1) for i, item in enumerate(value)]
+        if isinstance(value, str) and re.search(r"[\ud800-\udfff]", value):
+            raise Invalid(location + " wire")
+        return value
+
+    def exact(value, location, integer=False):
+        invalid = Invalid(location + " type")
+        if not isinstance(value, Decimal):
+            raise invalid
+        if not value:
+            return "0"
+        # Bound the output before formatting an exponent such as 1e2147483648.
+        if not -34 <= value.adjusted() < 34:
+            raise invalid
+        text = format(value, "f")
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        if integer:
+            if "." in text or not LOW <= int(text) <= HIGH:
+                raise invalid
+        elif len(text.partition(".")[2]) > 34 or len(text.replace(".", "").lstrip("-0")) > 34:
+            raise invalid
+        return text
+
+    def quote(item, location):
+        if item is None:
+            return "null"
+        amount = exact(item.get("amount"), location + ".amount")
+        count = exact(item.get("count", Decimal(1)), location + ".count", True)
+        rebate = item.get("rebate")
+        discount = "null" if rebate is None else exact(rebate, location + ".rebate")
+        return f'{{"amount":{amount},"count":{count},"rebate":{discount}}}'
+
+    parsed = json.loads(document, object_pairs_hook=Members, parse_float=Decimal, parse_int=Decimal)
+    try:
+        groups = checked(parsed, "$", 0)
+        result = []
+        for key, items in groups.items():
+            rows = [quote(item, "$" + path(key) + f"[{i}]") for i, item in enumerate(items)]
+            result.append(wire(key) + ":[" + ",".join(rows) + "]")
+        return "{" + ",".join(result) + "}"
+    except Invalid as error:
+        return str(error)
+
+
+def quotes(seed, index):
+    rng = random.Random(f"quotes/{seed}/{index}")
+    key = rng.choice(STRINGS + ["é" * 64, "é" * 64 + "x", "a_1", "A1", "a/b"])
+    valid = ["-0.00e+2147483648", "1e-34", "1234500e-36", "-9.9887700", "9" * 34,
+             "0." + "1" * 34, "100e+31", "9007199254740993.000000000000000001"]
+    limits = ["1e-35", "10e33", "9" * 35, "-1e+2147483648", "0." + "1" * 35,
+              "true", "null", '"1.0"', "9" * 17 + "." + "1" * 18]
+    category = index % 20
+    amount = rng.choice(valid)
+    count = rng.choice([None, f"{number(rng)}.00E+0", "125e-2", "100e-2", "-0e-2147483649"])
+    rebate = rng.choice([None, "null", rng.choice(valid)])
+    if category in (2, 3, 4):
+        digits = rng.choice([1, 2, 18, 19, 33, 34, 35, 66])
+        coefficient = rng.randrange(10 ** (digits - 1), 10 ** digits)
+        exponent = rng.choice([-digits, 34 - digits, 35 - digits, -35, -34, -33, 0])
+        amount = f"{rng.choice(['', '-'])}{coefficient}00e{exponent - 2:+}"
+    elif category == 5:
+        amount = rng.choice(limits)
+    elif category in (6, 7):
+        n = rng.choice([LOW - 1, LOW, HIGH, HIGH + 1, number(rng)])
+        count = f"{n * 1000}e-3"
+    elif category == 8:
+        rebate = rng.choice(limits)
+    elif category == 9:
+        amount = None
+    elif category == 10:
+        rebate = r'"\udc00"'
+    elif category in (11, 12):
+        # The amount field is three steps below the document root.
+        depth = 61 if category == 11 else 62
+        amount = "[" * depth + "1" + "]" * depth
+    elif category == 16:
+        amount = rng.choice(["01", "+1.2", "-.7", "1.", "1e-", "1.5e+1.2", "0x7"])
+    elif category == 17:
+        amount = rng.choice([r'"\q"', r'"\u1ff"', r'"\u10zz"', '"a\x1fb"'])
+    elif category == 18:
+        key = "🐼" * 32 + rng.choice(["", "x"])
+        amount = "false"
+    elif category == 19:
+        zeros = rng.choice([127, 128, 1024, 4096])
+        amount = "123" + "0" * zeros + f"e-{zeros + rng.choice([0, 34, 35])}"
+    pairs = [("amount", amount), ("count", count), ("rebate", rebate)]
+    fields = [wire(k) + ":" + v for k, v in pairs if v is not None]
+    if category == 13:
+        fields.append(r'"\u0061mount":42')
+    rng.shuffle(fields)
+    rows = ["null"] * rng.randrange(5) + ["{" + ",".join(fields) + "}", "null"]
+    members = ['"ok":[{"amount":0}]', wire(key, True) + ":[" + ",".join(rows) + "]"]
+    if category == 14:
+        members.append(wire(key) + ":[]")
+    if category == 15:
+        members.append(wire(key + "\u0301") + ":[null]")
+    document = "{ " + ", ".join(members) + " }"
+    if category in (16, 17):
+        # A broken token has no parse tree. Check the independent parser's
+        # error offset against the single corrupted field in the generated row.
+        start = document.index('"amount":' + amount) + len('"amount":')
+        try:
+            json.loads(document)
+        except json.JSONDecodeError as error:
+            if not start <= error.pos <= start + len(amount):
+                raise
+            return document, "$" + path(key) + f"[{len(rows) - 2}].amount wire", 1
+        raise AssertionError("invalid quote accepted by Python")
+    return document, quote_result(document), 1
+
+
 def ordering(seed, index):
     rng = random.Random(f"ordering/{seed}/{index}")
     size = rng.choice([0, 1, 2, 3, 7, 8, 9, 15, 16, 17, 31, 32, 33, 65])
@@ -825,6 +957,112 @@ def parsing(seed, index):
     return wire(token), wire(dict(exact=exact, binary=binary)), 2
 
 
+def byte_views(seed, index):
+    rng = random.Random(f"byte_views/{seed}/{index}")
+    sizes = [0, 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64, 65]
+    size = sizes[index] if index < len(sizes) else rng.choice(sizes)
+    initial = rng.randrange(256)
+    data = bytearray([initial]) * size
+    edits, outcomes = [], []
+
+    def step(pos, value, low=0, high=size, start=0, end=size, probe=0):
+        edits.append(dict(index=pos, value=value, low=low, high=high,
+                          start=start, end=end, probe=probe))
+        # Distinguish a rejected slice from a valid slice with an absent byte.
+        window = None
+        if 0 <= low <= high <= size and 0 <= start <= end <= high - low:
+            view = memoryview(data)[low:high][start:end]
+            selected = view[probe] if 0 <= probe < len(view) else None
+            window = dict(length=len(view), selected=selected)
+        before = data[pos] if 0 <= pos < size else None
+        changed = before is not None and 0 <= value <= 255
+        if changed:
+            data[pos] = value
+        outcomes.append(dict(window=window, before=before, changed=changed, bytes=list(data)))
+
+    # Full-width bounds, including numbers that would become valid after truncation.
+    step(0, 0)
+    step(size - 1, 255, size, size, 0, 0)
+    step(0, 256, 0, size, 0, size + 1)
+    step(0, 1 << 32, -1, size)
+    step(1 << 32, 1, 0, size, 0, 1 << 32)
+    step(-1, 1, 0, size, 0, size, HIGH)
+    if size >= 3:
+        step(2, 128)
+        step(1, -1, 1, size, 1, 2)
+    for _ in range(rng.randint(6, 15)):
+        low = rng.randrange(size + 1)
+        high = rng.randint(low, size)
+        start = rng.randrange(high - low + 1)
+        end = rng.randint(start, high - low)
+        bad = rng.choice([-1, LOW, HIGH, 1 << 32])
+        pos = rng.choice([0, size - 1, size, rng.randrange(size + 1), bad])
+        value = rng.choice([rng.randrange(256), 0, 255, 256, bad])
+        probe = rng.choice([0, end - start - 1, end - start, bad])
+        if rng.randrange(4) == 0:
+            start, end = rng.choice([(bad, end), (1, 0), (0, high - low + 1)])
+        step(pos, value, low, high, start, end, probe)
+    return wire(dict(size=size, initial=initial, edits=edits)), wire(outcomes), len(edits)
+
+
+def buckets(seed, index):
+    rng = random.Random(f"buckets/{seed}/{index}")
+    keys = rng.sample(CLUSTER, 10) if index % 4 == 0 else rng.sample(STRINGS, 3)
+    table, edits, outcomes = {}, [], []
+
+    def step(key, action, pos=0, cancel=False):
+        value = [number(rng) for _ in range(rng.randrange(5))]
+        edits.append(dict(key=key, action=action, index=pos, value=value, cancel=cancel))
+        rows = table.get(key, [])
+        valid = 0 <= pos < len(rows)
+        previous = None
+        if action in ("replace", "thaw", "extend") and not valid:
+            status = "bounds"
+        elif cancel:
+            status = "cancelled"
+        else:
+            status = "committed"
+            # Create fresh lists to preserve the old rows in every snapshot.
+            if action == "append":
+                rows = rows + [value]
+            elif action == "fill":
+                previous = rows[0] if rows else None
+                rows = [value] * len(rows)
+            elif action == "reverse":
+                previous = rows[pos] if valid else None
+                rows = rows[::-1]
+            else:
+                previous = rows[pos]
+                new = previous + value if action == "extend" else value
+                rows = rows[:pos] + [new] + rows[pos + 1:]
+            table.pop(key, None)
+            table[key] = rows
+        outcomes.append(dict(status=status, previous=previous,
+                             keys=list(table), rows=table.get(key)))
+
+    hot = keys[0]
+    step(hot, "thaw")  # An absent key must remain absent.
+    for key in keys:
+        step(key, "append")
+    for _ in range(4):
+        step(hot, "append")
+    step(hot, "fill")
+    step(hot, "extend", 1)
+    step(keys[1], "replace", cancel=True)
+    step(keys[1], "replace")
+    step(hot, "thaw", 3)
+    step(hot, "reverse", 2)
+    step(keys[1], "extend", 1, cancel=True)  # Bounds precedes cancellation.
+
+    for _ in range(rng.randint(5, 16)):
+        key = rng.choice([hot, rng.choice(keys)])
+        action = rng.choice(["append", "fill", "replace", "extend", "thaw", "reverse"])
+        size = len(table[key])
+        pos = rng.choice([0, size - 1, size, rng.randrange(size), -1, LOW, HIGH, 1 << 32])
+        step(key, action, pos, cancel=rng.randrange(4) == 0)
+    return wire(edits, index % 2 == 0), wire(dict(outcomes=outcomes, final=table)), len(edits)
+
+
 def transfer(seed, index):
     rng = random.Random(f"transfer/{seed}/{index}")
     edits, states, stack, rows = [], [], [], []
@@ -851,10 +1089,10 @@ def transfer(seed, index):
     return wire(edits), wire(states), len(edits)
 
 
-PROGRAMS = {"ledger": ledger, "wire": codec, "ordering": ordering, "stdlib": stdlib,
+PROGRAMS = {"ledger": ledger, "wire": codec, "quotes": quotes, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
             "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic,
-            "transfer": transfer, "parsing": parsing}
+            "transfer": transfer, "parsing": parsing, "buckets": buckets, "byte_views": byte_views}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

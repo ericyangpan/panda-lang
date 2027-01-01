@@ -232,6 +232,8 @@ pub(super) fn add(out: &mut Vec<Item>) {
             constraints: vec!["T cannot be another Result"],
             ..method("Result.err?", "err?() -> Bool")
         },
+        method("std.json.DecodeError.path", "path() -> String"),
+        method("std.json.EncodeError.path", "path() -> String"),
         method("String.bytes", "bytes() -> View[Byte]"),
         method("String.words", "words() -> Array[String]"),
         method("String.scalars", "scalars() -> String.Scalars"),

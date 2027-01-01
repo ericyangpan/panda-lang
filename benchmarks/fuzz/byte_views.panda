@@ -1,0 +1,73 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub index: Int
+  pub value: Int
+  pub low: Int
+  pub high: Int
+  pub start: Int
+  pub end: Int
+  pub probe: Int
+
+extend type Edit as json.Decodable
+  derive
+
+type Request
+  pub init
+  pub size: Int
+  pub initial: Int
+  pub edits: Array[Edit]
+
+extend type Request as json.Decodable
+  derive
+
+type Window
+  pub length: Int
+  pub selected: Option[Int]
+
+extend Window as json.Encodable
+  derive
+
+type Outcome
+  pub window: Option[Window]
+  pub before: Option[Int]
+  pub changed: Bool
+  pub bytes: Array[Int]
+
+extend Outcome as json.Encodable
+  derive
+
+fn sample(_ data: Buffer[Byte], _ edit: Edit) -> Window
+  fails Bounds
+  forbids HeapAlloc
+
+  let outer = try data.view(edit.low..edit.high)
+  let inner = try outer.view(edit.start..edit.end)
+  Window(length: inner.length(), selected: inner.get(edit.probe))
+
+fn evaluate(_ request: Request) -> Array[Outcome]
+  fails Bounds
+
+  mut data = try Buffer[Byte](request.size, request.initial)
+  mut outcomes: Array[Outcome] = []
+  for edit in request.edits.view()
+    let window: Option[Window] = match sample(data, edit)
+      Ok(part) -> Some(part)
+      Err(_) -> None
+    let before = data.get(edit.index)
+    let changed = data.set!(edit.index, edit.value).ok?()
+    mut bytes = try Array[Int](capacity: data.length())
+    for byte in data.view()
+      bytes.push!(take byte)
+    outcomes.append!(Outcome(window: window, before: before, changed: changed, bytes: bytes))
+  outcomes
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(try evaluate(request)))

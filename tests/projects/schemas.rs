@@ -571,6 +571,7 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     );
     let std: Vec<_> = symbols
         .iter()
+        .filter(|s| s.get("receiver").is_none())
         .filter_map(|s| s["name"].as_str().filter(|n| n.starts_with("std.")))
         .collect();
     let mut documented = vec![];
@@ -640,8 +641,13 @@ fn collection_catalog_exposes_public_instance_calls() {
     let symbols = report["symbols"].as_array().unwrap();
     for symbol in symbols {
         let name = symbol["name"].as_str().unwrap();
-        let instance =
-            symbol["kind"] == "function" && name.contains('.') && !name.starts_with("std.");
+        let instance = symbol["kind"] == "function"
+            && name.rsplit_once('.').is_some_and(|(owner, _)| {
+                !owner.starts_with("std.")
+                    || symbols
+                        .iter()
+                        .any(|s| s["kind"] == "type" && s["name"] == owner)
+            });
         assert_eq!(symbol.get("receiver").is_some(), instance, "{name}");
         if instance {
             assert_eq!(symbol["uses"], json!([]));

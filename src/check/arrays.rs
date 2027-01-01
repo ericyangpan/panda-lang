@@ -247,6 +247,10 @@ impl Checker<'_, '_> {
             Record(id) if self.types.maps.contains_key(&id) => "Map",
             Choice(id) if self.types.choices[&id].template == crate::records::OPTION => "Option",
             Outcome(_) => "Result",
+            Enum(id) => match *crate::records::BUILTIN_ERRORS.get(id)? {
+                (owner, crate::json::DECODE | crate::json::ENCODE) => owner,
+                _ => return None,
+            },
             Text => "String",
             Graphemes => "String.Graphemes",
             Scalars => "String.Scalars",

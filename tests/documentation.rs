@@ -113,6 +113,23 @@ fn program_and_import_examples_use_the_documented_standard_library() {
     let mut output = vec![];
     execute(&compile(programs.next().unwrap()).unwrap(), &mut output).unwrap();
     assert_eq!(output, b"Hello, Panda!\n");
+    output.clear();
+    let forward = compile(programs.next().unwrap()).unwrap();
+    let text = r#" { "amount": 1.230E+400, "label": "\u0078" } "#;
+    panda_lang::execute_with_input(&forward, text.as_bytes(), &mut output).unwrap();
+    assert_eq!(output, format!("{text}\n").as_bytes());
+    output.clear();
+    let bad = br#"{"orders":[null,{"amount":1e+}]}"#;
+    let failure =
+        panda_lang::execute_with_input(&forward, bad.as_slice(), &mut output).unwrap_err();
+    assert_eq!(
+        failure
+            .downcast_ref::<panda_lang::EntryFailure>()
+            .unwrap()
+            .0,
+        "std.json.DecodeError at $.orders[1].amount"
+    );
+    assert!(output.is_empty());
     let codec = compile(programs.next().unwrap()).unwrap();
     output.clear();
     panda_lang::execute_with_input(&codec, br#"{"host":"local"}"#.as_slice(), &mut output).unwrap();

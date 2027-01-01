@@ -47,7 +47,7 @@ The toolchain reserves `std`. These are the complete importable modules and memb
 | `std.fs` | `FileError`, `create`, `list`, `read`, `size` |
 | `std.http` | `HttpError`, `body`, `method`, `respond`, `target` |
 | `std.io` | `read_line` |
-| `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode` |
+| `std.json` | `Decodable`, `DecodeError`, `Encodable`, `EncodeError`, `decode`, `encode`, `validate` |
 | `std.math` | `abs`, `ceil_div`, `clamp`, `even?`, `gcd`, `lcm`, `max`, `maximum`, `midpoint`, `min`, `minimum`, `odd?`, `pow`, `product`, `round_div_even`, `sign`, `sqrt`, `sum` |
 | `std.net` | `NetworkError`, `request` |
 | `std.path` | `PathError`, `absolute?`, `extension`, `join`, `name`, `normalize`, `parent`, `stem`, `with_extension`, `with_name`, `with_stem` |
@@ -87,6 +87,22 @@ panda run examples/0.14/fetch --allow-http http://127.0.0.1:8080/status -- http:
 Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).
 
 Both directions require records with all fields declared `pub`, even inside the defining module. Derived decoding also requires `pub init`. Reject the whole derivation if any field is unsupported. Use a dedicated transfer type or a manual implementation for special mappings. A manual decoder must still respect the type’s construction and validation rules.
+
+Use `try json.validate(text)` to check one document without selecting a target type. It returns `Unit` or fails with `json.DecodeError`. It checks the [wire policy](#wire-policy), including duplicate keys, Unicode escapes and document budgets. It accepts syntactically valid numbers such as `1e400` even if they cannot be represented as a finite `Float`. For a typed value, call `json.decode[T]` directly. It already runs the same wire checks.
+
+To forward a document with its original spacing, escapes and number spellings, validate the input and print the same string. `print` appends a newline. Invalid input fails at the first bad path, for example `$.orders[1].amount`, before any output is written.
+
+```panda
+use std.json
+
+fn main()
+  fails InputError, json.DecodeError
+  uses Console
+
+  let text = try do read_stdin()
+  try json.validate(text)
+  do print(text)
+```
 
 `json.decode[T](text)` checks the type-level decoding contract and returns `T` on success. `json.encode(value)` checks the instance encoding contract and returns UTF-8 text on success. Handle `json.DecodeError` or `json.EncodeError` respectively. In an `Err(e)` arm, `e.path()` returns the location as text. An unhandled entry failure reports the same path, for example `main failed: std.json.DecodeError at $.server.port`. A stored result retains its own error identity and path.
 

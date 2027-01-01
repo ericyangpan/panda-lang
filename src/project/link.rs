@@ -137,7 +137,7 @@ fn standard() -> BTreeMap<String, Symbols> {
     let mut table = BTreeMap::<String, Symbols>::new();
     for item in super::capabilities::CATALOG
         .iter()
-        .filter(|i| i.name.starts_with("std."))
+        .filter(|i| i.receiver.is_none() && i.name.starts_with("std."))
     {
         let path = item.name;
         let kind = if item.kind == "function" {

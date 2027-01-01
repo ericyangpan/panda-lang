@@ -1107,6 +1107,51 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
 }
 
 #[test]
+fn json_error_paths_use_their_own_catalog_identity_in_editor_and_inspect() {
+    let temp = Temp::new();
+    let app = temp.package("paths", false);
+    let file = app.join("src/main.panda");
+    let uri = file_uri(&file);
+    let source = r#"use std.json
+
+fn main()
+  match json.validate("[")
+    Ok(_) -> ()
+    Err(problem) -> discard problem.path()
+  match json.encode(1)
+    Ok(_) -> ()
+    Err(problem) -> discard problem.path()
+"#;
+    fs::write(&file, source).unwrap();
+    let column = "    Err(problem) -> discard problem.".len();
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "completion", &uri, 5, column),
+        ask(2, "hover", &uri, 5, column + 1),
+        ask(3, "completion", &uri, 8, column),
+        ask(4, "hover", &uri, 8, column + 1),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    let report = json_output(&app, &["inspect", "main", "--json"], 0);
+    for (i, owner) in ["std.json.DecodeError", "std.json.EncodeError"]
+        .iter()
+        .enumerate()
+    {
+        let id = i as i32 * 2 + 1;
+        let method = format!("{owner}.path");
+        let expected = format!("{method}() -> String");
+        let items = result(&answers, id).as_array().unwrap();
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0]["label"], "path");
+        assert_eq!(items[0]["detail"], expected);
+        assert_eq!(result(&answers, id + 1)["contents"]["value"], expected);
+        let site = &report["builtinCalls"][i];
+        assert_eq!(site["receiver"], *owner);
+        assert_eq!(site["name"], method);
+    }
+}
+
+#[test]
 fn result_predicates_have_distinct_contracts_and_receiver_completions() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("result.panda"));

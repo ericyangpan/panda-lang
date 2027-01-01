@@ -1,0 +1,91 @@
+use std.json
+use std.text
+
+type Edit
+  pub init
+  pub key: String
+  pub action: String
+  pub index: Int
+  pub value: Array[Int]
+  pub cancel: Bool
+
+extend type Edit as json.Decodable
+  derive
+
+type Outcome
+  pub status: String
+  pub previous: Option[Array[Int]]
+  pub keys: Array[String]
+  pub rows: Option[Array[Array[Int]]]
+
+extend Outcome as json.Encodable
+  derive
+
+type Report
+  pub outcomes: Array[Outcome]
+  pub final: Map[String, Array[Array[Int]]]
+
+extend Report as json.Encodable
+  derive
+
+type Rejected
+  Cancelled
+
+fn apply(mut _ table: Map[String, Array[Array[Int]]], _ edit: Edit) -> Option[Array[Int]]
+  fails Bounds, Rejected
+
+  # Every successful edit moves its bucket to the end of the key order.
+  mut rows = table.remove!(edit.key).value_or([])
+  mut previous: Option[Array[Int]] = None
+  if edit.action == "append"
+    rows.append!(edit.value)
+  if edit.action == "fill"
+    previous = rows.first()
+    rows.fill!(edit.value)
+  if edit.action == "replace"
+    previous = Some(try rows.replace!(edit.index, edit.value))
+  if edit.action == "reverse"
+    previous = rows.get(edit.index)
+    rows = rows.reversed()
+  if edit.action == "extend"
+    let tail = try rows.view(edit.index..rows.length())
+    let nested = try tail.view(0..tail.length())
+    let old = try nested.get(0).require(Bounds)
+    previous = Some(old)
+    mut child = old
+    child.append_all!(edit.value)
+    try rows.set!(edit.index, child)
+  if edit.action == "thaw"
+    mut draft = Buffer(rows)
+    let window = try draft.view(0..draft.length())
+    previous = window.view().get(edit.index)
+    try draft.set!(edit.index, edit.value)
+    rows = Array(take draft)
+  table.set!(edit.key, rows)
+  if edit.cancel
+    fail Cancelled
+  previous
+
+fn evaluate(_ edits: Array[Edit]) -> Report
+  mut table = Map[String, Array[Array[Int]]]()
+  mut outcomes: Array[Outcome] = []
+  for edit in edits
+    mut previous: Option[Array[Int]] = None
+    let status = match apply(mut table, edit)
+      Ok(value) ->
+        previous = value
+        "committed"
+      Err(Bounds) -> "bounds"
+      Err(Cancelled) -> "cancelled"
+    let keys = table.keys()
+    let rows = table.get(edit.key)
+    outcomes.append!(Outcome(status: status, previous: previous, keys: keys, rows: rows))
+  Report(outcomes: outcomes, final: table)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let edits = try json.decode[Array[Edit]](line)
+    do print(try json.encode(evaluate(edits)))

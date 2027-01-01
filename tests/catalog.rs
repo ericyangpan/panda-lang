@@ -145,6 +145,13 @@ fn check_call(symbol: &Value, form: &Value) {
             "String.Graphemes" => ("String", "item.graphemes()"),
             _ => (ty, "item"),
         };
+        let input = if let Some(local) = input.strip_prefix("std.") {
+            let (module, _) = input.rsplit_once('.').unwrap();
+            header += &format!("use {module}\n\n");
+            local
+        } else {
+            input
+        };
         let access = if member.ends_with('!') { "mut " } else { "" };
         inputs.push(format!("{access}_ item: {}", instantiate(input)));
         format!("{expr}.{member}")
@@ -216,7 +223,10 @@ fn check_call(symbol: &Value, form: &Value) {
     let external = if uses.is_empty() { "" } else { "do " };
     let prefix = format!("{header}  let answer{annotation} = {propagate}{external}{callee}");
     let source = check_arguments(name, &prefix, &parameters);
-    if let Some(module) = owner.strip_prefix("std.") {
+    if receiver.is_some() && owner.starts_with("std.") {
+        let invalid = format!("use {owner}\n  {member}\n\nfn main()\n  ()\n");
+        rejection(name, &invalid, Code::IMPORT);
+    } else if let Some(module) = owner.strip_prefix("std.") {
         // A member import brings only the requested names into scope.
         // Include the module's failure types used by the caller as well.
         let namespace = format!("{owner}.");

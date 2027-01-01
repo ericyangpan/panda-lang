@@ -106,8 +106,6 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
             "std.json.decode"
         },
     );
-    wrapper.bounds.insert(ty.text.clone(), view);
-    wrapper.generics = vec![ty.clone()];
     wrapper.owner = None;
     wrapper.params = vec![param(
         at,
@@ -118,18 +116,23 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
             A::Text
         },
     )];
-    if !encode {
-        wrapper.result = A::Named(ty.clone());
-    }
     let mut dispatch = if encode {
         invoke(at, "encode", vec![])
     } else {
-        invoke(
-            at,
-            "decode",
-            vec![attempt(invoke(anchor, "$json.Validate", vec![load(&arg)]))],
-        )
+        // Expose the same strict wire check without constructing a Panda value.
+        let checked = attempt(invoke(anchor, "$json.Validate", vec![load(&arg)]));
+        module.functions.push(Function {
+            name: name(at, "std.json.validate"),
+            result: A::Unit,
+            result_span: None,
+            body: vec![expr(at, Kind::Discard(Box::new(checked.clone())))],
+            ..wrapper.clone()
+        });
+        wrapper.result = A::Named(ty.clone());
+        invoke(at, "decode", vec![checked])
     };
+    wrapper.bounds.insert(ty.text.clone(), view);
+    wrapper.generics = vec![ty.clone()];
     if let Kind::Call { receiver, .. } = &mut dispatch.kind {
         *receiver = Some(Box::new(load(if encode { &arg } else { &ty })));
     }

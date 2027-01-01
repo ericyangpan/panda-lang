@@ -1549,6 +1549,7 @@ fn main()
   fails json.DecodeError
   uses Console
 
+  try json.validate("[1e400]")
   do print(try json.decode[Int](" 42 "))
   match json.decode[Int]("1x")
     Ok(_) -> do print(-1)

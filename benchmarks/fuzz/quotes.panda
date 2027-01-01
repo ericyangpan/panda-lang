@@ -1,0 +1,35 @@
+use std.json
+use std.text
+
+type Quote
+  pub init
+  pub amount: Decimal
+  pub count: Int = 1
+  pub rebate: Option[Decimal]
+
+extend type Quote as json.Decodable
+  derive
+
+extend Quote as json.Encodable
+  derive
+
+alias Offers = Map[String, Array[Option[Quote]]]
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let validation = json.validate(line)
+    match json.decode[Offers](line)
+      Ok(offers) ->
+        try validation
+        do print(try json.encode(offers))
+      Err(problem) ->
+        match validation
+          Ok(_) -> do print(try text.concat(problem.path(), " type"))
+          Err(invalid) ->
+            if invalid.path() == problem.path()
+              do print(try text.concat(problem.path(), " wire"))
+            else
+              fail invalid

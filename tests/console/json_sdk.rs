@@ -528,3 +528,187 @@ fn main()
     let expected = format!("131071\n$\n$\n{}\n3\n", super::INPUT_LIMIT);
     Program::new(source).verify(b"", &expected, None);
 }
+
+fn nested(depth: usize) -> String {
+    format!("{}0{}", "[".repeat(depth), "]".repeat(depth))
+}
+
+fn wide(count: usize) -> String {
+    format!("[{}0]", "0,".repeat(count - 1))
+}
+
+#[test]
+fn json_validation_checks_wire_shape_only_and_preserves_each_path() {
+    let source = r#"use std.json
+use std.io
+
+fn main()
+  fails InputError
+  uses Console
+
+  loop
+    match try do io.read_line()
+      None -> break
+      Some(input) ->
+        let saved = json.validate(input)
+        match json.decode[Int]("false")
+          Ok(_) -> do print("unexpected integer")
+          Err(_) -> ()
+        match saved
+          Ok(_) -> do print("ok")
+          Err(problem) -> do print(problem.path())
+"#;
+    let program = Program::new(source);
+    let samples = [
+        ("", "$"),
+        ("null", "ok"),
+        (" \t-0.4e+3000\t ", "ok"),
+        ("9223372036854775808", "ok"),
+        (r#"{"":["熊猫",true,null,{"x":{}}]}"#, "ok"),
+        (r#"{"\ud83d\udc3c":1,"🐼":2}"#, r#"$["🐼"]"#),
+        (r#"{"first":1,"a":2,"\u0066irst":3,"a":4}"#, "$.first"),
+        (r#"{"x":[{"id":1,"id":{"other":}}]}"#, "$.x[0].id"),
+        (r#"{"odd.key":[0 1]}"#, r#"$["odd.key"][0]"#),
+        (r#"{"a":[false,42"#, "$.a[1]"),
+        (r#"[{"field":"\ud800"}]"#, "$[0].field"),
+        (r#"["unterminated"#, "$[0]"),
+        ("[true,]", "$[1]"),
+        ("[0] false", "$"),
+        ("\u{feff}null", "$"),
+        ("[]", "ok"),
+    ];
+    let input: String = samples
+        .iter()
+        .map(|(wire, _)| format!("{wire}\n"))
+        .collect();
+    let expected: String = samples
+        .iter()
+        .map(|(_, path)| format!("{path}\n"))
+        .collect();
+    program.verify(input.as_bytes(), &expected, None);
+
+    program.verify(
+        [
+            nested(64),
+            nested(65),
+            wide(65_535),
+            wide(65_536),
+            nested(1),
+        ]
+        .join("\n")
+        .as_bytes(),
+        &format!("ok\n${}\nok\n$[65535]\nok\n", "[0]".repeat(65)),
+        None,
+    );
+}
+
+#[test]
+fn json_validation_propagates_decode_errors_and_requires_codec_workspace() {
+    let source = r#"use std.json
+  DecodeError
+  validate
+
+fn main()
+  fails InputError, DecodeError
+  uses Console
+
+  try validate(try do read_stdin())
+"#;
+    let program = Program::new(source);
+    program.verify(b"\r\n true\t ", "", None);
+    program.verify(
+        br#"{"a.b":[{}, {"x":1e+}]}"#,
+        "",
+        Some(r#"main failed: std.json.DecodeError at $["a.b"][1].x"#),
+    );
+    let restricted = "use std.json\nfn run(_ text: String)\n  fails json.DecodeError\n  forbids HeapAlloc\n  try json.validate(text)";
+    assert_eq!(check(restricted).unwrap_err().code, Code::ALLOCATION);
+}
+
+#[test]
+fn json_encoded_map_combines_value_and_depth_limits_across_manual_fragments() {
+    let source = r#"use std.json
+use std.text
+
+type Fragment
+  wire: String
+
+extend Fragment as json.Encodable
+  fn encode() -> String => @wire
+
+fn main()
+  fails InputError, text.TextError
+  uses Console
+
+  mut pieces = Map[String, Fragment]()
+  pieces.set!("head", Fragment(wire: "[null,0]"))
+  for line in try text.lines(try do read_stdin())
+    pieces.set!("tail.part", Fragment(wire: line))
+    match json.encode(pieces)
+      Ok(output) -> do print(output.bytes().length())
+      Err(problem) -> do print(problem.path())
+"#;
+    // The map, head array, its two elements and the tail array use five slots.
+    // Each size probe fits as a standalone document, including the depth-64 fragment.
+    let input = [
+        wide(65_531),
+        wide(65_532),
+        nested(63),
+        nested(64),
+        r#"{"x":null,"\u0078":1}"#.to_owned(),
+        "0".to_owned(),
+    ];
+    let prefix = r#"{"head":[null,0],"tail.part":}"#.len();
+    let expected = format!(
+        r#"{}
+$["tail.part"][65531]
+{}
+$["tail.part"]{}
+$["tail.part"].x
+{}
+"#,
+        prefix + input[0].len(),
+        prefix + input[2].len(),
+        "[0]".repeat(64),
+        prefix + 1,
+    );
+    Program::new(source).verify(input.join("\n").as_bytes(), &expected, None);
+}
+
+#[test]
+fn json_decimal_normalization_respects_single_token_and_escaped_key_budgets() {
+    let program = Program::new(
+        r#"use std.json
+
+fn main()
+  fails InputError, Bounds, json.DecodeError, json.EncodeError
+  uses Console
+
+  let input = try do read_stdin()
+  try json.validate(input)
+  mut offers = try json.decode[Map[String, Decimal]](input)
+  do print(try json.encode(try offers.value_at(0).require(Bounds)))
+  do print((try json.encode(offers)).bytes().length())
+  let key = try offers.key_at(0).require(Bounds)
+  offers.set!(key, -1e-34d)
+  match json.encode(offers)
+    Ok(output) -> do print(output.bytes().length())
+    Err(problem) -> do print(problem.path())
+"#,
+    );
+    // The mantissa fills the input budget. Its trailing zeros cancel exactly.
+    let limit = super::INPUT_LIMIT;
+    let zeros = limit - r#"{"n":1e-}"#.len() - limit.to_string().len();
+    let number = format!(r#"{{"n":1{}e-{zeros}}}"#, "0".repeat(zeros));
+    assert_eq!(number.len(), limit);
+    let tiny = format!("0.{}1", "0".repeat(33));
+    let after = format!(r#"{{"n":-{tiny}}}"#).len();
+    program.verify(number.as_bytes(), &format!("1\n7\n{after}\n"), None);
+
+    // A NUL needs six bytes in a quoted key. Writing 1e-34 in plain decimal
+    // fills the remaining space. Adding a sign then exceeds it by one byte.
+    let width = limit - r#"{"":}"#.len() - tiny.len();
+    let key = format!("{}{}", r"\u0000".repeat(width / 6), "x".repeat(width % 6));
+    let document = format!(r#"{{"{key}":1e-34}}"#);
+    program.verify(document.as_bytes(), &format!("{tiny}\n{limit}\n$\n"), None);
+}

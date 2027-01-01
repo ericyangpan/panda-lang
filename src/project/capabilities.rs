@@ -510,6 +510,14 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         Item {
             fails: vec!["std.json.DecodeError"],
             ..item(
+                "std.json.validate",
+                "function",
+                "validate(_ text: String) -> Unit",
+            )
+        },
+        Item {
+            fails: vec!["std.json.DecodeError"],
+            ..item(
                 "std.json.decode",
                 "function",
                 "decode[T: Decodable](_ text: String) -> T",
