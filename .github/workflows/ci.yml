@@ -44,6 +44,9 @@ jobs:
         run: python tools/distribute.py build
       - name: Check the compiler version
         run: ./target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --version
+      - name: Build and test the offline WebView example
+        if: runner.os == 'macOS'
+        run: python sdk/macos/test.py --panda target/release/panda
       - name: Test project lifecycle and filesystem protections
         run: python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Check the offline installer, upgrade and rollback
