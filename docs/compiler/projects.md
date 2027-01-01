@@ -170,6 +170,8 @@ Panda copies the package source, manifest, lock, license and line-ending rules i
 
 `panda pkg remove csv` leaves the directory in place. Adding it again with `--sdk` reuses an exact copy. For a modified copy, use `panda pkg add csv --path vendor/csv` to keep the edits, or move it aside before installing the bundled package.
 
+Use `panda doc vendor/csv --locked` to read the installed public API and examples. To move an application and its bundled sources together, use `panda pkg pack --source -o ../app-source`. The [compiled library format](module-interfaces.md#portable-libraries) supports a subset of source types. In particular, a byte codec with a public `View[Byte]` parameter needs source distribution.
+
 ## Pinned Git dependencies
 
 A Git dependency specifies `git`, `rev` and `version`. The repository is an HTTPS URL without credentials, query or fragment, or a trusted repository directory relative to the declaring manifest. Use a full lowercase 40- or 64-digit commit ID. The version requirement independently checks the selected package. Branches, tags, abbreviated IDs and implicit upgrades are unavailable.

@@ -2,6 +2,15 @@
 
 Use [explicit, file-local imports](namespaces.md#name-resolution). The compiler checks parameter labels, result handling, effects and allocation contracts. The [module inventory](programs.md#importable-modules) lists the available names. A grant applies to one invocation. All paths in the examples resolve from the process working directory.
 
+Run `panda capabilities --find join` to look up a standard call by name. For APIs supplied as packages, use [`panda pkg add`](../compiler/projects.md#bundled-sdk-packages) from a project root and import the package by name.
+
+| Purpose | Offline installation | Import |
+| --- | --- | --- |
+| [Base64 and URL-safe Base64](../../sdk/base64/README.md) | `panda pkg add base64 --sdk` | `use base64` |
+| [CSV tables](../../sdk/csv/README.md) | `panda pkg add csv --sdk` | `use csv` |
+| [Hexadecimal bytes](../../sdk/hex/README.md) | `panda pkg add hex --sdk` | `use hex` |
+| [URL components and queries](../../sdk/url/README.md) | `panda pkg add url --sdk` | `use url` |
+
 ## Processing orders
 
 The [orders application](../../examples/0.12/orders/src/main.panda) reads an array of records and produces a JSON object in first customer order. It keeps exact decimal totals. The optional second argument filters the status after trimming whitespace and lowercasing ASCII letters. With no path or a single dash it reads standard input.

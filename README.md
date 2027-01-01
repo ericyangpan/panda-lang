@@ -66,6 +66,16 @@ The [front end](examples/README.md#018-panda-front-end) tokenizes its own source
 printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/frontend --locked -- constants
 ```
 
+## Converting CSV to JSON
+
+The [CSV converter](examples/csv_to_json/README.md) treats every field as text. Use `--header` to produce one object per row, preserving leading zeros and quoted line breaks.
+
+```sh
+panda run examples/csv_to_json --locked -- --header < examples/csv_to_json/orders.csv
+```
+
+In your own project, run `panda pkg add csv --sdk` and import `csv`. Use `panda doc vendor/csv --locked` to read the installed API. The [bundled packages](docs/compiler/projects.md#bundled-sdk-packages) also cover Base64, hexadecimal bytes and URL components. All four install offline.
+
 ## Processing JSON
 
 The [latency report](examples/README.md#023-latency-report) computes a median and counts requests below, at and above each time limit. It sorts the samples once and uses two binary searches for each limit.
@@ -175,6 +185,8 @@ Run `panda init demo` to create or initialize a directory. Omit the path for the
 Both templates put tests in `src/math/square_test.panda` beside `square.panda`. Run `panda test --locked` in the project directory. In a fresh application, `panda run --locked` prints `144`. Use `panda doc` to read the public API. The [project guide](docs/compiler/projects.md) covers modules, dependencies and reproducibility.
 
 Run [`panda verify`](docs/tooling/verification.md) to check, lint and test a locked project. Use `panda check` for language errors and `panda lint` for layout, naming, unused imports and unnecessary permissions.
+
+Use [`panda review ../approved --project .`](docs/tooling/agent-interface.md#baseline-review) to check an edit against a trusted locked copy. It verifies both projects and replays the original tests on the new implementation. Add `--protect 'eligible?'` to flag changes to a named rule and its dependencies even when the tests still pass.
 
 Run `panda fmt` for layout alone or `panda fix` for all verified repairs. Preview either command with `--dry-run`.
 

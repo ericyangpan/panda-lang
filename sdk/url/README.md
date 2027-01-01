@@ -1,6 +1,6 @@
 # URL components and queries
 
-The `url` package encodes UTF-8 text and handles ordered query parameters. It does no I/O. In an application beside a Panda checkout named `panda`, run `panda pkg add url --path ../panda/sdk/url`.
+The `url` package encodes UTF-8 text and handles ordered query parameters. It does no I/O. Run `panda pkg add url --sdk` in the project root. This installs the [bundled source](../../docs/compiler/projects.md#bundled-sdk-packages) offline. To use a separate checkout, specify its relative path with `--path`.
 
 ```panda
 use url

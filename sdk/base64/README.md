@@ -4,8 +4,7 @@ This Panda package encodes a borrowed byte view and decodes into an owned byte b
 It works with arbitrary binary data, including NUL and invalid UTF-8. No host grants
 are required.
 
-For an application beside the `sdk` directory, run
-`panda pkg add base64 --path ../sdk/base64` from the application directory.
+Run `panda pkg add base64 --sdk` in the project root. This installs the [bundled source](../../docs/compiler/projects.md#bundled-sdk-packages) offline. To use a separate checkout, specify its relative path with `--path`.
 
 ```panda
 use base64

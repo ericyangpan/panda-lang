@@ -170,3 +170,61 @@ fn sdk_add_preserves_conflicting_directories_and_never_follows_linked_destinatio
         assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
     }
 }
+
+#[test]
+fn bundled_readme_examples_run_with_only_the_documented_dependency() {
+    let temp = Temp::new();
+    let cases = [
+        (
+            "base64",
+            include_str!("../../sdk/base64/README.md"),
+            "54aK54yr8J-QvA\n熊猫🐼\n",
+        ),
+        ("csv", include_str!("../../sdk/csv/README.md"), "3\n"),
+        ("hex", include_str!("../../sdk/hex/README.md"), "00abff\n"),
+        (
+            "url",
+            include_str!("../../sdk/url/README.md"),
+            "tag=%E7%8C%AB&flag&tag=&q=a%2Bb\n",
+        ),
+    ];
+    for (name, doc, expected) in cases {
+        let app = temp.package(&format!("demo_{name}"), false);
+        let install = format!("panda pkg add {name} --sdk");
+        assert!(doc.contains(&install));
+        let args: Vec<_> = install.split_whitespace().skip(1).collect();
+        panda(&app, &args, 0);
+        let api = panda(&app, &["doc", &format!("vendor/{name}"), "--locked"], 0);
+        assert!(
+            String::from_utf8(api.stdout)
+                .unwrap()
+                .contains(&format!("fn {name}."))
+        );
+        let source = doc
+            .split_once("```panda\n")
+            .unwrap()
+            .1
+            .split_once("```")
+            .unwrap()
+            .0;
+        fs::write(app.join("src/main.panda"), source).unwrap();
+        panda(&app, &["verify"], 0);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_panda"));
+        if name == "csv" {
+            command.stdin(
+                fs::File::open(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/examples/csv_to_json/orders.csv"
+                ))
+                .unwrap(),
+            );
+        }
+        let result = command
+            .current_dir(&app)
+            .args(["run", "--locked"])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{name}: {result:?}");
+        assert_eq!(result.stdout, expected.as_bytes(), "{name}");
+    }
+}

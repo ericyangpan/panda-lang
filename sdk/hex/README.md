@@ -1,6 +1,6 @@
 # Hexadecimal bytes
 
-Add the `hex` package with `panda pkg add hex --path ../sdk/hex` from an application beside the SDK directory. Adjust the relative path for other layouts.
+Run `panda pkg add hex --sdk` in the project root. This installs the [bundled source](../../docs/compiler/projects.md#bundled-sdk-packages) offline. To use a separate checkout, specify its relative path with `--path`.
 
 ```panda
 use hex

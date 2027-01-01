@@ -1,6 +1,6 @@
 # CSV
 
-The `csv` package reads and writes comma-separated UTF-8 text. It has no external effects. Add a [path dependency](../../examples/csv_to_json/Panda.toml) and import `csv`.
+The `csv` package reads and writes comma-separated UTF-8 text. It has no external effects. Run `panda pkg add csv --sdk` in the project root. This installs the [bundled source](../../docs/compiler/projects.md#bundled-sdk-packages) offline. To use a separate checkout, specify its relative path with `--path`.
 
 ```panda
 use csv

@@ -326,6 +326,15 @@ python3 -c 'import pathlib,struct,sys; print(list(struct.iter_unpack("<BII", pat
 
 The supplied input produces ten 9-byte records. Each holds a tag, then two little-endian unsigned 32-bit offsets. Tags 0 through 3 mean end of file, indent, dedent and newline. The first record is `(3, 9, 9)` and the final record is `(0, 134, 134)`. Reusing the same output name raises `std.fs.FileError` and preserves the prior bytes. See [the compiler comparison](../docs/compiler/bootstrap.md#layout-scanner) for scope and limits.
 
+## CSV to JSON
+
+The [converter](csv_to_json/README.md) reads a complete CSV document from standard input. By default it produces an array of rows. With `--header`, it takes keys from the first row and checks every following row against that header. The [sample](csv_to_json/orders.csv) includes a comma and a line break inside quoted fields.
+
+```sh
+panda verify examples/csv_to_json
+panda run examples/csv_to_json --locked -- --header < examples/csv_to_json/orders.csv
+```
+
 ## Streaming log summary
 
 The [log summary](log_summary/src/main.panda) reads one JSON object per UTF-8 line and prints a single report at EOF. It counts exact `level` strings in first-seen order. `timed` counts events with a duration, including zero. `total_ms` sums those durations.

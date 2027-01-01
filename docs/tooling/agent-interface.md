@@ -27,6 +27,8 @@ A filtered report echoes the query in `filter` and omits `language`. A positiona
 
 If an older compiler only supports the full catalog, search its `symbols` locally. If the command is unavailable, the schema is unfamiliar or the full catalog lacks a needed field, consult `panda help` and the documentation for that release. Leave unconfirmed features out of generated code. Check the result with the same compiler using `panda check --json sample.panda` for a standalone file or `panda check --locked --json` in a locked package when supported.
 
+The standard catalog excludes project dependencies. For a [bundled package](../compiler/projects.md#bundled-sdk-packages) such as `csv`, run `panda pkg add csv --sdk` once in a new project. Read the installed signatures and examples with `panda doc vendor/csv --locked`. In a project with an existing dependency, use its declared path. Use `use csv` in each file that needs the package.
+
 ### Find a call by short name
 
 When the module or receiver is unknown, start with `panda capabilities --find join`. The result has one line per call form.
