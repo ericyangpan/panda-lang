@@ -1,0 +1,43 @@
+use std.text
+
+fn valid_label?(_ label: String)
+  let size = label.bytes().length()
+  if size == 0 or size > 63 or text.starts_with?(label, "-") or text.ends_with?(label, "-")
+    false
+  else
+    for character in label.scalars()
+      if character == "-" or text.ascii_alphanumeric?(character)
+        continue
+      break false
+    else
+      true
+
+fn domain?(_ host: String)
+  if host.bytes().length() > 253
+    false
+  else
+    match text.split(host, by: ".")
+      Err(_) -> false
+      Ok(labels) ->
+        for label in labels
+          if valid_label?(label) == false
+            break false
+        else
+          let suffix = labels.last().value_or("")
+          labels.length() > 1 and (text.ascii_letters?(suffix) or text.starts_with?(suffix, "xn--"))
+
+fn secure?(_ request: Request)
+  let default_port = request.port == 0 or request.port == 443
+  request.scheme == "https" and default_port and request.credentials == false
+
+fn navigate(_ window: Window, _ request: Request) -> String
+  loop
+    if (request.event == "navigate" and secure?(request) and domain?(request.host)) == false
+      break "block"
+    if request.host == window.host
+      if request.new_window
+        break "current"
+      break "allow"
+    if window.external_links and request.user_initiated
+      break "external"
+    break "block"

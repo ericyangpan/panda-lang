@@ -1,0 +1,73 @@
+use std.json
+use std.text
+
+pub alias Width = Int[320..=8192]
+pub alias Height = Int[240..=8192]
+
+## A single HTTPS origin. Only explicit user clicks may leave it in the system browser.
+pub type Window
+  pub init
+  pub title: String
+  pub host: String
+  pub width: Width = 1140
+  pub height: Height = 800
+  pub min_width: Width = 600
+  pub min_height: Height = 440
+  pub external_links: Bool = false
+
+extend Window
+  ## The site must have one lowercase DNS name and fit its minimum frame.
+  pub fn valid?()
+    let site = domain?(@host) and text.lower_ascii(@host) == @host
+    let fits = @min_width <= @width and @min_height <= @height
+    site and fits and text.blank?(@title) == false
+
+extend Window as json.Encodable
+  derive
+
+type Request
+  pub init
+  pub event: String
+  pub scheme: String
+  pub host: String
+  pub port: Int
+  pub credentials: Bool
+  pub user_initiated: Bool
+  pub new_window: Bool
+
+extend type Request as json.Decodable
+  derive
+
+type Decision
+  pub action: String
+
+extend Decision as json.Encodable
+  derive
+
+pub type WindowError
+  InvalidWindow
+
+pub errors Error = InputError, json.DecodeError, json.EncodeError, WindowError
+
+fn launch?(_ request: Request)
+  let empty_url = request.scheme == "" and request.host == "" and request.port == 0
+  let flags = request.credentials or request.user_initiated or request.new_window
+  request.event == "launch" and empty_url and flags == false
+
+fn respond(_ window: Window, to wire: String) -> String
+  fails json.DecodeError, json.EncodeError
+
+  let request = try json.decode[Request](wire)
+  if launch?(request)
+    try json.encode(window)
+  else
+    try json.encode(Decision(action: navigate(window, request)))
+
+## Handle one native window event on standard input and return its decision.
+pub fn run(_ window: Window)
+  fails Error
+  uses Console
+
+  if window.valid?() == false
+    fail InvalidWindow
+  do print(try respond(window, to: try do read_stdin()))
