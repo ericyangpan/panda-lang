@@ -325,3 +325,7 @@ python3 -c 'import pathlib,struct,sys; print(list(struct.iter_unpack("<BII", pat
 ```
 
 The supplied input produces ten 9-byte records. Each holds a tag, then two little-endian unsigned 32-bit offsets. Tags 0 through 3 mean end of file, indent, dedent and newline. The first record is `(3, 9, 9)` and the final record is `(0, 134, 134)`. Reusing the same output name raises `std.fs.FileError` and preserves the prior bytes. See [the compiler comparison](../docs/compiler/bootstrap.md#layout-scanner) for scope and limits.
+
+## macOS desktop application
+
+[DeepSeek Chat](macos/deepseek/README.md) loads a single HTTPS site with the experimental [WebView SDK](../sdk/macos/README.md). The [Panda entry](macos/deepseek/src/main.panda) declares a window and opts in to external browser links. The native AppKit host embeds WebKit and delegates site policy to the compiled Panda program. The application protocol can be tested offline on all three Panda execution hosts.

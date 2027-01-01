@@ -1,0 +1,6 @@
+[package]
+name = "deepseek"
+version = "0.1.0"
+
+[dependencies]
+webview = { path = "../../../sdk/macos/webview", version = "^0.1" }

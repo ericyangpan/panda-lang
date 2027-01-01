@@ -1,0 +1,15 @@
+use webview
+
+fn window() -> webview.Window
+  webview.Window(title: "DeepSeek", host: "chat.deepseek.com", external_links: true)
+
+fn main()
+  fails webview.Error
+  uses Console
+
+  try do webview.run(window())
+
+fn test_chat_window()
+  let chat = window()
+  assert(chat.valid?())
+  assert(chat.host == "chat.deepseek.com")

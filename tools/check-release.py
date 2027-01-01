@@ -38,6 +38,13 @@ CONFIG = '{"host":"local","port":8080,"enabled":true}\n'
 CONSTANTS = b"const answer = base * 2\nconst base = 10 + 22 // 2\n"
 PARTS = ("inputs/answer.panda", "inputs/base.panda")
 READ_PARTS = ("--allow-read", PARTS[1], "--allow-read", PARTS[0])
+
+
+def webview_event(event, scheme="", host="", *, click=False, popup=False):
+    return json.dumps({"event": event, "scheme": scheme, "host": host, "port": 0,
+                       "credentials": False, "user_initiated": click, "new_window": popup}).encode()
+
+
 SCRIPTS = {
     "0.1/square.panda": "144\n",
     "0.1/countdown.panda": "3\n2\n1\n",
@@ -242,6 +249,16 @@ PROGRAMS = {
         Case(stdin=b'{"samples_ms":[1,false],"limits_ms":[]}', failure="std.json.DecodeError at $.samples_ms[1]"),
         Case(stdin=b'{"samples_ms":[]}', failure="std.json.DecodeError at $.limits_ms"),
     ],
+    "macos/deepseek": [
+        Case('{"title":"DeepSeek","host":"chat.deepseek.com","width":1140,"height":800,'
+             '"min_width":600,"min_height":440,"external_links":true}\n',
+             webview_event("launch")),
+        Case('{"action":"allow"}\n', webview_event("navigate", "https", "chat.deepseek.com")),
+        Case('{"action":"current"}\n', webview_event("navigate", "https", "chat.deepseek.com", popup=True)),
+        Case('{"action":"block"}\n', webview_event("navigate", "https", "chat.deepseek.com.example.org")),
+        Case('{"action":"external"}\n', webview_event("navigate", "https", "docs.example.org", click=True)),
+        Case('{"action":"block"}\n', webview_event("navigate", "http", "chat.deepseek.com", click=True)),
+    ],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.panda")),
@@ -420,7 +437,7 @@ def source_package(root, cli, version, producer, consumer):
 
 def prepare(root, cli):
     root.mkdir()
-    for path in ("examples", "sdk/zlib", "sdk/sqlite"):
+    for path in ("examples", "sdk/zlib", "sdk/sqlite", "sdk/macos/webview"):
         shutil.copytree(ROOT / path, root / path,
                         ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
     examples = root / "examples"
@@ -432,6 +449,7 @@ def prepare(root, cli):
     require(set(SCRIPTS) == scripts, f"missing script coverage: {set(SCRIPTS) ^ scripts}")
     run(root, cli, "init", "hello")
     verify(root / "hello", cli)
+    verify(root / "sdk/macos/webview", cli)
     for key in sorted(known):
         verify(examples / key, cli)
     for key in SCRIPTS:
