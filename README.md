@@ -1,4 +1,11 @@
-# Panda
+<h1>
+  <a href="https://dotpanda.dev/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/panda-dark.svg">
+      <img src="docs/brand/panda.svg" width="244" alt="Panda">
+    </picture>
+  </a>
+</h1>
 
 Panda is a statically typed programming language. Its code is easy for humans to read, easy for agents to write, and verified by the compiler.
 
