@@ -101,6 +101,8 @@ $["a.\u0000🐼"][1].score
     let escaped = r"\ud83d\udc3c".repeat(32);
     let key = "🐼".repeat(32);
     let input = [
+        "[]".to_owned(),
+        r#"{"rows":{}}"#.to_owned(),
         valid.to_owned(),
         valid.replace(r#""old""#, r#""old",42"#),
         // Validation finds the broken escape before decoding the earlier wrong type.
@@ -111,7 +113,9 @@ $["a.\u0000🐼"][1].score
     ]
     .join("\n");
     let expected = format!(
-        r#"{edited}$["a.\u0000🐼"][1].tags[1]
+        r#"$
+$.rows
+{edited}$["a.\u0000🐼"][1].tags[1]
 $["a.\u0000🐼"][1].tags[2]
 $["{key}"][1].tags[1]
 $[…][1].tags[1]

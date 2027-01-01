@@ -1,0 +1,31 @@
+use std.json
+use std.text
+
+fn size[T: json.Encodable](_ value: T)
+  uses Console
+
+  match json.encode(value)
+    Ok(wire) -> do print(wire.bytes().length())
+    Err(problem) -> do print(problem.path())
+
+fn main()
+  fails text.TextError
+  uses Console
+
+  mut entries = Map[String, Int]()
+  while entries.length() < 65535
+    entries.set!(text.from_int(entries.length()), 0)
+  do size(entries)
+  entries.set!("last", 0)
+  do size(entries)
+
+  # Each NUL occupies six wire bytes. Start with an object exactly at
+  # the byte limit and continue until even the key alone exceeds it.
+  let head = try text.repeat("\0", times: 2796201)
+  for suffix in ["xxxx", "xxxxx", "xxxxxx", "xxxxxxx", "xxxxxxxx", "xxxxxxxxx"]
+    let key = try text.concat(head, suffix)
+    mut row = Map[String, Int]()
+    row.set!(key, 0)
+    do size(key)
+    do size(row)
+  do size(Map[String, Int]())

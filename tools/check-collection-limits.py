@@ -1,4 +1,4 @@
-"""Exercise growth beyond the public 2**24 initial collection length limit."""
+"""Exercise growth beyond initial collection limits and JSON map wire budgets."""
 import argparse
 import os
 from pathlib import Path
@@ -9,9 +9,23 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "benchmarks/large_collections"
 LIMIT = 1 << 24
 HALF = LIMIT // 2
+
+
+def json_map_sizes():
+    # The root takes one of 65,536 values. Include delimiters and commas.
+    sizes = [1 + sum(len(f'"{i}":0,') for i in range(65_535)), "$"]
+    for width in range(4, 10):
+        quoted = 2 + 6 * 2_796_201 + width
+        # A colon, a single zero and two braces add four bytes to the key.
+        for size in (quoted, quoted + 4):
+            sizes.append(size if size <= LIMIT else "$")
+    return sizes + [2]
+
+
 # A map rebuilds its index at half load. The next distinct insertion requests
 # twice the maximum initial array length. Existing values and snapshots survive.
 CASES = {
+    "json_map": json_map_sizes(),
     "growth": [HALF, HALF + 1, 0, HALF - 1, -7, HALF, "true"],
     "slice": [LIMIT + 2, 37, LIMIT + 1, -7, 31],
     "sort": [LIMIT + 1, -2, 9, 9, 9, -2],
