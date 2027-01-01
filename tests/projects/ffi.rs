@@ -126,6 +126,7 @@ fn foreign_dependencies_are_visible_and_rejected_by_unsupported_hosts() {
     let req = &main["hostRequirements"];
     assert_eq!(req["effects"], json!(["Console"]));
     let native = &req["nativeLibraries"][0];
+    assert!(req.get("foreignExecution").is_none());
     assert_eq!(native["name"], "zlib");
     assert_eq!(native["platforms"], json!(["macos", "linux"]));
     assert_eq!(
@@ -269,6 +270,11 @@ fn c_binding_checks_visibility_permissions_labels_and_evidence() {
     assert_eq!(host["effects"], json!(["Console", "Native"]));
     assert_eq!(host["foreignBindings"].as_array().unwrap().len(), 4);
     assert_eq!(host["foreignBindings"][0]["symbol"], "meter_confirm");
+    let execution = &host["foreignExecution"];
+    assert_eq!(execution["default"]["mode"], "processAdapter");
+    assert_eq!(execution["default"]["grantFlag"], "--allow-native");
+    assert_eq!(execution["default"]["addressSpace"], "separate");
+    assert_eq!(execution["default"]["osPermissions"], "hostUser");
     let main = app.join("src/main.panda");
     for (from, to, code) in [
         ("uses Console, Native", "uses Console", "E0501"),

@@ -70,6 +70,7 @@ pub(super) struct Report {
     paths: BTreeMap<Path, Vec<Span>>,
     native: BTreeSet<&'static str>,
     foreign: BTreeSet<super::pack::Foreign>,
+    process_adapter: bool,
 }
 
 impl Report {
@@ -104,6 +105,14 @@ impl Report {
         if !self.foreign.is_empty() {
             data["foreignBindings"] = json!(self.foreign);
         }
+        if self.process_adapter {
+            data["foreignExecution"] = json!({
+                "default": {
+                    "mode":"processAdapter", "grantFlag":"--allow-native",
+                    "addressSpace":"separate", "osPermissions":"hostUser"
+                }
+            });
+        }
         if !self.native.is_empty() {
             data["nativeLibraries"] = json!([{
                 "name":"zlib","target":"native","platforms":["macos","linux"],
@@ -123,6 +132,9 @@ impl Report {
                     f.operation, f.symbol, f.abi, f.plan_sha256
                 )
             }))
+            .chain(self.process_adapter.then(|| {
+                "  Default  process adapter via --allow-native, separate memory, host user permissions".to_owned()
+            }))
             .chain((!self.native.is_empty()).then(|| {
                 format!(
                     "  native zlib >=1.2.9, <2 (macOS, Linux)  {}",
@@ -135,6 +147,7 @@ impl Report {
     pub fn differs(&self, other: &Self) -> bool {
         self.native != other.native
             || self.foreign != other.foreign
+            || self.process_adapter != other.process_adapter
             || self.paths.keys().ne(other.paths.keys())
     }
 
@@ -342,6 +355,7 @@ impl Graph {
                 report.paths.insert(p, spans);
             }
         }
+        report.process_adapter = !report.foreign.is_empty() && self.entry.as_deref() == Some(id);
         Some(report)
     }
 

@@ -33,6 +33,8 @@ Each call starts one explicitly selected executable, sends bounded length-prefix
 
 The input and output limits are 16 MiB each. Missing permission, a plan mismatch, nonzero status, a failed process, timeout, excess size, invalid UTF-8 and malformed integer output yield `NativeError`. Private output becomes visible only on success. The child process has a ten-second time limit. Native code runs under the host user's operating-system permissions. The protocol checks compatibility. It cannot authenticate a hostile binary, revoke its filesystem or network access or roll back external effects. Review the executable and any libraries it loads before granting it. Reserve standard output for the protocol.
 
+For a checked application entry with reachable C value bindings, `panda inspect main --locked --json` also reports `hostRequirements.foreignExecution.default`. This object identifies the process adapter, the `--allow-native` grant, the separate address space and the host user's operating-system permissions.
+
 Process isolation keeps native pointers outside Panda memory. Batch work to amortize process startup. For a separately audited, in-process adapter see [native zlib](module-interfaces.md#native-zlib). The [integration suite](../../tests/projects/ffi.rs) exercises both approaches.
 
 ## SQLite example

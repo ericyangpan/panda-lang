@@ -68,6 +68,7 @@
     "hostRequirements": {
       "type": "object",
       "required": ["effects", "paths"],
+      "dependentRequired": {"foreignExecution": ["foreignBindings"]},
       "properties": {
         "effects": {"$ref": "#/$defs/effectSet"},
         "foreignBindings": {
@@ -80,6 +81,22 @@
               "symbol": {"type": "string", "minLength": 1},
               "abi": {"const": "c-values-1"},
               "planSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "foreignExecution": {
+          "type": "object",
+          "required": ["default"],
+          "properties": {
+            "default": {
+              "type": "object",
+              "required": ["mode", "grantFlag", "addressSpace", "osPermissions"],
+              "properties": {
+                "mode": {"const": "processAdapter"},
+                "grantFlag": {"const": "--allow-native"},
+                "addressSpace": {"const": "separate"},
+                "osPermissions": {"const": "hostUser"}
+              }
             }
           }
         },
