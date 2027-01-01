@@ -155,7 +155,9 @@ Run `panda check --json sample.panda`. This mode writes one JSON object to stand
 }
 ```
 
-Each suggestion is an edit set against the original file. Apply insertions in descending byte order and recheck the program. For an unmarked effectful receiver in `read().n`, the two insertions yield `(do read()).n`. A marker never grants its enclosing function an external capability.
+Each suggestion is an edit set against the original file. Review the edits, replace each half-open byte range with its `text` in descending byte order and recheck the program. For an unmarked effectful receiver in `read().n`, the two insertions yield `(do read()).n`. A marker never grants its enclosing function an external capability.
+
+An empty `text` deletes the indicated range. For example, `fn accept?(_ n: Int) -> Bool` declares its Boolean result twice. The syntax error offers one review-only deletion of the redundant result annotation. A conflicting type such as `-> Int` requires a decision about the function's contract and has no suggested edit.
 
 Diagnostic fields depend on the check. `related` contains a location and a message for each supporting declaration or previous use. Errors inside named functions can carry `enclosingFunction`. A project `check --json` can also report `reviewImpact`, the callers to revisit if the enclosing contract changes.
 

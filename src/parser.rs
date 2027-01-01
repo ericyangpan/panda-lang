@@ -910,7 +910,29 @@ impl<'s> Parser<'s> {
         let mut result_span = None;
         let result = if name.text.ends_with('?') {
             if let Some(span) = self.eat(Symbol("->")) {
-                return Err(span.error("a predicate already declares Bool with '?'"));
+                let mut issue = span.error("a predicate already declares Bool with '?'");
+                let start = self.tokens[self.pos - 2].span.end;
+                let result = self.current();
+                // A complete Bool annotation is redundant. Keep the arrow
+                // diagnostic for conflicting types and synthetic SDK spans.
+                if result.kind == Word("Bool")
+                    && (self.tokens[self.pos + 1].kind == Newline
+                        || !requirement && self.tokens[self.pos + 1].kind == Symbol("=>"))
+                    && start <= span.start
+                    && span.end == span.start + "->".len()
+                    && span.end <= result.span.start
+                    && result.span.end == result.span.start + "Bool".len()
+                {
+                    issue.message += ". Remove the redundant '-> Bool' annotation.";
+                    return Err(issue.suggest_edit(
+                        Span {
+                            start,
+                            end: result.span.end,
+                        },
+                        "",
+                    ));
+                }
+                return Err(issue);
             }
             Type::Bool
         } else if self.eat(Symbol("->")).is_some() {
@@ -1501,6 +1523,7 @@ impl<'s> Parser<'s> {
         if self.peek() == Symbol("=")
             && let Kind::Name(name) | Kind::Field(_, name) = &value.kind
             && name.text.ends_with('!')
+            && name.span.start < name.span.end
             && name.span.end == self.current().span.start
         {
             return Err(crate::lexer::inequality_error(name.span.end - 1));

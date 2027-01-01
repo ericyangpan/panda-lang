@@ -119,7 +119,7 @@ struct Details {
     fields: Value,
     function: Option<(String, Span)>,
     extra: Vec<(Span, String)>,
-    insertions: Vec<(usize, &'static str)>,
+    edits: Vec<(Span, &'static str)>,
 }
 
 #[derive(Debug)]
@@ -155,23 +155,30 @@ impl Diagnostic {
         self
     }
 
-    pub(crate) fn suggest_mut(mut self, start: usize) -> Self {
+    pub(crate) fn suggest_edit(mut self, span: Span, text: &'static str) -> Self {
         self.details
             .get_or_insert_with(Default::default)
-            .insertions
-            .push((start, "mut "));
+            .edits
+            .push((span, text));
         self
     }
 
-    pub(crate) fn suggest_marker(mut self, chain_end: Option<usize>) -> Self {
-        let edits = &mut self.details.get_or_insert_with(Default::default).insertions;
+    fn suggest_insertion(self, start: usize, text: &'static str) -> Self {
+        self.suggest_edit(Span { start, end: start }, text)
+    }
+
+    pub(crate) fn suggest_mut(self, start: usize) -> Self {
+        self.suggest_insertion(start, "mut ")
+    }
+
+    pub(crate) fn suggest_marker(self, chain_end: Option<usize>) -> Self {
+        let start = self.span.start;
         if let Some(end) = chain_end {
-            edits.push((self.span.start, "(do "));
-            edits.push((end, ")"));
+            self.suggest_insertion(start, "(do ")
+                .suggest_insertion(end, ")")
         } else {
-            edits.push((self.span.start, "do "));
+            self.suggest_insertion(start, "do ")
         }
-        self
     }
 
     /// One diagnostic inside the versioned check response.
@@ -200,15 +207,12 @@ impl Diagnostic {
             if let Some(fields) = details.fields.as_object() {
                 item.as_object_mut().unwrap().extend(fields.clone());
             }
-            if !details.insertions.is_empty() {
+            if !details.edits.is_empty() {
                 let edits: Vec<_> = details
-                    .insertions
+                    .edits
                     .iter()
-                    .map(|&(offset, text)| {
-                        let mut edit = location(Span {
-                            start: offset,
-                            end: offset,
-                        });
+                    .map(|&(span, text)| {
+                        let mut edit = location(span);
                         edit["text"] = json!(text);
                         edit
                     })

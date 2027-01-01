@@ -1,6 +1,79 @@
 use super::*;
 
 #[test]
+fn a_redundant_predicate_result_has_one_review_only_deletion() {
+    let main = "use demo.validate.accept?\nfn main()\n  uses Console\n\n  do print(accept?(2))\n";
+    for (header, annotation, body) in [
+        (
+            "pub fn accept?(_ 值: Int)",
+            " -> Bool",
+            "  # keep\r\n  值 > 0\r\n",
+        ),
+        (
+            "# UTF-8\r\npub fn accept?(_ 值: Int)",
+            "  ->  Bool",
+            " => 值 > 0\n",
+        ),
+        ("pub fn accept?(_ 值: Int)", "->Bool", "=> 值 > 0\n"),
+    ] {
+        let source = format!("{header}{annotation}{body}");
+        let (_temp, p) = program(&[("main", main), ("validate", &source)]);
+        let file = module_path(p.directory(), "validate");
+        let report = json_output(p.directory(), &["check", "--json"], 1);
+        let issue = &report["diagnostics"][0];
+        assert_eq!(issue["code"], "E0100", "{report}");
+        assert_eq!(issue["primary"]["startByte"], source.find("->").unwrap());
+        assert_eq!(
+            issue["suggestions"],
+            json!([{
+                "applicability": "review",
+                "edits": [{
+                    "file": issue["primary"]["file"],
+                    "startByte": header.len(),
+                    "endByte": header.len() + annotation.len(),
+                    "text": ""
+                }]
+            }])
+        );
+        json_output(p.directory(), &["fix", "--json"], 1);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let edit = &issue["suggestions"][0]["edits"][0];
+        let mut corrected = source;
+        corrected.replace_range(
+            edit["startByte"].as_u64().unwrap() as usize
+                ..edit["endByte"].as_u64().unwrap() as usize,
+            edit["text"].as_str().unwrap(),
+        );
+        assert_eq!(corrected, format!("{header}{body}"));
+        fs::write(file, corrected).unwrap();
+        json_output(p.directory(), &["check", "--json"], 0);
+        assert_eq!(panda(p.directory(), &["run"], 0).stdout, b"true\n");
+    }
+}
+
+#[test]
+fn conflicting_or_incomplete_predicate_results_do_not_offer_edits() {
+    let temp = Temp::new();
+    let file = temp.0.join("example.panda");
+    for result in [
+        "Int",
+        "Boolean",
+        "Bool[Other]",
+        "Bool.foo",
+        "Bool, Other",
+        "",
+        "# keep\n  Bool",
+    ] {
+        let source = format!("fn accept?(_ n: Int) -> {result}\n  n > 0\n");
+        fs::write(&file, source).unwrap();
+        let report = json_output(&temp.0, &["check", "example.panda", "--json"], 1);
+        let issue = &report["diagnostics"][0];
+        assert_eq!(issue["code"], "E0100", "{report}");
+        assert!(issue.get("suggestions").is_none(), "{issue}");
+    }
+}
+
+#[test]
 fn the_first_report_supplies_both_import_paths_and_all_call_labels() {
     let temp = Temp::new();
     let file = temp.0.join("example.panda");
