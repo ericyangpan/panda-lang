@@ -1,0 +1,46 @@
+use std.json
+use std.text
+use std.time
+
+type Request
+  pub init
+  pub instant: Int
+  pub shift: Int
+
+extend type Request as json.Decodable
+  derive
+
+type Report
+  pub date: Array[Int]
+  pub split: Array[Int]
+  pub shifted: Option[Int]
+
+extend Report as json.Encodable
+  derive
+
+fn evaluate(_ request: Request) -> Report
+  fails Bounds, Overflow
+
+  let ms = request.instant
+  let y = time.year(ms)
+  let m = time.month(ms)
+  let d = time.day(ms)
+  let last = try time.days_in_month(year: y, month: m)
+  let days = time.unix_days(ms)
+  let offset = time.millis_of_day(ms)
+  let calendar = try time.from_date(year: y, month: m, day: d, millis_of_day: offset)
+  let epoch = try time.from_unix_days(days, millis_of_day: offset)
+  let date = [y, m, d, last, time.weekday(ms), calendar]
+  let split = [days, offset, epoch]
+  let shifted: Option[Int] = match time.add_days(ms, request.shift)
+    Ok(value) -> Some(value)
+    Err(Overflow) -> None
+  Report(date: date, split: split, shifted: shifted)
+
+fn main()
+  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds, Overflow
+  uses Console
+
+  for line in try text.lines(try do read_stdin())
+    let request = try json.decode[Request](line)
+    do print(try json.encode(try evaluate(request)))

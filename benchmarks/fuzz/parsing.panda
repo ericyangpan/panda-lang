@@ -4,6 +4,7 @@ use std.text
 type Parsed
   pub exact: Option[String]
   pub binary: Option[String]
+  pub digits: Bool
 
 extend Parsed as json.Encodable
   derive
@@ -15,7 +16,7 @@ fn parse(_ token: String) -> Parsed
   let binary: Option[String] = match text.parse_float(token)
     Ok(n) -> Some(text.from_float(n))
     Err(text.TextError) -> None
-  Parsed(exact: exact, binary: binary)
+  Parsed(exact: exact, binary: binary, digits: text.ascii_digits?(token))
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

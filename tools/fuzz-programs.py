@@ -1,6 +1,8 @@
 """Check typed JSON, collection edits, rollback, sorting and standard library calls against Python."""
 import argparse
+from calendar import monthrange
 from collections import Counter
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from hashlib import sha256
@@ -954,7 +956,35 @@ def parsing(seed, index):
                 exact = text
         if math.isfinite(f):
             binary = fixed(Decimal(repr(f)))
-    return wire(token), wire(dict(exact=exact, binary=binary)), 2
+    digits = token.isascii() and token.isdigit()
+    return wire(token), wire(dict(exact=exact, binary=binary, digits=digits)), 3
+
+
+def calendar_rows(seed, index):
+    day = 86_400_000
+    boundaries = [
+        (0, 0), (-1, 1), (-day, -1), (day - 1, -1), (day, 0),
+        (LOW, -1), (LOW, 1), (HIGH, 1), (HIGH, -1), (LOW + day, -1), (HIGH - day, 1),
+        (-62_167_219_200_000, -1), (253_402_300_799_999, 1), (0, HIGH), (0, LOW),
+    ]
+    if index < len(boundaries):
+        ms, shift = boundaries[index]
+    else:
+        rng = random.Random(f"calendar/{seed}/{index}")
+        ms = rng.randint(LOW, HIGH)
+        # Probe the first and last whole-day shifts that stay in the signed range.
+        edge = rng.choice([-((ms - LOW) // day), (HIGH - ms) // day])
+        shift = rng.choice([edge + rng.randint(-1, 1), rng.randint(-100_000, 100_000),
+                            rng.randint(LOW, HIGH), 0, -1, 1])
+    days, offset = divmod(ms, day)
+    # Shift by whole 400-year periods to keep datetime in its supported range.
+    eras, rest = divmod(days, 146_097)
+    stamp = date(1970, 1, 1) + timedelta(days=rest)
+    last = monthrange(stamp.year, stamp.month)[1]
+    parts = [stamp.year + 400 * eras, stamp.month, stamp.day, last, stamp.isoweekday(), ms]
+    target = ms + shift * day
+    result = dict(date=parts, split=[days, offset, ms], shifted=target if LOW <= target <= HIGH else None)
+    return wire(dict(instant=ms, shift=shift)), wire(result), 10
 
 
 def byte_views(seed, index):
@@ -1092,7 +1122,8 @@ def transfer(seed, index):
 PROGRAMS = {"ledger": ledger, "wire": codec, "quotes": quotes, "ordering": ordering, "stdlib": stdlib,
             "mutations": mutations, "text": text, "paths": paths, "sets": sets, "reorder": reorder,
             "shrink": shrink, "bounds": bounds, "rotate": rotate, "arithmetic": arithmetic,
-            "transfer": transfer, "parsing": parsing, "buckets": buckets, "byte_views": byte_views}
+            "transfer": transfer, "calendar": calendar_rows, "parsing": parsing,
+            "buckets": buckets, "byte_views": byte_views}
 
 
 def execute(cmd, data=b"", profile=False, no_write=None):

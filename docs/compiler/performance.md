@@ -183,7 +183,9 @@ The [standard library test](../../benchmarks/fuzz/stdlib.panda) counts integer f
 
 The [arithmetic test](../../benchmarks/fuzz/arithmetic.panda) checks extrema, signed midpoints, clamping, absolute values, signs, parity, common divisors, common multiples and powers against Python integers. Python fractions provide exact references for ceilings and ties-to-even rounding of signed quotients. The test checks each failure category for negative exponents and distinguishes an exact negative power of two at the signed minimum from positive overflow. Square roots use exact integer squares and negative inputs.
 
-The [numeric parsing test](../../benchmarks/fuzz/parsing.panda) checks `text.parse_decimal` and `text.parse_float` against Python `Decimal` and `float`. Inputs include invalid tokens, fixed-point limits, signed zero, binary64 rounding boundaries, and mantissas long enough to offset a large exponent.
+The [calendar test](../../benchmarks/fuzz/calendar.panda) splits random signed millisecond values into UTC days and Gregorian dates and checks both reconstructions. The Python model shifts dates by whole 400-year periods to fit `datetime` and computes day shifts with unbounded integers. Test inputs include both sides of each instant's representable shift limits.
+
+The [numeric parsing test](../../benchmarks/fuzz/parsing.panda) compares `text.parse_decimal` and `text.parse_float` with Python `Decimal` and `float`. It also checks the nonempty ASCII digit predicate on the same tokens. Inputs include invalid tokens, fixed-point limits, signed zero, binary64 rounding boundaries, and mantissas long enough to offset a large exponent.
 
 The [collection edits test](../../benchmarks/fuzz/mutations.panda) pairs map replacement or removal with array insertion, indexed removal or a pop. It checks the returned values and retains snapshots until the sequence ends. An invalid index or a cancelled edit rolls back both collections. Every fourth case also removes and reinserts a key in a cluster of colliding keys, drains both collections and reuses them.
 

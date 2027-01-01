@@ -53,6 +53,13 @@ jobs:
         run: python tools/test-distribution.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Compare generated journals and JSON with the Python model
         run: python tools/fuzz-programs.py --panda target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --cases 128
+      - name: Check SDK probes, package coverage and targeted mutations
+        if: runner.os == 'Linux'
+        run: |
+          python tools/test-check-sdk.py
+          python tools/check-sdk.py --skip-console --cases 128 --mutate \
+            --package sdk/hex --package sdk/base64 --package sdk/url --package sdk/csv \
+            --out target/sdk-ci.json
       - name: Check offline codecs and streaming reports on three hosts
         shell: bash
         run: |
