@@ -1,0 +1,40 @@
+[
+  {
+    "id": "credit",
+    "prompt": "Write one complete main.panda, standard library only. Read stdin as LF or CRLF lines. Ignore empty lines. Parse `credit NAME AMOUNT` with exactly one ASCII space between fields. Names are nonempty case-sensitive UTF-8 words without whitespace. AMOUNT must parse as a positive Int via text.parse_int. Print `invalid` for each malformed or unknown command. Print `ok` for each success and `overflow` on overflow, with no state change on error. Start with an empty map. Finally print compact JSON balances in order of first successful entry, retaining zero entries. Expose only `pub fn post(mut balances: Map[String, Int], account: String, delta: Int)` with `fails Bounds, Overflow` and no effects. It applies a signed delta to a balance initially zero for a missing account, fails Bounds on a negative result or Overflow on Int overflow. Use it from main (directly or indirectly). `main` must use Console only and may propagate only InputError, text.TextError, json.EncodeError. Keep these contracts throughout.",
+    "cases": [
+      {"input": "\n\r\n", "output": "{}\n"},
+      {"input": "credit b 10\r\ncredit 熊猫 +3\ncredit b 01\ncredit B 2", "output": "ok\nok\nok\nok\n{\"b\":11,\"熊猫\":3,\"B\":2}\n"},
+      {"input": "credit X 9223372036854775807\ncredit X 1\ncredit Y 9223372036854775808\ncredit Z 3\n", "output": "ok\noverflow\ninvalid\nok\n{\"X\":9223372036854775807,\"Z\":3}\n"},
+      {"input": "credit x -1\ncredit  3\ncredit x  2\ncredit x 1 2\ncredit x 0\ncredit x 3.0\nrefund y 1\ncredit a\tb 1\ncredit y 1\n", "output": "invalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\ninvalid\nok\n{\"y\":1}\n"}
+    ]
+  },
+  {
+    "id": "debit",
+    "prompt": "Modify the previous program. Add `debit NAME AMOUNT`, same syntax and validation. Print `insufficient` if funds are missing. Never insert a missing account on failure. Keep zero balances. Preserve earlier behavior, the public API, failure limits and permissions. Return the complete main.panda.",
+    "cases": [
+      {"input": "debit b 1\ncredit a 3\ndebit a 4\ndebit a 3\ncredit b 2\n", "output": "insufficient\nok\ninsufficient\nok\nok\n{\"a\":0,\"b\":2}\n"},
+      {"input": "credit 熊猫 9223372036854775807\ndebit 熊猫 9223372036854775806\ndebit 熊猫 0\ndebit 熊猫 -1\n", "output": "ok\nok\ninvalid\ninvalid\n{\"熊猫\":1}\n"},
+      {"input": "debit a 9223372036854775808\ndebit a\ndebit  b 3\ndebit a +2\n", "output": "invalid\ninvalid\ninvalid\ninsufficient\n{}\n"}
+    ]
+  },
+  {
+    "id": "move",
+    "prompt": "Modify the previous program. Add `move FROM TO AMOUNT` with distinct names and the same positive amount rules. Print `invalid` for a self-transfer, `insufficient` if the sender lacks funds (check this first), `overflow` if the recipient would overflow. Debit and credit must commit atomically. Preserve earlier behavior, the public API, failure limits and permissions. Return the complete main.panda.",
+    "cases": [
+      {"input": "credit a 6\nmove a b 4\nmove a 熊猫 2\nmove b a 2\n", "output": "ok\nok\nok\nok\n{\"a\":2,\"b\":2,\"熊猫\":2}\n"},
+      {"input": "credit b 9223372036854775807\ncredit a 2\nmove a b 1\nmove a b 3\nmove a c 2\n", "output": "ok\nok\noverflow\ninsufficient\nok\n{\"b\":9223372036854775807,\"a\":0,\"c\":2}\n"},
+      {"input": "move a a 3\nmove b c -1\nmove a b 1\nmove a  3\nmove a b 0\nmove a 2\n", "output": "invalid\ninvalid\ninsufficient\ninvalid\ninvalid\ninvalid\n{}\n"}
+    ]
+  },
+  {
+    "id": "once",
+    "prompt": "Modify the previous program. Support `once ID COMMAND` for any one unprefixed credit, debit or move. ID is a nonempty word. Remember the exact raw command only on success. For an already successful ID print `duplicate` for an identical command and `conflict` for any different command. Neither can change balances. Reject nested prefixes. Failed requests leave the ID free to retry. Preserve earlier behavior, the public API, failure limits and permissions. Return the complete main.panda.",
+    "cases": [
+      {"input": "once foo credit a 5\nonce foo credit a 5\nonce foo credit a 05\nonce foo debit a 5\nonce FOO debit a 1\n", "output": "ok\nduplicate\nconflict\nconflict\nok\n{\"a\":4}\n"},
+      {"input": "once 熊猫 move x y 2\ncredit x 2\nonce 熊猫 move x y 2\nonce 熊猫 move x y 2\nonce 熊猫 move y x 2\n", "output": "insufficient\nok\nok\nduplicate\nconflict\n{\"x\":0,\"y\":2}\n"},
+      {"input": "once  credit a 2\nonce x once y credit a 2\nonce x credit a 0\nonce x credit a 1\nonce y debit a 1\nonce y debit a 1\n", "output": "invalid\ninvalid\ninvalid\nok\nok\nduplicate\n{\"a\":0}\n"},
+      {"input": "credit b 9223372036854775807\nonce v credit b 1\nonce v debit b 1\nonce v credit b 1\n", "output": "ok\noverflow\nok\nconflict\n{\"b\":9223372036854775806}\n"}
+    ]
+  }
+]

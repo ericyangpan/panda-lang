@@ -1,0 +1,54 @@
+{
+  "csv": [
+    "\nreport csv\r\ncredit a,b +03\r\ncredit q\"q 2\ncredit 熊猫 4\ndebit 熊猫 4\ncredit ,\" 9\n",
+    "credit 2 7\nreport csv\ncredit 1 3\nreport csv\n"
+  ],
+  "ranked": [
+    "report csv ranked\ncredit z 4\ncredit a 5\ncredit 2 4\ncredit 10 9223372036854775807\ndebit z 4\ncredit z 4\nmove a q 1\ncredit 1 4\n"
+  ],
+  "active": [
+    "report csv active\ncredit a 2\ndebit a 2\nmove a x 1\n",
+    "report csv ranked active\ncredit a 4\ncredit b 8\nmove a c 4\ncredit d 8\ncredit \"e 2\n"
+  ],
+  "cutoff": [
+    "report csv ranked active top 2\ncredit x 3\ncredit y 6\ncredit z 3\ncredit t 3\ncredit a 1\ncredit b 1\ndebit b 1\n",
+    "report csv ranked top +009223372036854775807\ncredit x 2\ndebit x 2\ncredit a 1\n",
+    "report csv ranked top 0\nreport csv ranked top 1\ncredit b 1\ncredit a 4\n"
+  ],
+  "batch": [
+    "credit a 4\nbatch credit ghost 3 | move a ghost 5 | nonsense\nbatch credit a 1\nbatch credit z 2 | debit  a 1\nbatch move a x 4 | move x y 3 | credit x 1\nbatch credit b 9223372036854775807 | move y b 1\nbatch credit b 1 | batch credit c 1 | credit d 1\ncredit z 1\ncredit ghost 4\n"
+  ],
+  "batch_receipts": [
+    "once i batch credit a 5 | move a b 6\nonce i batch credit a 5 | move a b 4\nonce i batch credit a 5 | move a b 4\nonce i batch credit a 5 | move a b 04\nonce i credit c 1\nonce j debit a 1\nonce j batch credit b 2 | debit b 1\n"
+  ],
+  "inner_receipts": [
+    "batch once x credit a 2 | once x credit a 2\nonce x credit b 1\nbatch once y credit c 1 | once x credit b 3\nonce y credit a 5\nbatch once p move a b 3 | once q debit b 1\nonce p move a b 3\nonce q debit b 1\nonce v batch credit e 1 | once w debit e 1\nonce w credit f 1\nonce v credit g 1\n"
+  ],
+  "retry": [
+    "retry once x credit a 2 | once x credit a 2 | once y move a b 1\nretry once y move a b 1 | once x credit a 2\nretry once z credit c 2 | once y move a b 01\nonce z credit d 4\nretry once z credit d 4 | debit a 2\nonce k retry credit u 1 | credit v 1\nbatch once x credit a 2 | credit c 5\n"
+  ],
+  "undo": [
+    "undo unknown\nonce a credit z 5\ndebit z 3\nundo a\nonce a credit z 5\ncredit z 3\nundo a\nundo a\nonce a credit z 5\nonce a credit z 6\ncredit b 9223372036854775807\nbatch once k debit b 2 | credit b 1\nundo k\ndebit b 1\nundo k\nretry once j credit e 1 | debit e 2\nundo j\n"
+  ],
+  "undo_move": [
+    "credit a 5\nonce m move a b 5\ndebit b 1\ncredit a 9223372036854775807\nundo m\ncredit b 1\nundo m\ndebit a 5\nundo m\nundo m\nonce m move a b 5\n"
+  ],
+  "undo_batch": [
+    "once q batch credit a 5 | move a b 3 | debit b 2\ndebit b 1\nundo q\ndebit b 1\ncredit b 1\ncredit a 7\nundo q\nonce q batch credit a 5 | move a b 3 | debit b 2\nundo q\nonce k batch credit c 4 | move c d 4 | move d e 4\nundo k\n"
+  ],
+  "undo_group": [
+    "once a credit z 5\nonce b move z y 4\nonce c batch credit x 2 | debit x 1\nundo a b\nundo c c\nundo b missing\nundo b  a\nundo b a c\nundo a\nonce d credit z 3\nundo d b\nundo d\n"
+  ],
+  "limit": [
+    "limit x 2\nonce p credit x 3\nlimit x +003\nonce p credit x 3\nlimit x 1\ncredit x 1\nlimit a 0\ncredit a 1\ncredit y 6\nmove y x 7\nmove y x 2\nbatch credit t 1 | credit x 1 | debit x 1\nonce k debit x 1\nlimit x 2\nundo k\nlimit x 4\nundo k\ncredit x 9223372036854775807\nlimit x -1\nlimit y 9223372036854775808\n"
+  ],
+  "freeze": [
+    "freeze a\ndebit a 2\ncredit a 3\nfreeze a\nmove a a 1\ncredit b 9223372036854775807\nmove a b 1\nthaw a\nonce x move a c 2\nfreeze a\nonce x move a c 2\nonce x debit a 1\nfreeze c\nundo x\ncredit c 1\nthaw c\nundo x\nbatch credit d 2 | debit a 1\nthaw never\nthaw never\n"
+  ],
+  "atomic_policy": [
+    "batch limit x 3 | credit x 2 | freeze x | once y credit y 1 | debit x 1\nonce y credit b 5\ncredit x 5\ndebit x 1\nbatch limit x 4 | freeze x\ncredit x 1\nretry once y credit b 5 | thaw x | debit x 1 | limit x 2\ndebit x 1\nretry thaw x | once t debit x 1 | limit x 3\ncredit x 1\nonce t debit x 1\nonce l limit x 0\nonce l batch credit z 2 | freeze b\nbatch once p freeze b | credit c 1\nonce p debit b 1\n"
+  ],
+  "preview": [
+    "report csv ranked active top 2\npreview report csv\npreview preview credit x 2\npreview\npreview once x credit a 5\ncredit b 5\nonce x credit a 5\npreview once x credit a 5\npreview once x debit a 5\npreview batch freeze a | debit a 1\npreview batch limit c 4 | once y move a c 3 | freeze b\nonce y move a c 5\npreview undo y x\npreview undo x y\nundo y\npreview undo y\npreview retry once y move a c 5 | debit a 4\npreview limit a 5\ncredit a 3\npreview freeze b\ndebit b 2\ncredit c 3\n"
+  ]
+}

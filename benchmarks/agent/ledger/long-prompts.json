@@ -1,0 +1,82 @@
+[
+  {
+    "step": 5,
+    "id": "csv",
+    "prompt": "Modify the previous program. Accept `report csv` only as the first nonempty input line. This exact directive prints no status. Replace just the final JSON with CSV: header `account,balance` then one row per account in insertion order, including zeros. Quote a name only if it contains a comma or double quote. Double every quote inside a quoted name. Use decimal integers and LF after every row. Invalid or misplaced directives print `invalid` like other unknown commands and never change the output format. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 6,
+    "id": "ranked",
+    "prompt": "Modify the previous program. Also accept `report csv ranked`. Sort the final CSV by balance, largest first. Break ties by first successful insertion order, even after spending the entire balance and funding the account again. Plain CSV and JSON keep their original order. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 7,
+    "id": "active",
+    "prompt": "Modify the previous program. Allow `report csv active` and `report csv ranked active`. In these two formats omit zero balances from the final rows. Filtering affects only the report. Keep the CSV header even when no rows remain. Option order is exact. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 8,
+    "id": "cutoff",
+    "prompt": "Modify the previous program. For the two ranked formats only, allow a final ` top N` suffix, as in `report csv ranked active top 2`. N has the same syntax and positive range as AMOUNT. After filtering and sorting, keep at most N rows plus every row tied in balance with the Nth row. Keep all rows when fewer qualify. Any malformed first-line directive still prints `invalid` and leaves the output format as JSON. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 9,
+    "id": "batch",
+    "prompt": "Modify the previous program. Add `batch COMMAND | COMMAND` with two or more unprefixed credit, debit or move commands on one line. Split on the exact delimiter ` | `, reserved inside batches. Fewer than two parts is invalid. Execute left to right against tentative state. Stop at the first non-`ok` status, print that status once and discard the entire batch, including new accounts and insertion order changes. Otherwise commit and print `ok` once. No nested batches. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 10,
+    "id": "batch_receipts",
+    "prompt": "Modify the previous program. Allow `once ID batch ...` to wrap a batch of unprefixed operations. Apply the existing raw duplicate and conflict rules to the entire request before executing any part. Only a successfully committed batch consumes its ID. Single operations and whole batches share one ID namespace. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 11,
+    "id": "inner_receipts",
+    "prompt": "Modify the previous program. Inside a plain `batch`, each part may now also be `once ID` followed by a single credit, debit or move. Its receipt is visible to later parts, but commits only with the batch. Any failure, including `duplicate` or `conflict`, aborts the batch and discards tentative receipts as well as balances. A batch wrapped by `once` still accepts only unprefixed operations. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 12,
+    "id": "retry",
+    "prompt": "Modify the previous program. Accept a top-level `retry` in place of `batch` with the same parts, separator and atomicity. In this variant only, an exact `duplicate` within the group is a successful no-op. Continue processing and print `ok` even if every part was a duplicate. A `conflict` or any other failure still aborts everything. `retry` cannot itself be wrapped by `once`. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 13,
+    "id": "undo",
+    "prompt": "Modify the previous program. Add top-level `undo ID` for a successful `once` credit or debit, including a receipt committed inside a group. Apply the opposite operation to current balances. Success prints `ok`, keeps zero accounts, and marks the ID reversed. On failure print the normal operation error and leave the ID reversible. An unknown ID prints `missing`. A second undo prints `reversed`. The original receipt remains reserved for duplicate and conflict checks forever. Other receipt types need no reversal support yet. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 14,
+    "id": "undo_move",
+    "prompt": "Modify the previous program. Extend `undo ID` to a recorded move. Transfer the original amount back from the original recipient to the original sender. Apply all move checks in their usual order to current balances. If the inverse fails, keep balances, insertion order and reversibility intact so the caller can retry. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 15,
+    "id": "undo_batch",
+    "prompt": "Modify the previous program. Extend `undo ID` to a whole `once ID batch ...` receipt. Reverse its operations in reverse execution order against current balances as one atomic unit. Report the first inverse error, with no changes to balances or reversal status on failure. Only successful completion marks the batch ID reversed. Do not erase accounts, restore stale balance snapshots or cancel unrelated transactions. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 16,
+    "id": "undo_group",
+    "prompt": "Modify the previous program. Extend top-level `undo` to take one or more space-separated IDs. Process them in the order supplied as one atomic unit, with each ID's inverse rules unchanged. Reusing an ID within the same call reaches its tentative `reversed` state. Stop at the first failure and print its status, undoing all effects of this call including reversal marks. Print just `ok` on full success. Malformed lists are `invalid`. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 17,
+    "id": "limit",
+    "prompt": "Modify the previous program. Add top-level `limit NAME MAX` with the AMOUNT syntax and range, also allowing zero. It sets or replaces the account's ceiling without creating an account. Print `limit` and leave the old ceiling intact if MAX is below the current balance, otherwise print `ok`. All credits and incoming moves, including those in groups and inverses, must respect the ceiling at each operation. Check sender funds first, then integer overflow, then the ceiling. Exceeding the ceiling prints `limit`. The default ceiling is the maximum valid amount. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 18,
+    "id": "freeze",
+    "prompt": "Modify the previous program. Add top-level `freeze NAME` and `thaw NAME`. Both print `ok` even if already in that state and neither creates an account. Accounts start unfrozen. A frozen account may receive funds but cannot send or be debited, including in groups or inverses. Check syntax and self-transfer first, then sender funds, then `frozen`, then overflow and ceiling. Receipt duplicate and conflict checks still precede execution. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 19,
+    "id": "atomic_policy",
+    "prompt": "Modify the previous program. Allow `limit`, `freeze` and `thaw` as plain parts of top-level `batch` and `retry`. Changes take effect for subsequent parts of the same group. Commit or discard all policy changes together with balances, order and receipts. A policy operation can never be wrapped in `once` or occur inside a batch wrapped in `once`. A disallowed part returns `invalid` when reached. Preserve earlier behavior and return the complete program."
+  },
+  {
+    "step": 20,
+    "id": "preview",
+    "prompt": "Modify the previous program. Add top-level `preview COMMAND` for one ordinary command, including a group, a request with `once`, an undo list or a policy change. Print the exact status the command would produce now, including any earlier-part effects within a group, then discard every change. Leave balances, insertion order, receipts, reversal marks and policies untouched. Empty, nested or report previews print `invalid`. Preserve earlier behavior and return the complete program."
+  }
+]

@@ -1,0 +1,79 @@
+use std.text
+use std.json
+
+pub fn post(mut balances: Map[String, Int], account: String, delta: Int)
+  fails Bounds, Overflow
+
+  let next = try (balances.get(account).value_or(0) + delta)
+  if next < 0
+    fail Bounds
+  balances.set!(account, next)
+
+fn apply(mut _ balances: Map[String, Int], _ op: String, from: String, to: String, amount: Int)
+  fails Bounds, Overflow
+
+  let delta = if op == "credit"
+    amount
+  else
+    try (0 - amount)
+  try post(balances: mut balances, account: from, delta: delta)
+  if op == "move"
+    try post(balances: mut balances, account: to, delta: amount)
+
+fn word?(_ name: String)
+  let words = name.words()
+  words.length() == 1 and words.first().value_or("") == name
+
+fn execute(mut _ balances: Map[String, Int], _ command: String) -> String
+  fails text.TextError
+
+  let parts = try text.split(command, by: " ")
+  let op = parts.first().value_or("")
+  let source = parts.get(1).value_or("")
+  let target = parts.get(2).value_or("")
+  let amount = match text.parse_int(parts.last().value_or(""))
+    Ok(n) -> n
+    Err(_) -> 0
+  let single = parts.length() == 3 and (op == "credit" or op == "debit")
+  let move_command = parts.length() == 4 and op == "move"
+  let transfer = move_command and word?(target) and (source == target) == false
+  if amount <= 0 or word?(source) == false or (single or transfer) == false
+    "invalid"
+  else
+    match apply(mut balances, op, from: source, to: target, amount: amount)
+      Ok(_) -> "ok"
+      Err(problem) ->
+        match problem
+          Bounds -> "insufficient"
+          Overflow -> "overflow"
+
+fn main()
+  fails InputError, text.TextError, json.EncodeError
+  uses Console
+
+  mut balances = Map[String, Int]()
+  mut seen = Map[String, String]()
+  for line in try text.lines(try do read_stdin())
+    if line == ""
+      continue
+    if text.starts_with?(line, "once ") == false
+      do print(try execute(mut balances, line))
+      continue
+    let id = (try text.split(line, by: " ")).get(1).value_or("")
+    if word?(id) == false
+      do print("invalid")
+      continue
+    match seen.get(id)
+      Some(previous) ->
+        if previous == line
+          do print("duplicate")
+        else
+          do print("conflict")
+      None ->
+        let rest = text.remove_prefix(line, "once ")
+        let command = text.remove_prefix(text.remove_prefix(rest, id), " ")
+        let status = try execute(mut balances, command)
+        if status == "ok"
+          seen.set!(id, line)
+        do print(status)
+  do print(try json.encode(balances))
