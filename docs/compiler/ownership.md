@@ -64,9 +64,11 @@ The storage contract determines how the compiler protects the caller's inputs.
 
 | Input | Protection against a recoverable failure |
 | --- | --- |
-| Ordinary `mut` argument or `!` receiver | Commit the updated value only on success. Array storage can detach on the first write. |
+| Ordinary `mut` argument or `!` receiver | Commit the updated value on normal return, including a returned `Err`. Array storage can detach on the first write. |
 | `mut data: Buffer[T]` or `mut items: Array[Buffer[T]]` | Reject paths where failure may escape after the first possible in-place write. |
 | Owned local or `take` parameter | The function owns its changes and releases unreturned data on exit. |
+
+Two calls can both answer `true` to `.err?()` and leave different state. A `fail` or propagated `try` that escapes a `fails` function preserves the original mutable inputs. Returning `Err(e)` as an ordinary `Result` commits changes, even when the function also declares `fails`. Console output and other external actions remain visible in both cases. [`panda inspect`](../tooling/agent-interface.md#semantic-queries) reports these rules for the selected declaration.
 
 This function prepares the only fallible computations before committing either write.
 
@@ -90,7 +92,7 @@ At a call such as `try batch(mut rows, index)`, the caller can also transfer an 
 
 For example, a helper whose only write is `try items.set!(i, value)` needs no rollback copy. In a helper that performs two consecutive checked writes to separate arrays, the first array needs protection against failure of the second operation. The second array can use its caller's reference. This optimization does not establish `forbids HeapAlloc` because a separate observer can still require a copy.
 
-The check is conservative. A mutable buffer argument permits a write even if a particular implementation never changes it. Storing a result before examining it can lose the correlation between the call's status and the write. Returning an ordinary `Result` counts as successful completion when the function has no outer failure. Console output and other external actions are outside the guarantee.
+The check is conservative. A mutable buffer argument permits a write even if a particular implementation never changes it. Storing a result before examining it can lose the correlation between the call's status and the write.
 
 ## Storage and measurement
 

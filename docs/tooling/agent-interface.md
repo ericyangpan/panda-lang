@@ -236,7 +236,11 @@ Every `inspect --json` report identifies the selected `view`, including errors. 
 | `--impact` | `impact` | `affected` with a depth for each witness |
 | `--memory` | `memory` | `memory` and `bodyRequirements` for a checked function or method |
 
-In a checked result, `symbol.contract.effects` for a function, method or effect alias is an array. An empty array means no effects. Only a partial result (`checked: false`) can use `null` for unresolved effects. Partial results omit `bodyRequirements` and `hostRequirements`. Memory inspection requires a successful check.
+In a checked result, `symbol.contract.effects` for a function, method or effect alias is an array. An empty array means no effects. Only a partial result (`checked: false`) can use `null` for unresolved effects. Partial results omit `bodyRequirements`, `hostRequirements` and `mutation`. Memory inspection requires a successful check.
+
+The checked declaration and memory views include `mutation` for a `mut` parameter or `!` receiver when a call can fail, return a `Result` or return a type parameter. `normalReturn` commits changes. `returnedErr` is `commit` for an ordinary `Result` or `commitIfResult` for a generic return type. `escapingFailure` preserves mutable inputs when a declared failure escapes. `externalEffects` records that external actions are never rolled back.
+
+Each `mutation.parameters` entry indexes `symbol.contract.parameters` from zero, including the receiver. The text view numbers parameters from one. Its `protection` is `writeBackOnReturn` for ordinary values, `rejectEscapeAfterWrite` for exclusive collections or `bySpecialization` when the storage depends on a type argument. See [failure atomicity](../compiler/ownership.md#failure-atomicity).
 
 For a checked function, the declaration and memory views can also include `builtinCalls`. Each entry gives the method's capability catalog `name`, the receiver type at that call and the source `location` of the member name. For example, `panda inspect summarize --project examples/0.19/stock_report --json` reports `Map.values` on `Map[String, Int]`. Use `panda capabilities Map.values --json` to look up the public contract. The list follows source order. A generic receiver can retain a type parameter. The field is absent for partial results and when no catalog method is called.
 

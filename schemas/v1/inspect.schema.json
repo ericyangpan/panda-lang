@@ -17,7 +17,15 @@
           "type": "object",
           "required": ["symbol"],
           "dependentSchemas": {
-            "hostRequirements": {"properties": {"checked": {"const": true}, "view": {"enum": ["declaration", "memory"]}}}
+            "hostRequirements": {"properties": {"checked": {"const": true}, "view": {"enum": ["declaration", "memory"]}}},
+            "mutation": {
+              "properties": {
+                "symbol": {"properties": {"contract": {"properties": {
+                  "kind": {"const": "function"},
+                  "parameters": {"contains": {"properties": {"access": {"const": "mut"}}}}
+                }}}}
+              }
+            }
           },
           "properties": {
             "references": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/reference"}},
@@ -26,6 +34,7 @@
               "items": {"$ref": "common.schema.json#/$defs/impactReference"}
             },
             "hostRequirements": {"$ref": "common.schema.json#/$defs/hostRequirements"},
+            "mutation": {"$ref": "#/$defs/mutation"},
             "builtinCalls": {
               "type": "array",
               "minItems": 1,
@@ -89,7 +98,7 @@
             }
           },
           "then": {"required": ["bodyRequirements", "hostRequirements"]},
-          "else": {"properties": {"bodyRequirements": false, "builtinCalls": false}}
+          "else": {"properties": {"bodyRequirements": false, "builtinCalls": false, "mutation": false}}
         }
       ]
     },
@@ -106,6 +115,7 @@
               {"required": ["bodyRequirements"]},
               {"required": ["hostRequirements"]},
               {"required": ["builtinCalls"]},
+              {"required": ["mutation"]},
               {"required": ["memory"]}
             ]
           }
@@ -114,6 +124,30 @@
     }
   ],
   "$defs": {
+    "mutation": {
+      "type": "object",
+      "required": ["parameters", "normalReturn"],
+      "anyOf": [{"required": ["escapingFailure"]}, {"required": ["returnedErr"]}],
+      "properties": {
+        "parameters": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "required": ["index", "protection"],
+            "properties": {
+              "index": {"type": "integer", "minimum": 0},
+              "protection": {"enum": ["writeBackOnReturn", "rejectEscapeAfterWrite", "bySpecialization"]}
+            }
+          }
+        },
+        "normalReturn": {"const": "commit"},
+        "escapingFailure": {"const": "preserve"},
+        "returnedErr": {"enum": ["commit", "commitIfResult"]},
+        "externalEffects": {"const": "notRolledBack"}
+      }
+    },
     "memory": {
       "type": "object",
       "required": [

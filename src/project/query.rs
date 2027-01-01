@@ -2,7 +2,7 @@
 //! Reverse breadth-first traversal picks a shortest witness for each caller.
 use super::{
     Problem, Project, Result,
-    index::{Associated, Contract, Index, Parameter},
+    index::{Associated, Contract, Index, Mutation, Parameter, Protection},
     link::Reference,
 };
 use crate::{ast::Visibility, effects::Effects};
@@ -26,6 +26,49 @@ pub enum Query {
 pub struct Answer {
     pub text: String,
     pub json: Value,
+}
+
+impl Mutation {
+    fn report(&self, out: &mut String) -> Value {
+        let parameters: Vec<_> = self
+            .parameters
+            .iter()
+            .map(|(index, protection)| json!({"index": index, "protection": protection}))
+            .collect();
+        let mut data = json!({"parameters": parameters, "normalReturn": "commit"});
+        out.push_str("Mutation  normal return commits changes");
+        match self.result {
+            crate::ir::Type::Outcome(_) => {
+                data["returnedErr"] = json!("commit");
+                out.push_str(", including a returned Err");
+            }
+            crate::ir::Type::Parameter(_) => {
+                data["returnedErr"] = json!("commitIfResult");
+                out.push_str(", including Err if specialized to Result");
+            }
+            _ => {}
+        }
+        if self.fails {
+            data["escapingFailure"] = json!("preserve");
+            out.push_str(". Escaping failure preserves mutable inputs");
+        }
+        out.push('\n');
+        for (index, protection) in &self.parameters {
+            let rule = match protection {
+                Protection::RejectEscapeAfterWrite => {
+                    "no failure may escape after an in-place write to this exclusive collection"
+                }
+                Protection::BySpecialization => "write protection depends on specialization",
+                Protection::WriteBackOnReturn => continue,
+            };
+            writeln!(out, "Parameter {}  {rule}", index + 1).unwrap();
+        }
+        if self.external {
+            data["externalEffects"] = json!("notRolledBack");
+            out.push_str("External effects  never rolled back\n");
+        }
+        data
+    }
 }
 
 fn parameters(items: &[Parameter]) -> String {
@@ -490,6 +533,9 @@ impl Project {
                         list(&needs.effects)
                     };
                     writeln!(out, "Required by calls  {label}").unwrap();
+                    if let Some(mutation) = index.mutations.get(id) {
+                        data["mutation"] = mutation.report(&mut out);
+                    }
                     let mut calls = vec![];
                     let mut methods = BTreeSet::new();
                     for site in index.builtins.iter().filter(|s| s.caller == id) {

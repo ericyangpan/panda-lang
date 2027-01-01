@@ -137,6 +137,56 @@ pub(super) struct Requirements {
     pub calls: Vec<Value>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum Protection {
+    WriteBackOnReturn,
+    RejectEscapeAfterWrite,
+    BySpecialization,
+}
+
+pub(super) struct Mutation {
+    pub parameters: Vec<(usize, Protection)>,
+    pub result: ir::Type,
+    pub fails: bool,
+    pub external: bool,
+}
+
+impl Mutation {
+    fn of(f: &ir::Function, elements: &[ir::Type]) -> Option<Self> {
+        use ir::Type::{Outcome, Parameter};
+        if f.mutable_params.is_empty()
+            || (!f.fails && !matches!(f.result, Outcome(_) | Parameter(_)))
+        {
+            return None;
+        }
+        let parameters = f
+            .mutable_params
+            .iter()
+            .map(|&index| {
+                let ty = f.locals[index];
+                // The declaration may later specialize to Buffer or Array[Buffer].
+                let protection = if ty.exclusive() {
+                    Protection::RejectEscapeAfterWrite
+                } else if matches!(ty, Parameter(_))
+                    || matches!(ty.array_element(elements), Some(Parameter(_)))
+                {
+                    Protection::BySpecialization
+                } else {
+                    Protection::WriteBackOnReturn
+                };
+                (index, protection)
+            })
+            .collect();
+        Some(Self {
+            parameters,
+            result: f.result,
+            fails: f.fails,
+            external: !f.effects.is_empty(),
+        })
+    }
+}
+
 pub(super) struct Checked {
     pub module: crate::ast::Module,
     pub program: ir::Module,
@@ -154,6 +204,7 @@ pub(super) struct Index<'a> {
     pub qualified_refs: BTreeMap<usize, String>,
     pub memory: BTreeMap<String, Value>,
     pub requirements: BTreeMap<String, Requirements>,
+    pub mutations: BTreeMap<String, Mutation>,
     pub authority: super::authority::Graph,
 }
 
@@ -564,7 +615,7 @@ impl Project {
         partial: bool,
         memory: bool,
         markers: Option<&mut Vec<Span>>,
-        include_builtins: bool,
+        inspect_details: bool,
     ) -> Result<(Index<'_>, Option<Checked>)> {
         let mut refs = vec![];
         let mut problem = None;
@@ -592,9 +643,10 @@ impl Project {
         let mut documentation = self.documentation_by_name(&linked.module);
         let mut analyses = BTreeMap::new();
         let mut requirements = BTreeMap::new();
+        let mut mutations = BTreeMap::new();
         let mut authority = super::authority::Graph::default();
         let mut sites = check::MethodSites {
-            builtins: include_builtins.then(Vec::new),
+            builtins: inspect_details.then(Vec::new),
             ..Default::default()
         };
         let mut extra = vec![];
@@ -662,6 +714,11 @@ impl Project {
                     let mut sites = vec![];
                     let mut counts = BTreeMap::new();
                     let mut needs = Requirements::default();
+                    if inspect_details
+                        && let Some(mutation) = Mutation::of(function, &program.elements)
+                    {
+                        mutations.insert(id.clone(), mutation);
+                    }
                     // A synthetic body has no source range in the application.
                     // Report its operations at the import of this member.
                     let origin = symbols
@@ -749,6 +806,7 @@ impl Project {
             qualified_refs: linked.qualified_refs,
             memory: analyses,
             requirements,
+            mutations,
             authority,
         };
         if let Some(mut first) = index.problem.take() {

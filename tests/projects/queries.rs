@@ -28,6 +28,90 @@ fn change(app: &Path, effects_only: bool) -> Value {
 }
 
 #[test]
+fn inspect_distinguishes_propagated_failure_from_a_returned_err() {
+    let source = r#"fn decline()
+  fails Bounds
+
+  fail Bounds
+
+fn propagate(mut _ n: Int)
+  fails Bounds
+  uses Console
+
+  n = 7
+  do print("visible")
+  try decline()
+
+fn return_error(mut _ n: Int) -> Result[Int, Bounds]
+  n = 7
+  Err(Bounds)
+
+type Counter
+  mut n: Int
+
+extend Counter
+  fn propagate!()
+    fails Bounds
+
+    @n = 8
+    fail Bounds
+
+  fn return_error!() -> Result[Int, Bounds]
+    @n = 8
+    Err(Bounds)
+
+fn main()
+  uses Console
+
+  mut n = 3
+  do print((do propagate(mut n)).err?())
+  do print(n)
+  do print(return_error(mut n).err?())
+  do print(n)
+  mut c = Counter(n: 4)
+  do print(c.propagate!().err?())
+  do print(c.n)
+  do print(c.return_error!().err?())
+  do print(c.n)
+"#;
+    let (_temp, project) = program(&[("main", source)]);
+    let app = project.directory();
+    // All four calls answer err?() identically. Only normal returns commit.
+    assert_eq!(
+        panda(app, &["run"], 0).stdout,
+        b"visible\ntrue\n3\ntrue\n7\ntrue\n4\ntrue\n8\n"
+    );
+    let inspect = |name| json_output(app, &["inspect", name, "--json"], 0);
+    let mut failure = json!({
+        "parameters": [{"index": 0, "protection": "writeBackOnReturn"}],
+        "normalReturn": "commit", "escapingFailure": "preserve"
+    });
+    let receiver = inspect("Counter.propagate!");
+    assert_eq!(receiver["symbol"]["contract"]["parameters"][0]["name"], "@");
+    assert_eq!(receiver["mutation"], failure);
+    failure["externalEffects"] = json!("notRolledBack");
+    assert_eq!(inspect("propagate")["mutation"], failure);
+    for name in ["return_error", "Counter.return_error!"] {
+        assert_eq!(
+            inspect(name)["mutation"],
+            json!({
+                "parameters": [{"index": 0, "protection": "writeBackOnReturn"}],
+                "normalReturn": "commit", "returnedErr": "commit"
+            })
+        );
+    }
+    let text = |name| String::from_utf8(panda(app, &["inspect", name], 0).stdout).unwrap();
+    let escaped = text("propagate");
+    assert!(escaped.contains("Escaping failure preserves mutable inputs"));
+    assert!(escaped.contains("External effects  never rolled back"));
+    assert!(!escaped.contains("returned Err"));
+    let returned = text("Counter.return_error!");
+    assert!(returned.contains("normal return commits changes, including a returned Err"));
+    assert!(!returned.contains("Escaping failure"));
+    assert!(inspect("decline").get("mutation").is_none());
+}
+
+#[test]
 fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     let tmp = Temp::new();
     let app = tmp.package("example", false);

@@ -959,6 +959,128 @@ fn main()
 }
 
 #[test]
+fn inspect_reports_mutation_from_checked_storage_and_result_types() {
+    let source = r#"alias Rows = Array[Buffer[Byte]]
+
+fn empty(_ size: Int, mut _ rows: Rows, mut _ count: Int) -> Result[Int, Overflow]
+  fails Bounds
+
+  try rows.truncate!(size)
+  count = size
+  Err(Overflow)
+
+fn set[T](mut _ values: Buffer[T], _ item: T)
+  fails Bounds
+
+  try values.set!(0, item)
+
+fn reduce[T](mut _ items: Array[T])
+  fails Bounds
+
+  try items.truncate!(0)
+
+fn forward[T](mut _ n: Int, _ item: T) -> T
+  n = 9
+  item
+
+fn reset(mut _ count: Int)
+  count = 0
+
+fn decline[T](mut _ value: T)
+  fails Bounds
+
+  fail Bounds
+
+fn main()
+  fails Bounds
+  uses Console
+
+  mut rows: Rows = []
+  rows.push!(take Buffer[Byte](1, 42))
+  mut n = 3
+  let result = try empty(0, mut rows, mut n)
+  do print(result.err?())
+  do print(rows.length())
+  do print(n)
+  let error: Result[Int, Bounds] = Err(Bounds)
+  do print(forward(mut n, error).err?())
+  do print(n)
+  try reduce(mut rows)
+  mut values = [1]
+  try reduce(mut values)
+  mut data = Buffer(3, 1)
+  do print(decline(mut data).err?())
+"#;
+    let (_temp, project) = program(&[("main", source)]);
+    let app = project.directory();
+    assert_eq!(
+        panda(app, &["run"], 0).stdout,
+        b"true\n0\n0\ntrue\n9\ntrue\n"
+    );
+    let inspect = |name| json_output(app, &["inspect", name, "--json"], 0);
+    let report = inspect("empty");
+    let mutation = &report["mutation"];
+    assert_eq!(
+        *mutation,
+        json!({
+            "parameters": [
+                {"index": 1, "protection": "rejectEscapeAfterWrite"},
+                {"index": 2, "protection": "writeBackOnReturn"}
+            ],
+            "normalReturn": "commit", "escapingFailure": "preserve", "returnedErr": "commit"
+        })
+    );
+    let memory = json_output(app, &["inspect", "empty", "--memory", "--json"], 0);
+    assert_eq!(memory["mutation"], *mutation);
+    let text = String::from_utf8(panda(app, &["inspect", "empty"], 0).stdout).unwrap();
+    assert!(text.contains("Parameter 2  no failure may escape after an in-place write"));
+    for (name, protection) in [
+        ("set", "rejectEscapeAfterWrite"),
+        ("reduce", "bySpecialization"),
+        ("decline", "bySpecialization"),
+    ] {
+        assert_eq!(
+            inspect(name)["mutation"]["parameters"][0]["protection"],
+            protection
+        );
+    }
+    assert_eq!(
+        inspect("forward")["mutation"]["returnedErr"],
+        "commitIfResult"
+    );
+    assert!(inspect("reset").get("mutation").is_none());
+    let schema = &SCHEMAS["inspect"];
+    let mut invalid = report.clone();
+    invalid["mutation"]["returnedErr"] = json!("preserve");
+    assert!(!schema.is_valid(&invalid));
+    let mut invalid = report.clone();
+    invalid["mutation"]["parameters"][0]["protection"] = json!("snapshot");
+    assert!(!schema.is_valid(&invalid));
+    for mut other in [
+        inspect("main"),
+        json_output(app, &["inspect", "empty", "--refs", "--json"], 0),
+        json_output(app, &["inspect", "unknown", "--json"], 1),
+    ] {
+        assert!(other.get("mutation").is_none());
+        other["mutation"] = mutation.clone();
+        assert!(!schema.is_valid(&other));
+    }
+
+    // A potential in-place write before a failing operation invalidates the proof.
+    fs::write(
+        app.join("src/main.panda"),
+        source.replace("try rows.truncate!", "rows.clear!()\n  try rows.truncate!"),
+    )
+    .unwrap();
+    let mut partial = inspect("empty");
+    assert_eq!(partial["checked"], false);
+    assert_eq!(partial["diagnostics"][0]["code"], "E0804");
+    assert!(partial.get("mutation").is_none());
+    partial["mutation"] = mutation.clone();
+    assert!(!schema.is_valid(&partial));
+}
+
+#[test]
 fn inspect_exposes_checked_catalog_method_identities_by_call_site() {
     let temp = Temp::new();
     let app = temp.package("use_sites", false);
