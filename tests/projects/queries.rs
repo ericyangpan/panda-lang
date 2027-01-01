@@ -1387,6 +1387,81 @@ fn main()
 }
 
 #[test]
+fn diff_tracks_entry_presence_and_primitive_host_routes() {
+    let source = "pub fn report()\n  uses Console\n\n  do print(42)\n";
+    let (temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let main = app.join("src/main.panda");
+    snapshot(&temp, app);
+    fs::write(&main, format!("{source}\nfn main() => ()\n")).unwrap();
+    let pure = change(app, false);
+    assert_eq!(pure["changes"], json!([]));
+    assert_eq!(pure["entryHostChange"]["kind"], "added");
+    assert!(change(app, true).get("entryHostChange").is_none());
+    fs::write(
+        &main,
+        format!("{source}\nfn main()\n  uses Console\n\n  do report()"),
+    )
+    .unwrap();
+    let changed = change(app, true);
+    let entry = &changed["entryHostChange"];
+    assert_eq!(entry["kind"], "added");
+    assert_eq!(entry["addedHostEffects"], json!(["Console"]));
+    assert_eq!(
+        entry["beforeHostRequirements"],
+        json!({"paths":[], "effects":[]})
+    );
+    assert_eq!(
+        entry["afterHostRequirements"]["paths"][0]["via"],
+        json!(["demo.main", "demo.report", "print"])
+    );
+    let reverse = json_output(
+        app,
+        &["diff", ".", "--project", "../old", "--effects", "--json"],
+        0,
+    );
+    let removed = &reverse["entryHostChange"];
+    assert_eq!(removed["kind"], "removed");
+    assert_eq!(removed["removedHostEffects"], json!(["Console"]));
+    assert_eq!(
+        removed["beforeHostRequirements"],
+        entry["afterHostRequirements"]
+    );
+
+    let routed = "fn output()\n  uses Console\n\n  do print(42)\n\npub fn report()\n  uses Console\n\n  do output()";
+    fs::write(&main, routed).unwrap();
+    let diff = change(app, true);
+    assert!(diff.get("entryHostChange").is_none());
+    assert_eq!(field(&diff["changes"], "name"), ["demo.report"]);
+    let entry = &diff["changes"][0];
+    assert_eq!(entry["addedEffects"], json!([]));
+    assert_eq!(entry["addedHostEffects"], json!([]));
+    assert_eq!(
+        entry["beforeLocation"]["startByte"],
+        source.find("report").unwrap()
+    );
+    assert_eq!(
+        entry["afterLocation"]["startByte"],
+        routed.find("report").unwrap()
+    );
+    assert_eq!(
+        entry["afterHostRequirements"]["paths"][0]["via"],
+        json!(["demo.report", "demo.output", "print"])
+    );
+
+    fs::write(&main, format!("{routed}\nfn main() => broken()")).unwrap();
+    let partial = change(app, true);
+    assert_eq!(partial["checked"], false);
+    assert!(partial.get("entryHostChange").is_none());
+    assert_eq!(partial["changes"], json!([]));
+    assert!(
+        String::from_utf8(panda(app, &["diff", "../old"], 0).stdout)
+            .unwrap()
+            .contains("found in partial analysis")
+    );
+}
+
+#[test]
 fn public_json_contracts_include_resolved_wire_fields_without_synthetic_helpers() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

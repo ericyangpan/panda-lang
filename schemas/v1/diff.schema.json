@@ -10,7 +10,23 @@
           "type": "object",
           "required": ["changes"],
           "dependentSchemas": {
-            "entryHostChange": {"properties": {"checked": {"const": true}, "entryHostChange": {"$ref": "common.schema.json#/$defs/hostChange"}}}
+            "entryHostChange": {
+              "properties": {
+                "checked": {"const": true},
+                "entryHostChange": {
+                  "$ref": "common.schema.json#/$defs/hostChange",
+                  "properties": {"kind": {"enum": ["added", "removed", "changed"]}}
+                }
+              }
+            }
+          },
+          "if": {"properties": {"checked": {"const": false}}},
+          "then": {
+            "properties": {
+              "changes": {
+                "items": {"not": {"required": ["addedHostEffects"]}}
+              }
+            }
           },
           "properties": {"changes": {"type": "array", "items": {"$ref": "#/$defs/change"}}}
         }
@@ -48,6 +64,8 @@
         "kind": {"enum": ["added", "removed", "changed"]},
         "before": {"oneOf": [{"$ref": "common.schema.json#/$defs/contract"}, {"type": "null"}]},
         "after": {"oneOf": [{"$ref": "common.schema.json#/$defs/contract"}, {"type": "null"}]},
+        "beforeLocation": {"$ref": "common.schema.json#/$defs/location"},
+        "afterLocation": {"$ref": "common.schema.json#/$defs/location"},
         "addedEffects": {
           "oneOf": [
             {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
@@ -68,6 +86,7 @@
         {
           "properties": {
             "kind": {"const": "added"},
+            "beforeLocation": false,
             "before": {"type": "null"},
             "after": {"$ref": "common.schema.json#/$defs/contract"}
           }
@@ -75,6 +94,7 @@
         {
           "properties": {
             "kind": {"const": "removed"},
+            "afterLocation": false,
             "before": {"$ref": "common.schema.json#/$defs/contract"},
             "after": {"type": "null"}
           }

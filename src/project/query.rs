@@ -636,14 +636,25 @@ impl Project {
     }
 
     pub fn diff(&self, baseline: &Project, effects_only: bool) -> Result<Answer> {
+        let old = baseline.index(false, false)?;
+        let new = self.index(true, false)?;
+        self.diff_indices(baseline, &old, &new, effects_only)
+    }
+
+    /// Compare the same source snapshots used for the surrounding analysis.
+    pub(super) fn diff_indices(
+        &self,
+        baseline: &Project,
+        old: &Index<'_>,
+        new: &Index<'_>,
+        effects_only: bool,
+    ) -> Result<Answer> {
         if self.name != baseline.name {
             return Err(Problem::input(
                 &self.root,
                 "expected the same root package name in both projects",
             ));
         }
-        let old = baseline.index(false, false)?;
-        let new = self.index(true, false)?;
         let mut changes = vec![];
         let mut out = String::new();
         let names: BTreeSet<_> = old.symbols.keys().chain(new.symbols.keys()).collect();
@@ -662,9 +673,7 @@ impl Project {
             let host = |c: Option<&Contract>| match c {
                 Some(Contract::Function {
                     effects: Some(set), ..
-                }) => set
-                    .iter()
-                    .any(|e| !crate::effects::CAPABILITIES.contains(&e.as_str())),
+                }) => !set.is_empty(),
                 Some(Contract::Implementation { .. }) => true,
                 _ => false,
             };
@@ -735,6 +744,12 @@ impl Project {
                 "beforeSites":previous.iter().map(|(r,_)|old.reference(r)).collect::<Vec<_>>(),
                 "afterSites":current.iter().map(|(r,_)|new.reference(r)).collect::<Vec<_>>(),
             });
+            if before.is_some() {
+                change["beforeLocation"] = baseline.location(old.symbols[id].span);
+            }
+            if after.is_some() {
+                change["afterLocation"] = self.location(new.symbols[id].span);
+            }
             if compare_hosts {
                 new_host.delta(self, &old_host, baseline, &mut change);
                 for line in new_host.lines() {
@@ -744,20 +759,32 @@ impl Project {
             changes.push(change);
         }
         if changes.is_empty() {
-            out.push_str("No public contract changes.");
+            out.push_str(if new.problem.is_some() {
+                "No public contract changes found in partial analysis."
+            } else {
+                "No public contract changes."
+            });
         }
         let mut data = json!({"changes":changes});
-        if new.problem.is_none()
-            && let (Some(a), Some(b)) = (old.authority.entry(), new.authority.entry())
-            && a.differs(&b)
-        {
-            b.delta(self, &a, baseline, &mut data["entryHostChange"]);
-            writeln!(out, "\nEntry host requirements changed").unwrap();
-            for line in a.lines() {
-                writeln!(out, "- {line}").unwrap();
-            }
-            for line in b.lines() {
-                writeln!(out, "+ {line}").unwrap();
+        if new.problem.is_none() {
+            let (a, b) = (old.authority.entry(), new.authority.entry());
+            let kind = match (a.is_some(), b.is_some()) {
+                (false, true) => "added",
+                (true, false) => "removed",
+                _ => "changed",
+            };
+            let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+            if a.differs(&b) || (!effects_only && kind != "changed") {
+                let delta = &mut data["entryHostChange"];
+                b.delta(self, &a, baseline, delta);
+                delta["kind"] = json!(kind);
+                writeln!(out, "\nEntry host requirements {kind}").unwrap();
+                for line in a.lines() {
+                    writeln!(out, "- {line}").unwrap();
+                }
+                for line in b.lines() {
+                    writeln!(out, "+ {line}").unwrap();
+                }
             }
         }
         Ok(new.answer(out, data))
