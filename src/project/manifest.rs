@@ -4,6 +4,7 @@ mod git;
 pub use git::fetch_dependencies;
 mod publication;
 mod scaffold;
+mod sdk;
 mod sources;
 mod tree;
 
@@ -14,7 +15,7 @@ pub use scaffold::{create, init, init_with_name};
 use super::{
     Problem, Project, Result, Source,
     files::{self, Batch, Change, Revision},
-    install::{Snapshot, identity},
+    install::{Guards, Snapshot, identity},
     names::{self, identifier},
 };
 use semver::{Version, VersionReq};
@@ -590,6 +591,10 @@ pub fn add_git(root: &Path, name: &str, url: &str, rev: &str, version: &str) -> 
     )
 }
 
+pub fn add_sdk(root: &Path, name: &str, version: &str) -> Result<()> {
+    edit(root, name, Edit::AddSdk(version))
+}
+
 pub fn update_git(root: &Path, name: &str, rev: &str) -> Result<()> {
     edit(root, name, Edit::Update(rev))
 }
@@ -597,6 +602,7 @@ pub fn update_git(root: &Path, name: &str, rev: &str) -> Result<()> {
 enum Edit<'a> {
     Remove,
     AddPath(&'a str, &'a str),
+    AddSdk(&'a str),
     AddGit(git::Pin<'a>, &'a str),
     Update(&'a str),
 }
@@ -635,7 +641,7 @@ fn edit(root: &Path, name: &str, request: Edit<'_>) -> Result<()> {
                 .ok_or_else(|| fail(format!("expected an existing Git dependency '{name}'")))?;
             fields.insert("rev", value(rev));
         }
-        Edit::AddPath(_, version) | Edit::AddGit(_, version) => {
+        Edit::AddPath(_, version) | Edit::AddGit(_, version) | Edit::AddSdk(version) => {
             if deps.contains_key(name) {
                 return Err(fail(format!("dependency '{name}' already exists")));
             }
@@ -645,6 +651,9 @@ fn edit(root: &Path, name: &str, request: Edit<'_>) -> Result<()> {
                     #[cfg(windows)]
                     let path = path.replace('\\', "/");
                     spec.insert("path", path.into());
+                }
+                Edit::AddSdk(_) => {
+                    spec.insert("path", format!("vendor/{name}").into());
                 }
                 Edit::AddGit(pin, _) => {
                     #[cfg(windows)]
@@ -671,26 +680,48 @@ fn edit(root: &Path, name: &str, request: Edit<'_>) -> Result<()> {
             .ok_or_else(|| fail("expected a Git dependency".into()))?;
         pin.acquire(root, name, &dep.version, None, &original)?;
     }
-    let project = Project::resolve(root, Some(&text))?;
+    let commit =
+        |guards: Option<&Guards>| commit_edit(root, &text, &original, previous.as_ref(), guards);
+    if matches!(request, Edit::AddSdk(_)) {
+        sdk::install(root, name, |guards| commit(Some(guards)))
+    } else {
+        commit(None)
+    }
+}
+
+fn commit_edit(
+    root: &Path,
+    text: &str,
+    original: &Revision,
+    previous: Option<&Revision>,
+    guards: Option<&Guards>,
+) -> Result<()> {
+    let path = root.join(names::MANIFEST);
+    let lock = root.join(names::LOCKFILE);
+    let project = Project::resolve(root, Some(text))?;
     let resolution = project.lock_text()?;
     let inputs = project.project_inputs()?;
     let changes = [
         Change {
             path: &path,
             original: Some(original.original()),
-            text: &text,
+            text,
         },
         Change {
             path: &lock,
-            original: previous.as_ref().map(Revision::original),
+            original: previous.map(Revision::original),
             text: &resolution,
         },
     ];
-    Batch {
+    let batch = Batch {
         changes: &changes,
         inputs: Some(inputs),
+    };
+    let validate = || inputs.verify(Some(text));
+    match guards {
+        None => batch.install(validate),
+        Some(guards) => batch.install_under(guards, validate),
     }
-    .install(|| inputs.verify(Some(&text)))
     .map(files::Installed::keep)
 }
 

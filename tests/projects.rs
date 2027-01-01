@@ -1344,5 +1344,8 @@ mod editor;
 #[path = "projects/git.rs"]
 mod git;
 
+#[path = "projects/sdk.rs"]
+mod sdk;
+
 #[path = "projects/fuzz.rs"]
 mod fuzz;

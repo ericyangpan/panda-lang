@@ -177,6 +177,53 @@ fn a_replacement_after_the_read_is_not_mistaken_for_the_open_file() {
 }
 
 #[test]
+fn sdk_add_rejects_unexpected_sources_during_installation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("demo");
+    create(&app, false).unwrap();
+    let manifest = Snapshot::read(&app.join("Panda.toml")).unwrap();
+    let lock = Snapshot::read(&app.join("Panda.lock")).unwrap();
+    let src = app.join("vendor/hex/src");
+    let other = src.join("custom.panda");
+    let result = interleave(
+        &BEFORE_GUARDS,
+        move || fs::write(other, "pub fn custom() -> Int => 1\n").unwrap(),
+        || crate::project::add_sdk(&app, "hex", "*"),
+    );
+    assert!(result.unwrap_err().rendered.contains("bundled SDK package"));
+    manifest.verify(&app.join("Panda.toml")).unwrap();
+    lock.verify(&app.join("Panda.lock")).unwrap();
+    assert_eq!(
+        fs::read(src.join("custom.panda")).unwrap(),
+        b"pub fn custom() -> Int => 1\n"
+    );
+    assert!(!src.join("hex.panda").exists());
+}
+
+#[test]
+fn sdk_add_rolls_back_its_own_files_when_the_project_lock_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("demo");
+    create(&app, false).unwrap();
+    let store = app.join("vendor");
+    fs::create_dir(&store).unwrap();
+    fs::write(store.join("keep"), "local").unwrap();
+    let original = fs::read(app.join("Panda.toml")).unwrap();
+    let lock = app.join("Panda.lock");
+    during_hash(
+        move || fs::write(lock, "intervening edit").unwrap(),
+        || crate::project::add_sdk(&app, "hex", "*"),
+    );
+    assert_eq!(fs::read(app.join("Panda.toml")).unwrap(), original);
+    assert_eq!(
+        fs::read(app.join("Panda.lock")).unwrap(),
+        b"intervening edit"
+    );
+    assert_eq!(fs::read(store.join("keep")).unwrap(), b"local");
+    assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+}
+
+#[test]
 fn dependency_edits_do_not_skip_an_initially_matching_lock() {
     use crate::project::edit_dependency;
 

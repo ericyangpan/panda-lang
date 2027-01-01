@@ -300,6 +300,7 @@ fn perform(request: Request) -> Result<bool> {
         Action::Add { path, version } => {
             project::edit_dependency(Path::new("."), package()?, Some((&path, &version)))?
         }
+        Action::AddSdk { version } => project::add_sdk(Path::new("."), package()?, &version)?,
         Action::Remove => project::edit_dependency(Path::new("."), package()?, None)?,
         Action::Lsp => {
             return project::language_server(io::stdin().lock(), io::stdout().lock())

@@ -76,6 +76,7 @@ fn help(command: &str) -> Result<(), String> {
         }
         "pkg" => {
             "pkg add <name> --path <relative-path> [--version <requirement>]
+       panda pkg add <name> --sdk [--version <requirement>]
        panda pkg add <name> --git <repository> --rev <commit> [--version <requirement>]
        panda pkg update <name> --rev <commit>
        panda pkg fetch [<directory>] [--locked]
@@ -86,7 +87,7 @@ fn help(command: &str) -> Result<(), String> {
        panda pkg generate [<directory>] --input <filename> [--json]"
         }
         "pkg add" => {
-            "pkg add <name> (--path <relative-path> | --git <repository> --rev <commit>) [--version <requirement>]\nGit requires a full lowercase commit ID and an HTTPS URL or relative repository directory."
+            "pkg add <name> (--path <relative-path> | --sdk | --git <repository> --rev <commit>) [--version <requirement>]\n--sdk installs a bundled package (base64, csv, hex, url) offline in vendor/<name>.\nGit requires a full lowercase commit ID and an HTTPS URL or relative repository directory."
         }
         "pkg update" => {
             "pkg update <name> --rev <commit>\nReplace one Git pin and check the resulting graph."
@@ -143,6 +144,9 @@ pub enum Action {
     },
     Add {
         path: String,
+        version: String,
+    },
+    AddSdk {
         version: String,
     },
     Remove,
@@ -341,17 +345,19 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 values.remove("--path"),
                 values.remove("--git"),
                 values.remove("--rev"),
+                flags.remove("--sdk"),
             ) {
-                (Some(path), None, None) => Action::Add {
+                (Some(path), None, None, false) => Action::Add {
                     path: text(path)?,
                     version,
                 },
-                (None, Some(git), Some(rev)) => Action::AddGit {
+                (None, Some(git), Some(rev), false) => Action::AddGit {
                     git: text(git)?,
                     rev: text(rev)?,
                     version,
                 },
-                _ => return Err("expected --path or both --git and --rev".into()),
+                (None, None, None, true) => Action::AddSdk { version },
+                _ => return Err("expected --path, --sdk, or both --git and --rev".into()),
             }
         }
         "pkg update" => Action::Update {
@@ -582,9 +588,11 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         | Action::Verify(_)
         | Action::VerifyDocs { .. } => input.unwrap_or_else(|| PathBuf::from(".")),
         Action::Bind { .. } => input.ok_or("missing binding plan")?,
-        Action::Add { .. } | Action::AddGit { .. } | Action::Update { .. } | Action::Remove => {
-            input.ok_or("missing package name")?
-        }
+        Action::Add { .. }
+        | Action::AddSdk { .. }
+        | Action::AddGit { .. }
+        | Action::Update { .. }
+        | Action::Remove => input.ok_or("missing package name")?,
         _ => match input {
             Some(path) => path,
             None if panda_lang::project::has_manifest(Path::new(".")) => PathBuf::from("."),

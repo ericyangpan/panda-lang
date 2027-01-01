@@ -73,6 +73,7 @@ Native filenames include the host executable suffix, such as `.exe` on Windows. 
 | Initialize a new or existing directory | `panda init demo` |
 | Set the package name explicitly | `panda init 气象站 --name weather_station` |
 | Add a local dependency | `panda pkg add numbers --path ../numbers` |
+| Add a [bundled SDK package](../compiler/projects.md#bundled-sdk-packages) offline | `panda pkg add csv --sdk` |
 | Pin a [Git dependency](../compiler/projects.md#pinned-git-dependencies) | `panda pkg add numbers --git ../numbers --rev <commit>` |
 | Restore missing Git dependencies | `panda pkg fetch --locked` |
 | Select a new Git commit | `panda pkg update numbers --rev <commit>` |

@@ -227,6 +227,14 @@ pub(super) struct Installed<'a> {
 }
 
 impl Installed<'_> {
+    // The private directories stay open for rollback. A tree check must
+    // ignore only these exact entries, never every staging-prefixed name.
+    pub fn is_staging(&self, path: &Path) -> bool {
+        path.parent()
+            .and_then(|parent| self.dirs.get(parent))
+            .is_some_and(|dir| dir.path().file_name() == path.file_name())
+    }
+
     pub fn keep(mut self) {
         self.published.clear();
     }

@@ -40,7 +40,8 @@ use std::{
 };
 
 pub use manifest::{
-    Lock, add_git, create, edit_dependency, fetch_dependencies, init, init_with_name, update_git,
+    Lock, add_git, add_sdk, create, edit_dependency, fetch_dependencies, init, init_with_name,
+    update_git,
 };
 
 /// Both presentations of an error refer to the same source snapshot.

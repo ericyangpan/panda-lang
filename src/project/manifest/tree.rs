@@ -1,6 +1,7 @@
 //! Stage and check an entire package before a no-clobber directory move.
 use super::{Inputs, Problem, Result, Revision, names};
 use crate::project::{
+    files::Installed,
     install::{Guards, Staging},
     layout, output, paths,
 };
@@ -45,14 +46,21 @@ fn paired_metadata(root: &Path, path: &Path, entries: &BTreeMap<String, PathBuf>
         }))
 }
 
-fn verify_contents(root: &Path, files: &Tree, entries: &BTreeMap<String, PathBuf>) -> Result<()> {
+fn verify_contents(
+    root: &Path,
+    files: &Tree,
+    entries: &BTreeMap<String, PathBuf>,
+    batch: Option<&Installed<'_>>,
+) -> Result<()> {
     let mut dirs = vec![root.to_owned()];
     let mut found = 0;
     while let Some(dir) = dirs.pop() {
         let fail = |e| Problem::input(&dir, e);
         for file in fs::read_dir(&dir).map_err(fail)? {
             let file = file.map_err(fail)?;
-            if paired_metadata(root, &file.path(), entries)? {
+            if batch.is_some_and(|b| b.is_staging(&file.path()))
+                || paired_metadata(root, &file.path(), entries)?
+            {
                 continue;
             }
             found += 1;
@@ -78,29 +86,7 @@ fn verify_contents(root: &Path, files: &Tree, entries: &BTreeMap<String, PathBuf
     Ok(())
 }
 
-pub(super) fn install(
-    destination: &Path,
-    files: &Tree,
-    inputs: Option<&Inputs>,
-    validate: impl Fn() -> Result<()>,
-    check: impl FnOnce(&Path) -> Result<()>,
-) -> Result<()> {
-    paths::check_parents(destination)?;
-    vacant(destination)?;
-    layout::check_destination(destination)?;
-    output::check_filename(destination)?;
-    let parent = paths::directory(destination.parent().unwrap());
-    if layout::source_directory(
-        &parent
-            .canonicalize()
-            .map_err(|e| Problem::input(parent, e))?,
-    ) {
-        return Err(Problem::input(
-            destination,
-            "cannot install packages inside a source tree",
-        ));
-    }
-
+fn entries(files: &Tree) -> Result<BTreeMap<String, PathBuf>> {
     let mut unique = BTreeMap::new();
     for path in files.keys() {
         let mut relative = PathBuf::new();
@@ -123,6 +109,36 @@ pub(super) fn install(
             return Err(Problem::input(path, "invalid package path"));
         }
     }
+    Ok(unique)
+}
+
+pub(super) fn verify_batch(root: &Path, files: &Tree, batch: &Installed<'_>) -> Result<()> {
+    verify_contents(root, files, &entries(files)?, Some(batch))
+}
+
+pub(super) fn install(
+    destination: &Path,
+    files: &Tree,
+    inputs: Option<&Inputs>,
+    validate: impl Fn() -> Result<()>,
+    check: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    paths::check_parents(destination)?;
+    vacant(destination)?;
+    layout::check_destination(destination)?;
+    output::check_filename(destination)?;
+    let parent = paths::directory(destination.parent().unwrap());
+    if layout::source_directory(
+        &parent
+            .canonicalize()
+            .map_err(|e| Problem::input(parent, e))?,
+    ) {
+        return Err(Problem::input(
+            destination,
+            "cannot install packages inside a source tree",
+        ));
+    }
+    let unique = entries(files)?;
     let stage = Staging::new(parent)?;
     let (root, directory) = stage.tree(files)?;
     check(&root)?;
@@ -131,7 +147,7 @@ pub(super) fn install(
         inputs.into_iter().flat_map(Inputs::directories),
     )?;
     validate()?;
-    verify_contents(&root, files, &unique)?;
+    verify_contents(&root, files, &unique, None)?;
     paths::check_parents(destination)?;
     layout::check_destination(destination)?;
     vacant(destination)?;
@@ -160,14 +176,14 @@ mod tests {
         sidecar.resize(70, 0);
         let path = root.join("._first.panda");
         fs::write(&path, &sidecar).unwrap();
-        verify_contents(root, &files, &entries).unwrap();
+        verify_contents(root, &files, &entries, None).unwrap();
         let wrong_case = BTreeMap::from([("first.panda".into(), "FIRST.panda".into())]);
         assert!(!paired_metadata(root, &path, &wrong_case).unwrap());
         fs::write(&path, &sidecar[..69]).unwrap();
-        assert!(verify_contents(root, &files, &entries).is_err());
+        assert!(verify_contents(root, &files, &entries, None).is_err());
         fs::write(&path, &sidecar).unwrap();
         fs::write(root.join("._other.panda"), &sidecar).unwrap();
-        assert!(verify_contents(root, &files, &entries).is_err());
+        assert!(verify_contents(root, &files, &entries, None).is_err());
     }
 
     #[test]

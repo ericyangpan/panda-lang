@@ -158,9 +158,17 @@ panda pkg remove numbers
 panda check --locked
 ```
 
-`pkg add` defaults to the requirement `*`. The dependency must exist before the command runs. Use relative paths with `/` separators in manifests. Colons and backslashes are invalid. On Windows, `pkg add` converts native separators to `/`. Spell each directory component exactly as stored on disk, including Unicode spelling and case. For example, use `../Sensors` for a directory called `Sensors`, even if the package name is `sensors`. Each directory component stored in a manifest must be a portable filename of at most 255 UTF-8 bytes, except for `.` and `..`. For example, `../温度计` is valid and `../aux` is invalid. Validation covers each component even when a later `..` steps back out of that directory. Remove any imports that referred to a removed package before checking the source again.
+`pkg add` defaults to the requirement `*`. With `--path`, the dependency must already exist. Use relative paths with `/` separators in manifests. Colons and backslashes are invalid. On Windows, `pkg add` converts native separators to `/`. Spell each directory component exactly as stored on disk, including Unicode spelling and case. For example, use `../Sensors` for a directory called `Sensors`, even if the package name is `sensors`. Each directory component stored in a manifest must be a portable filename of at most 255 UTF-8 bytes, except for `.` and `..`. For example, `../温度计` is valid and `../aux` is invalid. Validation covers each component even when a later `..` steps back out of that directory. Remove any imports that referred to a removed package before checking the source again.
 
-`pkg add` and `pkg remove` validate the proposed graph and the original revisions of both `Panda.toml` and `Panda.lock` before the first write. If the proposed lock already matches, Panda leaves it in place and checks it again before accepting the manifest. A conflicting edit stops the operation and triggers [rollback of any writes already made](../tooling/cli.md#output-paths). Both commands preserve unrelated manifest comments.
+`pkg add` and `pkg remove` validate the proposed graph and the original revisions of both `Panda.toml` and `Panda.lock` before updating either project file. If the proposed lock already matches, Panda leaves it in place and checks it again before accepting the manifest. A conflicting edit stops the operation and triggers [rollback of any writes already made](../tooling/cli.md#output-paths). Both commands preserve unrelated manifest comments.
+
+## Bundled SDK packages
+
+Run `panda pkg add csv --sdk` in the project root, then add `use csv` to your source. The compiler bundles [base64](../../sdk/base64/README.md), [csv](../../sdk/csv/README.md), [hex](../../sdk/hex/README.md) and [url](../../sdk/url/README.md). Installation works offline. An optional `--version '^0.1'` checks the bundled version.
+
+Panda copies the package source, manifest, lock, license and line-ending rules into `vendor/csv`. The project records a regular `path = "vendor/csv"` dependency. Commit this directory with `Panda.toml` and `Panda.lock`. Updating the compiler leaves these files unchanged.
+
+`panda pkg remove csv` leaves the directory in place. Adding it again with `--sdk` reuses an exact copy. For a modified copy, use `panda pkg add csv --path vendor/csv` to keep the edits, or move it aside before installing the bundled package.
 
 ## Pinned Git dependencies
 
