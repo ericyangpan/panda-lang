@@ -45,7 +45,18 @@ impl Project {
         {
             return Ok(false);
         }
-        let mut published = BTreeMap::<String, Symbols>::new();
+        self.add_examples_from(module, None)
+    }
+
+    pub(in crate::project) fn documented_sites(&self) -> Result<Vec<(Span, String)>> {
+        self.example_sites(&self.link()?.module, &mut BTreeMap::new())
+    }
+
+    fn example_sites(
+        &self,
+        module: &ast::Module,
+        published: &mut BTreeMap<String, Symbols>,
+    ) -> Result<Vec<(Span, String)>> {
         let mut sites = vec![];
         walk_declarations(module, |name, variants, kind| {
             let source = self.locate(name.span).0;
@@ -73,7 +84,9 @@ impl Project {
             Ok(())
         })?;
         for record in &module.records {
-            if module.visibility(record.name.span) == Visibility::Public {
+            if module.visibility(record.name.span) == Visibility::Public
+                && self.locate(record.name.span).0.package == self.name
+            {
                 for field in &record.fields {
                     if field.visibility == Visibility::Public {
                         sites.push((
@@ -85,11 +98,25 @@ impl Project {
             }
         }
         for f in &module.functions {
-            if f.owner.is_some() && module.visibility(f.name.span) == Visibility::Public {
+            if f.owner.is_some()
+                && module.visibility(f.name.span) == Visibility::Public
+                && self.locate(f.name.span).0.package == self.name
+            {
                 sites.push((f.name.span, check::key(f)));
             }
         }
         sites.sort_by_key(|(at, _)| at.start);
+        Ok(sites)
+    }
+
+    pub(in crate::project) fn add_examples_from(
+        &self,
+        module: &mut ast::Module,
+        baseline: Option<Vec<(Span, String)>>,
+    ) -> Result<bool> {
+        let mut published = BTreeMap::new();
+        let sites = self.example_sites(module, &mut published)?;
+        let sites = baseline.unwrap_or(sites);
         let mut scopes = BTreeMap::new();
         let original = module.functions.len();
         for (at, id) in sites {

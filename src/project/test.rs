@@ -26,6 +26,8 @@ pub struct Test {
     pub case_count: usize,
     #[serde(flatten)]
     evidence: Option<property::Evidence>,
+    #[serde(skip)]
+    pub(super) span: Span,
     pub location: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure_location: Option<Value>,
@@ -113,6 +115,15 @@ impl Project {
             checked = self.lower(&linked, true).map_err(example_error)?;
             module = linked.module;
         }
+        self.run_suite(&module, &checked, mode)
+    }
+
+    pub(super) fn run_suite(
+        &self,
+        module: &ast::Module,
+        checked: &ir::Module,
+        mode: TestMode,
+    ) -> Result<Vec<Test>> {
         let mut tests = vec![];
         for (index, f) in module.functions.iter().enumerate() {
             if !f.test_entry() || self.locate(f.name.span).0.package != self.name {
@@ -168,7 +179,7 @@ impl Project {
         let exports: Vec<_> = tests.iter().map(|t| (t.index, t.name)).collect();
         checked.require_wasm().map_err(|e| self.problem(e))?;
         let bytes = crate::stack::run(checked.deep, || {
-            Ok(wasm::emit_with_tests(&checked, false, &exports))
+            Ok(wasm::emit_with_tests(checked, false, &exports))
         })
         .map_err(|e| self.problem(e))?;
         let results = run_tests(&self.root, &bytes, &tests, seed, input.as_deref())?;
@@ -215,6 +226,7 @@ impl Project {
                         status,
                         passed: status == "passed",
                         assertions: case.assertions,
+                        span: module.functions[i].name.span,
                         location: self.location(module.functions[i].name.span),
                         failure_location,
                         expression,

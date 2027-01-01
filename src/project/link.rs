@@ -1140,8 +1140,19 @@ impl Project {
 
     pub(super) fn resolve_names(
         &self,
+        refs: Option<&mut Vec<Reference>>,
+        allow_broken_imports: bool,
+    ) -> Result<Linked> {
+        self.resolve_units(refs, allow_broken_imports, |_, _| true)
+    }
+
+    // A review can select declarations before either pass. This preserves the
+    // original source coordinates and the normal import and visibility rules.
+    pub(super) fn resolve_units(
+        &self,
         mut refs: Option<&mut Vec<Reference>>,
         allow_broken_imports: bool,
+        mut select: impl FnMut(&super::Source, &mut Unit) -> bool,
     ) -> Result<Linked> {
         if self.packages.is_empty() {
             return script(parser::parse_at(&self.sources[0].text, 0, false)?, refs);
@@ -1149,11 +1160,14 @@ impl Project {
         let mut table = standard();
         let mut units = vec![];
         for source in &self.sources {
-            let unit = if let Some(bundle) = &source.bundle {
+            let mut unit = if let Some(bundle) = &source.bundle {
                 bundle.unit(source)?
             } else {
                 parser::parse_at(&source.text, source.base, true)?
             };
+            if !select(source, &mut unit) {
+                continue;
+            }
             if let Some(id) = unit.module.entry
                 && !source.module.is_empty()
             {
@@ -1182,14 +1196,14 @@ impl Project {
                 }
                 module.insert(text, symbol);
             }
-            units.push(unit);
+            units.push((source, unit));
         }
         let mut module = ast::Module::default();
         let mut bundles = Bundles::default();
         let mut exported_groups = vec![];
         let mut unused_modules = vec![];
         let mut qualified_refs = BTreeMap::new();
-        for (source, mut unit) in self.sources.iter().zip(units) {
+        for (source, mut unit) in units {
             let id = source.module_id();
             let mut symbols = table[&id].clone();
             let mut modules = BTreeMap::<String, Namespace>::new();

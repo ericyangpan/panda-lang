@@ -68,6 +68,7 @@ The [v1 schemas](../../schemas/v1/) use JSON Schema Draft 2020-12. Select the en
 | `capabilities --json` | [capabilities](../../schemas/v1/capabilities.schema.json) | Standard imports, principal prelude contracts and compiler limits |
 | `inspect --json` | [inspect](../../schemas/v1/inspect.schema.json) | Symbol and selected analysis |
 | `diff --json` | [diff](../../schemas/v1/diff.schema.json) | Public contract changes |
+| `review --json` | [review](../../schemas/v1/review.schema.json) | Locked verification, changes and baseline replay |
 | `doc --json` | [doc](../../schemas/v1/doc.schema.json) | Public API of the root package |
 | `pkg generate --json` | [generation](../../schemas/v1/generate.schema.json) | Script, input and output paths and digests, plus write status |
 | `run --profile memory` | [memory profile](../../schemas/v1/memory-profile.schema.json) | Runtime counters on standard error |
@@ -301,6 +302,30 @@ Source comparison uses significant tokens, resolved targets and declaration cont
 Review reported changes for source compatibility and test boundary values separately. A validator edit may preserve behavior. An empty diff cannot establish equivalent behavior. Changing a generic parameter name or spelling a parameter type with a public alias may produce a difference. An interface bound is compared by its resolved interface. Private group renames preserve the expanded sets.
 
 A successful query or diff sets `ok` to true. `checked` reports whether the current program passed the checker. When an edit breaks an import or a function body, partial analysis can still resolve declarations and free calls. Method references require a resolved receiver. An earlier error can prevent resolution of later expressions in the same body. Unknown effect sets and their deltas are `null`. Use `check` to decide whether a build is valid. Unparseable projects and invalid baselines can prevent a comparison.
+
+## Baseline review
+
+`panda review ../approved --project . --json` checks two locked projects with the same root package name. Supply a trusted baseline kept outside the working copy. The command reads both snapshots, checks and lints each, executes their root suites, then runs the original tests against the current implementation. It never invokes the application entry, updates lockfiles or repairs sources.
+
+| `status` | Meaning |
+| --- | --- |
+| `passed` | Both verifications and a nonempty baseline replay passed. The review found no change requiring a decision. Additional tests are allowed. |
+| `reviewRequired` | The replay passed and a contract, entry, host route, dependency or prior test changed, or fewer checks ran. |
+| `unverified` | No baseline test was available, or the previous tests could no longer be linked or executed. |
+| `failed` | A verification stage failed, or at least one baseline test failed on the current implementation. |
+
+Only `passed` returns exit code 0 and `ok: true`. An unreadable or unlocked project or mismatched root name gives the normal input error envelope. The [review schema](../../schemas/v1/review.schema.json) distinguishes these errors from stage results. A failed check blocks the comparison. Failed verification blocks replay.
+
+The `baseline` and `current` summaries contain stage results, diagnostics, test counts and failing cases. `replay.failures` includes the original assertion location and any property counterexample. A replay token identifies the original test and argument values. Use that test definition when reproducing a failure. A test with the same name in the current project may have changed.
+
+- `diff` reports checked public contract and host changes. `entryContractChange` also covers a private `main`.
+- `dependencyChanges` compares versions, source checksums, origins, dependency declarations and direct requirements. A checksum can change with a comment. A dependency's own suite runs only when it is the root under review.
+- `testChanges` lists added, removed and changed tests and their locations. Signatures, significant tokens and resolved references identify test edits. Documentation examples are resolved against the current public API.
+- `reducedChecks` records a decrease in assertion or case counts in a passing replay. Counts cannot establish that two assertions express the same rule.
+
+For repeatable fixtures, keep preconditions and expected values in the [adjacent test file](testing.md#test-files-and-discovery). Replay retains previous assertion helpers and test-only private free functions and constants from `*_test.panda`. It reports changes to private declarations there, including record defaults and methods. Candidate types, shared helpers and ordinary production code remain current. Private constants referenced directly from inline tests are also compared. A pure helper in an ordinary source file can change the result expected by an inline test.
+
+Review can only check the supplied boundary and cases. A pass gives no guarantee about untested inputs, native behavior, performance or business rules the project did not express. Keep the baseline, review invocation and compiler under the control of the approving workflow.
 
 ## Formatting and safe repairs
 

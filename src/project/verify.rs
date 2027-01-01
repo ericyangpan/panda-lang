@@ -1,5 +1,5 @@
 //! One locked snapshot, one checked program, independent lint and test results.
-use super::{Answer, Lock, Problem, Project, Test, lint::LintReport};
+use super::{Answer, Lock, Problem, Project, Test, index::Index, lint::LintReport};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{fmt::Write, path::Path};
@@ -46,18 +46,56 @@ impl Report {
         Stage::Failed
     }
 
-    fn finish(self, check: Stage, lint: Stage, test: Stage) -> (bool, Answer) {
-        let ok = [check, lint, test]
+    fn finish(self, check: Stage, lint: Stage, test: Stage) -> Verification {
+        Verification {
+            report: self,
+            stages: Stages { check, lint, test },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct Stages {
+    check: Stage,
+    lint: Stage,
+    test: Stage,
+}
+
+pub(super) struct Verification {
+    report: Report,
+    stages: Stages,
+}
+
+impl Verification {
+    pub(super) fn ok(&self) -> bool {
+        let Stages { check, lint, test } = self.stages;
+        [check, lint, test]
             .iter()
-            .all(|s| matches!(s, Stage::Passed | Stage::Skipped { .. }));
+            .all(|s| matches!(s, Stage::Passed | Stage::Skipped { .. }))
+    }
+
+    pub(super) fn tests(&self) -> &[Test] {
+        &self.report.tests
+    }
+
+    // Include counterexamples and their replay arguments without listing
+    // every passing assertion in a two-snapshot review.
+    pub(super) fn summary(&self) -> Value {
+        let failures: Vec<_> = self.tests().iter().filter(|t| !t.passed).collect();
+        json!({"ok":self.ok(), "stages":self.stages, "diagnostics":self.report.diagnostics,
+         "testCount":self.tests().len(), "failures":failures})
+    }
+
+    pub(super) fn text(&self) -> String {
+        let Stages { check, lint, test } = self.stages;
         let mut text = format!(
             "check  {}\nlint   {}\ntest   {}\n",
             check.describe(),
             lint.describe(),
             test.describe()
         );
-        text.push_str(&self.details);
-        for t in &self.tests {
+        text.push_str(&self.report.details);
+        for t in &self.report.tests {
             writeln!(
                 text,
                 "{} {}",
@@ -72,12 +110,17 @@ impl Report {
                 writeln!(text, "  panda test --replay {token}").unwrap();
             }
         }
+        text.trim_end().into()
+    }
+
+    fn answer(&self) -> (bool, Answer) {
+        let ok = self.ok();
         (
             ok,
             Answer {
-                text: text.trim_end().into(),
-                json: json!({"version":1,"ok":ok,"stages":{"check":check,"lint":lint,"test":test},
-                "diagnostics":self.diagnostics,"tests":self.tests}),
+                text: self.text(),
+                json: json!({"version":1,"ok":ok,"stages":self.stages,
+                "diagnostics":self.report.diagnostics,"tests":self.report.tests}),
             },
         )
     }
@@ -109,11 +152,25 @@ fn verify_locked(path: &Path, host: Option<super::WorkerHost>) -> (bool, Answer)
         Ok(project) => project,
         Err(error) => {
             report.error(error);
-            return report.finish(Failed, blocked, blocked);
+            return report.finish(Failed, blocked, blocked).answer();
         }
     };
+    let (outcome, _) = verify_project(&project, host);
+    outcome.answer()
+}
+
+// Keep the checked index when review needs a comparison of these exact inputs.
+pub(super) fn verify_project(
+    project: &Project,
+    host: Option<super::WorkerHost>,
+) -> (Verification, Option<Index<'_>>) {
+    use Stage::*;
+    let mut report = Report::default();
+    let blocked = Blocked {
+        prerequisite: "check",
+    };
     let (lint, checked) = project.analyze_lint(host);
-    let checked = match checked {
+    let (index, checked) = match checked {
         Ok(checked) => checked,
         Err(error) => {
             let diagnostics = project.diagnostics();
@@ -124,7 +181,7 @@ fn verify_locked(path: &Path, host: Option<super::WorkerHost>) -> (bool, Answer)
                 report.error(problem);
             }
             report.lint(lint);
-            return report.finish(Failed, blocked, blocked);
+            return (report.finish(Failed, blocked, blocked), None);
         }
     };
     let lint = report.lint(lint);
@@ -146,5 +203,5 @@ fn verify_locked(path: &Path, host: Option<super::WorkerHost>) -> (bool, Answer)
                 Failed
             }
         };
-    report.finish(Passed, lint, test)
+    (report.finish(Passed, lint, test), Some(index))
 }

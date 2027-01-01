@@ -1,6 +1,7 @@
 //! Tool responses use stable symbol names, locations and expanded contracts.
 //! Reverse breadth-first traversal picks a shortest witness for each caller.
 mod functions;
+pub(super) use functions::same_example_tokens;
 mod validators;
 pub(super) use validators::DependencyComparison;
 

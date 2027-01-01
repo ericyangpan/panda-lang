@@ -28,7 +28,7 @@ use crate::{
     records::Types,
 };
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 #[derive(Clone)]
 struct Signature {
@@ -197,6 +197,7 @@ impl BuiltinSite {
 
 #[derive(Default)]
 pub(crate) struct MethodSites {
+    pub test_helpers: BTreeSet<String>,
     pub declarations: Vec<MethodSite>,
     pub builtins: Option<Vec<BuiltinSite>>,
 }
@@ -627,7 +628,12 @@ fn lower_inner(
             .map(|f| f.expect("specialization queue drained")),
     );
     bounds::verify_calls(module, &mut functions, &lifted.witnesses)?;
-    test_access::check(module, &mut functions, &specializations)?;
+    test_access::check(
+        module,
+        &mut functions,
+        &specializations,
+        sites.map(|s| &mut s.test_helpers),
+    )?;
     costs::check(module, &mut functions, &specializations)?;
     let mut library = BTreeMap::new();
     for (i, body) in functions.iter_mut().enumerate() {

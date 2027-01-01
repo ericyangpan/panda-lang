@@ -399,11 +399,11 @@ fn perform(request: Request) -> Result<bool> {
                 .map_err(fail)?;
             }
         }
-        Action::Lint | Action::Verify(_) => {
-            let (ok, report) = if let Action::Verify(host) = action {
-                project::verify_for(&input, host)
-            } else {
-                project::lint(&input, policy)?
+        Action::Lint | Action::Verify(_) | Action::Review { .. } => {
+            let (ok, report) = match action {
+                Action::Review { baseline } => project::review(&input, &baseline)?,
+                Action::Verify(host) => project::verify_for(&input, host),
+                _ => project::lint(&input, policy)?,
             };
             if json {
                 print_line(report.json)?;

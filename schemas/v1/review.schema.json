@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Panda v1 locked project review",
+  "$ref": "common.schema.json#/$defs/envelope",
+  "oneOf": [
+    {
+      "description": "One input could not be opened or the package names differ.",
+      "$ref": "common.schema.json#/$defs/failure",
+      "properties": {"status": false, "baseline": false, "current": false, "replay": false}
+    },
+    {
+      "required": ["status", "baseline", "current", "replay"],
+      "properties": {
+        "status": {"enum": ["passed", "failed", "unverified", "reviewRequired"]},
+        "baseline": {"$ref": "#/$defs/summary"},
+        "current": {"$ref": "#/$defs/summary"},
+        "replay": {"$ref": "#/$defs/replay"},
+        "diff": {"$ref": "diff.schema.json", "properties": {"checked": {"const": true}, "ok": {"const": true}}},
+        "entryContractChange": {
+          "type": "object",
+          "required": ["before", "after"],
+          "properties": {
+            "before": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/contract"}]},
+            "after": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/contract"}]}
+          }
+        },
+        "reducedChecks": {
+          "type": "array", "items": {
+            "type": "object", "required": ["name", "beforeAssertions", "afterAssertions", "beforeCases", "afterCases"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "beforeAssertions": {"type": "integer", "minimum": 1}, "afterAssertions": {"type": "integer", "minimum": 1},
+              "beforeCases": {"type": "integer", "minimum": 1}, "afterCases": {"type": "integer", "minimum": 1}
+            }
+          }
+        },
+        "dependencyChanges": {"type": "array", "items": {"$ref": "#/$defs/dependency"}},
+        "testChanges": {"type": "array", "items": {"$ref": "#/$defs/testChange"}}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"status": {"const": "passed"}}},
+          "then": {
+            "required": ["reducedChecks"],
+            "$ref": "common.schema.json#/$defs/success",
+            "properties": {
+              "diff": {"properties": {"changes": {"maxItems": 0}, "entryHostChange": false}},
+              "entryContractChange": false, "dependencyChanges": {"maxItems": 0},
+              "reducedChecks": {"maxItems": 0},
+              "testChanges": {"items": {"properties": {"kind": {"const": "added"}}}}
+            }
+          },
+          "else": {"properties": {"ok": {"const": false}}}
+        },
+        {
+          "if": {
+            "properties": {"baseline": {"properties": {"ok": {"const": true}}}, "current": {"properties": {"ok": {"const": true}}}}
+          },
+          "then": {
+            "required": ["diff", "dependencyChanges", "testChanges"],
+            "oneOf": [
+              {"properties": {"status": {"enum": ["passed", "reviewRequired"]}, "replay": {"properties": {"status": {"const": "passed"}}}, "diagnostics": {"maxItems": 0}}},
+              {"properties": {"status": {"const": "failed"}, "replay": {"properties": {"status": {"const": "failed"}}}, "diagnostics": {"maxItems": 0}}},
+              {"properties": {"status": {"const": "unverified"}, "replay": {"properties": {"status": {"const": "skipped"}}}, "baseline": {"properties": {"testCount": {"const": 0}}}, "diagnostics": {"maxItems": 0}}},
+              {"properties": {"status": {"const": "unverified"}, "replay": {"properties": {"status": {"const": "blocked"}, "reason": {"const": "baseline tests incompatible"}}}, "diagnostics": {"minItems": 1}}}
+            ]
+          },
+          "else": {
+            "properties": {
+              "status": {"const": "failed"}, "testChanges": false,
+              "replay": {"properties": {"status": {"const": "blocked"}, "reason": {"const": "verification failed"}}}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "failures": {
+      "type": "array",
+      "items": {"$ref": "common.schema.json#/$defs/test", "properties": {"passed": {"const": false}}}
+    },
+    "summary": {
+      "type": "object",
+      "required": ["ok", "stages", "testCount", "failures", "diagnostics"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "stages": {
+          "type": "object",
+          "required": ["check", "lint", "test"],
+          "properties": {
+            "check": {"oneOf": [{"$ref": "verify.schema.json#/$defs/passed"}, {"$ref": "verify.schema.json#/$defs/failed"}]},
+            "lint": {"oneOf": [{"$ref": "verify.schema.json#/$defs/passed"}, {"$ref": "verify.schema.json#/$defs/failed"}, {"$ref": "verify.schema.json#/$defs/blocked"}]},
+            "test": {"oneOf": [{"$ref": "verify.schema.json#/$defs/passed"}, {"$ref": "verify.schema.json#/$defs/failed"}, {"$ref": "verify.schema.json#/$defs/blocked"}, {"$ref": "verify.schema.json#/$defs/skipped"}]}
+          }
+        },
+        "testCount": {"type": "integer", "minimum": 0},
+        "failures": {"$ref": "#/$defs/failures"},
+        "diagnostics": {"type": "array", "items": {"$ref": "diagnostic.schema.json"}}
+      },
+      "if": {"properties": {"ok": {"const": true}}},
+      "then": {
+        "properties": {
+          "diagnostics": {"maxItems": 0}, "failures": {"maxItems": 0},
+          "stages": {"properties": {
+            "check": {"$ref": "verify.schema.json#/$defs/passed"},
+            "lint": {"$ref": "verify.schema.json#/$defs/passed"},
+            "test": {"properties": {"status": {"enum": ["passed", "skipped"]}}}
+          }}
+        }
+      },
+      "else": {"anyOf": [{"properties": {"failures": {"minItems": 1}}}, {"properties": {"diagnostics": {"minItems": 1}}}]}
+    },
+    "replay": {
+      "type": "object",
+      "required": ["status"],
+      "oneOf": [
+        {"required": ["testCount", "failures"], "properties": {"status": {"const": "passed"}, "failures": {"maxItems": 0}, "reason": false}},
+        {"required": ["testCount", "failures"], "properties": {"status": {"const": "failed"}, "failures": {"minItems": 1}, "reason": false}},
+        {"required": ["reason"], "properties": {"status": {"const": "blocked"}, "reason": {"enum": ["baseline tests incompatible", "verification failed"]}, "testCount": false, "failures": false}},
+        {"required": ["reason"], "properties": {"status": {"const": "skipped"}, "reason": {"const": "no baseline tests"}, "testCount": false, "failures": false}}
+      ],
+      "properties": {"testCount": {"type": "integer", "minimum": 1}, "failures": {"$ref": "#/$defs/failures"}}
+    },
+    "change": {
+      "type": "object", "required": ["name", "kind"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "kind": {"enum": ["added", "removed", "changed"]}}
+    },
+    "dependency": {
+      "$ref": "#/$defs/change",
+      "required": ["beforeVersion", "afterVersion"],
+      "properties": {
+        "beforeVersion": {"type": ["string", "null"]}, "afterVersion": {"type": ["string", "null"]},
+        "changedFields": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["checksum", "version", "source", "dependencies", "requirement"]}
+        }
+      },
+      "if": {"properties": {"kind": {"const": "changed"}}},
+      "then": {"required": ["changedFields"]}, "else": {"properties": {"changedFields": false}}
+    },
+    "testChange": {
+      "$ref": "#/$defs/change",
+      "required": ["subject"],
+      "properties": {
+        "subject": {"enum": ["unit", "property", "documentation", "helper", "fixture"]},
+        "beforeLocation": {"$ref": "common.schema.json#/$defs/location"},
+        "afterLocation": {"$ref": "common.schema.json#/$defs/location"}
+      },
+      "oneOf": [
+        {"properties": {"kind": {"const": "added"}, "beforeLocation": false}, "required": ["afterLocation"]},
+        {"properties": {"kind": {"const": "removed"}, "afterLocation": false}, "required": ["beforeLocation"]},
+        {"properties": {"kind": {"const": "changed"}}, "required": ["beforeLocation", "afterLocation"]}
+      ]
+    }
+  }
+}

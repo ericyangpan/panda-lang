@@ -97,6 +97,22 @@ impl Package {
         }
     }
 
+    pub(super) fn pin_changes(&self, other: &Self) -> Vec<&'static str> {
+        [
+            ("checksum", self.checksum != other.checksum),
+            ("version", self.version != other.version),
+            ("source", self.source != other.source),
+            ("dependencies", self.dependencies != other.dependencies),
+        ]
+        .into_iter()
+        .filter_map(|(field, changed)| changed.then_some(field))
+        .collect()
+    }
+
+    pub(super) fn same_dependency(&self, other: &Self, name: &str) -> bool {
+        self.dependencies.get(name) == other.dependencies.get(name)
+    }
+
     pub(super) fn depends_on(&self, name: &str) -> bool {
         self.dependencies.contains_key(name)
     }

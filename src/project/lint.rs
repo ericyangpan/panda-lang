@@ -316,11 +316,10 @@ impl Project {
         ))
     }
 
-    // Only verify consumes the compiler diagnostic or executes the checked program.
     pub(super) fn analyze_lint(
         &self,
         host: Option<super::WorkerHost>,
-    ) -> (LintReport, Result<Checked>) {
+    ) -> (LintReport, Result<(Index<'_>, Checked)>) {
         let mut errors = vec![];
         self.lint_paths(&mut errors);
         let checked = self.checked_index(None).and_then(|(index, checked)| {
@@ -335,7 +334,7 @@ impl Project {
             }
             self.lint_names(&checked.module, &mut errors);
             self.lint_semantics(&index, &mut errors);
-            Ok(checked)
+            Ok((index, checked))
         });
         for file in self.sources.iter().filter(|f| f.package == self.name) {
             if checked.is_err() {

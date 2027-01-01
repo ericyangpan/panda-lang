@@ -35,6 +35,7 @@ Analysis
   capabilities  List contracts or find calls by short name with --find
   inspect    Inspect a symbol, its uses or its storage operations
   diff       Compare public contracts with a baseline
+  review     Verify a locked change against a baseline and its tests
 
 Use 'panda help <command>' for usage. Omit the input inside a project.
 Use -- before a positional filename starting with a dash. For option values, use ./-name.
@@ -116,6 +117,9 @@ fn help(command: &str) -> Result<(), String> {
         "inspect" => {
             "inspect <symbol> [--refs|--callers|--impact|--memory] [--project <directory>] [--locked] [--json]"
         }
+        "review" => {
+            "review <baseline> [--project <directory>] [--json]\nCompare two locked projects and replay baseline tests. Exit 0 only for a checked change with no review findings."
+        }
         "diff" => "diff <baseline> [--effects] [--project <directory>] [--locked] [--json]",
         _ => return Err(format!("unknown command '{command}'")),
     };
@@ -193,6 +197,9 @@ pub enum Action {
     Query {
         kind: panda_lang::project::Query,
         symbol: String,
+    },
+    Review {
+        baseline: PathBuf,
     },
     Diff {
         baseline: PathBuf,
@@ -469,13 +476,17 @@ pub fn parse_args() -> Result<Option<Request>, String> {
             input = values.remove("--project").map(PathBuf::from);
             Action::Query { kind, symbol }
         }
-        "diff" => {
+        "diff" | "review" => {
             json = flags.remove("--json");
             let baseline = input.take().ok_or("missing baseline directory")?;
             input = values.remove("--project").map(PathBuf::from);
-            Action::Diff {
-                baseline,
-                effects_only: flags.remove("--effects"),
+            if command == "review" {
+                Action::Review { baseline }
+            } else {
+                Action::Diff {
+                    baseline,
+                    effects_only: flags.remove("--effects"),
+                }
             }
         }
         "fix" | "fmt" => {
@@ -586,6 +597,7 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         | Action::Capabilities(_)
         | Action::Init { .. }
         | Action::Verify(_)
+        | Action::Review { .. }
         | Action::VerifyDocs { .. } => input.unwrap_or_else(|| PathBuf::from(".")),
         Action::Bind { .. } => input.ok_or("missing binding plan")?,
         Action::Add { .. }

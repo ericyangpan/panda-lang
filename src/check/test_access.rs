@@ -8,6 +8,7 @@ pub(super) fn check(
     module: &ast::Module,
     functions: &mut [ir::Function],
     specializations: &BTreeMap<usize, usize>,
+    mut helpers: Option<&mut BTreeSet<String>>,
 ) -> Result<()> {
     let mut edges = vec![vec![]; functions.len()];
     let mut callers = vec![vec![]; functions.len()];
@@ -68,6 +69,11 @@ pub(super) fn check(
         let Some(at) = assertion[i] else { continue };
         let entry = f.owner.is_none() && f.name.text.rsplit('.').next() == Some("main");
         if testing[i] && !entry && module.visibility(f.name.span) == ast::Visibility::Private {
+            if !f.test_entry()
+                && let Some(set) = helpers.as_deref_mut()
+            {
+                set.insert(key(f));
+            }
             continue;
         }
         let message = "only tests and private test helpers can call assert";

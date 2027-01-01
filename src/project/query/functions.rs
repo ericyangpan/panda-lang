@@ -13,9 +13,19 @@ struct SourceTokens<'a> {
 }
 
 fn tokens(text: &str) -> Vec<Token<'_>> {
-    use Kind::*;
     // The index and this token stream share one parsed source snapshot.
-    let tokens = lexer::lex(text).expect("indexed source has already been lexed");
+    normalize(lexer::lex(text).expect("indexed source has already been lexed"))
+}
+
+pub(in crate::project) fn same_example_tokens(x: &str, y: &str) -> bool {
+    let (Ok(a), Ok(b)) = (lexer::lex(x), lexer::lex(y)) else {
+        return false;
+    };
+    format::same_tokens(&normalize(a), &normalize(b))
+}
+
+fn normalize(tokens: Vec<Token<'_>>) -> Vec<Token<'_>> {
+    use Kind::*;
     if !tokens.iter().any(|t| t.kind == Symbol("|>")) {
         return tokens;
     }

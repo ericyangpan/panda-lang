@@ -912,6 +912,8 @@ mod queries;
 
 #[path = "projects/call_diagnostics.rs"]
 mod call_diagnostics;
+#[path = "projects/review.rs"]
+mod review;
 
 #[path = "projects/verification.rs"]
 mod verification;

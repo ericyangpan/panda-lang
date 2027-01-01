@@ -26,6 +26,7 @@ Each command has one responsibility. Options select a view, an output format or 
 | Analysis | `capabilities` | Query compiler limits and supported contracts without opening a project. |
 | Analysis | `inspect` | Examine one symbol in a project. |
 | Analysis | `diff` | Compare public contracts across two versions of a project. |
+| Analysis | `review` | Verify both locked projects and replay the baseline tests on the current implementation. |
 
 Help groups the top-level commands by task. Command-specific help lists the accepted inputs and options.
 
@@ -124,12 +125,15 @@ For an intentional language change, run `python3 tools/check-docs.py --sync`, re
 | Which sites call or construct it directly? | `panda inspect transfer --callers` |
 | Which callers and declarations are affected transitively? | `panda inspect transfer --impact` |
 | Which storage operations appear in its body? | `panda inspect transfer --memory` |
+| Does the current project still pass the previous tests? | `panda review ../old --json` |
 | Which public contracts changed? | `panda diff ../old` |
 | Which public effect requirements changed? | `panda diff ../old --effects` |
 
-Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <directory>` to select the current project.
+Select at most one `inspect` view. The `inspect`, `diff` and `review` commands accept `--project <directory>` to select the current project.
 
 `--callers` filters the reference set to direct calls and constructors. `--impact` follows references transitively. `inspect --memory` reports static storage operations. Use `run --profile memory` for measured execution data.
+
+`panda review <baseline> [--project <directory>] [--json]` requires both projects to be locked. It returns 0 only when verification and the [baseline review](agent-interface.md#baseline-review) pass. A failed check, missing evidence or a change requiring review returns 1.
 
 `panda diff <baseline>` takes the baseline as its positional argument and compares public contracts by default. Checked comparisons include changes to refinement validators and their reachable helpers. `--effects` filters for changes in expanded effects, capability ceilings and host requirements. See [contract differences](agent-interface.md#contract-differences) for evidence and limits.
 

@@ -16,7 +16,7 @@ fn help_and_parser_share_the_documented_command_set() {
         .filter(|s| s.starts_with("| ") && s.contains(" | `"))
         .map(|s| s.split('`').nth(1).unwrap())
         .collect();
-    assert_eq!(commands.len(), 18);
+    assert_eq!(commands.len(), 19);
     assert_eq!(commands, documented);
     for cmd in commands {
         let usage = panda(&app, &[cmd, "--help"], 0);

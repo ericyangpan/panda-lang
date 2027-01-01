@@ -193,6 +193,7 @@ pub(super) struct Checked {
 }
 
 pub(super) struct Index<'a> {
+    pub test_helpers: BTreeSet<String>,
     pub documentation: BTreeMap<String, super::docs::Documentation>,
     pub project: &'a Project,
     pub symbols: BTreeMap<String, Symbol>,
@@ -795,6 +796,7 @@ impl Project {
         builtins.sort_by_key(|s| s.name.span.start);
         builtins.dedup_by_key(|s| s.name.span);
         let mut index = Index {
+            test_helpers: sites.test_helpers,
             documentation,
             project: self,
             symbols,
