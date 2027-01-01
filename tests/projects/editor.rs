@@ -384,6 +384,27 @@ fn unsaved_unicode_edits_reject_stale_versions_and_clear_diagnostics() {
 }
 
 #[test]
+fn scaffold_tests_navigate_to_their_sibling_implementation() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let source = app.join("src/math/square.panda");
+    let tests = app.join("src/math/square_test.panda");
+    let (source_uri, test_uri) = (file_uri(&source), file_uri(&tests));
+    let answers = session(vec![
+        open(&source_uri, &fs::read_to_string(source).unwrap()),
+        open(&test_uri, &fs::read_to_string(tests).unwrap()),
+        ask(1, "definition", &test_uri, 1, 9),
+        ask(2, "references", &source_uri, 0, 8),
+    ]);
+    assert_eq!(result(&answers, 1)["uri"], source_uri);
+    let references = result(&answers, 2).as_array().unwrap();
+    assert_eq!(
+        references.iter().filter(|r| r["uri"] == test_uri).count(),
+        2
+    );
+}
+
+#[test]
 fn unsaved_project_uses_shared_resolution_without_touching_files() {
     let temp = Temp::new();
     let app = temp.package("editor", false);

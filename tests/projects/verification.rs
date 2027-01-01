@@ -177,7 +177,7 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     let app = temp.package("demo", false);
     let dep = temp.package("lib", true);
     fs::write(
-        dep.join("src/math/square.panda"),
+        dep.join("src/math/square_test.panda"),
         "fn test_bad()\n    assert(false)",
     )
     .unwrap();
@@ -195,7 +195,7 @@ fn verify_shares_one_locked_project_and_runs_only_root_tests() {
     let lock = app.join("Panda.lock");
     let locked = fs::read(&lock).unwrap();
     fs::write(
-        dep.join("src/math/square.panda"),
+        dep.join("src/math/square_test.panda"),
         "fn test_bad()\n  assert(true)\n",
     )
     .unwrap();
@@ -339,7 +339,7 @@ fn verify_retains_independent_failures_without_writing_or_running_the_script() {
     assert_eq!(report["stages"]["test"]["status"], "failed");
     assert_eq!(report["diagnostics"][0]["code"], "E1001");
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(777)\n").unwrap();
-    fs::remove_file(app.join("src/math/square.panda")).unwrap();
+    fs::remove_file(app.join("src/math/square_test.panda")).unwrap();
     let report = json_output(&app, &["verify", "--json"], 0);
     assert_eq!(report["stages"]["test"]["status"], "skipped");
     assert!(report["stages"]["test"]["reason"].is_string());

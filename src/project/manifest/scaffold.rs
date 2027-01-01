@@ -15,8 +15,9 @@ const MATH: &str = "pub fn square(_ n: Int) -> Int
   fails Overflow
 
   try (n * n)
+";
 
-fn test_square()
+const MATH_TEST: &str = "fn test_square()
   match square(12)
     Ok(value) -> assert(value == 144)
     Err(_) -> assert(false)
@@ -229,6 +230,7 @@ fn scaffold(
             tree.inputs.directories.insert(math.clone());
         }
         files.push((math.join("square.panda"), MATH));
+        files.push((math.join("square_test.panda"), MATH_TEST));
         if !library {
             files.push((src.join("main.panda"), MAIN));
         }

@@ -192,6 +192,7 @@ fn source_aliases_cannot_hide_unicode_filenames() {
 fn canonical_symbol_identity_keeps_the_original_utf8_ranges() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
+    fs::remove_file(app.join("src/math/square_test.panda")).unwrap();
     let math = app.join("src/math/square.panda");
     let main = app.join("src/main.panda");
     let declaration = "pub fn cafe\u{301}() -> Int\n  42\n";

@@ -714,6 +714,8 @@ fn source_pack_moves_the_entire_checked_graph_and_rebuilds_identical_wasm() {
     assert!(!bundle.join("original.wasm").exists());
     assert!(bundle.join("deps/vault/Panda.pandai").is_file());
     assert!(bundle.join("deps/mid/src/math/square.panda").is_file());
+    assert!(bundle.join("src/math/square_test.panda").is_file());
+    assert!(bundle.join("deps/mid/src/math/square_test.panda").is_file());
     assert_eq!(
         fs::read(bundle.join("Panda.lock")).unwrap(),
         fs::read(app.join("Panda.lock")).unwrap()

@@ -324,7 +324,7 @@ fn verify_schema_reserves_stage_fields_for_blocked_and_skipped() {
     assert!(!schema.is_valid(&invalid));
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(unknown)\n").unwrap();
     let blocked = json_output(&app, &["verify", "--json"], 1);
-    fs::remove_file(app.join("src/math/square.panda")).unwrap();
+    fs::remove_file(app.join("src/math/square_test.panda")).unwrap();
     fs::write(&main, "fn main()\n  uses Console\n\n  do print(1)\n").unwrap();
     let skipped = json_output(&app, &["verify", "--json"], 0);
     for (report, stage, field) in [

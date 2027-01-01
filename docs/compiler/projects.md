@@ -84,7 +84,8 @@ If `src/` has no Panda modules, `init` creates the application template. Use `pa
 | `Panda.toml` | Package name, version and direct dependencies |
 | `Panda.lock` | Exact versions, dependency edges and content hashes |
 | `src/main.panda` | Application entry and declarations |
-| `src/math/square.panda` | Public function and private test functions |
+| `src/math/square.panda` | Public `square` function |
+| `src/math/square_test.panda` | Private `test_square` and `test_overflow` functions |
 | `target/wasm/`, `target/native/` | Package build outputs |
 | `target/standalone/` | Single-file outputs grouped by target |
 
@@ -215,6 +216,8 @@ A lock refresh cannot replace a hard link to any resolved input, including depen
 `build` stages the artifact before refreshing the lock. If publication fails, the [output installation rules](../tooling/cli.md#output-paths) cover rollback of the lockfile. Use `panda pkg lock` to regenerate the lock explicitly. Review the changes before committing. With the same compiler and inputs, a normal Wasm build produces identical bytes across directories. Native binary bytes can depend on the host and Rust toolchain. Failed compilation leaves an existing build artifact intact.
 
 ## Tests and documentation
+
+Both templates keep [test files](../tooling/testing.md#test-files-and-discovery) beside the implementation. The two files in `src/math/` share a module, so the tests call `square` directly.
 
 `panda test` checks the program and discovers root-package free functions whose names start with `test_`. A fixed test takes no parameters. A [property](../tooling/testing.md#counterexamples-and-replay) takes immutable `Bool` or `Int` arguments. Both return `Unit` and declare no effects or escaping failures. Handle recoverable failures with `match`. Legacy `-> Bool` entries fail discovery with `E1001`. The test runner never invokes an application entry or a dependency's tests. Run `panda test` separately on each dependency to exercise its suite.
 

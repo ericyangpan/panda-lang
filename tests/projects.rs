@@ -55,7 +55,7 @@ fn lock_is_relocatable_and_checks_dependency_contents() {
         edit_dependency(&app, "numbers", Some(("../numbers", "^0.1"))).unwrap();
         let project = Project::open(&app, Lock::Locked).unwrap();
         assert_eq!(project.name(), "my_app");
-        assert_eq!(project.files().count(), 3);
+        assert_eq!(project.files().count(), 5);
         let lock = app.join("Panda.lock");
         let first = fs::read_to_string(&lock).unwrap();
         assert!(first.contains("sha256"));
@@ -67,8 +67,8 @@ fn lock_is_relocatable_and_checks_dependency_contents() {
         .unwrap();
         Project::open(&app, Lock::Locked).unwrap();
         fs::write(
-            lib.join("src/math/square.panda"),
-            "pub fn seven() -> Int\n  7",
+            lib.join("src/math/square_test.panda"),
+            "fn test_example()\n  assert(true)\n",
         )
         .unwrap();
         let issue = Project::open(&app, Lock::Locked).unwrap_err();
@@ -86,6 +86,7 @@ fn format_one_hashes_sorted_length_prefixed_utf8_bytes() {
     let temp = Temp::new();
     let app = temp.package("app", false);
     let lib = temp.package("numbers", true);
+    fs::remove_file(lib.join("src/math/square_test.panda")).unwrap();
     fs::write(lib.join("src/values.panda"), "# 🐼\r\n").unwrap();
     fs::write(
         lib.join("src/math/square.panda"),
@@ -150,7 +151,7 @@ fn diamond_deduplicates_one_package_but_rejects_a_second_source_or_an_incompatib
     edit_dependency(&app, "left", Some(("../left", "*"))).unwrap();
     edit_dependency(&app, "right", Some(("../right", "*"))).unwrap();
     let p = Project::open(&app, Lock::Locked).unwrap();
-    assert_eq!(p.files().count(), 5);
+    assert_eq!(p.files().count(), 9);
     let manifest = right.join("Panda.toml");
     let text = fs::read_to_string(&manifest).unwrap();
     fs::write(&manifest, text.replace("^0.1", "^2")).unwrap();
@@ -314,7 +315,6 @@ fn module_path(root: &Path, name: &str) -> PathBuf {
     let dir = root.join("src").join(name);
     fs::create_dir_all(&dir).unwrap();
     let stem = match name {
-        "math" => "square",
         "myTools" => "tools",
         _ => name,
     };
@@ -605,6 +605,7 @@ fn cli_builds_relocated_projects_for_three_hosts_and_protects_inputs() {
             "Panda.lock",
             "src/main.panda",
             "src/math/square.panda",
+            "src/math/square_test.panda",
         ] {
             let original = fs::read(demo.join(target)).unwrap();
             panda(&demo, &["build", "-o", target], 1);
@@ -777,6 +778,7 @@ fn formatter_checks_every_file_before_committing_and_skips_dependencies() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let dep = temp.package("dep", true);
+    fs::remove_file(dep.join("src/math/square_test.panda")).unwrap();
     let other = dep.join("src/math/square.panda");
     let messy = "pub fn   value(  )->Int\n     7\n";
     fs::write(&other, messy).unwrap();
@@ -983,6 +985,18 @@ fn project_guide_commands_and_source_snippets_stay_executable() {
     }
 }
 
+fn assert_sample_tests(root: &Path, package: &str) {
+    let report = json_output(root, &["test", "--locked", "--json"], 0);
+    let tests = report["tests"].as_array().unwrap();
+    assert_eq!(tests.len(), 2);
+    for (test, name) in tests.iter().zip(["test_square", "test_overflow"]) {
+        assert_eq!(test["name"], format!("{package}.math.{name}"));
+        assert_eq!(test["status"], "passed");
+        let path = Path::new(test["location"]["file"].as_str().unwrap());
+        assert_eq!(root.join(path), root.join("src/math/square_test.panda"));
+    }
+}
+
 #[test]
 fn init_scaffolds_an_existing_directory_once_and_preserves_git_settings() {
     let temp = Temp::new();
@@ -994,7 +1008,7 @@ fn init_scaffolds_an_existing_directory_once_and_preserves_git_settings() {
     panda(&app, &["init"], 0);
     assert_eq!(Project::open(&app, Lock::Locked).unwrap().name(), "my_app");
     assert_eq!(panda(&app, &["run", "--locked"], 0).stdout, b"144\n");
-    panda(&app, &["test", "--locked"], 0);
+    assert_sample_tests(&app, "my_app");
     assert!(panda(&app, &["fmt", "--dry-run"], 0).stdout.is_empty());
     panda(&app, &["lint", "--locked"], 0);
     let manifest = app.join("Panda.toml");
@@ -1020,7 +1034,22 @@ fn init_scaffolds_an_existing_directory_once_and_preserves_git_settings() {
     panda(&temp.0, &["init", "--lib", "tools"], 0);
     assert!(!lib.join("src/main.panda").exists());
     assert!(lib.join("src/math/square.panda").is_file());
-    panda(&lib, &["test", "--locked"], 0);
+    assert_sample_tests(&lib, "tools");
+}
+
+#[test]
+fn init_preserves_a_project_with_only_a_test_file() {
+    let temp = Temp::new();
+    let root = temp.0.join("existing");
+    fs::create_dir_all(root.join("src/math")).unwrap();
+    let tests = root.join("src/math/square_test.panda");
+    let original = "fn test_custom()\n  assert(true)\n";
+    fs::write(&tests, original).unwrap();
+    panda(&root, &["init", "--lib"], 0);
+    assert_eq!(fs::read_to_string(tests).unwrap(), original);
+    assert!(!root.join("src/math/square.panda").exists());
+    let report = json_output(&root, &["test", "--locked", "--json"], 0);
+    assert_eq!(report["tests"][0]["name"], "existing.math.test_custom");
 }
 
 #[test]
@@ -1041,7 +1070,7 @@ fn init_adopts_existing_modules_and_rejects_conflicts_without_writing() {
     assert!(!temp.0.join(".gitignore").exists());
     fs::remove_file(lock).unwrap();
     panda(&temp.0, &["init", "."], 0);
-    assert!(!src.join("math/square.panda").exists());
+    assert!(!src.join("math").exists());
     assert_eq!(
         fs::read_to_string(src.join("main.panda")).unwrap(),
         "fn main()\n  uses Console\n\n  do print(7)"
