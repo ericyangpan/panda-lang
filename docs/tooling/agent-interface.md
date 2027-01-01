@@ -148,7 +148,8 @@ Diagnostic fields depend on the check. `related` contains a location and a messa
 | `E0205` · `invalid_entry` | Missing or invalid `main` or executable statements outside functions |
 | `E0206` · `test_only_call` | An assertion is reachable outside the test graph |
 | `E0301`, `E0302` | Expected and actual types or arity, with parameter origins when available |
-| `E0304` | Missing cases for an incomplete variant match |
+| `E0301` on a bare variant pattern | When a module prefix is required, `actual` gives the bare name and `qualifiedCases` lists matching qualified names. Multiple candidates require an explicit choice. |
+| `E0304` | `missingCases` uses the matching file's imports. For example, `use hex` produces `Err(hex.TooLarge)` and `use hex.Error` produces `Err(TooLarge)`. |
 | `E0305` | Actual type of an unused expression and options for explicit consumption |
 | `E0306` | Invalid compile-time expression, arithmetic overflow or cyclic constant dependency |
 | `E0307` | Argument index, expected and actual labels (`_` for positional), with no inferred edit |

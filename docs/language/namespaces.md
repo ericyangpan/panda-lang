@@ -43,6 +43,8 @@ fn load() -> String
 
 A file can import a module, a member or an indented group. In this example `read` and `FileError` enter the file's scope. A local `let read = 1` would hide the import and is rejected. With `use std.fs` instead, the call becomes `fs.read("config.json")` and the distinct local name `read` is available. Imports have no side effects. All module declarations are visible to sibling files, while imports affect only their own file. Re-exports and import renaming are outside 1.0.
 
+Enum variants have the visibility of their type. Given an enum `Entry` with variants `Found` and `Empty`, `use data` makes `data.Entry`, `data.Found(value)` and `data.Empty` available. Expressions and match patterns use the same qualified names. Another module may supply its own `Empty` under a different prefix. Importing `use data.Entry` brings `Entry`, `Found` and `Empty` into the file's scope as bare names.
+
 The [prelude](programs.md#standard-library) supplies primitive contracts directly, including `Clock`, `Network`, `FileSystem.Read` and `HeapAlloc`. A script and a package reject the same conflicts, even in a file without imports. Neither `type Network` nor `let print = 5` can hide a preloaded name. A field `page.print` is qualified by its owner and remains independent. See the [script](../../tests/check.rs) and [module](../../tests/projects/modules.rs) checks.
 
 ## Visibility and fields

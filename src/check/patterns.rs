@@ -310,6 +310,24 @@ impl Checker<'_, '_> {
         Ok((None, value, cases))
     }
 
+    fn qualified_case(&self, at: Span, name: &str) -> Option<String> {
+        let (owner, variant) = name.rsplit_once('.')?;
+        let (module, _) = owner.rsplit_once('.')?;
+        let (_, imports) = self
+            .types
+            .source
+            .variant_imports
+            .range(..=at.start)
+            .next_back()?;
+        (imports.contains(module) && !imports.contains(owner))
+            .then(|| format!("{}.{variant}", describe(module)))
+    }
+
+    fn case_spelling(&self, at: Span, name: &str) -> String {
+        self.qualified_case(at, name)
+            .unwrap_or_else(|| describe(name).to_owned())
+    }
+
     fn dispatch(
         &mut self,
         value: Expr,
@@ -342,6 +360,27 @@ impl Checker<'_, '_> {
                 _ => &p.name.text,
             };
             let Some(case) = cases.iter().find(|c| c.name == *name) else {
+                let mut candidates: Vec<_> = cases
+                    .iter()
+                    .filter(|c| describe(&c.name) == p.name.text)
+                    .filter(|c| !c.fields.is_empty() || !groups.contains_key(&c.name))
+                    .filter_map(|c| self.qualified_case(p.name.span, &c.name))
+                    .collect();
+                if !candidates.is_empty() {
+                    candidates.sort();
+                    return Err(p
+                        .name
+                        .span
+                        .issue(
+                            Code::TYPE,
+                            format!(
+                                "pattern '{}' needs a module prefix, use {}",
+                                p.name.text,
+                                candidates.join(" or ")
+                            ),
+                        )
+                        .with(json!({"actual":p.name.text,"qualifiedCases":candidates})));
+                }
                 return Err(duplicate(p.name.span, &p.name.text));
             };
             if case.fields.len() != p.fields.len() {
@@ -368,7 +407,10 @@ impl Checker<'_, '_> {
                 row.parts.push((
                     child,
                     *place,
-                    path.replace('$', &format!("{}({labels})", describe(&case.name))),
+                    path.replace(
+                        '$',
+                        &format!("{}({labels})", self.case_spelling(span, &case.name)),
+                    ),
                 ));
             }
             let group = groups.entry(case.name.clone()).or_default();
@@ -386,7 +428,7 @@ impl Checker<'_, '_> {
                 unify(self.types, &mut first, &block)?;
                 branches.push((case.tag, block));
             } else {
-                absent.push(path.replace('$', describe(&case.name)));
+                absent.push(path.replace('$', &self.case_spelling(span, &case.name)));
             }
         }
         if !absent.is_empty() {

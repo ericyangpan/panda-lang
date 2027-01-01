@@ -10,7 +10,7 @@ use crate::{
     parser::{self, Unit},
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::{BTreeMap, BTreeSet},
 };
 
@@ -243,6 +243,7 @@ fn script(mut unit: Unit, mut refs: Option<&mut Vec<Reference>>) -> Result<Linke
                     Namespace {
                         name: name.clone(),
                         symbols: members,
+                        variant_owners: OnceCell::new(),
                         minimum: Visibility::Public,
                         used: Cell::new(false),
                     },
@@ -346,8 +347,29 @@ pub(super) struct Reference {
 struct Namespace<'a> {
     name: Name,
     symbols: &'a Symbols,
+    variant_owners: OnceCell<BTreeMap<&'a str, &'a str>>,
     minimum: Visibility,
     used: Cell<bool>,
+}
+
+impl Namespace<'_> {
+    fn variant_owner(&self, name: &str) -> Option<&str> {
+        if self.symbols.contains_key(name) {
+            return None;
+        }
+        self.variant_owners
+            .get_or_init(|| {
+                let mut owners = BTreeMap::new();
+                for (owner, symbol) in self.symbols {
+                    for variant in &symbol.variants {
+                        owners.insert(variant.text.as_str(), owner.as_str());
+                    }
+                }
+                owners
+            })
+            .get(name)
+            .copied()
+    }
 }
 
 fn visible(symbol: &Symbol, minimum: Visibility, at: Span) -> Result<()> {
@@ -455,6 +477,36 @@ impl<'a> Scope<'a> {
         }
         self.standard_use(symbol);
         Ok(symbol)
+    }
+
+    // Importing a namespace keeps variant names qualified. Resolve through
+    // the owning enum so visibility, lint and navigation agree with a type use.
+    fn qualified_variant(
+        &mut self,
+        prefix: &str,
+        member: &str,
+        at: Span,
+    ) -> Result<Option<String>> {
+        let Some(owner) = self
+            .modules
+            .get(prefix)
+            .and_then(|ns| ns.variant_owner(member))
+        else {
+            return Ok(None);
+        };
+        let owner = self.member(prefix, owner, at)?.id.clone();
+        let id = format!("{owner}.{member}");
+        if let Some(refs) = &mut self.refs
+            && !self.caller.is_empty()
+        {
+            refs.push(Reference {
+                from: self.caller.clone(),
+                to: owner,
+                kind: "variant",
+                span: at,
+            });
+        }
+        Ok(Some(id))
     }
 
     fn generic(&self, n: &Name) -> Result<()> {
@@ -833,10 +885,16 @@ impl<'a> Scope<'a> {
     }
 
     fn pattern(&mut self, p: &mut ast::Pattern) -> Result<()> {
-        if p.name.invalid_target().is_some() || p.name.text.contains('.') {
-            self.type_name(&mut p.name, Visibility::Private)?;
+        if let Some((prefix, member)) = p.name.text.split_once('.')
+            && let Some(id) = self.qualified_variant(prefix, member, p.name.span)?
+        {
+            p.name.text = id;
+        } else {
+            if p.name.invalid_target().is_some() || p.name.text.contains('.') {
+                self.type_name(&mut p.name, Visibility::Private)?;
+            }
+            self.variant(&mut p.name);
         }
-        self.variant(&mut p.name);
         for (_, child) in &mut p.fields {
             if child.binding() && !self.variants.contains_key(&child.name.text) {
                 self.binding(&child.name)?;
@@ -859,6 +917,19 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
+    fn call_reference(&mut self, name: &Name) {
+        if let Some(refs) = &mut self.refs
+            && (name.text.contains('.') || self.symbols.contains_key(&name.text))
+        {
+            refs.push(Reference {
+                from: self.caller.clone(),
+                to: name.text.clone(),
+                kind: "call",
+                span: name.span,
+            });
+        }
+    }
+
     fn expr(&mut self, expr: &mut ast::Expr) -> Result<()> {
         match &mut expr.kind {
             Kind::As(value, view) => {
@@ -878,6 +949,13 @@ impl<'a> Scope<'a> {
                 let Kind::Name(n) = &base.kind else {
                     unreachable!()
                 };
+                if let Some(id) = self.qualified_variant(&n.text, &name.text, name.span)? {
+                    expr.kind = Kind::Name(Name {
+                        text: id,
+                        span: name.span,
+                    });
+                    return Ok(());
+                }
                 let symbol = self.member(&n.text, &name.text, name.span)?;
                 let kind = if symbol.kind == Declaration::Type {
                     "type"
@@ -925,10 +1003,14 @@ impl<'a> Scope<'a> {
                     && let Kind::Name(n) = &r.kind
                     && self.modules.contains_key(&n.text)
                 {
-                    name.text = self.member(&n.text, &name.text, name.span)?.id.clone();
+                    if let Some(id) = self.qualified_variant(&n.text, &name.text, name.span)? {
+                        name.text = id;
+                    } else {
+                        name.text = self.member(&n.text, &name.text, name.span)?.id.clone();
+                        self.call_reference(name);
+                    }
                     *receiver = None;
-                }
-                if let Some(r) = receiver {
+                } else if let Some(r) = receiver {
                     self.expr(r)?;
                     if let Kind::Name(n) = &mut r.kind
                         && self
@@ -950,16 +1032,7 @@ impl<'a> Scope<'a> {
                     self.variant(name);
                 } else {
                     self.qualify(name);
-                    if let Some(refs) = &mut self.refs
-                        && (name.text.contains('.') || self.symbols.contains_key(&name.text))
-                    {
-                        refs.push(Reference {
-                            from: self.caller.clone(),
-                            to: name.text.clone(),
-                            kind: "call",
-                            span: name.span,
-                        });
-                    }
+                    self.call_reference(name);
                 }
                 for a in args {
                     self.expr(&mut a.value)?;
@@ -1107,6 +1180,7 @@ impl Project {
             let id = source.module_id();
             let mut symbols = table[&id].clone();
             let mut modules = BTreeMap::<String, Namespace>::new();
+            let mut variant_imports = BTreeSet::new();
             for path in &unit.imports {
                 let name = path.last().unwrap();
                 check_prelude_name(name)?;
@@ -1169,11 +1243,15 @@ impl Project {
                     if let Some(symbol) = symbol {
                         return Err(duplicate(name, symbol.span));
                     }
+                    if full != &id {
+                        variant_imports.insert(full.clone());
+                    }
                     modules.insert(
                         name.text.clone(),
                         Namespace {
                             name: name.clone(),
                             symbols: members,
+                            variant_owners: OnceCell::new(),
                             minimum: boundary(full),
                             used: Cell::new(false),
                         },
@@ -1190,9 +1268,13 @@ impl Project {
                             span: name.span,
                         });
                     }
+                    if !symbol.variants.is_empty() {
+                        variant_imports.insert(full.clone());
+                    }
                     symbols.insert(name.text.clone(), symbol.clone());
                 }
             }
+            module.variant_imports.insert(source.base, variant_imports);
             crate::stack::run(unit.module.deep, || {
                 let mut scope = Scope::new(symbols, modules, refs.as_deref_mut())?;
                 scope.module(&id, &mut unit)?;

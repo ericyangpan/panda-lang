@@ -384,6 +384,7 @@ fn parse_tokens(tokens: &[Token<'_>], project: bool, deep: bool) -> Result<Unit>
         module: Module {
             access,
             origins: Default::default(),
+            variant_imports: Default::default(),
             deep,
             constants,
             restrictions,

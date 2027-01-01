@@ -1436,3 +1436,191 @@ fn main()
         b"true\n{\"token\":\"masked\"}\n"
     );
 }
+
+#[test]
+fn module_qualified_variants_share_type_identity_without_importing_bare_cases() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for package in ["first", "second"] {
+        let lib = temp.package(package, true);
+        fs::write(
+            lib.join("src/error.panda"),
+            "pub type Error\n  TooLarge\n  Truncated\n\npkg type Secret\n  Hidden\n\npub fn read()\n  fails Error\n\n  fail TooLarge\n",
+        )
+        .unwrap();
+        let path = if package == "second" {
+            panda(&lib, &["pkg", "pack", "-o", "../compiled"], 0);
+            "../compiled"
+        } else {
+            "../first"
+        };
+        edit_dependency(&app, package, Some((path, "*"))).unwrap();
+    }
+    let main = app.join("src/main.panda");
+    let source = r#"use first
+use second
+
+fn main()
+  uses Console
+
+  match first.read()
+    Ok(_) -> do print("ok")
+    Err(first.TooLarge) -> do print("first")
+    Err(first.Truncated) -> do print("truncated")
+  match second.read()
+    Ok(_) -> do print("ok")
+    Err(error) -> do print(error == second.TooLarge)
+"#;
+    fs::write(&main, source).unwrap();
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"first\ntrue\n");
+    panda(&app, &["verify"], 0);
+    let wrong_owner = source.replace("first.TooLarge", "second.TooLarge");
+    fs::write(&main, wrong_owner).unwrap();
+    check_error(&app, "E0301");
+    fs::write(&main, source.replace("second.TooLarge", "TooLarge")).unwrap();
+    check_error(&app, "E0201");
+    fs::write(&main, source.replace("first.TooLarge", "first.Hidden")).unwrap();
+    check_error(&app, "E0203");
+}
+
+#[test]
+fn module_qualified_variants_respect_visibility_and_track_owner_references() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let main = app.join("src/main.panda");
+    fs::write(
+        module_path(&app, "data"),
+        "pkg type Entry[T]\n  Found(_ item: T)\n  Empty\n\ntype Secret\n  Hidden\n",
+    )
+    .unwrap();
+    let source = r#"use data
+
+fn main()
+  uses Console
+
+  match data.Found(42)
+    data.Found(n) -> do print(n)
+    data.Empty -> do print(0)
+"#;
+    fs::write(&main, source).unwrap();
+    assert_eq!(panda(&app, &["run"], 0).stdout, b"42\n");
+    panda(&app, &["verify"], 0);
+    let refs = json_output(&app, &["inspect", "Entry", "--refs", "--json"], 0);
+    let uses = refs["references"].as_array().unwrap();
+    assert_eq!(uses.len(), 3, "{refs}");
+    assert!(uses.iter().all(|r| r["kind"] == "variant"), "{refs}");
+
+    let redundant = format!("use data.Entry\n{source}");
+    fs::write(&main, &redundant).unwrap();
+    let lint = json_output(&app, &["lint", "--json"], 1);
+    assert_eq!(lint["diagnostics"][0]["code"], "E0903", "{lint}");
+    panda(&app, &["fix"], 0);
+    assert_eq!(fs::read_to_string(&main).unwrap(), source);
+    fs::write(&main, source.replace("data.Empty", "data.Hidden")).unwrap();
+    check_error(&app, "E0203");
+    fs::write(&main, "use data\nfn main()\n  discard data.Hidden\n").unwrap();
+    check_error(&app, "E0203");
+}
+
+#[test]
+fn variant_diagnostics_use_the_imports_in_the_matching_file() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    for name in ["hex", "url"] {
+        fs::write(
+            module_path(&app, name),
+            "pkg type Error\n  TooLarge\n  InvalidDigit\n",
+        )
+        .unwrap();
+    }
+    let main = app.join("src/main.panda");
+    let source = r#"use hex
+use url
+
+fn read()
+  fails hex.Error, url.Error
+
+  fail hex.InvalidDigit
+
+fn main()
+  match read()
+    Ok(_) -> ()
+    Err(hex.InvalidDigit) -> ()
+    Err(url.InvalidDigit) -> ()
+"#;
+    fs::write(&main, source).unwrap();
+    let missing = check_error(&app, "E0304");
+    assert_eq!(
+        missing["missingCases"],
+        json!(["Err(hex.TooLarge)", "Err(url.TooLarge)"])
+    );
+    fs::write(&main, format!("{source}    Err(TooLarge) -> ()\n")).unwrap();
+    let ambiguous = check_error(&app, "E0301");
+    assert_eq!(
+        ambiguous["qualifiedCases"],
+        json!(["hex.TooLarge", "url.TooLarge"])
+    );
+    assert!(ambiguous.get("suggestions").is_none());
+    fs::write(
+        &main,
+        format!("{source}    Err(hex.TooLarge) -> ()\n    Err(url.TooLarge) -> ()\n"),
+    )
+    .unwrap();
+    panda(&app, &["check"], 0);
+
+    let direct = "use hex.Error\n\nfn main()\n  match InvalidDigit\n    InvalidDigit -> ()\n";
+    fs::write(&main, direct).unwrap();
+    fs::write(
+        app.join("src/other.panda"),
+        "use hex\nfn other() -> hex.Error => hex.TooLarge\n",
+    )
+    .unwrap();
+    assert_eq!(
+        check_error(&app, "E0304")["missingCases"],
+        json!(["TooLarge"])
+    );
+    fs::write(
+        &main,
+        "use hex\n\nfn main()\n  match hex.InvalidDigit\n    InvalidDigit -> ()\n",
+    )
+    .unwrap();
+    let unknown = check_error(&app, "E0301");
+    assert_eq!(unknown["qualifiedCases"], json!(["hex.InvalidDigit"]));
+    assert!(
+        unknown["message"]
+            .as_str()
+            .unwrap()
+            .contains("hex.InvalidDigit")
+    );
+}
+
+#[test]
+fn nested_missing_cases_keep_the_imported_module_prefixes() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    fs::write(
+        module_path(&app, "data"),
+        "pkg type Entry[T]\n  Found(_ value: T)\n  Empty\n",
+    )
+    .unwrap();
+    fs::write(
+        module_path(&app, "colors"),
+        "pkg type Color\n  Red\n  Green\n",
+    )
+    .unwrap();
+    let source = r#"use colors
+use data
+
+fn main()
+  match data.Found(colors.Red)
+    data.Found(colors.Red) -> ()
+    data.Empty -> ()
+"#;
+    let main = app.join("src/main.panda");
+    fs::write(&main, source).unwrap();
+    let missing = check_error(&app, "E0304");
+    assert_eq!(missing["missingCases"], json!(["data.Found(colors.Green)"]));
+    let pattern = missing["missingCases"][0].as_str().unwrap();
+    fs::write(&main, format!("{source}    {pattern} -> ()\n")).unwrap();
+    panda(&app, &["check"], 0);
+}

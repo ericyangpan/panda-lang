@@ -60,6 +60,9 @@ impl Module {
 pub struct Module {
     pub(crate) access: BTreeMap<usize, Visibility>,
     pub(crate) origins: BTreeMap<usize, String>,
+    /// Resolved module and enum imports by file base, including empty scopes.
+    /// Pattern diagnostics need the spelling available in the matching file.
+    pub(crate) variant_imports: BTreeMap<usize, BTreeSet<String>>,
     /// Conservative parser estimate used to select a compiler worker stack.
     pub(crate) deep: bool,
     pub constants: Vec<(Name, Expr)>,

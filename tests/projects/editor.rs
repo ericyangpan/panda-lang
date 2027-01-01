@@ -1432,3 +1432,40 @@ fn main()
         assert!(matches.next().is_none());
     }
 }
+
+#[test]
+fn module_qualified_variants_navigate_to_their_visible_owner() {
+    let temp = Temp::new();
+    let app = temp.package("demo", false);
+    let uri = file_uri(&app.join("src/main.panda"));
+    let data = module_path(&app, "data");
+    fs::write(&data, "pkg type State\n  Ready\n  Waiting\n").unwrap();
+    let source =
+        "use data\n\nfn main()\n  match data.Ready\n    data.Ready -> ()\n    data.Waiting -> ()\n";
+    let answers = session(vec![
+        open(&uri, source),
+        ask(1, "definition", &uri, 3, 15),
+        ask(2, "hover", &uri, 4, 11),
+        full_tokens(3, &uri),
+    ]);
+    assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
+    assert_eq!(
+        result(&answers, 1)["uri"],
+        file_uri(&data.canonicalize().unwrap())
+    );
+    assert!(
+        result(&answers, 2)["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("State")
+    );
+    assert_eq!(
+        tokens(&answers, 3),
+        json!([
+            [2, 3, 4, "function", 1],
+            [3, 13, 5, "enumMember", 0],
+            [4, 9, 5, "enumMember", 0],
+            [5, 9, 7, "enumMember", 0],
+        ])
+    );
+}
