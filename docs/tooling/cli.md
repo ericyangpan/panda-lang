@@ -111,10 +111,14 @@ For an intentional language change, run `python3 tools/check-docs.py --sync`, re
 
 ## Symbol and project analysis
 
+`panda capabilities --find <short-name>` lists every matching built-in function or method without opening a project. It ignores ASCII case and keeps the `?` or `!` suffix. Use `panda capabilities <name>` for an exact catalog name or namespace. Both queries accept [`--json`](agent-interface.md#query-the-local-compiler).
+
 `panda inspect <symbol>` shows the declaration and its contract. A view selects the question to answer about that symbol. The [query definitions](agent-interface.md#semantic-queries) specify reference kinds, symbol resolution and impact paths.
 
 | Question | Command |
 | --- | --- |
+| Which modules provide a function named `join`? | `panda capabilities --find join` |
+| Which receivers support `set!`? | `panda capabilities --find 'set!'` |
 | Where is the symbol referenced? | `panda inspect transfer --refs` |
 | Which sites call or construct it directly? | `panda inspect transfer --callers` |
 | Which callers and declarations are affected transitively? | `panda inspect transfer --impact` |

@@ -53,10 +53,10 @@ fn lane(t: Lane) -> &'static str {
     }
 }
 impl Item {
-    fn primary(&self) -> String {
-        let mut s = self.signature.clone();
+    fn contract(&self, signature: &str, fails: &[&str], constraints: &[&str]) -> String {
+        let mut s = signature.to_owned();
         for (k, set) in [
-            ("fails", &self.fails),
+            ("fails", fails),
             ("uses", &self.uses),
             ("forbids", &self.forbids),
         ] {
@@ -64,10 +64,65 @@ impl Item {
                 s += &format!(" {k} {}", set.join(", "));
             }
         }
-        if !self.constraints.is_empty() {
-            s += &format!("  [{}]", self.constraints.join(", "));
+        if !constraints.is_empty() {
+            s += &format!("  [{}]", constraints.join(", "));
         }
         s
+    }
+
+    fn primary(&self) -> String {
+        self.contract(&self.signature, &self.fails, &self.constraints)
+    }
+
+    // Each form has its own failure set. In particular, view() is infallible
+    // while view(start..end) needs a handler or propagation.
+    fn show_calls(&self, text: &mut String) {
+        let module = self
+            .name
+            .strip_prefix("std.")
+            .and_then(|s| s.split_once('.'))
+            .map(|(name, _)| name);
+        let primary = (
+            self.receiver,
+            self.signature.as_str(),
+            self.fails.as_slice(),
+            self.constraints.as_slice(),
+        );
+        let others = self
+            .additional_forms
+            .iter()
+            .map(|f| (Some(f.receiver), f.signature, f.fails, f.constraints));
+        for (receiver, signature, fails, constraints) in std::iter::once(primary).chain(others) {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            if let Some(name) = module {
+                *text += &format!("use std.{name}  |  ");
+            }
+            if let Some(ty) = receiver {
+                if self.name.ends_with('!') {
+                    *text += "mut ";
+                }
+                *text += &format!("value: {}  |  ", ty.trim_start_matches("std."));
+            }
+            if !fails.is_empty() {
+                *text += "try ";
+            }
+            if !self.uses.is_empty() {
+                *text += "do ";
+            }
+            if let Some(owner) = receiver.map(|_| "value").or(module) {
+                *text += owner;
+                text.push('.');
+            }
+            // The catalog identifies a type as std.fs.FileError. After a
+            // module import its spelling in the caller is fs.FileError.
+            let errors = fails
+                .iter()
+                .map(|s| s.trim_start_matches("std."))
+                .collect::<Vec<_>>();
+            *text += &self.contract(signature, &errors, constraints);
+        }
     }
 
     pub fn display(&self) -> String {
@@ -664,6 +719,29 @@ pub(crate) fn import_candidate(
     issue
 }
 
+const COMPILER: &str = env!("CARGO_PKG_VERSION");
+
+/// Find all callable contracts for one complete, unqualified name.
+pub fn find_capabilities(name: &str) -> Answer {
+    let symbols: Vec<_> = CATALOG
+        .iter()
+        .filter(|i| {
+            let short = i.name.rsplit('.').next().unwrap();
+            i.kind == "function" && short.eq_ignore_ascii_case(name)
+        })
+        .collect();
+    let mut text = String::new();
+    for item in &symbols {
+        item.show_calls(&mut text);
+    }
+    if symbols.is_empty() {
+        text += "No matching functions or methods.";
+    }
+    let mut answer = report(Some(name), &symbols, text);
+    answer.json["mode"] = json!("find");
+    answer
+}
+
 pub fn capabilities(filter: Option<&str>) -> Answer {
     let symbols: Vec<_> = CATALOG
         .iter()
@@ -676,15 +754,18 @@ pub fn capabilities(filter: Option<&str>) -> Answer {
             })
         })
         .collect();
-    let compiler = env!("CARGO_PKG_VERSION");
-    let mut text = format!("Panda {compiler}   wasm, native");
+    let mut text = format!("Panda {COMPILER}   wasm, native");
     for i in &symbols {
         text += &format!("\n{}  {}", i.name, i.display());
     }
     if symbols.is_empty() {
         text += "\nNo matching compiler capabilities.";
     }
-    let mut json = json!({"version":1,"ok":true,"compiler":compiler,
+    report(filter, &symbols, text)
+}
+
+fn report(filter: Option<&str>, symbols: &[&Item], text: String) -> Answer {
+    let mut json = json!({"version":1,"ok":true,"compiler":COMPILER,
         "targets":["wasm","native"], "filter":filter, "symbols":symbols,
         "limits":{"collectionLength":ir::MAX_LENGTH,"diagnostics":crate::check::MAX_DIAGNOSTICS, "inputBytes":crate::INPUT_LIMIT}});
     if filter.is_none() {

@@ -32,7 +32,7 @@ Project
 
 Analysis
   lsp        Serve editor requests over standard input and output
-  capabilities  List compiler and standard library contracts
+  capabilities  List contracts or find calls by short name with --find
   inspect    Inspect a symbol, its uses or its storage operations
   diff       Compare public contracts with a baseline
 
@@ -110,7 +110,7 @@ fn help(command: &str) -> Result<(), String> {
             "lsp [--stdio]\nStart the Panda language server using Language Server Protocol framing."
         }
         "capabilities" => {
-            "capabilities [<name>] [--json]\nList prelude capabilities and standard modules, filtered by exact name or namespace."
+            "capabilities [<name> | --find <short-name>] [--json]\nList prelude capabilities and standard modules, filtered by exact name or namespace.\n--find matches a full function or method name without its module or receiver, ignoring ASCII case. Keep suffixes, e.g. 'sorted?' or 'set!'."
         }
         "inspect" => {
             "inspect <symbol> [--refs|--callers|--impact|--memory] [--project <directory>] [--locked] [--json]"
@@ -120,6 +120,11 @@ fn help(command: &str) -> Result<(), String> {
     };
     println!("Usage: panda {usage}");
     Ok(())
+}
+
+pub enum CapabilityQuery {
+    Catalog(Option<String>),
+    Find(String),
 }
 
 pub enum Action {
@@ -150,7 +155,7 @@ pub enum Action {
         output: PathBuf,
     },
     Lsp,
-    Capabilities(Option<String>),
+    Capabilities(CapabilityQuery),
     Check,
     Generate {
         filename: String,
@@ -296,7 +301,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--project"
                     | "--seed"
                     | "--replay"
-            ) {
+            ) || (command == "capabilities" && key == "--find")
+            {
                 let value = args
                     .next()
                     .filter(|v| !v.is_empty() && !v.as_encoded_bytes().starts_with(b"-"))
@@ -386,7 +392,14 @@ pub fn parse_args() -> Result<Option<Request>, String> {
         }
         "capabilities" => {
             json = flags.remove("--json");
-            Action::Capabilities(input.take().map(|p| text(p.into_os_string())).transpose()?)
+            let filter = input.take().map(|p| text(p.into_os_string())).transpose()?;
+            Action::Capabilities(match values.remove("--find") {
+                Some(_) if filter.is_some() => {
+                    return Err("choose either a capability name or --find <short-name>".into());
+                }
+                Some(name) => CapabilityQuery::Find(text(name)?),
+                None => CapabilityQuery::Catalog(filter),
+            })
         }
         "check" => {
             json = flags.remove("--json");

@@ -8,6 +8,7 @@
     "ok": {"const": true},
     "compiler": {"type": "string", "minLength": 1},
     "filter": {"type": ["string", "null"]},
+    "mode": {"const": "find"},
     "targets": {"$ref": "#/$defs/strings", "minItems": 1},
     "language": {
       "type": "object",
@@ -57,6 +58,14 @@
         }
       }
     }
+  },
+  "if": {"required": ["mode"]},
+  "then": {
+    "properties": {
+      "filter": {"type": "string"},
+      "symbols": {"items": {"properties": {"kind": {"const": "function"}}}}
+    },
+    "not": {"required": ["language"]}
   },
   "$defs": {
     "strings": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}

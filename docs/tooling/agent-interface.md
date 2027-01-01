@@ -12,6 +12,8 @@ Use the same Panda executable for discovery and for checking the code. These que
 
 ```sh
 panda --version
+panda capabilities --find join
+panda capabilities --find 'sorted?' --json
 panda capabilities --json
 panda capabilities std.fs.read --json
 panda capabilities Array.get --json
@@ -21,9 +23,22 @@ panda capabilities Array.get --json
 
 The full catalog has `filter: null`. It lists standard imports, selected prelude items and built-in effects. Read `targets` for the available build targets and `limits` for the maximum collection length, input byte count and diagnostic count. When present, `language.sourceExtension` gives the exact source suffix, including the dot. Use lowercase `.panda` for this compiler, as in `sample.panda`.
 
-A filtered report echoes the query in `filter` and omits `language`. Match the exact `name` in `symbols` for a single contract. A namespace such as `std.text` returns its members. A successful query with `symbols: []` means no match in this catalog. Use [`inspect`](#semantic-queries) for project declarations.
+A filtered report echoes the query in `filter` and omits `language`. A positional query takes an exact catalog name or a namespace such as `std.text`. A successful query with `symbols: []` means no match in this catalog. Use [`inspect`](#semantic-queries) for project declarations.
 
 If an older compiler only supports the full catalog, search its `symbols` locally. If the command is unavailable, the schema is unfamiliar or the full catalog lacks a needed field, consult `panda help` and the documentation for that release. Leave unconfirmed features out of generated code. Check the result with the same compiler using `panda check --json sample.panda` for a standalone file or `panda check --locked --json` in a locked package when supported.
+
+### Find a call by short name
+
+When the module or receiver is unknown, start with `panda capabilities --find join`. The result has one line per call form.
+
+```text
+use std.path  |  try path.join(_ arg1: String, _ arg2: String) -> String fails path.PathError
+use std.text  |  try text.join(_ arg1: Array[String], with: String) -> String fails text.TextError
+```
+
+Select by argument types and labels. For an array of strings, import `std.text` and write `try text.join(parts, with: ", ")`. Each line shows a typed signature. Supply values for positional parameters marked `_` and keep named labels. For methods, replace `value` with the receiver. A `mut` receiver must be writable. Keep `do` for effects. Use `try` to propagate a failure or handle the result explicitly.
+
+`--find` matches the complete final name of a function or method, ignoring ASCII case. Quote names like `'sorted?'` and `'set!'` so the shell preserves the suffix. All matching entries appear in catalog order. With `--json`, check for `"mode":"find"` and read the original catalog entries in `symbols`. The positional and full queries omit `mode`. Keep the query mode in any cache key.
 
 ### Reading a contract
 

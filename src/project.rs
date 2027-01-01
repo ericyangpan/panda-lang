@@ -1,8 +1,8 @@
 //! Local packages, reproducible resolution and multi-file source locations.
 mod authority;
 mod capabilities;
-pub use capabilities::capabilities;
 pub(crate) use capabilities::{call_diagnostic, import_candidate};
+pub use capabilities::{capabilities, find_capabilities};
 mod docs;
 mod edit;
 pub use edit::{Edit, EditMode, edit, edit_json};

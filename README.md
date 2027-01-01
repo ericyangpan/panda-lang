@@ -31,6 +31,7 @@ For a prebuilt development kit, see [offline installation, upgrades and rollback
 ```sh
 python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
+panda capabilities --find join
 panda capabilities std.text.split --json
 panda capabilities Array.get --json
 panda check examples/0.1/square.panda

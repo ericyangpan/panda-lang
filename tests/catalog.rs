@@ -1,5 +1,8 @@
 //! Check published calls as a client of the capability report.
-use panda_lang::{Code, check, project::capabilities};
+use panda_lang::{
+    Code, check,
+    project::{capabilities, find_capabilities},
+};
 use serde_json::Value;
 
 // Keep nested type arguments together when splitting a parameter list.
@@ -270,6 +273,48 @@ fn check_call(symbol: &Value, form: &Value) {
             actual.sort_unstable();
             assert_eq!(actual, expected, "{invalid}");
         }
+    }
+}
+
+#[test]
+fn capability_find_preserves_every_callable_and_its_forms() {
+    let catalog = capabilities(None);
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for symbol in catalog.json["symbols"].as_array().unwrap() {
+        if symbol["kind"] == "function" {
+            let name = symbol["name"].as_str().unwrap();
+            let short = name.rsplit('.').next().unwrap().to_ascii_uppercase();
+            groups.entry(short).or_default().push(symbol);
+        }
+    }
+    for (short, expected) in groups {
+        let result = find_capabilities(&short);
+        assert_eq!(
+            result.json["symbols"],
+            serde_json::json!(expected),
+            "{short}"
+        );
+        let mut lines = result.text.lines();
+        for symbol in expected {
+            let extra = symbol["additionalForms"].as_array().into_iter().flatten();
+            for form in std::iter::once(symbol).chain(extra) {
+                let line = lines.next().unwrap();
+                let signature = form["signature"].as_str().unwrap();
+                assert!(line.contains(signature), "{line}: {signature}");
+                let call = line.rsplit("  |  ").next().unwrap();
+                assert_eq!(
+                    call.starts_with("try "),
+                    !strings(&form["fails"]).is_empty(),
+                    "{line}"
+                );
+                assert_eq!(
+                    call.trim_start_matches("try ").starts_with("do "),
+                    !strings(&symbol["uses"]).is_empty(),
+                    "{line}"
+                );
+            }
+        }
+        assert_eq!(lines.next(), None, "{short}");
     }
 }
 

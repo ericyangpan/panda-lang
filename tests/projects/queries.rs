@@ -112,6 +112,83 @@ fn main()
 }
 
 #[test]
+fn capability_find_shows_source_imports_labels_and_receiver_types() {
+    let temp = Temp::new();
+    let find = |name| {
+        let output = panda(&temp.0, &["capabilities", "--find", name], 0);
+        assert!(output.stderr.is_empty());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        find("PARSE_Decimal"),
+        "use std.text  |  try text.parse_decimal(_ arg1: String) -> Decimal fails text.TextError forbids HeapAlloc\n"
+    );
+    assert_eq!(
+        find("join"),
+        concat!(
+            "use std.path  |  try path.join(_ arg1: String, _ arg2: String) -> String fails path.PathError\n",
+            "use std.text  |  try text.join(_ arg1: Array[String], with: String) -> String fails text.TextError\n"
+        )
+    );
+    assert_eq!(
+        find("decode"),
+        "use std.json  |  try json.decode[T: Decodable](_ text: String) -> T fails json.DecodeError\n"
+    );
+    assert_eq!(
+        find("merge_sorted"),
+        "use std.collections  |  collections.merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]\n"
+    );
+    assert_eq!(
+        find("read"),
+        "use std.fs  |  try do fs.read(_ path: String) -> String fails fs.FileError uses FileSystem.Read\n"
+    );
+    assert!(find("print").starts_with("do print[T](_ value: T) -> Unit uses Console"));
+    assert!(find("SORTED?").contains("collections.sorted?["));
+    assert!(!find("sorted").contains("sorted?"));
+    let writes = find("set!");
+    assert!(writes.contains("mut value: Buffer[Byte]  |  try value.set!"));
+    assert!(writes.contains("mut value: Map[K, V]  |  value.set!"));
+    let errors = find("path");
+    for ty in ["DecodeError", "EncodeError"] {
+        assert!(errors.contains(&format!(
+            "use std.json  |  value: json.{ty}  |  value.path() -> String"
+        )));
+    }
+}
+
+#[test]
+fn capability_find_requires_a_single_complete_short_name() {
+    let temp = Temp::new();
+    for name in ["parse_", "joins", "std.text.join", "Int", "join*", "JOIN!"] {
+        let query = json_output(&temp.0, &["capabilities", "--json", "--find", name], 0);
+        assert_eq!(query["mode"], "find");
+        assert_eq!(query["filter"], name);
+        assert_eq!(query["symbols"], json!([]));
+    }
+    let missing = panda(&temp.0, &["capabilities", "--find", "joins"], 0);
+    assert_eq!(missing.stdout, b"No matching functions or methods.\n");
+    let ordinary = json_output(&temp.0, &["capabilities", "join", "--json"], 0);
+    assert_eq!(ordinary["symbols"], json!([]));
+    assert!(ordinary.get("mode").is_none());
+    for args in [
+        &["capabilities", "--find"][..],
+        &["capabilities", "--find", ""],
+        &["capabilities", "--find", "--json"],
+        &["capabilities", "--find", "join", "--find", "read"],
+        &["capabilities", "std.text", "--find", "join"],
+        &["capabilities", "--find", "join", "std.path"],
+    ] {
+        let failure = panda(&temp.0, args, 2);
+        assert!(failure.stdout.is_empty());
+        assert!(
+            String::from_utf8(failure.stderr)
+                .unwrap()
+                .contains("--find")
+        );
+    }
+}
+
+#[test]
 fn inspect_distinguishes_builtin_contracts_from_missing_declarations() {
     let tmp = Temp::new();
     let app = tmp.package("example", false);

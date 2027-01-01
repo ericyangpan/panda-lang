@@ -557,6 +557,7 @@ fn capability_queries_identify_the_running_compiler_without_opening_the_project(
     let catalog = json_output(&app, &["capabilities", "--json"], 0);
     assert_eq!(catalog["compiler"], compiler);
     assert_eq!(catalog["filter"], Value::Null);
+    assert!(catalog.get("mode").is_none());
     assert_eq!(catalog["language"]["sourceExtension"], ".panda");
 
     let symbols = catalog["symbols"].as_array().unwrap();
@@ -566,9 +567,37 @@ fn capability_queries_identify_the_running_compiler_without_opening_the_project(
             assert_eq!(query[key], catalog[key], "{name}: {key}");
         }
         assert_eq!(query["filter"], name);
+        assert!(query.get("mode").is_none());
         assert!(query.get("language").is_none());
         let entry = symbols.iter().find(|item| item["name"] == name).unwrap();
         assert_eq!(query["symbols"], json!([entry]));
+    }
+    let short = json_output(&app, &["capabilities", "--find", "JoIn", "--json"], 0);
+    assert_eq!(short["mode"], "find");
+    assert_eq!(short["filter"], "JoIn");
+    assert!(short.get("language").is_none());
+    let joins: Vec<_> = symbols
+        .iter()
+        .filter(|item| {
+            matches!(
+                item["name"].as_str(),
+                Some("std.path.join" | "std.text.join")
+            )
+        })
+        .collect();
+    assert_eq!(short["symbols"], json!(joins));
+    for patch in [
+        json!({"mode": "prefix"}),
+        json!({"filter": null}),
+        json!({"language": catalog["language"]}),
+        json!({"symbols": [symbols.iter().find(|s| s["kind"] == "type").unwrap()]}),
+    ] {
+        let mut invalid = short.clone();
+        invalid
+            .as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        assert!(!SCHEMAS["capabilities"].is_valid(&invalid));
     }
     assert_eq!(super::paths::snapshot(&app), before);
 }

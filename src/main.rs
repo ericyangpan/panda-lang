@@ -306,7 +306,10 @@ fn perform(request: Request) -> Result<bool> {
                 .map_err(|e| Problem::input(Path::new("stdio"), e));
         }
         Action::Capabilities(query) => {
-            let answer = project::capabilities(query.as_deref());
+            let answer = match query {
+                cli::CapabilityQuery::Catalog(filter) => project::capabilities(filter.as_deref()),
+                cli::CapabilityQuery::Find(name) => project::find_capabilities(&name),
+            };
             if json {
                 print_line(answer.json)?;
             } else {
