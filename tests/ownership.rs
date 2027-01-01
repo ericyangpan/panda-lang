@@ -473,3 +473,55 @@ fn typed_views_and_buffers_obey_the_same_loan_and_transfer_rules() {
         Code::ARITY,
     );
 }
+
+#[test]
+fn consuming_arguments_take_owned_temporaries_with_context() {
+    let source = r#"fn finish[T](take _ data: Buffer[T]) -> Array[T]
+  Array(take data)
+
+fn supply() -> Buffer[Int]
+  uses Console
+
+  do print("once")
+  Buffer(3, 12)
+
+fn pass[T](take _ input: T) -> T
+  take input
+
+fn main()
+  uses Console
+
+  let a = finish(take do supply())
+  let b = Array(take Buffer(10, true))
+  let c = pass(take [1, 2])
+  let d = pass[Option[Int]](take None)
+  do print(a.length())
+  do print(b.length())
+  do print(c.length())
+  do print(d.none?())
+  do print(pass(take 5))"#;
+    assert_eq!(output(source), "once\n3\n10\n2\ntrue\n5\n");
+    rejected(
+        &source.replace("take do supply()", "do supply()"),
+        Code::TAKE,
+    );
+    rejected(&source.replace("take Buffer(", "Buffer("), Code::TAKE);
+}
+
+#[test]
+fn consuming_temporaries_do_not_permit_partial_moves_or_view_transfers() {
+    let prefix = "type Row\n  n: Int\nfn consume[T](take _ x: T) => ()\nfn main()\n  let a = Buffer(2, 1)\n  let row = Row(n: 2)\n  ";
+    for (line, expected) in [
+        ("consume(take row.n)", Code::TAKE),
+        ("consume(take take row)", Code::TAKE),
+        ("consume(take a.view())", Code::BORROW),
+        ("consume(take a.view(0..1))", Code::BORROW),
+        ("let b = take Buffer(1, 1)", Code::TAKE),
+        (
+            "let v = a.view()\n  consume(take a)\n  discard v.length()",
+            Code::BORROW,
+        ),
+    ] {
+        rejected(&format!("{prefix}{line}"), expected);
+    }
+}

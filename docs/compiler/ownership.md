@@ -43,7 +43,7 @@ fn main()
     do print(n)
 ```
 
-`take` transfers a whole binding. A consuming parameter requires `take` at both the declaration and the call. The caller loses access even when the callee fails. A mutable local becomes usable again after assignment of a complete replacement. Replacing just a field cannot restore a moved record. A transfer at the end of one iteration can invalidate a read in the next.
+**The parameter determines the marker. The expression determines eligibility.** A consuming parameter requires `take` at both the declaration and the call. The argument may transfer a whole binding or supply an owned temporary, as in `finish(take Buffer(3, 7))`. Evaluate the temporary once. A field projection, a borrowed view and an already transferred binding cannot supply ownership. Outside a consuming argument, `take` transfers a whole binding. The caller loses access even when the callee fails. A mutable local becomes usable again after assignment of a complete replacement. Replacing just a field cannot restore a moved record. A transfer at the end of one iteration can invalidate a read in the next.
 
 For ordinary `T`, `Buffer(array)` acquires unique storage. It can reuse a unique array. A shared array requires a copy to keep its other observers independent. `Array(take buffer)` transfers the same elements into an ordinary value. Buffers cannot be embedded in records or implicitly duplicated.
 

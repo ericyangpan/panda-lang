@@ -1450,7 +1450,12 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(())
     }
 
-    fn argument_access(&self, arg: &ast::Argument, access: Access, i: usize) -> Result<()> {
+    fn argument_access<'arg>(
+        &self,
+        arg: &'arg ast::Argument,
+        access: Access,
+        i: usize,
+    ) -> Result<&'arg ast::Expr> {
         let mutable = access == Access::Mut;
         let taking = matches!(arg.value.kind, ast::Kind::Take(_));
         if taking != (access == Access::Take) {
@@ -1484,7 +1489,17 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             return Err(issue);
         }
-        Ok(())
+        // A consuming position owns a newly produced value immediately. Keep
+        // the transfer expression for a place so the move and loan checks
+        // still run. A partial place and a second marker remain invalid.
+        if let ast::Kind::Take(inner) = &arg.value.kind {
+            match &inner.kind {
+                ast::Kind::Name(n) if self.scopes.lookup(n).is_some() => {}
+                ast::Kind::Field(..) | ast::Kind::Take(_) => {}
+                _ => return Ok(inner),
+            }
+        }
+        Ok(&arg.value)
     }
 
     fn static_owner(&self, source: &ast::Expr) -> Option<Type> {
@@ -1885,7 +1900,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 Some(&at) => issue.note(at, "parameter declared here"),
                 None => issue,
             };
-            self.argument_access(arg, access, i).map_err(parameter)?;
+            let input = self.argument_access(arg, access, i).map_err(parameter)?;
             if matches!(target, Target::Host(Host::PrintInt)) {
                 let (host, value) = self.print_argument(&arg.value)?;
                 target = Target::Host(host);
@@ -1894,9 +1909,9 @@ impl<'a, 'm> Checker<'a, 'm> {
             }
             let mutable = access == Access::Mut;
             let checked = if let Some(g) = &mut generic {
-                g.argument(self, i + receiver_count, ty, &arg.value)
+                g.argument(self, i + receiver_count, ty, input)
             } else {
-                self.expect(&arg.value, ty)
+                self.expect(input, ty)
             };
             let mut value = checked.map_err(|e| {
                 if e.code == Code::TYPE && e.related.is_none() {
@@ -1912,6 +1927,13 @@ impl<'a, 'm> Checker<'a, 'm> {
                     value.kind = Kind::Borrow(self.active_writes.last().unwrap().0);
                 }
             } else if self.types.has_view(ty) {
+                if access == Access::Take {
+                    return Err(parameter(
+                        arg.value
+                            .span
+                            .issue(Code::BORROW, "a view cannot be consumed"),
+                    ));
+                }
                 self.lock_view(&value, arg.value.span)?;
             } else if ty.exclusive() && access == Access::Value {
                 self.shared(&mut value, arg.value.span)?;

@@ -119,7 +119,8 @@ impl Checker<'_, '_> {
         site: Span,
     ) -> Result<Expr> {
         let freeze = name.text == "Array";
-        self.argument_access(arg, if freeze { Access::Take } else { Access::Value }, 0)?;
+        let source =
+            self.argument_access(arg, if freeze { Access::Take } else { Access::Value }, 0)?;
         if let Some(label) = &arg.label {
             return Err(label
                 .span
@@ -152,9 +153,9 @@ impl Checker<'_, '_> {
             } else {
                 self.types.array(element, site)?
             };
-            self.expect(&arg.value, input)?
+            self.expect(source, input)?
         } else {
-            self.value(&arg.value)?
+            self.value(source)?
         };
         let (op, ty) = match value.ty {
             Value(t) if freeze && t.exclusive() && !t.byte_storage() => {

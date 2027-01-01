@@ -405,7 +405,7 @@ impl Check<'_> {
                 src.exclusive()
                     && !src.byte_storage()
                     && rest.is_empty()
-                    && matches!(first.kind, Kind::Move(_))
+                    && !matches!(first.kind, Kind::Get(_) | Kind::Borrow(_) | Kind::Field(..))
                     && matches!(t, Value(array) if array.array_element(elements) == row)
             }
             Thaw => {
