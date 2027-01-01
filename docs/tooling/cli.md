@@ -131,7 +131,7 @@ Select at most one `inspect` view. Both `inspect` and `diff` accept `--project <
 
 `--callers` filters the reference set to direct calls and constructors. `--impact` follows references transitively. `inspect --memory` reports static storage operations. Use `run --profile memory` for measured execution data.
 
-`panda diff <baseline>` takes the baseline as its positional argument and compares all public contracts by default. `--effects` filters that comparison to changes in expanded effects.
+`panda diff <baseline>` takes the baseline as its positional argument and compares public contracts by default. Checked comparisons include changes to refinement validators and their reachable helpers. `--effects` filters for changes in expanded effects, capability ceilings and host requirements. See [contract differences](agent-interface.md#contract-differences) for evidence and limits.
 
 ## Shared options
 

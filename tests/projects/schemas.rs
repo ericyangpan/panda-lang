@@ -508,6 +508,44 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
 }
 
 #[test]
+fn diff_schema_requires_checked_validator_and_host_evidence() {
+    let source = "pub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => n >= 18\n";
+    let (temp, project) = program(&[("main", source)]);
+    let app = project.directory();
+    copy_sources(app, &temp.0.join("old"));
+    let main = app.join("src/main.panda");
+    let diff = || json_output(app, &["diff", "../old", "--json"], 0);
+    fs::write(
+        &main,
+        format!("{}\nfn main() => ()\n", source.replace(">=", ">")),
+    )
+    .unwrap();
+    let mut report = diff();
+    let entry = report
+        .as_object_mut()
+        .unwrap()
+        .remove("entryHostChange")
+        .unwrap();
+    let schema = command_schema("diff");
+    let mut malformed = report.clone();
+    malformed["changes"][0]["validatorChanges"][0]["kind"] = json!("added");
+    assert!(!schema.is_valid(&malformed));
+    malformed["changes"][0]["validatorChanges"] = json!([]);
+    assert!(!schema.is_valid(&malformed));
+    let mut malformed = report.clone();
+    malformed["changes"][0]["after"]["validator"] = Value::Null;
+    assert!(!schema.is_valid(&malformed));
+    fs::write(&main, format!("{source}\nfn main() => invalid()\n")).unwrap();
+    let mut partial = diff();
+    assert_eq!(partial["checked"], false);
+    partial["entryHostChange"] = entry;
+    assert!(!schema.is_valid(&partial));
+    report["checked"] = json!(false);
+    report["diagnostics"] = partial["diagnostics"].clone();
+    assert!(!schema.is_valid(&report));
+}
+
+#[test]
 fn schemas_reject_invalid_versions_states_and_payloads() {
     let temp = Temp::new();
     let app = temp.package("demo", false);

@@ -1,5 +1,9 @@
 //! Tool responses use stable symbol names, locations and expanded contracts.
 //! Reverse breadth-first traversal picks a shortest witness for each caller.
+mod functions;
+mod validators;
+pub(super) use validators::DependencyComparison;
+
 use super::{
     Problem, Project, Result,
     index::{Associated, Contract, Index, Mutation, Parameter, Protection},
@@ -713,6 +717,7 @@ impl Project {
         }
         let mut changes = vec![];
         let mut out = String::new();
+        let mut dependencies = None;
         let names: BTreeSet<_> = old.symbols.keys().chain(new.symbols.keys()).collect();
         for id in names {
             let before = old
@@ -758,7 +763,20 @@ impl Project {
                     if a!=b || effect_bindings(x)!=effect_bindings(y))
                 || matches!((before,after),
                 (Some(Contract::Implementation{associated:x,..}),Some(Contract::Implementation{associated:y,..})) if effect_bindings(x)!=effect_bindings(y));
-            if before == after && !host_changed {
+            let validator_changes = match (before, after) {
+                (
+                    Some(Contract::Domain {
+                        validator: Some(a), ..
+                    }),
+                    Some(Contract::Domain {
+                        validator: Some(b), ..
+                    }),
+                ) if !effects_only && new.problem.is_none() && a == b => dependencies
+                    .get_or_insert_with(|| DependencyComparison::new(old, new))
+                    .changes(a),
+                _ => vec![],
+            };
+            if before == after && !host_changed && validator_changes.is_empty() {
                 continue;
             }
             let empty = Effects::new();
@@ -791,6 +809,15 @@ impl Project {
             if let Some(c) = after {
                 writeln!(out, "  + {}", c.signature(id)).unwrap();
             }
+            for edge in &validator_changes {
+                writeln!(
+                    out,
+                    "  validator {} {}",
+                    edge["kind"].as_str().unwrap(),
+                    edge["name"].as_str().unwrap()
+                )
+                .unwrap();
+            }
             for name in &affected {
                 writeln!(out, "  affects {name}").unwrap();
             }
@@ -805,6 +832,9 @@ impl Project {
             }
             if after.is_some() {
                 change["afterLocation"] = self.location(new.symbols[id].span);
+            }
+            if !validator_changes.is_empty() {
+                change["validatorChanges"] = Value::Array(validator_changes);
             }
             if compare_hosts {
                 new_host.delta(self, &old_host, baseline, &mut change);

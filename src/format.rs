@@ -4,7 +4,7 @@
 use crate::{
     Span,
     diagnostic::Result,
-    lexer::{Kind, Kind::*, lex},
+    lexer::{Kind, Kind::*, Token, lex},
 };
 
 fn ends_operand(kind: Option<Kind<'_>>) -> bool {
@@ -29,6 +29,13 @@ fn space(left: Option<Kind<'_>>, right: Kind<'_>, unary: bool) -> bool {
         (_, Symbol("(")) => !ends_operand(left),
         _ => true,
     }
+}
+
+pub(crate) fn same_tokens(before: &[Token<'_>], after: &[Token<'_>]) -> bool {
+    before
+        .iter()
+        .map(|t| t.kind)
+        .eq(after.iter().map(|t| t.kind))
 }
 
 pub(crate) fn format(text: &str) -> Result<String> {
@@ -90,11 +97,7 @@ pub(crate) fn format(text: &str) -> Result<String> {
         result.push('\n');
     }
     let after = lex(&result)?;
-    if tokens
-        .iter()
-        .map(|t| t.kind)
-        .ne(after.iter().map(|t| t.kind))
-    {
+    if !same_tokens(&tokens, &after) {
         return Err(Span { start: 0, end: 0 }.error("formatting would change significant tokens"));
     }
     Ok(result)

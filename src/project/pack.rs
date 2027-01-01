@@ -351,6 +351,10 @@ pub(super) struct Foreign {
 }
 
 impl Bundle {
+    pub(super) fn implementation_digest(&self) -> &str {
+        &self.view.implementation_sha256
+    }
+
     pub(super) fn foreign(&self, name: &str) -> Option<Foreign> {
         let Payload::Bridge(plan) = &self.object else {
             return None;

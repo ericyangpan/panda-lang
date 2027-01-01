@@ -1550,6 +1550,171 @@ fn main()
 }
 
 #[test]
+fn diff_tracks_checked_validators_and_private_dependencies() {
+    let source = r#"pub type Age = Int where valid?(@)
+
+const minimum = 18
+
+fn valid?(_ n: Int) => accept?(n)
+
+fn accept?(_ n: Int)
+  if n < 0
+    false
+  else
+    n >= minimum
+
+fn unrelated?() => false
+"#;
+    let main = r#"use identity
+
+fn parse(_ raw: Int) -> identity.Age
+  fails Invalid[identity.Age]
+
+  try identity.Age(raw)
+
+fn main()
+  discard parse(18).ok?()
+"#;
+    let (temp, p) = program(&[("main", main), ("identity", source)]);
+    let app = p.directory();
+    let file = module_path(app, "identity");
+    snapshot(&temp, app);
+    let formatted = format!("# 🐼\n{source}")
+        .replace(" => accept?(n)", "\n  accept?(n)  # comment")
+        .replace("n >= minimum", "n>=minimum")
+        .replace("unrelated?() => false", "unrelated?() => true");
+    fs::write(&file, &formatted).unwrap();
+    let unchanged = change(app, false);
+    assert_eq!(unchanged["checked"], true, "{unchanged}");
+    assert_eq!(unchanged["changes"], json!([]));
+    for (new, changed) in [
+        (source.replace("18", "19"), "minimum"),
+        (formatted.replace(">=", ">"), "accept?"),
+        (
+            source.replace("=> accept?(n)", "=> accept?(n) and n < 40"),
+            "valid?",
+        ),
+    ] {
+        fs::write(&file, &new).unwrap();
+        let diff = change(app, false);
+        assert_eq!(diff["checked"], true, "{diff}");
+        assert_eq!(
+            field(&diff["changes"], "name"),
+            ["demo.identity.Age"],
+            "{diff}"
+        );
+        let item = &diff["changes"][0];
+        assert_eq!(item["kind"], "changed");
+        assert_eq!(item["before"], item["after"]);
+        assert_eq!(item["affected"], json!(["demo.main", "demo.parse"]));
+        for side in ["beforeSites", "afterSites"] {
+            assert!(field(&item[side], "from").contains(&"demo.parse"));
+        }
+        let evidence = &item["validatorChanges"];
+        assert_eq!(
+            field(evidence, "name"),
+            [format!("demo.identity.{changed}")]
+        );
+        assert_eq!(evidence[0]["kind"], "changed");
+        let at = |s: &str| {
+            let prefix = if changed == "minimum" {
+                "const "
+            } else {
+                "fn "
+            };
+            s.find(&format!("{prefix}{changed}")).unwrap() + prefix.len()
+        };
+        assert_eq!(evidence[0]["beforeLocation"]["startByte"], at(source));
+        assert_eq!(evidence[0]["afterLocation"]["startByte"], at(&new));
+        assert_eq!(change(app, true)["changes"], json!([]));
+    }
+    assert!(
+        String::from_utf8(panda(app, &["diff", "../old"], 0).stdout)
+            .unwrap()
+            .contains("validator changed demo.identity.valid?")
+    );
+    fs::write(&file, source.replace("n >= minimum", "missing(n)")).unwrap();
+    let partial = change(app, false);
+    assert_eq!(partial["checked"], false);
+    assert_eq!(partial["changes"], json!([]));
+}
+
+#[test]
+fn diff_follows_recursive_methods_and_wrapped_pipeline_stages() {
+    let source = r#"pub type Level = Int where valid?(@)
+
+fn valid?(_ n: Int) => n
+  |> level?($, 10)
+
+fn level?(_ n: Int, _ limit: Int)
+  Rule(limit: limit).allows?(n)
+
+type Rule
+  limit: Int
+
+extend Rule
+  fn allows?(_ n: Int)
+    if n < 0
+      level?(0, @limit)
+    else
+      n < @limit
+"#;
+    let (temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let main = app.join("src/main.panda");
+    snapshot(&temp, app);
+    for (new, expected) in [
+        (source.replace("\n  |>", " |>"), None),
+        (source.replace("10", "11"), Some("demo.valid?")),
+        (
+            source.replace("n < @limit", "n <= @limit"),
+            Some("demo.Rule.allows?"),
+        ),
+    ] {
+        fs::write(&main, new).unwrap();
+        let diff = change(app, false);
+        assert_eq!(diff["checked"], true, "{diff}");
+        if let Some(expected) = expected {
+            assert_eq!(field(&diff["changes"], "name"), ["demo.Level"]);
+            assert_eq!(
+                field(&diff["changes"][0]["validatorChanges"], "name"),
+                [expected]
+            );
+        } else {
+            assert_eq!(diff["changes"], json!([]));
+        }
+    }
+}
+
+#[test]
+fn diff_tracks_resolved_validator_calls_when_imports_change() {
+    let source = "use initial.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => allow?(n)\n";
+    let (temp, p) = program(&[
+        ("main", source),
+        ("initial", "pub fn allow?(_ n: Int) => n >= 18"),
+        ("later", "pub fn allow?(_ n: Int) => n > 18"),
+    ]);
+    let app = p.directory();
+    snapshot(&temp, app);
+    fs::write(
+        app.join("src/main.panda"),
+        source.replace("initial", "later"),
+    )
+    .unwrap();
+    let diff = change(app, false);
+    assert_eq!(diff["checked"], true, "{diff}");
+    assert_eq!(field(&diff["changes"], "name"), ["demo.Age"]);
+    let changes = &diff["changes"][0]["validatorChanges"];
+    assert_eq!(
+        field(changes, "name"),
+        ["demo.initial.allow?", "demo.later.allow?", "demo.valid?"]
+    );
+    assert_eq!(field(changes, "kind"), ["removed", "added", "changed"]);
+    assert!(changes[0].get("afterLocation").is_none());
+    assert!(changes[1].get("beforeLocation").is_none());
+}
+
+#[test]
 fn diff_tracks_entry_presence_and_primitive_host_routes() {
     let source = "pub fn report()\n  uses Console\n\n  do print(42)\n";
     let (temp, p) = program(&[("main", source)]);

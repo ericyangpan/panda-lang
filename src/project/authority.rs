@@ -245,6 +245,22 @@ impl Graph {
         self.report(self.entry.as_deref()?)
     }
 
+    /// Include the implementations reached through specialized and closed
+    /// dispatch, which can be absent from source-level call references.
+    pub(super) fn reachable(&self, name: &str) -> BTreeSet<&str> {
+        let mut work = self.roots.get(name).cloned().unwrap_or_default();
+        let mut seen = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        while let Some(i) = work.pop() {
+            if seen.insert(i) {
+                let node = &self.nodes[i];
+                names.insert(node.name.as_str());
+                work.extend(node.calls.iter().map(|&(target, _)| target));
+            }
+        }
+        names
+    }
+
     /// A shortest path per implementation and endpoint avoids infinite
     /// traces through recursion while retaining distinct capability routes.
     pub fn report(&self, id: &str) -> Option<Report> {

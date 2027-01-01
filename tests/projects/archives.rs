@@ -284,6 +284,46 @@ fn implementation_changes_invalidate_locks_and_preserve_api_identity() {
 }
 
 #[test]
+fn validator_comparison_marks_package_level_evidence_without_private_names() {
+    let temp = Temp::new();
+    let lib = temp.package("rules", true);
+    let source = lib.join("src/level.panda");
+    let code = "fn enough?(_ n: Int) => n >= 18\n\npub fn allow?(_ n: Int) => enough?(n)\n";
+    for (name, body) in [
+        ("../one", code.to_owned()),
+        ("../same", format!("# comment\n{code}")),
+        ("../two", code.replace(">=", ">")),
+    ] {
+        fs::write(&source, body).unwrap();
+        pack(&lib, name);
+    }
+    let consumer = |name: &str, path: &str| {
+        let app = temp.package(name, false);
+        rename_package(&app, "demo");
+        fs::write(
+            app.join("src/main.panda"),
+            "use rules.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => allow?(n)\n"
+        ).unwrap();
+        panda(&app, &["pkg", "add", "rules", "--path", path], 0);
+        app
+    };
+    consumer("old", "../one");
+    let same = consumer("comments", "../same");
+    let new = consumer("current", "../two");
+    let diff = |app: &Path| json_output(app, &["diff", "../old", "--locked", "--json"], 0);
+    assert_eq!(diff(&same)["changes"], json!([]));
+    let report = diff(&new);
+    assert_eq!(report["checked"], true, "{report}");
+    assert_eq!(report["changes"][0]["name"], "demo.Age", "{report}");
+    let changes = report["changes"][0]["validatorChanges"].as_array().unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["name"], "rules.allow?");
+    assert_eq!(changes[0]["evidence"], "package");
+    assert!(!report.to_string().contains("enough?"));
+    assert!(!report.to_string().contains("$fn"));
+}
+
+#[test]
 fn portable_methods_keep_argument_modes_atomicity_defaults_and_authority() {
     let temp = Temp::new();
     let lib = temp.package("counter", true);

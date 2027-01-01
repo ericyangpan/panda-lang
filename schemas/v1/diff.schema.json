@@ -24,7 +24,9 @@
           "then": {
             "properties": {
               "changes": {
-                "items": {"not": {"required": ["addedHostEffects"]}}
+                "items": {
+                  "not": {"anyOf": [{"required": ["addedHostEffects"]}, {"required": ["validatorChanges"]}]}
+                }
               }
             }
           },
@@ -40,6 +42,35 @@
     }
   ],
   "$defs": {
+    "validatorChange": {
+      "type": "object",
+      "required": ["name", "kind"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "evidence": {"const": "package"},
+        "beforeLocation": {"$ref": "common.schema.json#/$defs/location"},
+        "afterLocation": {"$ref": "common.schema.json#/$defs/location"}
+      },
+      "oneOf": [
+        {
+          "properties": {"kind": {"const": "added"}, "beforeLocation": false},
+          "required": ["afterLocation"]
+        },
+        {
+          "properties": {"kind": {"const": "removed"}, "afterLocation": false},
+          "required": ["beforeLocation"]
+        },
+        {
+          "properties": {"kind": {"const": "changed"}},
+          "required": ["beforeLocation", "afterLocation"]
+        }
+      ]
+    },
+    "refinement": {
+      "type": "object",
+      "properties": {"kind": {"const": "domain"}, "validator": {"type": "string"}},
+      "required": ["kind", "validator"]
+    },
     "change": {
       "type": "object",
       "required": [
@@ -54,6 +85,13 @@
         "afterSites"
       ],
       "dependentSchemas": {
+        "validatorChanges": {
+          "properties": {
+            "kind": {"const": "changed"},
+            "before": {"$ref": "#/$defs/refinement"},
+            "after": {"$ref": "#/$defs/refinement"}
+          }
+        },
         "addedHostEffects": {"$ref": "common.schema.json#/$defs/hostChange"},
         "removedHostEffects": {"$ref": "common.schema.json#/$defs/hostChange"},
         "beforeHostRequirements": {"$ref": "common.schema.json#/$defs/hostChange"},
@@ -66,6 +104,10 @@
         "after": {"oneOf": [{"$ref": "common.schema.json#/$defs/contract"}, {"type": "null"}]},
         "beforeLocation": {"$ref": "common.schema.json#/$defs/location"},
         "afterLocation": {"$ref": "common.schema.json#/$defs/location"},
+        "validatorChanges": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/validatorChange"}
+        },
         "addedEffects": {
           "oneOf": [
             {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
