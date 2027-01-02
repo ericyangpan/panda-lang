@@ -7,7 +7,7 @@
   </a>
 </h1>
 
-**English** · [简体中文](docs/README.zh-CN.md)
+**English** · [简体中文](docs/README.zh-Hans.md)
 
 Panda is a statically typed programming language. Its code is easy for humans to read, easy for agents to write, and verified by the compiler.
 
@@ -35,7 +35,7 @@ Both `square(12)` and `square(x: 12)` are valid. In a [parameter list](docs/lang
 
 **[Target profile for Panda 1.0](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [0.25 upgrade notes](docs/release-1.0.md#upgrading-within-025) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 
-Use the [documentation index](https://dotpanda.dev/versions.json) to match the [English](https://dotpanda.dev/docs/) or [Chinese](https://dotpanda.dev/zh/docs/) reference to `panda --version`. The [local guides](docs/language/core-scope.md) describe this checkout. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
+Use the [documentation index](https://dotpanda.dev/versions.json) to match the [English](https://dotpanda.dev/docs/) or [Chinese](https://dotpanda.dev/zh-Hans/docs/) reference to `panda --version`. The [local guides](docs/language/core-scope.md) describe this checkout. See [ecosystem verification](docs/tooling/ecosystem.md) for the source commits, installation checks and matching editor builds.
 
 ## Quick start
 

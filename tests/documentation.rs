@@ -110,7 +110,7 @@ fn ownership_examples_enforce_the_described_commit_boundary() {
 fn json_literal_guides_match_the_output_of_their_examples() {
     for guide in [
         include_str!("../docs/language/json-literals.md"),
-        include_str!("../docs/language/json-literals.zh-CN.md"),
+        include_str!("../docs/language/json-literals.zh-Hans.md"),
     ] {
         let source = snippets(guide, "panda").next().unwrap();
         let expected = snippets(guide, "text").next().unwrap();

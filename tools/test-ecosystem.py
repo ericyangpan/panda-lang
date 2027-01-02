@@ -128,7 +128,7 @@ class CandidateTests(unittest.TestCase):
                         eco.check(test, self.refs, self.local)
                 finally:
                     path.write_bytes(original)
-            for name in ("site/llms.txt", "site/zh/index.html", "editors/panda.vsix",
+            for name in ("site/llms.txt", "site/zh-Hans/index.html", "editors/panda.vsix",
                          "editors/zed/extension.toml", "editors/neovim/parser/panda.so",
                          "editors/jetbrains/panda.tmLanguage.json"):
                 reject(name, b"changed")
