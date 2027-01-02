@@ -409,15 +409,61 @@ fn c_adapter_preserves_foreign_names_and_moves_its_private_identifiers() {
 }
 
 #[cfg(unix)]
-#[test]
-fn c_value_adapter_isolates_failures_in_all_hosts() {
-    let temp = Temp::new();
-    let app = bind_meter(&temp, METER);
+fn meter_adapters(temp: &Temp) -> PathBuf {
+    let app = bind_meter(temp, METER);
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/meter.c");
     build_adapter(&temp.0, "meter", &fixture, "approved");
     fs::write(temp.0.join("other.pandao"), METER.replace("0.1.0", "0.1.1")).unwrap();
     panda(&temp.0, &["pkg", "bind", "other.pandao", "-o", "other"], 0);
     build_adapter(&temp.0, "other", &fixture, "wrong");
+    app
+}
+
+#[cfg(unix)]
+#[test]
+fn native_adapter_exit_during_a_write_is_recoverable() {
+    let temp = Temp::new();
+    let app = meter_adapters(&temp);
+    // The mismatched adapter rejects its arguments before reading stdin.
+    // A request larger than the pipe capacity forces a write after it exits.
+    fs::write(
+        app.join("src/main.panda"),
+        r#"use meter
+use std.text
+
+fn main()
+  fails text.TextError
+  uses Console, Native
+
+  let payload = try text.repeat("x", times: 2097152)
+  match do meter.echo(payload, mode: 0)
+    Ok(result) -> do print(result.bytes().length())
+    Err(NativeError) -> do print("recovered")
+"#,
+    )
+    .unwrap();
+    panda(
+        &app,
+        &["build", "--locked", "--target", "native", "-o", "client"],
+        0,
+    );
+    for (adapter, expected) in [("../approved", "2097152\n"), ("../wrong", "recovered\n")] {
+        let out = Command::new(app.join("client"))
+            .current_dir(&app)
+            .args(["--allow-native", adapter])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{adapter}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes());
+        assert!(out.stderr.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn c_value_adapter_isolates_failures_in_all_hosts() {
+    let temp = Temp::new();
+    let app = meter_adapters(&temp);
     // Inputs to a consumer build are exactly the validated interface and plan.
     fs::remove_file(temp.0.join("meter/adapter.c")).unwrap();
     panda(&app, &["build", "--locked", "-o", "client.wasm"], 0);

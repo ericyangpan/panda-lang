@@ -35,6 +35,8 @@ The input and output limits are 16 MiB each. Missing permission, a plan mismatch
 
 For a checked application entry with reachable C value bindings, `panda inspect main --locked --json` also reports `hostRequirements.foreignExecution.default`. This object identifies the process adapter, the `--allow-native` grant, the separate address space and the host user's operating-system permissions.
 
+On Unix, a standalone native program started with `--allow-native` ignores `SIGPIPE` for the process. If the adapter exits before reading its input, the write fails and Panda can handle `NativeError`. Programs without this grant keep the inherited signal disposition.
+
 Process isolation keeps native pointers outside Panda memory. Batch work to amortize process startup. For a separately audited, in-process adapter see [native zlib](module-interfaces.md#native-zlib). The [integration suite](../../tests/projects/ffi.rs) exercises both approaches.
 
 ### Linked GUI driver

@@ -30,6 +30,8 @@ include!("../../src/native/grants.rs");
 unsafe extern "C" {
     #[cfg(windows)]
     fn p_binary_stdio();
+    #[cfg(unix)]
+    fn p_configure_adapter_pipes();
     fn p_view_data(buffer: *const u8) -> *const u8;
     fn p_text(bytes: *const u8, n: i64) -> *mut u8;
     fn p_retain(ptr: *mut u8);
@@ -106,6 +108,12 @@ extern "C" fn p_sdk_configure() {
         p_binary_stdio()
     };
     configure();
+    #[cfg(unix)]
+    if grants().allow_native.is_some() {
+        // SAFETY: configure this standalone process once, before any adapter
+        // threads exist. Executables without a process grant keep their defaults.
+        unsafe { p_configure_adapter_pipes() };
+    }
 }
 
 #[unsafe(no_mangle)]

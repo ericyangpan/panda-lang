@@ -13,6 +13,14 @@ void p_binary_stdio(void) {
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
 }
+#else
+#include <signal.h>
+
+// The generated entry point has no Rust startup code. Make a closed adapter
+// pipe return EPIPE to the writer so the host can report NativeError.
+void p_configure_adapter_pipes(void) {
+    signal(SIGPIPE, SIG_IGN);
+}
 #endif
 
 PBuf *p_alloc(int64_t n, size_t width) {
