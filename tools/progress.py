@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from progress_metrics import catalog, read_metric, sdk_coverage
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
@@ -138,7 +140,11 @@ def snapshot(run, logs):
     contracts = [contract(row, tests) for row in profile("HEAD")]
     complete = all(c["state"] == "passed" for c in checks.values())
     complete = complete and all(c["state"] == "passed" for c in contracts)
+    symbols = read_metric(logs / "catalog.json", catalog, current) if logs else None
+    coverage = read_metric(logs / "sdk.json", sdk_coverage) if logs else None
+    complete = complete and symbols and coverage
     return dict(
+        catalog=symbols, coverage=coverage or {},
         format=1, sha=git("rev-parse", "HEAD"), version=current, run=run,
         updated=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         status="pending" if logs is None else "passed" if complete else "incomplete",
