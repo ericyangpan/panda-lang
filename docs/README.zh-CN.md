@@ -94,6 +94,8 @@ panda run examples/csv_to_json --locked -- --header < examples/csv_to_json/order
 
 ## 处理 JSON
 
+可以用 [JSON 字面量](language/json-literals.zh-CN.md)写固定的请求体或事件。编译器检查 JSON 语法，生成紧凑的 `String`。用 `json.decode[T]` 可以读取有类型的值。
+
 [延迟报告](../examples/README.md#023-latency-report)计算中位数，并统计耗时低于、等于和高于各个时限的请求数。程序只对样本排序一次，然后针对每个时限做两次二分查找。
 
 ```sh

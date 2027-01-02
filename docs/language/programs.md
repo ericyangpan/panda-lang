@@ -100,6 +100,8 @@ The compiler validates JSON syntax and rejects duplicate keys, including equival
 
 A literal does not validate an application schema. `json.decode[T]` checks required fields, field types and application constraints. See the [GUI event test](../../sdk/gui/src/events_test.panda) for a complete example.
 
+The [JSON literal guide](json-literals.md) covers constants, string equality, double encoding, the syntax for generic calls and the size and depth limits.
+
 ## JSON
 
 Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).

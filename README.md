@@ -90,6 +90,8 @@ In your own project, run `panda pkg add csv --sdk` and import `csv`. Use `panda 
 
 ## Processing JSON
 
+Use a [JSON literal](docs/language/json-literals.md) for a fixed request or event. The compiler checks the JSON and produces a compact `String`. Use `json.decode[T]` to read a typed value.
+
 The [latency report](examples/README.md#023-latency-report) computes a median and counts requests below, at and above each time limit. It sorts the samples once and uses two binary searches for each limit.
 
 ```sh

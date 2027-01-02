@@ -107,6 +107,20 @@ fn ownership_examples_enforce_the_described_commit_boundary() {
 }
 
 #[test]
+fn json_literal_guides_match_the_output_of_their_examples() {
+    for guide in [
+        include_str!("../docs/language/json-literals.md"),
+        include_str!("../docs/language/json-literals.zh-CN.md"),
+    ] {
+        let source = snippets(guide, "panda").next().unwrap();
+        let expected = snippets(guide, "text").next().unwrap();
+        let mut output = Vec::new();
+        execute(&compile(source).unwrap(), &mut output).unwrap();
+        assert_eq!(output, expected.as_bytes());
+    }
+}
+
+#[test]
 fn program_and_import_examples_use_the_documented_standard_library() {
     let guide = include_str!("../docs/language/programs.md");
     let mut programs = snippets(guide, "panda");
