@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from progress import cargo_tests, contract, snapshot
+from progress_history import timeline
 from progress_metrics import catalog, rust_coverage, sdk_coverage
 
 
@@ -51,6 +52,27 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(result["packages"]["totals"], stats(4))
         with self.assertRaises(ValueError):
             sdk_coverage(dict(report, totals=stats(1)))
+
+    def test_timeline_retains_only_measured_versions(self):
+        symbols = [dict(name=name, kind=kind, receiver=receiver) for name, kind, receiver in [
+            ("std.json.decode", "function", None), ("std.json.Error", "type", None),
+            ("std.json.Error.path", "function", "Error"), ("print", "function", None),
+            ("Array.view", "function", "Array"), ("Array", "type", None)]]
+        coverage = {k: dict(totals={"lines": {"hit": 1, "total": 2}}, rows={"large": {}})
+                    for k in ("rust", "std", "packages")}
+        old = dict(version="0.25.2", status="passed", sha="a", run=1, coverage=coverage, catalog=symbols)
+        pending = dict(status="pending", version="0.25.3")
+        pending["timeline"] = timeline(old, pending)
+        self.assertEqual(timeline(pending, dict(old, status="incomplete")), pending["timeline"])
+        self.assertEqual(timeline(pending, dict(old, coverage={})), pending["timeline"])
+        current = dict(old, version="0.25.3", sha="b", run=2)
+        current["timeline"] = timeline(pending, current)
+        rows = timeline(current, dict(current, sha="c", run=3))
+        self.assertEqual([r["sha"] for r in rows], ["a", "c"])
+        self.assertEqual(rows[1]["run"], 3)
+        self.assertEqual(rows[1]["api"], dict(modules=1, functions=1, methods=2, globals=1,
+                         types=2, stdMethods=1, stdTypes=1, costs=0, effects=0))
+        self.assertEqual(rows[1]["coverage"]["rust"], coverage["rust"]["totals"])
 
     def test_failed_and_truncated_results(self):
         self.assertFalse(cargo_tests(LOG.split("test result")[0]))
