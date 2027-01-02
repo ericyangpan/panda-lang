@@ -24,7 +24,15 @@ Panda is a statically typed, general-purpose language for people to read, agents
 
 ## Design principles
 
-These six principles guide the design of Panda. The [compiler profile](../release-1.0.md) records which guarantees each version implements.
+**Maximize end-to-end development efficiency.** Panda aims to reduce the total effort needed to turn intent into working software and keep it correct as requirements change. Every design must preserve correctness, safety and published guarantees.
+
+Humans define intent. Agents implement. Compilers verify. The compiler checks declared contracts. Review and tests check whether those contracts and the resulting behavior match the intended outcome.
+
+Compare alternatives on the same task and a follow-up change, using the same acceptance criteria. Account for human review time, agent token use and repair attempts, build and verification time, and the work of deploying changes and migrating callers.
+
+Check for mistakes that still compile, such as two arguments of the same type silently changing roles after an API edit. The [agent benchmark](../tooling/agent-benchmark.md#successive-edits) illustrates how to check earlier behavior after each change.
+
+The six principles below guide those decisions. The [compiler profile](../release-1.0.md) records which guarantees each version implements.
 
 | Core principle | Design test |
 | --- | --- |
@@ -38,7 +46,7 @@ These six principles guide the design of Panda. The [compiler profile](../releas
 ### Applying the principles
 
 - **Every feature must earn its place.** Prefer composition. A new rule needs a concrete use case and a guarantee or measurable benefit that existing mechanisms cannot reliably deliver. [Standard library authors](../roadmap.md#development-versions) should be able to express the same public contracts as other library authors.
-- **One concept, one idiom. One keyword, one responsibility.** The declaration selects the call form. The same role can occur in several positions. For example, `mut` grants write access on a binding, a field or a parameter. Preserve a distinction if it changes evaluation order, as a [pipeline snapshot](core.md#expressions-closures-and-pipelines) can.
+- **One concept, one idiom. One keyword, one responsibility.** **One binding model for all calls.** The [declaration](core.md#signatures-and-calls) determines where labels are required and which arguments can be omitted. Labels may skip defaults in declaration order. The same role can occur in several positions. For example, `mut` grants write access on a binding, a field or a parameter. Preserve a distinction if it changes evaluation order, as a [pipeline snapshot](core.md#expressions-closures-and-pipelines) can.
 - **Names express intent. Types express guarantees.** Resolve a name within its scope and explicit view before checking a use. A predicate promises Boolean success. A command can also report a Boolean result. See [calls](core.md#signatures-and-calls) and [names](namespaces.md#name-resolution).
 - **Safe defaults. Explicit expansion.** Bindings and fields start immutable. Visibility starts at the module. External requirements start empty. The absence of a cost restriction gives no cost guarantee.
 - **Expressions by default.** A value-producing construct covers every normal exit. [Control flow](control-flow.md) defines which results must agree.

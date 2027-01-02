@@ -254,6 +254,8 @@ The [Panda layout scanner](examples/README.md#10-layout-scanner) reads a source 
 
 ## Design principles
 
+**Maximize end-to-end development efficiency.** Panda aims to reduce the total effort of turning intent into software, from implementation and review through verification, deployment and maintenance. Correctness, safety and published guarantees must hold throughout.
+
 1. **A small language with powerful composition.**
 2. **Optimize for reasoning, not typing.**
 3. **Explicit contracts, local inference.**

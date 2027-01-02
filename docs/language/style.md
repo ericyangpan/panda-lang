@@ -79,7 +79,7 @@ Long ordinary string literals can use a backslash between quoted segments. Place
 
 Identifiers are case-sensitive. Compare them in Unicode NFC, including imported symbols and names passed to `inspect`. For example, `café` and `cafe` followed by U+0301 refer to the same name. Declaring both in one scope is a duplicate. Formatting preserves the original spelling and diagnostic byte ranges refer to the original UTF-8 bytes.
 
-A name starts with `_` or a Unicode `XID_Start` character and continues with `XID_Continue` characters. Unicode `Default_Ignorable_Code_Point` characters, including join controls and variation selectors, are forbidden in identifiers. Comments may contain them. Use the casing below where the writing system has case. Names such as `温度` are valid. A lone `_` ignores a pattern binding or suppresses a parameter label. A pipeline uses `$`.
+A name starts with `_` or a Unicode `XID_Start` character and continues with `XID_Continue` characters. Unicode `Default_Ignorable_Code_Point` characters, including join controls and variation selectors, are forbidden in identifiers. Comments may contain them. Use the casing below where the writing system has case. Names such as `温度` are valid. A lone `_` ignores a pattern binding. In a [parameter list](core.md#signatures-and-calls), a standalone `*` separates ordinary parameters from parameters that require labels. Format it as a list item at the same indentation as its neighbors. A pipeline uses `$`.
 
 | Kind | Convention | Examples |
 | --- | --- | --- |
