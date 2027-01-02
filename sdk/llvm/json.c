@@ -104,6 +104,7 @@ PBuf *p_json_path(int64_t tag) {
 }
 
 void p_json_report(PBuf *name, int64_t tag) {
+    p_flush_stdout();
     PBuf *path = p_json_path(tag);
     fputs("main failed: ", stderr);
     fwrite(name->data, 1, (size_t)name->len, stderr);

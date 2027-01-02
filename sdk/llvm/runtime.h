@@ -31,6 +31,7 @@ void p_put_string(PBuf *b, int64_t i, PBuf *value);
 int64_t p_len(PBuf *b);
 int64_t p_equal(PBuf *a, PBuf *b);
 int p_utf8(const uint8_t *data, size_t len);
+void p_flush_stdout(void);
 void p_report(PBuf *name, int64_t tag);
 
 #endif

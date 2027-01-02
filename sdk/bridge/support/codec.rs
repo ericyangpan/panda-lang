@@ -7,6 +7,7 @@ thread_local! {
 
 #[unsafe(no_mangle)]
 extern "C" fn p_sdk_json_report(name: *const u8, tag: i64) {
+    super::console::flush();
     let args = [name as i64, 0, 0, 0];
     let name = Args(&args).text(0);
     CODEC.with(|state| eprintln!("main failed: {}", state.borrow().describe(tag as i32, name)));

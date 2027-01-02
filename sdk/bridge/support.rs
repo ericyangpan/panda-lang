@@ -5,6 +5,8 @@
 
 #[path = "support/codec.rs"]
 mod codec;
+#[path = "support/console.rs"]
+mod console;
 #[path = "../../src/decimal.rs"]
 mod decimal;
 #[path = "../../src/input.rs"]
@@ -28,8 +30,7 @@ include!("../../src/native/grants.rs");
 // elements of type Int and String cross this interface. Inputs remain live
 // and immutable until the caller receives its independently owned result.
 unsafe extern "C" {
-    #[cfg(windows)]
-    fn p_binary_stdio();
+    fn p_configure_stdio();
     #[cfg(unix)]
     fn p_configure_adapter_pipes();
     fn p_view_data(buffer: *const u8) -> *const u8;
@@ -103,10 +104,7 @@ fn array(n: i64, strings: bool, mut item: impl FnMut() -> i64) -> i64 {
 #[unsafe(no_mangle)]
 extern "C" fn p_sdk_configure() {
     // SAFETY: switch the standard streams before the program can write.
-    #[cfg(windows)]
-    unsafe {
-        p_binary_stdio()
-    };
+    unsafe { p_configure_stdio() };
     configure();
     #[cfg(unix)]
     if grants().allow_native.is_some() {
@@ -158,21 +156,6 @@ extern "C" fn p_sdk_standard(id: i64, args: &[i64; 4], out: &mut [i64; 2]) -> i6
         }
         _ => response.number,
     };
-    0
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn p_sdk_stdin() -> *mut u8 {
-    input::read_text(std::io::stdin().lock()).map_or(0, |s| text(&s)) as *mut u8
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn p_sdk_line(error: i64, _: &[i64; 4], out: &mut [i64; 2]) -> i64 {
-    match input::read_line(&mut std::io::stdin().lock()) {
-        Ok(Some(line)) => out[0] = text(&line),
-        Ok(None) => out[1] = 1,
-        Err(_) => return error,
-    }
     0
 }
 

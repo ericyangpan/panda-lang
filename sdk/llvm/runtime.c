@@ -7,14 +7,9 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
-
-// The language specifies LF on every host, including redirected output.
-void p_binary_stdio(void) {
-    _setmode(_fileno(stdout), _O_BINARY);
-    _setmode(_fileno(stderr), _O_BINARY);
-}
 #else
 #include <signal.h>
+#include <unistd.h>
 
 // The generated entry point has no Rust startup code. Make a closed adapter
 // pipe return EPIPE to the writer so the host can report NativeError.
@@ -22,6 +17,29 @@ void p_configure_adapter_pipes(void) {
     signal(SIGPIPE, SIG_IGN);
 }
 #endif
+
+// Keep terminal feedback immediate. Redirected output is bounded and is
+// drained by the SDK before a blocking stdin refill, and by libc on exit.
+static int interactive = 1;
+
+void p_configure_stdio(void) {
+#ifdef _WIN32
+    // The language specifies LF on every host, including redirected output.
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+    interactive = _isatty(_fileno(stdout));
+#else
+    interactive = isatty(STDOUT_FILENO);
+#endif
+    if (!interactive) {
+        static char buffer[64 * 1024];
+        setvbuf(stdout, buffer, _IOFBF, sizeof(buffer));
+    }
+}
+
+void p_flush_stdout(void) {
+    fflush(stdout);
+}
 
 PBuf *p_alloc(int64_t n, size_t width) {
     if (n < 0 || (uint64_t)n > (SIZE_MAX - sizeof(PBuf)) / width) abort();
@@ -195,21 +213,25 @@ PBuf *p_int_text(int64_t n) {
 
 void p_print_int(int64_t n) {
     printf("%" PRId64 "\n", n);
-    fflush(stdout);
+    if (interactive) p_flush_stdout();
 }
 
 void p_print_text(PBuf *value) {
     fwrite(value->data, 1, (size_t)value->len, stdout);
     putchar('\n');
-    fflush(stdout);
+    if (interactive) p_flush_stdout();
 }
 
 void p_assert(int64_t ok) {
-    if (!ok) abort();
+    if (!ok) {
+        p_flush_stdout();
+        abort();
+    }
 }
 
 void p_report(PBuf *name, int64_t tag) {
     (void)tag;
+    p_flush_stdout();
     fputs("main failed: ", stderr);
     fwrite(name->data, 1, (size_t)name->len, stderr);
     fputc('\n', stderr);
