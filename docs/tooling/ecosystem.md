@@ -33,7 +33,13 @@ Direct pushes have no separate CI trigger. A newer revision of the same pull req
 
 Use trusted sibling checkouts named `panda-lang`, `panda-lang-website` and `panda-lang-tooling`. Install Node.js 24, npm, Python 3.9 or newer, Rust and a C compiler. The commands below run from the compiler repository on macOS or Linux. The website checkout needs the pinned historical commits. Check the pins before running any code from other repositories.
 
+The guide checks build and run native examples on the machine assembling the site. On Linux the [native driver](../compiler/llvm.md) needs `opt` and `llc` from LLVM 15 or newer on `PATH`. The commands below use the LLVM tools supplied by rustup.
+
 ```sh
+if [ "$(uname -s)" = Linux ]; then
+  rustup component add llvm-tools
+  export PATH="$(dirname "$(rustc --print target-libdir)")/bin:$PATH"
+fi
 python3 tools/ecosystem.py pins
 (cd ../panda-lang-tooling && npm ci && npm run setup)
 (cd ../panda-lang-website && npm ci && npm test)
