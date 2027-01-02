@@ -4,6 +4,8 @@
 
 `python3 tools/check-stream.py --panda target/release/panda` runs the [line filter](../../examples/README.md#017-line-filter) on all three hosts. A pipe stays open while the caller waits for each response, including a line over 512 KiB. The check also filters a varied set of UTF-8 lines repeated twenty times, with LF and CRLF terminators and a final unterminated record. The full input exceeds the 16 MiB limit for whole-stream reads.
 
+The hosts use up to 64 KiB of explicit output buffering for redirected streams. Before an input refill, the host flushes pending replies even if it has already read part of the next line. The stream check covers this case, switching to a whole-stream read, and the order of output and failure diagnostics. On Unix, a pseudo-terminal must receive both an integer and a UTF-8 prompt before the program is allowed to reach its first input read.
+
 The profiled Wasm run must finish with no live blocks. Repetition of that same distribution of line sizes must leave `heapBytes` and `peakLiveBytes` unchanged. These figures count guest storage as defined by the [memory report](memory-report.md). They exclude host memory, code and static data. Different line sizes or retaining previous lines can require more storage.
 
 The same test feeds the long stream through [tail](../../examples/README.md#017-tail-and-the-ring-library). Its 128-line window uses a generic record from a separate package. The test requires one in-place write per line, zero collection copies, the exact final lines and no live blocks at exit.

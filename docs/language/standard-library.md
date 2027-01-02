@@ -68,6 +68,8 @@ Import `std.io`. Each `try do io.read_line()` returns `Some(line)` up to LF, CRL
 
 The limit is 16 MiB per line in UTF-8 bytes excluding the terminator. Invalid UTF-8, an oversized line or a read error fails with `InputError`. The host consumes an invalid or oversized line through its terminator or EOF before reporting it. The next read starts at the next line. `do read_stdin()` shares this cursor and applies its 16 MiB limit to the remaining stream. A program can keep a returned string across either kind of read.
 
+The standalone native executable, `panda run` and the Node Wasm host flush each printed line on a terminal. With redirected output they can combine writes in a bounded buffer. They flush pending replies before requesting more bytes from standard input and before reporting a failure from `main`. A program reading several lines already in memory can therefore return their replies together. Normal exit flushes the final output. An embedding supplies its own writer.
+
 ## Optional values
 
 These [`Option[T]` methods](../../sdk/std/option.panda) inspect only the outer variant. They require no import, have no effects or failures and permit `forbids HeapAlloc`.

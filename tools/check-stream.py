@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
 import subprocess
 import tempfile
 
@@ -24,29 +25,116 @@ def run(command, data=b"", profile=False):
     return result
 
 
-def interactive(command):
-    # Keep stdin open while awaiting a reply larger than a pipe buffer.
-    # Closing stdin first can hide deferred output and unbounded buffering.
-    with subprocess.Popen([*command, "--", "猫", "--line-number"], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
-        def exchange():
-            for index, line in enumerate(["熊猫", "猫" + "a" * 524288, "🐼 猫"], start=1):
-                child.stdin.write((line + "\r\n").encode())
+def exchange(command, pairs, final, expected, cwd=None):
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, cwd=cwd) as child:
+        def talk():
+            for request, reply in pairs:
+                child.stdin.write(request)
                 child.stdin.flush()
-                answer = child.stdout.readline()
-                check(answer == f"{index}:{line}\n".encode(), f"bad reply on line {index}")
-            child.stdin.write("ignored\nlast 猫".encode())
+                check(child.stdout.read(len(reply)) == reply, f"bad reply to {request[:50]!r}")
+            child.stdin.write(final)
             child.stdin.close()
-            check(child.stdout.read() == "5:last 猫\n".encode(), "final line lost")
+            check(child.stdout.read() == expected, "final line lost")
             check(child.wait() == 0 and not child.stderr.read(), "interactive run failed")
 
         with ThreadPoolExecutor(max_workers=1) as pool:
             try:
-                pool.submit(exchange).result(timeout=30)
+                pool.submit(talk).result(timeout=30)
             except BaseException:
                 child.kill()
                 child.wait()
                 raise
+
+
+def interactive(command):
+    # Keep stdin open for a reply larger than a pipe and for the prefix of
+    # the next record. Either case can deadlock if a refill skips the flush.
+    pairs = [((line + "\r\n").encode(), f"{i}:{line}\n".encode())
+             for i, line in enumerate(["熊猫", "猫" + "a" * 524288, "🐼 猫"], start=1)]
+    pairs.append(("猫\npart".encode(), "4:猫\n".encode()))
+    exchange([*command, "--", "猫", "--line-number"], pairs,
+             "ial\nlast 猫".encode(), "6:last 猫\n".encode())
+
+
+def terminal(command, directory):
+    import tty
+
+    # The program cannot read stdin until we have seen both prints. Flushing
+    # only at an input refill would deadlock here, even on a real terminal.
+    gate = directory / "ready"
+    gate.unlink(missing_ok=True)
+    master, slave = os.openpty()
+
+    def expect(expected):
+        while expected:
+            check(select.select([master], [], [], 10)[0], "terminal response was buffered")
+            data = os.read(master, len(expected))
+            check(data and expected.startswith(data), f"bad terminal output: {data!r}")
+            expected = expected[len(data):]
+
+    try:
+        tty.setraw(slave)
+        with subprocess.Popen(command, cwd=directory, stdin=slave, stdout=slave,
+                              stderr=subprocess.PIPE) as child:
+            try:
+                expect("42\n提示 🐼\n".encode())
+                gate.touch()
+                os.write(master, b"done\n")
+                check(child.wait(timeout=10) == 0 and not child.stderr.read(), "terminal run failed")
+                expect(b"done\n")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def builds(cli, source, directory):
+    wasm = directory / "app.wasm"
+    native = directory / ("app.exe" if os.name == "nt" else "app")
+    locked = ["--locked"] if source.is_dir() else []
+    for target, file in (("wasm", wasm), ("native", native)):
+        run([cli, "build", source, *locked, "--target", target, "-o", file])
+    return {"embedded": [cli, "run", source, *locked],
+            "node": ["node", NODE, wasm], "native": [native]}
+
+
+def prompts(cli, directory):
+    source = directory / "prompt.panda"
+    source.write_text("""use std.fs
+use std.io
+
+fn main()
+  fails InputError
+  uses Console, FileSystem.Read
+
+  do print(42)
+  do print("提示 🐼")
+  loop
+    match do fs.read("ready")
+      Ok(_) -> break
+      Err(_) -> ()
+  match try do io.read_line()
+    Some(line) ->
+      do print(line)
+      if line == "whole"
+        do print(try do read_stdin())
+    None -> ()
+""", encoding="utf-8")
+    for name, cmd in builds(cli, source, directory).items():
+        command = [*cmd, "--allow-read", "ready"]
+        if os.name == "posix":
+            terminal(command, directory)
+        (directory / "ready").touch()
+        exchange(command, [(b"whole\npart", "42\n提示 🐼\nwhole\n".encode())],
+                 b"ial", b"partial\n", cwd=directory)
+        result = subprocess.run(command, cwd=directory, input=b"\xff\n", stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=30)
+        check(result.returncode == 1 and result.stdout.startswith("42\n提示 🐼\n".encode())
+              and b"main failed: InputError" in result.stdout,
+              f"{name}: stdout must precede the failure: {result.stdout[:250]!r}")
 
 
 def corpus():
@@ -99,12 +187,8 @@ def main():
     args = parser.parse_args()
     cli = args.panda.resolve()
     with tempfile.TemporaryDirectory() as work:
-        wasm = Path(work) / "find.wasm"
-        native = Path(work) / ("find.exe" if os.name == "nt" else "find")
-        for target, file in (("wasm", wasm), ("native", native)):
-            run([cli, "build", APP, "--locked", "--target", target, "-o", file])
-        commands = {"embedded": [cli, "run", APP, "--locked"],
-                    "node": ["node", NODE, wasm], "native": [native]}
+        prompts(cli, Path(work))
+        commands = builds(cli, APP, Path(work))
         for name, command in commands.items():
             try:
                 interactive(command)

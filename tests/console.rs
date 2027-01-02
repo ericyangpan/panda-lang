@@ -2254,6 +2254,37 @@ fn main()
 }
 
 #[test]
+fn streaming_output_keeps_utf8_boundaries_and_drains_the_last_partial_buffer() {
+    let program = Program::new(
+        r#"use std.io
+
+fn main()
+  uses Console
+
+  loop
+    match do io.read_line()
+      Ok(Some(line)) -> do print(line)
+      Ok(None) -> break
+      Err(_) -> do print("invalid")
+  do print(-42)
+  do print(true)
+  do print(3.25)"#,
+    );
+    let mut data = Vec::new();
+    let mut expected = String::new();
+    for n in [65534, 65535, 65536, 65537, 131072] {
+        let line = format!("{}🐼", "x".repeat(n - 4));
+        data.extend(line.as_bytes());
+        data.extend(b"\r\n");
+        expected.push_str(&line);
+        expected.push('\n');
+    }
+    data.extend(b"a\0b\n\xff\n\r\ntail\r");
+    expected.push_str("a\0b\ninvalid\n\ntail\r\n-42\ntrue\n3.25\n");
+    program.verify(&data, &expected, None);
+}
+
+#[test]
 fn streaming_reads_share_a_cursor_and_preserve_previous_values() {
     let source = r#"use std.io.read_line
 
