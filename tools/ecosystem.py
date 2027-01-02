@@ -81,6 +81,19 @@ def pins():
     return selected
 
 
+def edition_upgrades(website):
+    """Map original, reproducible snapshots to their published site content."""
+    path = website / "release/edition-upgrades.json"
+    if not path.exists():
+        return {}
+    upgrades = read(path)
+    for label, entry in upgrades.items():
+        require(dist.VERSION.fullmatch(label) and set(entry) == {"sourceSha256", "publishedSha256"}
+                and all(dist.HEX.fullmatch(digest) for digest in entry.values()),
+                "invalid website edition upgrade")
+    return upgrades
+
+
 def check_editions(website, selected):
     """Reject a release that would replace any retained website edition."""
     release = read(website / "release/ecosystem.json")
@@ -94,6 +107,10 @@ def check_editions(website, selected):
         # before it became an archive. Preserve that final published edition.
         preview = read(website / "release/preview.json")
         expected[current] = preview["releaseEdition"]
+    for label, upgrade in edition_upgrades(website).items():
+        require(label in expected and expected[label]["sha256"] in upgrade.values(),
+                "website edition upgrade differs from its release")
+        expected[label]["sha256"] = upgrade["publishedSha256"]
     require(selected["archives"] == expected,
             "archive pins in .github/ecosystem.json differ from the retained website editions")
 
@@ -258,6 +275,7 @@ def preserve_editions(website):
     selected = pins()["archives"]
     if not selected:
         return
+    upgrades = edition_upgrades(website)
     # Only execute a reviewed, pinned history. A fresh worktree keeps old
     # build scripts and their dependencies out of the live website checkout.
     with tempfile.TemporaryDirectory() as directory:
@@ -274,7 +292,8 @@ def preserve_editions(website):
                                cwd=folder, check=True)
                 subprocess.run(["npm", "test"], cwd=folder, check=True)
                 receipt = read(folder / "dist/archive-receipt.json")
-                require(receipt["trees"] == {label: source["sha256"]}, f"unexpected edition {label}")
+                digest = upgrades.get(label, {}).get("sourceSha256", source["sha256"])
+                require(receipt["trees"] == {label: digest}, f"unexpected edition {label}")
                 old_sites.append(folder / "dist")
             subprocess.run(["node", "scripts/archives.js", *old_sites], cwd=website, check=True)
         finally:

@@ -1,5 +1,5 @@
 <h1>
-  <a href="https://dotpanda.dev/zh/">
+  <a href="https://dotpanda.dev/zh-Hans/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="brand/panda-dark.svg">
       <img src="brand/panda.svg" width="244" alt="Panda">
@@ -35,7 +35,7 @@ fn main()
 
 **[Panda 1.0 目标规范](release-1.0.md)** · [一致性测试](release-1.0.md#conformance-index) · [兼容性](release-1.0.md#compatibility) · [0.25 升级说明](release-1.0.md#upgrading-within-025) · [从 0.x 升级](language/core-scope.md#migration-from-04) · [重建引导种子](release-1.0.md#rebuild-the-seed)
 
-根据 `panda --version` 输出的版本号，在[文档索引](https://dotpanda.dev/versions.json)中查找对应的[英文参考文档](https://dotpanda.dev/docs/)或[中文文档](https://dotpanda.dev/zh/docs/)。[本地指南](language/core-scope.md)对应当前工作副本。各组件的源码提交、安装检查和配套编辑器版本见[生态系统验证指南](tooling/ecosystem.md)。
+根据 `panda --version` 输出的版本号，在[文档索引](https://dotpanda.dev/versions.json)中查找对应的[英文参考文档](https://dotpanda.dev/docs/)或[中文文档](https://dotpanda.dev/zh-Hans/docs/)。[本地指南](language/core-scope.md)对应当前工作副本。各组件的源码提交、安装检查和配套编辑器版本见[生态系统验证指南](tooling/ecosystem.md)。
 
 ## 快速开始
 
@@ -96,7 +96,7 @@ panda run examples/csv_to_json --locked -- --header < examples/csv_to_json/order
 
 ## 处理 JSON
 
-可以用 [JSON 字面量](language/json-literals.zh-CN.md)写固定的请求体或事件。编译器检查 JSON 语法，生成紧凑的 `String`。用 `json.decode[T]` 可以读取有类型的值。
+可以用 [JSON 字面量](language/json-literals.zh-Hans.md)写固定的请求体或事件。编译器检查 JSON 语法，生成紧凑的 `String`。用 `json.decode[T]` 可以读取有类型的值。
 
 [延迟报告](../examples/README.md#023-latency-report)计算中位数，并统计耗时低于、等于和高于各个时限的请求数。程序只对样本排序一次，然后针对每个时限做两次二分查找。
 

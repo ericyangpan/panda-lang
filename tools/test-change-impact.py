@@ -74,6 +74,31 @@ class ImpactTests(unittest.TestCase):
 
 
 class EditionTests(unittest.TestCase):
+    def test_published_digest_must_match_the_pinned_source_and_upgrade(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ecosystem, "version", return_value="2.0.0"):
+            site = Path(tmp)
+            release = site / "release"
+            release.mkdir()
+            source, published = "1" * 64, "2" * 64
+            baseline = dict(compilerVersion="2.0.0", website=dict(editions={"1.0.0": source, "2.0.0": "tip"}))
+            (release / "ecosystem.json").write_text(json.dumps(baseline))
+            (release / "archives.json").write_text(json.dumps({"1.0.0": "a" * 40}))
+            upgrades = release / "edition-upgrades.json"
+            upgrades.write_text(json.dumps({"1.0.0": dict(sourceSha256=source, publishedSha256=published)}))
+            pin = dict(website="a" * 40, sha256=published)
+            selected = dict(archives={"1.0.0": pin})
+            ecosystem.check_editions(site, selected)
+            pin["sha256"] = source
+            with self.assertRaisesRegex(ValueError, "archive pins"):
+                ecosystem.check_editions(site, selected)
+            pin["sha256"] = published
+            upgrades.write_text(json.dumps({"1.0.0": dict(sourceSha256="3" * 64, publishedSha256=published)}))
+            with self.assertRaisesRegex(ValueError, "edition upgrade"):
+                ecosystem.check_editions(site, selected)
+            baseline["website"]["editions"]["1.0.0"] = published
+            (release / "ecosystem.json").write_text(json.dumps(baseline))
+            ecosystem.check_editions(site, selected)
+
     def test_source_pins_must_keep_the_final_archived_edition(self):
         with tempfile.TemporaryDirectory() as tmp:
             site = Path(tmp)
