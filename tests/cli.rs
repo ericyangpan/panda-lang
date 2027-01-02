@@ -311,6 +311,14 @@ fn direct_mutation_across_disjoint_fields_preserves_all_failure_edges() {
 }
 
 #[test]
+fn an_earlier_failure_wins_even_on_a_rejecting_path() {
+    all_targets(
+        include_str!("fixtures/guarded_mutation.panda"),
+        "ok\nbounds\nlimit\n7\nbounds\nok\n7\n10\n42\n",
+    );
+}
+
+#[test]
 fn string_literals_use_exact_utf8_on_all_hosts() {
     all_targets(
         r#"fn describe(_ text: String) -> String

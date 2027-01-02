@@ -122,6 +122,26 @@ fn a_pass_cannot_bypass_rollback_after_earlier_writes() {
 }
 
 #[test]
+fn rejecting_paths_cannot_write_through_a_direct_parameter() {
+    let mut module = check(include_str!("fixtures/guarded_mutation.panda")).unwrap();
+    let update = module
+        .functions
+        .iter_mut()
+        .find(|f| f.params.len() == 4 && f.mutable_params == [0])
+        .unwrap();
+    assert!(update.direct_params.contains(&0));
+    let Kind::If {
+        then, otherwise, ..
+    } = &mut update.body.last_mut().unwrap().kind
+    else {
+        unreachable!()
+    };
+    // Route the unprotected call to the rejecting branch.
+    then[1] = otherwise[0].clone();
+    reject(&module, "direct mutation");
+}
+
+#[test]
 fn locally_handled_failure_requires_the_old_binding() {
     let mut module = check(
         "fn batch(mut _ rows: Array[Int])

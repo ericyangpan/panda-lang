@@ -77,14 +77,9 @@ fn analyze(
     let mut cleanups = vec![];
     let mut transfers = vec![];
     let mut first = None;
-    for function in &module.functions {
-        let (flow, entry) = graph(module, function);
-        let plan = flow
-            .check_results(entry)
-            .and_then(|_| flow.check_views())
-            .and_then(|_| flow.atomicity(entry))
-            .and_then(|_| flow.moves(last_use));
-        let moves = match plan {
+    for id in 0..module.functions.len() {
+        let (flow, entry) = graph(module, &module.functions[id]);
+        let moves = match flow.check(entry, last_use) {
             Ok(moves) => moves,
             Err(e) => {
                 let Some(more) = extra.as_deref_mut() else {
@@ -101,6 +96,17 @@ fn analyze(
                 continue;
             }
         };
+        // Check the source before rewriting. Load identities and all path
+        // facts must be computed afresh for the resulting tree.
+        let (flow, moves) = if let Some(plan) = guards::plan(&flow) {
+            plan.apply(&mut module.functions[id]);
+            let (updated, entry) = graph(module, &module.functions[id]);
+            let moves = updated.check(entry, last_use)?;
+            (updated, moves)
+        } else {
+            (flow, moves)
+        };
+        let function = flow.function;
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
             if borrowed_exclusive(function, slot) {
@@ -238,6 +244,7 @@ pub(crate) fn verify_after(module: &ir::Module) -> Result<()> {
 }
 
 mod definitions;
+mod guards;
 mod results;
 
 fn borrowed_exclusive(f: &Function, slot: usize) -> bool {
@@ -245,6 +252,13 @@ fn borrowed_exclusive(f: &Function, slot: usize) -> bool {
 }
 
 impl Flow<'_> {
+    fn check(&self, entry: Id, last_use: bool) -> Result<BTreeSet<*const Expr>> {
+        self.check_results(entry)?;
+        self.check_views()?;
+        self.atomicity(entry)?;
+        self.moves(last_use)
+    }
+
     fn add(&mut self, event: Event, span: Span, next: Vec<Id>) -> Id {
         let index = self.nodes.len();
         self.nodes.push(Node { event, span, next });

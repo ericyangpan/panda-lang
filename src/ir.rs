@@ -188,7 +188,7 @@ impl fmt::Display for Ty {
     }
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct Expr {
     pub span: Span,
     pub ty: Ty,
@@ -337,7 +337,7 @@ pub enum Collection {
     Fill,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub enum Kind {
     Sequence(Block),
     Int(i64),
@@ -390,7 +390,7 @@ pub enum Kind {
     },
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub enum Loop {
     Forever,
     While(Box<Expr>),

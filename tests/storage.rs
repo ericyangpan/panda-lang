@@ -150,6 +150,22 @@ fn main()
 }
 
 #[test]
+fn only_rejected_updates_and_real_observers_need_snapshots() {
+    let source = include_str!("fixtures/guarded_mutation.panda");
+    for last_use in [false, true] {
+        let m = measure_with(
+            source,
+            "ok\nbounds\nlimit\n7\nbounds\nok\n7\n10\n42\n",
+            last_use,
+        );
+        // One detached write on rejection and one with an explicit snapshot.
+        // The first successful call and both failed writes need no copy.
+        assert_eq!(m["copiedBytes"], 2 * 4 * 8);
+        assert_eq!(m["inPlaceWrites"], 1);
+    }
+}
+
+#[test]
 fn a_propagating_batch_can_reuse_only_an_unobserved_local() {
     let source = "fn batch(mut _ items: Array[Int], _ index: Int)
   fails Bounds

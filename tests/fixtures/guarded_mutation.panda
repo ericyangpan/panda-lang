@@ -1,0 +1,37 @@
+type Rows
+  mut other: Array[Int]
+  mut data: Array[Int]
+
+fn put(_ index: Int, mut _ data: Array[Int], _ value: Int)
+  fails Bounds
+
+  try data.set!(index, value)
+
+extend Rows
+  fn update!(_ index: Int, _ value: Int, _ limit: Int)
+    fails Bounds, Overflow
+
+    try put(index, mut @data, value)
+    if value > limit
+      fail Overflow
+
+fn update(mut _ rows: Rows, _ index: Int, _ value: Int) -> String
+  match rows.update!(index, value, 10)
+    Ok(_) -> "ok"
+    Err(Bounds) -> "bounds"
+    Err(Overflow) -> "limit"
+
+fn main()
+  uses Console
+
+  mut rows = Rows(other: Array(4, 42), data: Array(4, 1))
+  do print(update(mut rows, 0, 7))
+  do print(update(mut rows, 4, 11))
+  do print(update(mut rows, 0, 11))
+  do print(rows.data.get(0).value_or(-1))
+  do print(update(mut rows, -1, 2))
+  let original = rows
+  do print(update(mut rows, 0, 10))
+  do print(original.data.get(0).value_or(-1))
+  do print(rows.data.get(0).value_or(-1))
+  do print(rows.other.get(0).value_or(-1))
