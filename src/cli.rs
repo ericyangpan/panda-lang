@@ -47,7 +47,7 @@ fn help(command: &str) -> Result<(), String> {
             "init [<directory>] [--name <package>] [--lib]\nUse --name for an ASCII snake_case package name. The application keeps the directory name."
         }
         "build" => {
-            "build [<file.panda>|<directory>] [-o <output>] [--target wasm|native] [--locked]"
+            "build [<file.panda>|<directory>] [-o <output>] [--target wasm|native] [--optimize size|balanced|speed] [--emit llvm-ir] [--host gui] [--locked]\nBuilds default to WebAssembly. Native builds use LLVM.\nNative executables default to balanced optimization. Choose size for compact code or speed for throughput.\n--emit llvm-ir requires --target native and -o. It writes IR before optimization.\n--host gui requires --target native and a project. GUI executables require macOS."
         }
         "serve" => {
             "serve [<file.panda>|<directory>] --listen <loopback-ip:port> [--workers <1..32>] [--max-requests <count>] [--locked]\nRun main in a fresh Http context per request. Use port zero to allocate a local port."
@@ -127,6 +127,26 @@ fn help(command: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BuildTarget {
+    Wasm,
+    Native { gui: bool, emit: NativeOutput },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum NativeOutput {
+    Executable(Optimization),
+    LlvmIr,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Optimization {
+    Size,
+    #[default]
+    Balanced,
+    Speed,
+}
+
 pub enum CapabilityQuery {
     Catalog(Option<String>),
     Find(String),
@@ -169,7 +189,7 @@ pub enum Action {
         filename: String,
     },
     Build {
-        native: bool,
+        target: BuildTarget,
         output: Option<PathBuf>,
     },
     Serve {
@@ -297,6 +317,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                     | "--max-requests"
                     | "--workers"
                     | "--target"
+                    | "--optimize"
+                    | "--emit"
                     | "--host"
                     | "--allow-env"
                     | "--allow-list"
@@ -334,6 +356,8 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 } else {
                     values.insert(key.clone(), value).is_some()
                 }
+            } else if command == "build" && key != "--locked" {
+                return Err(format!("unknown option '{key}' for {command}"));
             } else {
                 !flags.insert(key.clone())
             };
@@ -517,10 +541,51 @@ pub fn parse_args() -> Result<Option<Request>, String> {
                 Some(t) if t == "native" => true,
                 _ => return Err("expected --target wasm or --target native".into()),
             };
-            Action::Build {
-                native,
-                output: values.remove("-o").map(PathBuf::from),
-            }
+            let gui = match values.remove("--host").as_deref() {
+                None => false,
+                Some(h) if h == "gui" && native => true,
+                Some(h) if h == "gui" => return Err("--host gui requires --target native".into()),
+                Some(_) => return Err("build accepts only --host gui".into()),
+            };
+            let output = values.remove("-o").map(PathBuf::from);
+            let target = if !native {
+                for key in ["--emit", "--optimize"] {
+                    if values.contains_key(key) {
+                        return Err(format!("{key} requires --target native"));
+                    }
+                }
+                BuildTarget::Wasm
+            } else if let Some(emit) = values.remove("--emit") {
+                if emit != "llvm-ir" {
+                    return Err("expected --emit llvm-ir".into());
+                }
+                if output.is_none() {
+                    return Err("--emit llvm-ir requires -o <output>".into());
+                }
+                if values.contains_key("--optimize") {
+                    return Err(
+                        "--optimize applies to executables and cannot be used with --emit llvm-ir"
+                            .into(),
+                    );
+                }
+                BuildTarget::Native {
+                    gui,
+                    emit: NativeOutput::LlvmIr,
+                }
+            } else {
+                let optimization = match values.remove("--optimize").as_deref() {
+                    None => Optimization::default(),
+                    Some(s) if s == "size" => Optimization::Size,
+                    Some(s) if s == "balanced" => Optimization::Balanced,
+                    Some(s) if s == "speed" => Optimization::Speed,
+                    _ => return Err("expected --optimize size, balanced or speed".into()),
+                };
+                BuildTarget::Native {
+                    gui,
+                    emit: NativeOutput::Executable(optimization),
+                }
+            };
+            Action::Build { target, output }
         }
         "serve" => {
             let listen = text(values.remove("--listen").ok_or("missing --listen")?)?

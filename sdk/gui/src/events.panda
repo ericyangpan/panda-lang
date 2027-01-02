@@ -1,0 +1,60 @@
+use std.json
+use std.text
+use window_driver
+
+extend type Navigation as json.Decodable
+  derive
+
+pub type WindowError
+  InvalidWindow
+  UnknownEvent
+
+pub errors Error = NativeError, WindowError, json.DecodeError
+
+fn command(_ view: WebView, _ event: String) -> String
+  fails WindowError, json.DecodeError
+
+  loop
+    if text.starts_with?(event, "{")
+      let navigation = try json.decode[Navigation](event)
+      match view.decide(navigation)
+        Allow -> break "allow"
+        Current -> break "current"
+        External -> break "external"
+        Block -> break "block"
+    if event == "back" or event == "forward" or event == "home" or event == "reload"
+      break event
+    if event == "zoom_in" or event == "zoom_out" or event == "zoom_reset"
+      break event
+    if event == "close" or event == "open_home"
+      break event
+    fail UnknownEvent
+
+fn valid?(_ window: Window, _ view: WebView)
+  let width = window.min_width <= window.width
+  let height = window.min_height <= window.height
+  let title = text.blank?(window.title) == false and window.title.bytes().length() <= 256
+  width and height and title and domain?(view.host) and text.lower_ascii(view.host) == view.host
+
+## Process platform events on the calling thread until the window closes.
+pub fn run(_ window: Window, content: WebView)
+  fails Error
+  uses Native
+
+  if valid?(window, content) == false
+    fail InvalidWindow
+  try do window_driver.open(
+    title: window.title,
+    host: content.host,
+    width: window.width,
+    height: window.height,
+    min_width: window.min_width,
+    min_height: window.min_height,
+  )
+  try do window_driver.apply("home")
+  loop
+    let event = try do window_driver.poll()
+    let action = try command(content, event)
+    try do window_driver.apply(action)
+    if action == "close"
+      break

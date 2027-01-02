@@ -37,6 +37,12 @@ For a checked application entry with reachable C value bindings, `panda inspect 
 
 Process isolation keeps native pointers outside Panda memory. Batch work to amortize process startup. For a separately audited, in-process adapter see [native zlib](module-interfaces.md#native-zlib). The [integration suite](../../tests/projects/ffi.rs) exercises both approaches.
 
+### Linked GUI driver
+
+Run `panda inspect main --project examples/desktop/deepseek --locked --json` to see every reachable binding and its call path. The `hostRequirements.foreignExecution.gui.eligible` flag records whether the entry passes the GUI build's authority check, including module-wide zlib linkage. If it fails, `gui.reason` gives the first rejection. A passing check leaves profile selection, platform support and access grants to the build and runtime. The [example's navigation tests](../../examples/desktop/deepseek/src/main_test.panda) pin the WebView host and external link policy.
+
+The experimental [GUI SDK](../../sdk/gui/README.md) uses a dedicated native build profile on macOS. With `--target native --host gui`, the compiler checks the exact window plan and links its built-in platform driver into the Panda executable. The window stays on the main thread across calls. The process adapter's isolation, timeout and `--allow-native` grant apply only to ordinary builds. The linked driver shares memory and operating system permissions with the application. Use trusted code and toolchains.
+
 ## SQLite example
 
 The [frequency report](../../examples/0.14/frequencies/src/main.panda) counts nonempty input lines in a temporary in-memory SQLite database. The optional first argument is a positive minimum frequency. Results are ordered by descending count, then by UTF-8 byte order. The [shim](../../sdk/bridge/sqlite.c) binds each label as a parameter and finalizes statements and closes the database on every path. Its limit is 250,000 nonempty rows per call.

@@ -117,3 +117,22 @@ pub fn remainder(x: i64, y: i64) -> Result<i64, i32> {
         }
     }
 }
+
+#[allow(dead_code)] // Used by the standalone SDK.
+pub fn float_to_int(value: f64, round: bool) -> Result<i64, i32> {
+    if !value.is_finite() {
+        return Err(NONFINITE);
+    }
+    let n = if round {
+        value.round_ties_even()
+    } else {
+        value
+    };
+    if !(-9223372036854775808.0..9223372036854775808.0).contains(&n) {
+        return Err(OVERFLOW);
+    }
+    if n.fract() != 0.0 {
+        return Err(PRECISION_LOSS);
+    }
+    Ok(n as i64)
+}

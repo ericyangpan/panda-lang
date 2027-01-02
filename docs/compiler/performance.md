@@ -18,16 +18,17 @@ The [offset workload](../../tests/fixtures/key_spacing.panda) inserts 4,096 entr
 
 ## Cross-language measurements
 
-[`tools/benchmark.py`](../../tools/benchmark.py) compares one workload implemented in [Panda](../../benchmarks/runtime/workload.panda), [Rust](../../benchmarks/runtime/rust/src/main.rs), [Go](../../benchmarks/runtime/workload.go) and [TypeScript](../../benchmarks/runtime/workload.mts). It needs Python 3.9+, a release compiler, Rust and Cargo, Go and Node with `--experimental-strip-types`. Use `--panda-only` to omit the three reference programs. The Rust reference uses its own lockfile. The Go build uses the standard library with module downloads disabled.
+[`tools/benchmark.py`](../../tools/benchmark.py) compares one workload implemented in [Panda](../../benchmarks/runtime/workload.panda), [Rust](../../benchmarks/runtime/rust/src/main.rs), [Go](../../benchmarks/runtime/workload.go) and [TypeScript](../../benchmarks/runtime/workload.mts). It needs Python 3.9+, a release compiler, [native build tools](../tooling/installation.md#native-build-requirements) and Node. The three reference programs also need Rust and Cargo, Go and Node with `--experimental-strip-types`. Use `--panda-only` to omit those programs. The Rust reference uses its own lockfile. The Go build uses the standard library with module downloads disabled.
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build
 python3 tools/benchmark.py --panda target/release/panda --scale 16 --samples 7 > target/runtime.json
 ```
 
 Each result is the wall time for a fresh process from launch through exit, including input, computation and output capture. The report keeps the raw nanoseconds, median and nearest-rank p95. A fixed seed interleaves runners. One warmup per runner and scenario is excluded by default. The process model measures a command-line application with a warm filesystem cache. A small sample's p95 often equals its maximum.
 
-`pandaNative` runs a compiled executable. `pandaWasmNode` runs the prebuilt Wasm module with the independent Node host. `pandaRun` includes compilation and embedded execution. `typescript` includes Node's type stripping. Native compilation uses Rust optimization level 2 for both Panda and the checked Rust reference. All implementations receive the same UTF-8 input and must match a separately computed Python result byte for byte on every run. An incorrect result or a nonzero exit fails the comparison.
+`pandaNative` runs a compiled executable. `pandaWasmNode` runs the prebuilt Wasm module with the independent Node host. `pandaRun` includes compilation and embedded execution. `typescript` includes Node's type stripping. The Panda native build uses the default [balanced optimization mode](../tooling/cli.md#native-optimization). The checked Rust reference uses Rust optimization level 2. All implementations receive the same UTF-8 input and must match a separately computed Python result byte for byte on every run. An incorrect result or a nonzero exit fails the comparison.
 
 | Scenario | Per scale unit | Work |
 | --- | ---: | --- |
@@ -71,11 +72,15 @@ The report includes tool versions, executable and Wasm sizes, compiler and artif
 
 ### Native JSON
 
-The [native backend](../../src/native/codec.rs) recognizes the two checked standard wrappers. The compiler records each requested [derivation](../language/derivation.md) separately and verifies the types of literal defaults in PIL. A [reader](../../src/native/json_decode.rs) builds the typed result in one traversal. A [writer](../../src/native/json_encode.rs) appends to one bounded string. Both use [the same token conversions and limits](../../src/json.rs) as the embedded host.
+The [LLVM emitter](llvm.md) uses the checked Panda codecs and the [precompiled JSON interface](../../sdk/bridge/support/codec.rs). The application and embedded host share the same token validation, scalar conversions and error paths. GUI entries that need only a subset of object decoding can use a [compact implementation](../../sdk/llvm/json.c).
 
-The native writer formats each `Int` in a 20-byte stack buffer. It converts the unsigned magnitude in groups of four digits so `Int.min` fits with its sign. The [integer width tests](../../tests/console/json_sdk.rs) check decimal boundaries and count closing delimiters against the 16 MiB limit.
+#### Rust reference translation
 
-The native writer and embedded Wasm host share a [UTF-8 scanner](../../src/json.rs). After an initial eight-byte word, long strings use blocks of 32 bytes. The scanner stops at quotes, backslashes and ASCII control bytes. The writer copies ordinary spans directly, then checks the remaining wire budget before writing each two-byte or six-byte escape. The length limit counts the encoded bytes, including the surrounding quotes.
+The [reference generator](../../src/native/codec.rs) recognizes the two checked standard wrappers. The compiler records each requested [derivation](../language/derivation.md) separately and verifies the types of literal defaults in PIL. A [reader](../../src/native/json_decode.rs) builds the typed result in one traversal. A [writer](../../src/native/json_encode.rs) appends to one bounded string. Both use [the same token conversions and limits](../../src/json.rs) as the embedded host.
+
+The reference writer formats each `Int` in a 20-byte stack buffer. It converts the unsigned magnitude in groups of four digits so `Int.min` fits with its sign. The [integer width tests](../../tests/console/json_sdk.rs) check decimal boundaries and count closing delimiters against the 16 MiB limit.
+
+The reference writer and embedded Wasm host share a [UTF-8 scanner](../../src/json.rs). After an initial eight-byte word, long strings use blocks of 32 bytes. The scanner stops at quotes, backslashes and ASCII control bytes. The writer copies ordinary spans directly, then checks the remaining wire budget before writing each two-byte or six-byte escape. The length limit counts the encoded bytes, including the surrounding quotes.
 
 The entire reachable type graph must qualify in the requested direction. Eligible types are JSON scalars, arrays, options, string-keyed maps and explicitly derived records. The reader accepts reordered and escaped keys. A missing field can use a checked constant or become `None`. The enclosing operation keeps its checked implementation when the graph includes a manual codec or a domain. A nested standard call may still qualify independently.
 
@@ -169,7 +174,7 @@ The Wasm artifact for the combined workload measured 32,520 bytes in 0.17 and 40
 PANDA_FUZZ_SEED=3983 PANDA_FUZZ_CASES=50000 cargo test --release --locked --test projects fuzz:: -- --nocapture
 ```
 
-The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs must pass PIL verification, compile with and without last-use optimizations and retain identical Wasm after idempotent formatting. `rustc --emit=metadata` checks the generated native code for type and ownership errors. Mutated programs are never linked or executed. To isolate an input, set `PANDA_FUZZ_START` to its zero-based index and `PANDA_FUZZ_CASES=1` with the same seed.
+The checker verifies the diagnostic schema and UTF-8 spans. Accepted programs must pass PIL verification, compile with and without last-use optimizations and retain identical Wasm after idempotent formatting. The `rustc --emit=metadata` check covers type and ownership errors in the compiler's Rust reference translation. Accepted inputs also build through the [direct LLVM backend](llvm.md) and host linker. The tests never execute mutated programs. To isolate an input, set `PANDA_FUZZ_START` to its zero-based index and `PANDA_FUZZ_CASES=1` with the same seed.
 
 ## Differential execution
 

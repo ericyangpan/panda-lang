@@ -81,7 +81,7 @@ fn native_and_wasm_omit_build_paths_but_keep_program_literals() {
 }
 
 #[test]
-fn failed_native_command_preserves_stale_and_missing_locks() {
+fn missing_native_scratch_space_preserves_stale_and_missing_locks() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     let lock = app.join("Panda.lock");
@@ -94,12 +94,19 @@ fn failed_native_command_preserves_stale_and_missing_locks() {
         let before = snapshot(&app);
         let out = Command::new(env!("CARGO_BIN_EXE_panda"))
             .current_dir(&app)
-            .env("PATH", app.join("no-toolchain"))
+            // A missing toolchain is valid for the embedded driver. Force
+            // failure at private SDK staging, before any lock publication.
+            .env("TMPDIR", app.join("Panda.toml"))
+            .env("TMP", app.join("Panda.toml"))
+            .env("TEMP", app.join("Panda.toml"))
             .args(["build", "--target", "native"])
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(1));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("cannot start rustc"));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("native build"),
+            "{out:?}"
+        );
         assert_eq!(snapshot(&app), before);
     }
 }

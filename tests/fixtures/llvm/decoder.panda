@@ -1,0 +1,21 @@
+use std.json
+
+type Site
+  pub init
+  pub name: String
+  pub port: Int
+  pub popup: Bool
+  pub label: Option[String]
+
+extend type Site as json.Decodable
+  derive
+
+fn main()
+  fails InputError, json.DecodeError
+  uses Console
+
+  let site = try json.decode[Site](try do read_stdin())
+  do print(site.name)
+  do print(site.port)
+  do print(site.popup)
+  do print(site.label.value_or("default"))

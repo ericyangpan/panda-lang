@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "package": "window_driver",
+  "version": "0.1.0",
+  "abi": "c-values-1",
+  "operations": [
+    {"name":"open", "symbol":"panda_window_open", "mode":"status", "parameters":[{"label":"title","type":"String"},{"label":"host","type":"String"},{"label":"width","type":"Int"},{"label":"height","type":"Int"},{"label":"min_width","type":"Int"},{"label":"min_height","type":"Int"}], "returns":"Unit"},
+    {"name":"poll", "symbol":"panda_window_poll", "mode":"status", "parameters":[], "returns":"String"},
+    {"name":"apply", "symbol":"panda_window_apply", "mode":"status", "parameters":[{"label":"_","type":"String"}], "returns":"Unit"}
+  ]
+}

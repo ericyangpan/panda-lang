@@ -19,7 +19,11 @@ fn native_emitter_rejects_an_invalid_transformation() {
 }
 
 fn reject(module: &panda_lang::ir::Module, part: &str) {
-    let e = native::emit(module).expect_err("invalid PIL reached the native emitter");
+    let llvm = panda_lang::llvm::emit(module).expect_err("invalid PIL reached LLVM lowering");
+    assert_eq!(llvm.code.0, "E0703");
+    assert_eq!(llvm.json("demo.panda")["pass"], "llvm");
+    assert!(llvm.message.contains(part), "{}", llvm.message);
+    let e = native::emit(module).expect_err("invalid PIL reached the reference emitter");
     assert_eq!(e.code.0, "E0703");
     assert_eq!(e.json("demo.panda")["pass"], "native");
     assert!(e.message.contains(part), "{}", e.message);

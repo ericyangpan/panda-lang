@@ -34,6 +34,37 @@ Single-file inputs to `check`, `lint`, `fmt`, `fix`, `build`, `batch`, `serve` a
 
 The reserved project entries `Panda.toml`, `Panda.lock`, `src` and `target` require exact spelling on every filesystem. A package reserves the build tree both at its root and inside `src/`. A directory containing a standalone `.panda` file also reserves its build tree. Every named directory component is checked before traversal, including components before `..`. The same roles apply to single-file inputs, project and dependency paths, explicit outputs and nested initialization. An ordinary directory link may be traversed, but a link at a reserved directory is rejected. A file cannot occupy a reserved directory slot even before that directory exists.
 
+### Native builds
+
+`panda build` emits WebAssembly by default. Use `--target native` to compile for the current host. Panda emits [LLVM IR](../compiler/llvm.md) from verified PIL and links the application with precompiled SDK components using the [native driver for the host](installation.md#native-build-requirements). The macOS kit embeds LLVM and LLD and needs no external developer tools for native compilation. To inspect the IR without a host toolchain, supply `--target native --emit llvm-ir -o program.ll`. This form requires an explicit output path.
+
+### Native optimization
+
+`panda build --target native` uses `--optimize balanced` by default. The option accepts one of three lowercase names. It applies to single files, projects and GUI executables.
+
+| Mode | Goal | LLVM function attributes |
+| --- | --- | --- |
+| `size` | Favor compact code | `minsize` and `optsize` |
+| `balanced` | Balance code size and execution time | `optsize` |
+| `speed` | Favor execution speed | No size preference |
+
+The [native driver](../compiler/llvm.md#optimization) applies these preferences during code generation and selects the SDK objects for the mode. The program's checked arithmetic, error handling and host permissions stay the same in every mode.
+
+Use separate outputs when comparing modes. The default output path is shared. File sizes and timings depend on the program, target and toolchain. A smaller code section can leave the executable size unchanged because of page alignment.
+
+```sh
+mkdir -p target
+panda build examples/0.1/countdown.panda --target native --optimize size -o target/small
+panda build examples/0.1/countdown.panda --target native -o target/balanced
+panda build examples/0.1/countdown.panda --target native --optimize speed -o target/fast
+```
+
+WebAssembly builds and `--emit llvm-ir` skip native code generation. Supplying `--optimize` with either is a usage error (exit 2). The same applies to an unknown, missing or repeated mode.
+
+### Native GUI applications
+
+On macOS, `panda build examples/desktop/deepseek --target native --host gui --locked` produces a native executable with the [GUI driver](../../sdk/gui/README.md). This option requires a project with the checked window operations and the single effect `Native`. It rejects WebAssembly targets and standalone files. The [macOS packager](../../sdk/macos/README.md) adds bundle metadata, localized resources, a project icon and a local signature. A GUI build and an ordinary native build share the same default output path. Use `-o` to retain both executables.
+
 ### Output paths
 
 `build` and `doc` apply the same [portable filename rules](../compiler/projects.md#package-and-application-names) to default and explicit destinations. The full output filename, including its extension, must fit in 255 UTF-8 bytes. `Panda.toml`, `Panda.lock`, `Panda.pandai`, `Panda.pandao` and all names ending in `.panda` are reserved, including `.panda` itself, case variants and canonical equivalents such as `Panda.locK`. Existing outputs must be regular files distinct from the inputs, including their hard links.
@@ -149,6 +180,7 @@ An option that takes a value requires a nonempty argument that does not start wi
 | `--dry-run` | Preview the edits that `fmt` or `fix` would apply without writing. |
 | `--locked` | Require an exact lockfile and leave it unchanged. |
 | `--target` | Select the compilation target. |
+| `--optimize <mode>` | Choose `size`, `balanced` (default) or `speed` for a [native executable](#native-optimization). |
 | `--profile` | Collect runtime measurements. |
 | `--host <name>` | Check a locked project for `batch` or `serve` with `verify`. |
 | `--workers <count>` | Use 1 to 32 [isolated workers](../language/concurrency.md) with `batch` or `serve`. |

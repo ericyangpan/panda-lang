@@ -86,7 +86,7 @@
         },
         "foreignExecution": {
           "type": "object",
-          "required": ["default"],
+          "required": ["default", "gui"],
           "properties": {
             "default": {
               "type": "object",
@@ -97,6 +97,33 @@
                 "addressSpace": {"const": "separate"},
                 "osPermissions": {"const": "hostUser"}
               }
+            },
+            "gui": {
+              "type": "object",
+              "oneOf": [
+                {
+                  "required": ["eligible", "mode", "target", "platform", "addressSpace", "osPermissions", "grantFlag"],
+                  "properties": {
+                    "eligible": {"const": true},
+                    "mode": {"const": "linkedWindowDriver"},
+                    "target": {"const": "native"},
+                    "platform": {"const": "macos"},
+                    "addressSpace": {"const": "shared"},
+                    "osPermissions": {"const": "application"},
+                    "grantFlag": {"const": null},
+                    "reason": false
+                  }
+                },
+                {
+                  "required": ["eligible", "reason"],
+                  "properties": {
+                    "eligible": {"const": false},
+                    "reason": {"type": "string", "minLength": 1},
+                    "mode": false, "target": false, "platform": false,
+                    "addressSpace": false, "osPermissions": false, "grantFlag": false
+                  }
+                }
+              ]
             }
           }
         },

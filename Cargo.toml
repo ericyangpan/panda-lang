@@ -8,11 +8,15 @@ description = "Panda compiler and project tools for WebAssembly and native targe
 [profile.release]
 strip = "symbols"
 
+[features]
+embedded-llvm = ["dep:panda-llvm"]
+
 [dependencies]
 httparse = "1.10"
 icu_casemap = "2.4"
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 icu_properties = "2.4"
+panda-llvm = { path = "src/llvm_driver/embedded", optional = true }
 same-file = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

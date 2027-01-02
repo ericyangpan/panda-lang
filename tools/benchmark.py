@@ -131,6 +131,7 @@ def check_version(args):
 
 
 def references(cache, scratch, tools):
+    tools["rust"] = check_version(["rustc", "--version"])
     go = scratch / ("go-workload" + EXE)
     ts = SOURCE / "workload.mts"
     rust = cache / "rust/release" / ("panda-runtime-reference" + EXE)
@@ -151,7 +152,7 @@ def measure(args, scratch):
     native = scratch / ("workload" + EXE)
     wasm = scratch / "workload.wasm"
     tools = {name: check_version([path, "--version"]) for name, path in [
-        ("panda", compiler), ("rust", "rustc"), ("node", "node")]}
+        ("panda", compiler), ("node", "node")]}
     runners = {
         "pandaNative": [native],
         "pandaWasmNode": ["node", ROOT / "tools/run-wasm.mjs", wasm],

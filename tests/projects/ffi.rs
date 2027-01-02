@@ -275,6 +275,8 @@ fn c_binding_checks_visibility_permissions_labels_and_evidence() {
     assert_eq!(execution["default"]["grantFlag"], "--allow-native");
     assert_eq!(execution["default"]["addressSpace"], "separate");
     assert_eq!(execution["default"]["osPermissions"], "hostUser");
+    assert_eq!(execution["gui"]["eligible"], false);
+    assert!(execution["gui"].get("mode").is_none());
     let main = app.join("src/main.panda");
     for (from, to, code) in [
         ("uses Console, Native", "uses Console", "E0501"),

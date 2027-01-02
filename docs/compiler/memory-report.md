@@ -61,6 +61,7 @@ The expected sums are 134225920, 134226244, 134519913, 135407849, 135962174, 137
 Run these commands from the repository root with Rust and Node.js on PATH.
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build
 node tools/memory-workloads.mjs target/release/panda 16384
 ```

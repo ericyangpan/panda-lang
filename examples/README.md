@@ -356,6 +356,6 @@ By default a bad record stops the run. Pass `-- --skip-invalid` after `--locked`
 
 Run `python3 tools/check-log-summary.py --panda target/release/panda` to compare all three hosts against Python and check embedded Wasm memory use on a stream larger than 16 MiB.
 
-## macOS desktop application
+## Desktop application
 
-[DeepSeek Chat](macos/deepseek/README.md) loads a single HTTPS site with the experimental [WebView SDK](../sdk/macos/README.md). The [Panda entry](macos/deepseek/src/main.panda) declares a window and opts in to external browser links. The native AppKit host embeds WebKit and delegates site policy to the compiled Panda program. The application protocol can be tested offline on all three Panda execution hosts.
+[DeepSeek Chat](desktop/deepseek/README.md) uses the [GUI SDK](../sdk/gui/README.md) to open one HTTPS site. The [Panda entry point](desktop/deepseek/src/main.panda) runs the event loop and applies the navigation policy. Use `panda build examples/desktop/deepseek --target native --host gui --locked` to link the precompiled AppKit and WebKit driver on macOS. The Panda tests run without a display.

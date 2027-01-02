@@ -1,0 +1,52 @@
+use std.json
+use std.text
+
+type Item
+  pub init
+  pub title: String
+  pub port: Int
+  pub live: Bool
+
+extend type Item as json.Decodable
+  derive
+
+fn uncalled() -> Float
+  1.0
+
+fn show(_ x: Int, _ y: Int)
+  uses Console
+
+  match x / y
+    Ok(q) -> do print(q)
+    Err(_) -> do print("err")
+  match x // y
+    Ok(q) -> do print(q)
+    Err(_) -> do print("err")
+  match x % y
+    Ok(r) -> do print(r)
+    Err(_) -> do print("err")
+  match x * y
+    Ok(product) -> do print(product)
+    Err(_) -> do print("overflow")
+
+fn main()
+  fails json.DecodeError, text.TextError, Overflow
+  uses Console
+
+  for n in [0, 5, -5, Int.max, Int.min]
+    for d in [-2, 2, 0, -1]
+      do show(n, d)
+  let doc = json {"title": "\ud83d\udc3c中文", "port": 4.43e2, "live": true}
+  let item = try json.decode[Item](doc)
+  let label = try text.concat(item.title, text.from_int(item.port))
+  if item.live
+    for part in try text.split(label, by: "文")
+      do print(part)
+  for letter in label.scalars()
+    do print(letter)
+  mut remaining = 3
+  while remaining > 0
+    do print(remaining)
+    try remaining -= 1
+  do print(["first", "last"].get(1).value_or("missing"))
+  do print(["first", "last"].get(-1).value_or("missing"))

@@ -633,6 +633,7 @@ dependencies = [
  "icu_normalizer",
  "icu_properties",
  "jsonschema",
+ "panda-llvm",
  "rustix",
  "same-file",
  "semver",
@@ -649,6 +650,10 @@ dependencies = [
  "winapi-util",
  "windows-sys",
 ]
+
+[[package]]
+name = "panda-llvm"
+version = "0.1.0"
 
 [[package]]
 name = "parking_lot"

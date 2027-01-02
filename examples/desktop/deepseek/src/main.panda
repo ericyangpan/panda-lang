@@ -1,0 +1,11 @@
+use gui
+
+fn chat() -> gui.WebView
+  gui.WebView(host: "chat.deepseek.com", external_links: true)
+
+fn main()
+  fails gui.Error
+  uses Native
+
+  let window = gui.Window(title: "DeepSeek")
+  try do gui.run(window, content: chat())

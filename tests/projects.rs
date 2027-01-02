@@ -1351,3 +1351,6 @@ mod sdk;
 
 #[path = "projects/fuzz.rs"]
 mod fuzz;
+
+#[path = "projects/gui.rs"]
+mod gui;

@@ -26,9 +26,10 @@ Use the [documentation index](https://dotpanda.dev/versions.json) to match the [
 
 ## Quick start
 
-For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). The [release builder](docs/tooling/installation.md#build-paths) needs stable Rust and Cargo (Rust 1.88 or newer) and Python 3.9+. Run the following commands from the repository root.
+For a prebuilt development kit, see [offline installation, upgrades and rollback](docs/tooling/installation.md). To build Panda itself from source, the [release builder](docs/tooling/installation.md#build-paths) needs stable Rust 1.88 or newer, Cargo, Clang, the host SDK and linker, and Python 3.9+. macOS kit builds also require CMake and Ninja or Make. Run the following commands from the repository root.
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
 panda capabilities --find join
@@ -192,18 +193,21 @@ Run `panda fmt` for layout alone or `panda fix` for all verified repairs. Previe
 
 ## Native builds and verification
 
-For native builds, put `rustc` and the platform linker on PATH. Native output runs on the build host.
+`panda build` emits WebAssembly by default. Use `--target native` for a host executable. Panda [emits LLVM IR directly](docs/compiler/llvm.md) and links precompiled SDK components for the [current host](docs/tooling/installation.md#native-build-requirements). The macOS kit includes LLVM and LLD in the compiler. It can compile native applications without Xcode or Command Line Tools. Building an application with an installed Panda compiler requires no Rust toolchain, Cargo or C compiler. Native builds default to [balanced optimization](docs/tooling/cli.md#native-optimization). Use `--optimize size` for compact code or `--optimize speed` for throughput.
 
 ```sh
+mkdir -p target
 panda build examples/0.3/views.panda --target native -o target/views
 ./target/views
 ```
 
-Node.js is needed for the independent host and the full test suite. Native compression tests on macOS and Linux require a C11 compiler named `cc`, headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
+The [SDK](sdk/README.md) includes an experimental [GUI package](sdk/gui/README.md) that provides a window and a WebView. The [DeepSeek Chat example](examples/desktop/deepseek/README.md) builds on macOS with `--target native --host gui` and runs its event loop in Panda.
+
+Node.js is needed for the independent host and the full test suite. The standalone zlib bridge tests on macOS and Linux require `rustc`, a C11 compiler named `cc`, development headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. Add `--bridge` to include the reference bridge tests. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
 
 The [performance and reliability guide](docs/compiler/performance.md) covers comparisons with Rust, Go and TypeScript, repeatable compiler mutations, random JSON and rollback cases, and large dependency graphs.
 
-Run `python3 tools/check-release.py` after a release build. It compares two copies of the examples, checks the [0.4 upgrade](docs/language/core-scope.md#upgrade-fixture), removes library source before linking consumers and checks the output and failures of the three hosts. Pass `--reference /path/to/another/panda --json` for a separately built compiler and a digest report. The check uses Python 3.9 or newer and modifies only temporary copies.
+Run `python3 tools/check-release.py` after a release build. It builds applications with Rust, Cargo and C compilers excluded from the build PATH, compares two copies of the examples, checks the [0.4 upgrade](docs/language/core-scope.md#upgrade-fixture), removes library source before linking consumers and checks the output and failures of the three hosts. Pass `--reference /path/to/another/panda --json` for a separately built compiler and a digest report. The check uses Python 3.9 or newer and modifies only temporary copies.
 
 After a release build, run `python3 tools/test-filesystems.py target/release/panda` or `python tools/test-filesystems.py target/release/panda.exe` on Windows. The script exercises the host filesystem. On macOS it also creates temporary case-sensitive APFS, HFS+, exFAT and FAT32 volumes. On Linux it uses a writable `/dev/shm` mount when available.
 

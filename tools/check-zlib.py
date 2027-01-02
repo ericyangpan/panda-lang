@@ -75,16 +75,19 @@ def check_cli(panda, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panda", type=Path, required=True)
+    parser.add_argument("--bridge", action="store_true",
+                        help="also compile the SDK reference bridge tests with cc and rustc")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        obj = work / "zlib.o"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fPIC",
-                        "-c", ROOT / "sdk/bridge/zlib.c", "-o", obj], check=True)
-        test = work / "bridge"
-        subprocess.run(["rustc", "--edition=2024", "--test", ROOT / "sdk/bridge/zlib.rs",
-                        "-C", f"link-arg={obj}", "-C", "link-arg=-lz", "-o", test], check=True)
-        subprocess.run([test], check=True)
+        if args.bridge:
+            obj = work / "zlib.o"
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-fPIC",
+                            "-c", ROOT / "sdk/bridge/zlib.c", "-o", obj], check=True)
+            test = work / "bridge"
+            subprocess.run(["rustc", "--edition=2024", "--test", ROOT / "sdk/bridge/zlib.rs",
+                            "-C", f"link-arg={obj}", "-C", "link-arg=-lz", "-o", test], check=True)
+            subprocess.run([test], check=True)
         check_cli(args.panda.resolve(), work)
 
 

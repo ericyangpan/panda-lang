@@ -150,6 +150,97 @@ fn command_line_errors_and_paths() {
 const SQUARE: &str = include_str!("../examples/0.1/square.panda");
 
 #[test]
+fn native_build_options_are_checked_before_writing() {
+    let p = Project::new(SQUARE);
+    let help = p.panda(&["help", "build"]);
+    assert!(help.status.success());
+    let usage = std::str::from_utf8(&help.stdout).unwrap();
+    assert!(usage.contains("--optimize size|balanced|speed"));
+    assert!(usage.contains("default to balanced"));
+    assert!(usage.contains("--emit llvm-ir"));
+    assert!(!usage.contains("--backend"));
+    fs::write(p.0.join("old"), b"previous").unwrap();
+    for (options, reason) in [
+        ("--target native --optimize", "missing value for --optimize"),
+        (
+            "--target native --optimize quick",
+            "size, balanced or speed",
+        ),
+        (
+            "--target native --optimize speed --optimize size",
+            "duplicate --optimize",
+        ),
+        ("--optimize size", "--optimize requires --target native"),
+        (
+            "--target wasm --optimize balanced",
+            "--optimize requires --target native",
+        ),
+        (
+            "--target native --backend llvm",
+            "unknown option '--backend'",
+        ),
+        (
+            "--target native --backend rust",
+            "unknown option '--backend'",
+        ),
+        ("--emit llvm-ir", "--emit requires --target native"),
+        ("--target native --emit object", "expected --emit llvm-ir"),
+        (
+            "--target native --emit llvm-ir --optimize speed",
+            "cannot be used with --emit llvm-ir",
+        ),
+    ] {
+        let mut args = vec!["build", "program.panda", "-o", "old"];
+        args.extend(options.split_whitespace());
+        let output = p.panda(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{output:?}"
+        );
+        assert_eq!(fs::read(p.0.join("old")).unwrap(), b"previous");
+    }
+    p.reject(
+        &[
+            "build",
+            "program.panda",
+            "--target",
+            "native",
+            "--emit",
+            "llvm-ir",
+        ],
+        "--emit llvm-ir requires -o",
+    );
+    p.reject(
+        &["run", "program.panda", "--optimize", "speed"],
+        "unknown option",
+    );
+    assert!(!p.0.join("target").exists());
+}
+
+#[test]
+fn native_optimization_modes_preserve_program_output() {
+    let p = Project::new(SQUARE);
+    for mode in ["size", "balanced", "speed"] {
+        let exe = format!("square-{mode}{}", std::env::consts::EXE_SUFFIX);
+        p.success(
+            &[
+                "build",
+                "program.panda",
+                "--optimize",
+                mode,
+                "--target",
+                "native",
+                "-o",
+                &exe,
+            ],
+            "",
+        );
+        p.native(&exe, "144\n");
+    }
+}
+
+#[test]
 fn verify_docs_runs_only_the_explicit_website_and_preserves_failures() {
     let p = Project::new("fn main() => ()");
     p.reject(&["verify-docs"], "panda-lang-website");
@@ -936,12 +1027,17 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
     let failure = Command::new(env!("CARGO_BIN_EXE_panda"))
         .args(args)
         .current_dir(&project.0)
-        .env("PATH", "")
+        .env("TMPDIR", &path)
+        .env("TMP", &path)
+        .env("TEMP", &path)
         .output()
         .unwrap();
     assert_eq!(failure.status.code(), Some(1));
     assert!(failure.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&failure.stderr).contains("rustc"));
+    assert!(
+        String::from_utf8_lossy(&failure.stderr).contains("native build needs temporary storage"),
+        "{failure:?}"
+    );
     assert_eq!(fs::read(&path).unwrap(), b"previous");
     assert_eq!(fs::read_dir(&project.0).unwrap().count(), 2);
 

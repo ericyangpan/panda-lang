@@ -112,13 +112,14 @@ Panda must eventually compile itself. The proposed first target is Wasm after 1.
 
 ## Shared release checks
 
-From the repository root, use the pinned checkout and its lockfile, a supported Rust toolchain, the host linker and Node. Use the newly built CLI for all subsequent commands. The shell example assumes a Unix-like host.
+From the repository root, use the pinned checkout and its lockfile, the [compiler build prerequisites](tooling/installation.md#build-paths), [native build tools](tooling/installation.md#native-build-requirements) and Node. Use the newly built CLI for all subsequent commands. The shell example assumes a Unix-like host.
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo test --locked --release
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
 panda --version
@@ -150,7 +151,7 @@ Acceptance includes independent Wasm validation and execution, recompilation aft
 - The checked IR represents moves, borrows and destruction. Last-use analysis enables storage reuse and reference-count elimination. Ordinary arrays support copy-on-write.
 - `take`, [views](../examples/0.3/views.panda) and [exclusive buffers](../examples/0.3/exclusive.panda) have checks for invalid escapes, overlapping access and use after move.
 - [Failure atomicity](compiler/ownership.md) protects ordinary writable inputs through success-only commits. For exclusive in-place writes, the checker rejects unproven paths through nested calls and loop back edges.
-- An experimental host-native target uses Rust and LLVM. It shares the front end and semantic tests with Wasm.
+- The 0.3 host-native target used Rust and LLVM. The [current native target](compiler/llvm.md) emits LLVM IR directly and shares the front end and semantic tests with Wasm.
 
 Acceptance includes semantic and failure regressions plus [measured allocation and copy counts](compiler/memory-report.md) for exclusive, shared and snapshot-heavy workloads. Each program uses the same data and updates. A BigInt reference checks all nine observations.
 
@@ -162,4 +163,4 @@ Acceptance includes identical Wasm builds in separate directories, affected call
 
 ## Outside the scheduled gates
 
-Full self-hosting, mandatory direct LLVM generation, general macros, arbitrary in-process FFI, shared-memory concurrency, a public registry, user-defined resource restrictions and a JavaScript backend have no fixed 1.0 requirement. Future targets can include browser, server, embedded and plugin hosts. Each needs explicit capability support and cross-target tests.
+Full self-hosting, general macros, arbitrary in-process FFI, shared-memory concurrency, a public registry, user-defined resource restrictions and a JavaScript backend have no fixed 1.0 requirement. Future targets can include browser, server, embedded and plugin hosts. Each needs explicit capability support and cross-target tests.

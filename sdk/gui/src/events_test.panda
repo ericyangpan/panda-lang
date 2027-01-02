@@ -1,0 +1,42 @@
+fn test_window_contract()
+  let view = WebView(host: "chat.example.org")
+  assert(valid?(Window(title: "Browser"), view))
+  assert(valid?(Window(title: " "), view) == false)
+  assert(valid?(Window(title: "Too small", width: 420), view) == false)
+  assert(valid?(Window(title: "Browser"), WebView(host: "example.org/path")) == false)
+
+fn test_commands()
+  let view = WebView(host: "chat.example.org")
+  for event in [
+    "home",
+    "open_home",
+    "back",
+    "forward",
+    "reload",
+    "zoom_in",
+    "zoom_out",
+    "zoom_reset",
+    "close",
+  ]
+    match command(view, event)
+      Ok(result) -> assert(result == event)
+      Err(_) -> assert(false)
+  for event in ["", "allow", "external", json {}, json {"scheme": "https"}]
+    let blocked = match command(view, event)
+      Ok(_) -> false
+      Err(_) -> true
+    assert(blocked)
+
+fn test_navigation_event()
+  let view = WebView(host: "chat.example.org")
+  let popup = json {
+    "scheme": "https",
+    "host": "chat.example.org",
+    "port": 443,
+    "credentials": false,
+    "user_initiated": false,
+    "new_window": true
+  }
+  match command(view, popup)
+    Ok(result) -> assert(result == "current")
+    Err(_) -> assert(false)

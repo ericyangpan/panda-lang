@@ -53,6 +53,7 @@ struct Node {
 pub(super) struct Graph {
     pub has_native_binding: bool,
     entry: Option<String>,
+    links_zlib: bool,
     roots: BTreeMap<String, Vec<usize>>,
     nodes: Vec<Node>,
 }
@@ -70,10 +71,52 @@ pub(super) struct Report {
     paths: BTreeMap<Path, Vec<Span>>,
     native: BTreeSet<&'static str>,
     foreign: BTreeSet<super::pack::Foreign>,
-    process_adapter: bool,
+    // Only an application entry can select a driver for its reachable operations.
+    gui_authority: Option<Result<(), String>>,
 }
 
 impl Report {
+    /// Only an entry reaching exactly the SDK's three checked operations may
+    /// substitute the linked window driver for the ordinary process adapter.
+    pub(super) fn check_window_driver(&self, links_zlib: bool) -> Result<(), String> {
+        if links_zlib {
+            return Err("this build also links the native zlib adapter".into());
+        }
+        if let Some(effect) = self.effects.iter().find(|e| *e != "Native") {
+            return Err(format!("unsupported effect {effect}"));
+        }
+        if !self.effects.contains("Native") {
+            return Err("missing Native effect".into());
+        }
+        if !self.native.is_empty() {
+            return Err("unsupported native zlib adapter".into());
+        }
+        let mut required = BTreeSet::from(["open", "poll", "apply"]);
+        for binding in &self.foreign {
+            let name = &binding.operation;
+            let Some(op) = name.strip_prefix("window_driver.") else {
+                return Err(format!("unexpected binding {name}"));
+            };
+            if !required.remove(op) {
+                return Err(format!("unexpected binding {name}"));
+            }
+            if binding.symbol != format!("panda_window_{op}") || binding.abi != "c-values-1" {
+                return Err(format!("unexpected symbol or ABI for {name}"));
+            }
+        }
+        if let Some(op) = required.first() {
+            return Err(format!("missing binding window_driver.{op}"));
+        }
+        if self
+            .foreign
+            .iter()
+            .any(|b| b.plan_sha256 != crate::llvm::WINDOW_PLAN)
+        {
+            return Err("window_driver plan digest does not match this compiler".into());
+        }
+        Ok(())
+    }
+
     pub fn delta(&self, project: &Project, previous: &Self, baseline: &Project, data: &mut Value) {
         data["addedHostEffects"] = json!(
             self.effects
@@ -105,12 +148,20 @@ impl Report {
         if !self.foreign.is_empty() {
             data["foreignBindings"] = json!(self.foreign);
         }
-        if self.process_adapter {
+        if let Some(check) = &self.gui_authority {
+            let gui = match check {
+                Ok(()) => json!({
+                    "eligible":true, "mode":"linkedWindowDriver", "target":"native", "platform":"macos",
+                    "addressSpace":"shared", "osPermissions":"application", "grantFlag":null
+                }),
+                Err(reason) => json!({"eligible":false, "reason":reason}),
+            };
             data["foreignExecution"] = json!({
                 "default": {
                     "mode":"processAdapter", "grantFlag":"--allow-native",
                     "addressSpace":"separate", "osPermissions":"hostUser"
-                }
+                },
+                "gui":gui,
             });
         }
         if !self.native.is_empty() {
@@ -132,8 +183,15 @@ impl Report {
                     f.operation, f.symbol, f.abi, f.plan_sha256
                 )
             }))
-            .chain(self.process_adapter.then(|| {
-                "  Default  process adapter via --allow-native, separate memory, host user permissions".to_owned()
+            .chain(self.gui_authority.iter().flat_map(|check| {
+                let gui = match check {
+                    Ok(()) => "  --target native --host gui  eligible for linked macOS window driver, shared application memory and permissions, no adapter grant".to_owned(),
+                    Err(reason) => format!("  --target native --host gui  ineligible ({reason})"),
+                };
+                [
+                    "  Default  process adapter via --allow-native, separate memory, host user permissions".to_owned(),
+                    gui,
+                ]
             }))
             .chain((!self.native.is_empty()).then(|| {
                 format!(
@@ -147,7 +205,7 @@ impl Report {
     pub fn differs(&self, other: &Self) -> bool {
         self.native != other.native
             || self.foreign != other.foreign
-            || self.process_adapter != other.process_adapter
+            || self.gui_authority != other.gui_authority
             || self.paths.keys().ne(other.paths.keys())
     }
 
@@ -170,7 +228,10 @@ impl Graph {
         program: &mut ir::Module,
         symbols: &BTreeMap<String, Symbol>,
     ) -> Self {
-        let mut g = Self::default();
+        let mut g = Self {
+            links_zlib: program.needs_zlib(),
+            ..Self::default()
+        };
         for (i, body) in program.functions.iter_mut().enumerate() {
             let decl = program.specializations.get(&i).copied().unwrap_or(i);
             let f = source.functions.get(decl);
@@ -355,7 +416,9 @@ impl Graph {
                 report.paths.insert(p, spans);
             }
         }
-        report.process_adapter = !report.foreign.is_empty() && self.entry.as_deref() == Some(id);
+        if !report.foreign.is_empty() && self.entry.as_deref() == Some(id) {
+            report.gui_authority = Some(report.check_window_driver(self.links_zlib));
+        }
         Some(report)
     }
 

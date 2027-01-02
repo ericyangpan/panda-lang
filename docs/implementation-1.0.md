@@ -11,7 +11,7 @@
 1. Read the repository instructions. Run `git status --short --branch`, `git rev-parse HEAD`, `rustc --version`, `cargo --version`, `node --version` and `python3 --version`. Inspect active changes before editing. Preserve work in progress, including changes from concurrent sessions. Never reset the checkout to a named baseline.
 2. Establish the current [release checks](roadmap.md#shared-release-checks). Separate pre-existing failures from new regressions. Use the CLI built from the checkout throughout. Record unavailable tools or hosts. Resolve fixable environment issues and continue independent work while any others are blocked.
 3. Apply the [frozen rules](freeze-1.0.md#frozen-rules-and-acceptance) and linked subject guides. Historical guides describe earlier behavior. Apply [working defaults](freeze-1.0.md#decisions-with-working-defaults) only where the design is open. Choose reversible implementation details locally. Never weaken an accepted rule, invent authority or expand scope to avoid a failing case.
-4. Keep the existing Rust seed, shared checked representation, direct Wasm path and native path operational. Extend the existing compiler incrementally. Use [PIL verification](compiler/pil.md#verification) to exercise invalid transformations. No standalone interpreter, self-hosting rewrite or mandatory LLVM migration.
+4. Keep the existing Rust seed, shared checked representation, direct Wasm path and [native LLVM path](compiler/llvm.md) operational. Extend the existing compiler incrementally. Use [PIL verification](compiler/pil.md#verification) to exercise invalid transformations. No standalone interpreter or self-hosting rewrite.
 
 ## Work sequence
 

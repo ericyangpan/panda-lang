@@ -52,7 +52,7 @@ These six principles guide the design of Panda. The [compiler profile](../releas
 - **One language, one style. One language, one project model.** The [formatter](style.md) and [project layout](../compiler/projects.md) have canonical rules.
 - **One source of truth, multiple representations.** Generate documentation, diagnostics and machine-readable views from checked declarations. Each [execution context](../compiler/module-interfaces.md#one-language-multiple-execution-contexts) has its own authority.
 - **One release, one verified ecosystem.** Verify the [compiler, documentation and editor bundles](../tooling/ecosystem.md) together at pinned revisions. Check behavior against independent expectations.
-- **Own the semantics. Reuse the machinery.** Panda defines [PIL](../compiler/pil.md) and emits Wasm directly. LLVM is the long-term native code generator. [Self-hosting](../compiler/bootstrap.md) is a separate goal.
+- **Own the semantics. Reuse the machinery.** Panda defines [PIL](../compiler/pil.md) and emits Wasm or [LLVM IR](../compiler/llvm.md) directly. [Self-hosting](../compiler/bootstrap.md) is a separate goal.
 
 ## Migration from 0.4
 

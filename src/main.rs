@@ -3,143 +3,18 @@
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
 };
 
 mod cli;
+mod llvm_driver;
 mod serve;
-use cli::{Action, HELP, Request, parse_args};
+use cli::{Action, BuildTarget, HELP, NativeOutput, Request, parse_args};
 use panda_lang::{
     Diagnostic,
     project::{self, Lock, Problem, Project, Result},
 };
 use serde_json::json;
-
-fn native_sysroot() -> io::Result<PathBuf> {
-    let result = Command::new("rustc")
-        .args(["--print", "sysroot"])
-        .output()
-        .map_err(|err| io::Error::other(format!("cannot start rustc for native build: {err}")))?;
-    if !result.status.success() {
-        return Err(io::Error::other(format!(
-            "cannot locate rustc sysroot: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        )));
-    }
-    let path = std::str::from_utf8(&result.stdout)
-        .map_err(|_| io::Error::other("rustc sysroot must be UTF-8"))?;
-    let path = PathBuf::from(path.trim_end_matches(['\r', '\n']));
-    if !path.is_absolute() {
-        return Err(io::Error::other("expected an absolute rustc sysroot"));
-    }
-    Ok(path)
-}
-
-fn remap(command: &mut Command, path: &Path, to: &str) {
-    if let Some(from) = path.to_str().filter(|_| path.parent().is_some()) {
-        command
-            .arg("--remap-path-prefix")
-            .arg(format!("{from}={to}"));
-    }
-}
-
-// Inlined standard library code can carry the local rust-src path even
-// when the translated program reaches rustc over stdin. The linker can
-// independently add paths to its debug records.
-fn native_rustc(sysroot: &Path) -> Command {
-    let mut command = Command::new("rustc");
-    command.args([
-        "--edition=2021",
-        "-Copt-level=2",
-        "-Cpanic=abort",
-        "-Cstrip=symbols",
-    ]);
-    if let Ok(cwd) = std::env::current_dir() {
-        remap(&mut command, &cwd, "/panda/build");
-    }
-    remap(&mut command, sysroot, "/rustc");
-    command
-}
-
-// The native tool sees only a staged file. All destinations are installed
-// through the same output policy as Wasm modules and generated documentation.
-fn compile_native(binary: &Path, unit: &str, zlib: bool) -> io::Result<()> {
-    let sysroot = native_sysroot()?;
-    let mut rustc = native_rustc(&sysroot);
-    let _bridge = if zlib {
-        Some(build_zlib(&mut rustc, &sysroot)?)
-    } else {
-        None
-    };
-    let mut child = rustc
-        .args(["--crate-name", "panda_program", "-o"])
-        .arg(binary)
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|err| io::Error::other(format!("cannot start rustc for native build: {err}")))?;
-    let sent = child.stdin.take().unwrap().write_all(unit.as_bytes());
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(io::Error::other(format!(
-            "native build failed: {}",
-            stderr.trim()
-        )));
-    }
-    sent
-}
-
-// Never compile source, scripts or linker flags from a dependency. The SDK
-// sources are embedded in the compiler, with one small private FFI crate.
-fn build_zlib(rustc: &mut Command, sysroot: &Path) -> io::Result<tempfile::TempDir> {
-    use std::ffi::OsString;
-    let temp = tempfile::tempdir()?;
-    let file = |s: &str| temp.path().join(s);
-    let compile = |tool: &str, command: &mut Command| -> io::Result<()> {
-        let result = command
-            .output()
-            .map_err(|e| io::Error::other(format!("native zlib needs {tool}: {e}")))?;
-        if !result.status.success() {
-            return Err(io::Error::other(format!(
-                "native zlib SDK build failed ({tool}): {}",
-                String::from_utf8_lossy(&result.stderr).trim()
-            )));
-        }
-        Ok(())
-    };
-    std::fs::write(file("bridge.c"), include_bytes!("../sdk/bridge/zlib.c"))?;
-    std::fs::write(file("bridge.rs"), include_bytes!("../sdk/bridge/zlib.rs"))?;
-    compile(
-        "cc",
-        Command::new("cc").current_dir(temp.path()).args([
-            "-std=c11", "-O2", "-g0", "-fPIC", "-c", "bridge.c", "-o", "bridge.o",
-        ]),
-    )?;
-    let mut bridge = native_rustc(sysroot);
-    remap(&mut bridge, temp.path(), "/panda/bridge");
-    compile(
-        "rustc",
-        bridge
-            .args(["--crate-name", "panda_zlib", "--crate-type", "rlib"])
-            .arg(file("bridge.rs"))
-            .arg("-o")
-            .arg(file("libpanda_zlib.rlib")),
-    )?;
-    let mut dep = OsString::from("panda_zlib=");
-    dep.push(file("libpanda_zlib.rlib"));
-    let mut object = OsString::from("link-arg=");
-    object.push(file("bridge.o"));
-    rustc
-        .arg("--extern")
-        .arg(dep)
-        .arg("-C")
-        .arg(object)
-        .args(["-C", "link-arg=-lz"]);
-    Ok(temp)
-}
 
 // Both single files and projects use the same targets, host and exit codes.
 enum Input {
@@ -329,23 +204,31 @@ fn perform(request: Request) -> Result<bool> {
             }
             return Ok(errors.is_empty());
         }
-        Action::Build { native, output } => {
+        Action::Build { target, output } => {
             // Plan without side effects. Refresh a stale lock only when the
             // complete staged output can be published.
+            let native = target != BuildTarget::Wasm;
             let (program, destination) = Input::plan_build(&input, output, native, policy)?;
-            if native {
-                let (unit, zlib) = match &program {
-                    Input::Project(p) => p.native_build()?,
-                    Input::File(path, text) => (
-                        panda_lang::native::emit(&program.check()?)
+            match target {
+                BuildTarget::Wasm => destination.write(&program.compile()?)?,
+                BuildTarget::Native { gui, emit } => {
+                    let unit = match &program {
+                        Input::Project(project) => project.llvm_build(gui)?,
+                        Input::File(_, _) if gui => {
+                            return Err(Problem::input(&input, "--host gui requires a project"));
+                        }
+                        Input::File(path, text) => panda_lang::llvm::emit(&program.check()?)
                             .map_err(|err| Input::problem(path, text, err))?,
-                        false,
-                    ),
-                };
-                destination.write_with(|binary| compile_native(binary, &unit, zlib))?;
-            } else {
-                let bytes = program.compile()?;
-                destination.write(&bytes)?;
+                    };
+                    match emit {
+                        NativeOutput::LlvmIr => destination.write(unit.as_bytes())?,
+                        NativeOutput::Executable(optimization) => {
+                            destination.write_with(|binary| {
+                                llvm_driver::compile(binary, &unit, gui, optimization)
+                            })?;
+                        }
+                    }
+                }
             }
         }
         Action::Serve {

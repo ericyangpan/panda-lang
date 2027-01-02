@@ -18,6 +18,7 @@ mod input;
 pub mod ir;
 mod json;
 mod lexer;
+pub mod llvm;
 pub mod native;
 mod numbers;
 mod ownership;

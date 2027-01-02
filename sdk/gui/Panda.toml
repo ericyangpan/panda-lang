@@ -1,0 +1,6 @@
+[package]
+name = "gui"
+version = "0.1.0"
+
+[dependencies]
+window_driver = { path = "../window_driver", version = "^0.1" }

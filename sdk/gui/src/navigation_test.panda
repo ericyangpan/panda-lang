@@ -1,0 +1,128 @@
+fn sample() -> WebView
+  WebView(host: "chat.example.com", external_links: true)
+
+fn link(_ host: String, port: Int, click: Bool, popup: Bool) -> Action
+  sample().decide(Navigation(
+    scheme: "https",
+    host: host,
+    port: port,
+    credentials: false,
+    user_initiated: click,
+    new_window: popup,
+  ))
+
+fn test_chat_origin()
+  for port in [0, 443]
+    for click in [false, true]
+      assert(link("chat.example.com", port: port, click: click, popup: false) == Allow)
+      assert(link("chat.example.com", port: port, click: click, popup: true) == Current)
+
+fn test_external_requires_click()
+  for host in [
+    "docs.example.org",
+    "example.com",
+    "a.chat.example.com",
+    "chat.example.com.example.org",
+    "notchat.example.com",
+    "xn--bcher-kva.de",
+  ]
+    for popup in [false, true]
+      assert(link(host, port: 443, click: true, popup: popup) == External)
+      assert(link(host, port: 0, click: false, popup: popup) == Block)
+
+fn test_unsafe_transport()
+  for host in ["chat.example.com", "example.org"]
+    for port in [-1, 80, 444, 8443, 65536]
+      assert(link(host, port: port, click: true, popup: true) == Block)
+    for scheme in ["", "http", "javascript", "file", "data", "about"]
+      let request = Navigation(
+        scheme: scheme,
+        host: host,
+        port: 0,
+        credentials: false,
+        user_initiated: true,
+        new_window: false,
+      )
+      assert(sample().decide(request) == Block)
+    let credentials = Navigation(
+      scheme: "https",
+      host: host,
+      port: 443,
+      credentials: true,
+      user_initiated: true,
+      new_window: true,
+    )
+    assert(sample().decide(credentials) == Block)
+
+fn test_invalid_domains()
+  let too_long = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl.org"
+  for host in [
+    "",
+    "localhost",
+    "127.0.0.1",
+    "[::1]",
+    ".example.org",
+    "example..org",
+    "example.org.",
+    too_long,
+  ]
+    assert(link(host, port: 0, click: true, popup: false) == Block)
+  for host in [
+    "-a.org",
+    "a-.org",
+    "a_b.org",
+    "bad host.org",
+    "a@b.org",
+    "example.org:443",
+    "example.org/",
+  ]
+    assert(link(host, port: 0, click: true, popup: true) == Block)
+
+fn test_external_links_are_opt_in()
+  let other = WebView(host: "other.example")
+  let link_request = Navigation(
+    scheme: "https",
+    host: "chat.example.com",
+    port: 0,
+    credentials: false,
+    user_initiated: true,
+    new_window: false,
+  )
+  assert(other.decide(link_request) == Block)
+  assert(sample().decide(link_request) == Allow)
+
+fn test_navigation_matrix()
+  let embedded = "chat.example.com"
+  let hosts = [
+    embedded,
+    "docs.example.org",
+    "a.chat.example.com",
+    "chat.example.com.example.org",
+    "xn--bcher-kva.de",
+    "",
+    "[::1]",
+    "user@host.org",
+  ]
+  for scheme in ["http", "https"]
+    for host in hosts
+      let other = host == "docs.example.org" or
+        host == "a.chat.example.com" or
+        host == "chat.example.com.example.org" or
+        host == "xn--bcher-kva.de"
+      for port in [0, 443, 8443]
+        for credentials in [false, true]
+          let safe = scheme == "https" and (port == 0 or port == 443) and credentials == false
+          for click in [false, true]
+            for popup in [false, true]
+              let event = Navigation(
+                scheme: scheme,
+                host: host,
+                port: port,
+                credentials: credentials,
+                user_initiated: click,
+                new_window: popup,
+              )
+              let choice = sample().decide(event)
+              assert((choice == Allow) == (safe and host == embedded and popup == false))
+              assert((choice == Current) == (safe and host == embedded and popup))
+              assert((choice == External) == (safe and other and click))

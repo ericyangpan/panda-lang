@@ -1,47 +1,36 @@
-# Experimental macOS WebView SDK
+# macOS driver for Panda GUI
 
-A [Panda package](webview/src/webview.panda) and a reusable [native window host](host/Browser.swift) support one macOS window at one HTTPS origin. An application defines the site, window geometry and external link policy in Panda. No Swift source, HTML or credentials are needed in the application project. The [DeepSeek example](../../examples/macos/deepseek/README.md) is a complete consumer.
+The [AppKit and WebKit driver](window.m) implements the [Panda GUI](../gui/README.md) window operations. Panda supplies the application entry and event loop. The native driver creates an NSWindow and a WKWebView on the main thread, translates system events and applies the decisions returned by Panda. The system WebView manages its network connections, cookies, site storage, subresources and embedded frames. The navigation policy covers top-level requests and responses.
 
-## Build a local app
+## Build
 
-Use a Mac with Python 3.9 or newer, a Swift 6 toolchain, the macOS SDK, Rust and a Panda compiler on PATH. The build targets macOS 13 or later on the build machine's architecture. From the root of this checkout, run the following commands.
+The [native compiler](../../docs/compiler/llvm.md) in a macOS kit contains LLVM, the Mach-O linker and the precompiled GUI driver. The application entry and navigation logic compile with `panda` alone. An installed kit requires no Xcode, Command Line Tools or Swift compiler to produce the executable.
 
-```sh
-panda verify sdk/macos/webview
-python3 sdk/macos/build.py examples/macos/deepseek --id dev.dotpanda.examples.deepseek
-open examples/macos/deepseek/target/macos/DeepSeek.app
-```
+The optional bundle helper uses Python 3.9 or newer, `sips`, `iconutil` and `codesign` for resources and local signing. The application contains no Swift host or Swift runtime dependency.
 
-Pass `--panda path/to/panda` to use a specific compiler. Pass `--out directory` for a different build location. Use a distinct bundle identifier per application. The packager verifies the project, runs `panda build --target native --locked`, reads the compiled program's launch reply, builds the AppKit host and icon, then signs the helper and the app with a local ad hoc signature. Only build trusted projects. The output is for local use. Distribution requires separate signing and notarization.
-
-## Application contract
-
-Depend on the `webview` source package by [relative path](../../examples/macos/deepseek/Panda.toml) and refresh the lock with `panda pkg lock` after changing the dependency. The application entry calls `try do webview.run(window)` with `fails webview.Error` and `uses Console`.
-
-| Window field | Contract |
-| --- | --- |
-| `title` | The window title and bundle filename. The packager accepts 1 to 63 letters, digits, underscores, spaces, hyphens or periods, starting with a letter, digit or underscore. |
-| `host` | One lowercase ASCII domain name. Use the DNS name alone, for example `chat.deepseek.com`. The host loads its HTTPS root. |
-| `width`, `height` | Initial content size in points. Defaults to 1140 by 800. The saved frame takes precedence on later launches. |
-| `min_width`, `min_height` | Minimum content size in points. Defaults to 600 by 440. Each minimum must fit its initial dimension. |
-| `external_links` | Defaults to false. If enabled, a main-frame link activation to another accepted HTTPS domain can open the system browser. |
-
-The compiler checks width values against `Int[320..=8192]` and height values against `Int[240..=8192]`. The library checks domain syntax, nonblank titles and relationships between dimensions. A rejected window fails with `WindowError.InvalidWindow`.
-
-## Runtime boundary
-
-The native app entry is `Contents/MacOS/WebView`. Swift owns AppKit's main thread, the window, system menus, file picker, WebKit delegates and operating system calls. It starts `Contents/Helpers/PandaApp`, a native Panda executable, to handle a launch or navigation event. Each helper invocation reads one UTF-8 JSON request from standard input and returns one JSON reply. The host runs the helper off the UI thread and caches up to 64 distinct navigation decisions for this window. A missing helper or invalid launch reply stops startup. A failed policy check cancels the navigation.
-
-Panda's `Console` contract covers the helper's input and output. The Swift host and WebKit have their own operating system permissions. The compiler cannot infer or restrict their network activity from `uses Console`. This SDK uses no in-process Panda callback, Wasm runtime, or special compiler extension. Plain `panda run` expects a protocol request on stdin. It cannot open a Mac window by itself.
-
-The [navigation policy](webview/src/navigation.panda) accepts the exact configured site over HTTPS on the default port, without URL credentials. A same-site popup opens in the current view. Other top-level navigations require a permitted external link activation or are cancelled. The explicit toolbar command opens the configured home page in the system browser. A response is checked again before display. This controls top-level navigation only. WebKit manages subresources, embedded frames, cookies and site storage. Cross-origin login popups may require a regular browser.
-
-The helper receives the scheme, hostname, port, a credential-presence flag and two navigation flags. Paths, queries, fragments, cookies and page contents stay out of the application protocol. There is no injected script or page-to-native message handler.
-
-## Offline checks
+From the repository root, build the [DeepSeek application](../../examples/desktop/deepseek/README.md) using `panda` on `PATH`. To select a local compiler, add `--panda target/release/panda`.
 
 ```sh
-python3 sdk/macos/test.py --panda target/release/panda
+python3 sdk/macos/build.py examples/desktop/deepseek --name DeepSeek \
+  --id dev.dotpanda.examples.deepseek
 ```
 
-The Mac check packages the sample in temporary storage, relocates the bundle, verifies signatures, exercises the signed native helper and tests the Swift URL projection. It does not launch a browser or contact a site. The portable release corpus also compares the application's protocol on the embedded Wasm host, Node.js and native executables.
+The [packager](build.py) invokes `panda verify` and `panda build --target native --host gui --locked`. It wraps the native executable in an application bundle and includes the localized resources. An optional project-level `AppIcon.png` must be square and at least 16 × 16 pixels. The packager includes standard ICNS sizes up to the source resolution, with a maximum of 1024 × 1024 pixels. Builds target macOS 13 or later on the build machine's architecture. A local ad hoc signature covers the bundle. Public distribution requires separate signing and notarization.
+
+Both `build.py` and `test.py` pass `--optimize size`, `--optimize balanced` or `--optimize speed` to the compiler. Omit the option for the compiler's [balanced default](../../docs/tooling/cli.md#native-optimization). Use a different `--out` directory per mode to keep multiple builds.
+
+Use a unique reverse-DNS bundle identifier. The default output directory is `PROJECT/target/macos` and the default name is the project directory name. Set `--out` and `--name` to override them. A matching existing Panda GUI bundle can be replaced. Other applications are preserved.
+
+## Checks
+
+```sh
+python3 sdk/macos/test.py
+python3 sdk/macos/test.py --optimize size
+python3 sdk/macos/test.py --optimize speed
+```
+
+The offline checks cover the Panda GUI tests, relocation, signatures, icon sizes, linked libraries and the single application executable. The default check also compares the executable's machine code with an explicit `--optimize balanced` build.
+
+Add `--projection` to compile and run the [Objective-C driver test](tests/projection.m) for URL projection and completion of navigation decisions. This separate SDK test requires Clang.
+
+Add `--live` to load the public example site in a hidden, nonpersistent WebView. This mode checks the approved origin, WebKit completion and the presence of an enabled control without interacting with the page. The normal application uses its persistent WebKit data store.

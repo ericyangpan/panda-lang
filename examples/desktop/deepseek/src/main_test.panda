@@ -1,0 +1,33 @@
+use gui
+  Action
+  Navigation
+
+fn navigation(_ host: String, port: Int, click: Bool, popup: Bool) -> Action
+  let request = Navigation(
+    scheme: "https",
+    host: host,
+    port: port,
+    credentials: false,
+    user_initiated: click,
+    new_window: popup,
+  )
+  chat().decide(request)
+
+fn test_site_policy()
+  let site = "chat.deepseek.com"
+  assert(chat().host == site)
+  for port in [0, 443]
+    assert(navigation(site, port: port, click: false, popup: false) == Allow)
+    assert(navigation(site, port: port, click: true, popup: true) == Current)
+
+fn test_external_links_require_a_click()
+  assert(chat().external_links)
+  for host in [
+    "example.org",
+    "deepseek.com",
+    "www.chat.deepseek.com",
+    "chat.deepseek.com.example.org",
+  ]
+    for popup in [false, true]
+      assert(navigation(host, port: 0, click: false, popup: popup) == Block)
+      assert(navigation(host, port: 443, click: true, popup: popup) == External)

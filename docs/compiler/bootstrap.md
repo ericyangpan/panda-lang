@@ -4,7 +4,7 @@
 
 ## Compiler boundary
 
-The Rust seed lowers source to [checked PIL](pil.md). The [Wasm backend](../../src/wasm.rs) emits WebAssembly directly. The [native backend](../../src/native.rs) emits Rust and the [driver](../../src/main.rs) invokes `rustc`, normally using LLVM. A future direct LLVM backend can share Panda's semantic checks. No direct LLVM dependency is required for the initial bootstrap.
+The Rust seed lowers source to [checked PIL](pil.md). The [Wasm backend](../../src/wasm.rs) emits WebAssembly directly. The [native backend](llvm.md) emits LLVM IR directly from the same checked program. The seed build precompiles the SDK and embeds it in the compiler. An installed compiler can build Panda applications without Rust, Cargo or a C compiler. Rebuilding the seed itself requires the [source build tools](../tooling/installation.md#build-paths).
 
 The proposed first target is deterministic Wasm. A documented external host may provide file access, memory, process arguments and output. The Panda implementation must perform parsing, module resolution, checking, IR construction and code generation for the language subset it uses. Delegating those stages to the seed compiler does not qualify. A build that shells out to the Rust Panda compiler also fails the gate.
 
@@ -29,7 +29,7 @@ Only layout is recognized. The scanner assumes valid token spellings, leaves ide
 
 ### Panda front end
 
-The [0.18 example](../../examples/README.md#018-panda-front-end) runs as a native program or a Wasm module. Its [lexer](../../examples/0.18/frontend/src/scan.panda) handles the full token vocabulary of the Rust seed. Tokens refer to the original UTF-8 byte ranges, including escapes, suffixes and layout. Input goes through `read_stdin()`. Invalid UTF-8 and inputs exceeding 16 MiB fail with `InputError` before lexical analysis. The lexer enforces 65 indentation levels and 256 code tokens per line. Each line has a separate token array so an error on a later line requires no rollback copy of the earlier lines.
+The [0.18 example](../../examples/README.md#018-panda-front-end) runs as a native program or a Wasm module. Its [lexer](../../examples/0.18/frontend/src/scan.panda) handles the tokens used in its own source, including continued strings and multiline argument lists. JSON literals are outside this example's grammar. Tokens refer to the original UTF-8 byte ranges, including escapes, suffixes and layout. Input goes through `read_stdin()`. Invalid UTF-8 and inputs exceeding 16 MiB fail with `InputError` before lexical analysis. The lexer enforces 65 indentation levels and 256 code tokens per logical line, excluding optional trailing commas. Each physical line has a separate token array so an error on a later line requires no rollback copy of the earlier lines.
 
 [Identifier classification](../../examples/0.18/frontend/src/identifier.panda) uses a checked-in table of non-ASCII ranges derived from the locked Unicode properties. The table contains data only. Execution uses Panda for scalar decoding and lookup. Changing the pinned dependencies requires checking the table. To regenerate it, run `PANDA_UPDATE_UNICODE=1 cargo test --locked --lib panda_frontend_unicode_ranges`. The ordinary test compares each transition without writing to the checkout.
 

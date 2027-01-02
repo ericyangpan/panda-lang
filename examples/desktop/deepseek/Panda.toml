@@ -1,0 +1,6 @@
+[package]
+name = "deepseek"
+version = "0.1.0"
+
+[dependencies]
+gui = { path = "../../../sdk/gui", version = "^0.1" }

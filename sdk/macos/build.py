@@ -1,6 +1,5 @@
-"""Package a trusted Panda WebView project as a locally signed macOS app."""
+"""Package a native Panda GUI entry point for local use on macOS."""
 import argparse
-import json
 import os
 from pathlib import Path
 import platform
@@ -11,89 +10,99 @@ import subprocess
 import tempfile
 
 SDK = Path(__file__).resolve().parent
-MINIMUM = "13.0"
-LAUNCH = {"event": "launch", "scheme": "", "host": "", "port": 0,
-          "credentials": False, "user_initiated": False, "new_window": False}
+OPTIMIZATIONS = ("size", "balanced", "speed")
 
 
-def run(*args, **opts):
-    return subprocess.run(args, check=True, **opts)
+def build_options(parser):
+    parser.add_argument("--panda", default="panda")
+    parser.add_argument("--optimize", choices=OPTIMIZATIONS,
+                        help="native optimization mode (compiler default: balanced)")
 
 
-def swift(sources, output, cache):
-    run("xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "6", "-O",
-        "-warnings-as-errors", "-target", f"{platform.machine()}-apple-macosx{MINIMUM}",
-        "-module-cache-path", cache, "-file-prefix-map", f"{SDK}=sdk/macos",
-        *sources, "-o", output)
+def run(*args, **options):
+    return subprocess.run(args, check=True, **options)
 
 
-def sign(path):
-    run("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", path)
+def icon(source, destination, stage):
+    """Include macOS icon sizes up to the source PNG's native resolution."""
+    info = run("sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "format",
+               source, capture_output=True, text=True).stdout
+    dimensions = re.findall(r"pixel(?:Width|Height): (\d+)", info)
+    if len(dimensions) != 2 or dimensions[0] != dimensions[1] or "format: png" not in info:
+        raise ValueError("AppIcon.png must be a square PNG")
+    width = int(dimensions[0])
+    if width < 16:
+        raise ValueError("AppIcon.png must be at least 16 × 16 pixels")
+    images = stage / "AppIcon.iconset"
+    images.mkdir()
+    for points in (16, 32, 128, 256, 512):
+        for scale in (1, 2):
+            pixels = points * scale
+            if pixels > width:
+                continue
+            suffix = "@2x" if scale == 2 else ""
+            path = images / f"icon_{points}x{points}{suffix}.png"
+            if pixels == width:
+                shutil.copyfile(source, path)
+            else:
+                run("sips", "-z", str(pixels), str(pixels), source, "--out", path,
+                    stdout=subprocess.DEVNULL)
+    run("iconutil", "-c", "icns", images, "-o", destination)
 
 
-def package(project, panda, output, identifier):
+def package(project, panda, output, identifier, name=None, *, optimize=None):
+    name = name or project.name
+    if not re.fullmatch(r"[\w][\w .-]{0,62}", name) or name.endswith((" ", ".")):
+        raise ValueError("expected a portable application name")
     if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", identifier):
         raise ValueError("expected a reverse-DNS bundle identifier")
     run(panda, "verify", project)
     output.mkdir(parents=True, exist_ok=True)
-    cache = output / "swift-cache"
+    destination = output / (name + ".app")
+    if destination.is_symlink():
+        raise ValueError("refusing to replace a symbolic link")
+    if destination.exists():
+        with (destination / "Contents/Info.plist").open("rb") as src:
+            prior = plistlib.load(src)
+        if prior.get("CFBundleIdentifier") != identifier or prior.get("PandaGUI") != 1:
+            raise ValueError("refusing to replace an unrelated app")
     with tempfile.TemporaryDirectory(dir=output) as temp:
         stage = Path(temp)
-        bundle = stage / "WebView.app"
+        bundle = stage / destination.name
         contents = bundle / "Contents"
-        helper = contents / "Helpers/PandaApp"
-        host = contents / "MacOS/WebView"
+        executable = contents / "MacOS" / name
         resources = contents / "Resources"
-        for directory in (helper.parent, host.parent, resources):
-            directory.mkdir(parents=True)
-        run(panda, "build", project, "--locked", "--target", "native", "-o", helper)
-        # Read the actual compiled entry. No site configuration in Swift or Info.plist.
-        result = run(helper, input=json.dumps(LAUNCH).encode(), stdout=subprocess.PIPE, timeout=10)
-        settings = json.loads(result.stdout)
-        title = settings["title"]
-        if not isinstance(title, str) or not re.fullmatch(r"[\w][\w .-]{0,62}", title):
-            raise ValueError("the window title must also be a safe app name")
-        destination = output / (title + ".app")
-        if destination.is_symlink():
-            raise ValueError("refusing to replace a symbolic link")
-        if destination.exists():
-            with (destination / "Contents/Info.plist").open("rb") as src:
-                prior = plistlib.load(src)
-            if prior.get("CFBundleIdentifier") != identifier or prior.get("PandaWebView") != 1:
-                raise ValueError("refusing to replace an unrelated app")
-
-        swift(sorted((SDK / "host").glob("*.swift")), host, cache)
-        iconset = stage / "AppIcon.iconset"
-        iconset.mkdir()
-        run("xcrun", "swift", "-module-cache-path", cache, SDK / "Icon.swift", iconset)
-        run("/usr/bin/iconutil", "-c", "icns", iconset, "-o", resources / "AppIcon.icns")
-        shutil.copytree(SDK / "zh-Hans.lproj", resources / "zh-Hans.lproj")
+        executable.parent.mkdir(parents=True)
+        resources.mkdir()
+        options = ["--optimize", optimize] if optimize is not None else []
+        run(panda, "build", project, "--locked", "--target", "native", "--host", "gui",
+            *options, "-o", executable)
+        data = executable.read_bytes()
+        if any(os.fsencode(path) in data for path in (project, SDK, stage, Path.home())):
+            raise ValueError("local path embedded in native application")
         info = {
-            "CFBundleName": title, "CFBundleDisplayName": title,
-            "CFBundleExecutable": host.name, "CFBundleIdentifier": identifier,
+            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleExecutable": name,
+            "CFBundleIdentifier": identifier, "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
-            "CFBundlePackageType": "APPL", "CFBundleIconFile": "AppIcon",
             "CFBundleDevelopmentRegion": "en", "CFBundleLocalizations": ["en", "zh-Hans"],
-            "NSHighResolutionCapable": True, "NSPrincipalClass": "NSApplication",
-            "LSMinimumSystemVersion": MINIMUM, "PandaWebView": 1,
-            "NSHumanReadableCopyright": "Independent Panda WebView example",
+            "LSMinimumSystemVersion": "13.0", "NSHighResolutionCapable": True, "PandaGUI": 1,
         }
+        source = project / "AppIcon.png"
+        if source.is_file():
+            icon(source, resources / "AppIcon.icns", stage)
+            info["CFBundleIconFile"] = "AppIcon"
+        shutil.copytree(SDK / "zh-Hans.lproj", resources / "zh-Hans.lproj")
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        for binary in (host, helper):
-            for path in (project, SDK, stage, Path.home()):
-                if os.fsencode(path) in binary.read_bytes():
-                    raise ValueError(f"local path embedded in {binary.name}")
-        sign(helper)
-        sign(bundle)
-        run("/usr/bin/codesign", "--verify", "--strict", "--deep", bundle)
-        old = stage / "previous"
+        run("codesign", "--force", "--sign", "-", "--timestamp=none", bundle)
+        run("codesign", "--verify", "--strict", "--deep", bundle)
+        previous = stage / "previous"
         if destination.exists():
-            destination.rename(old)
+            destination.rename(previous)
         try:
             bundle.rename(destination)
         except OSError:
-            if old.exists():
-                old.rename(destination)
+            if previous.exists():
+                previous.rename(destination)
             raise
         return destination
 
@@ -101,7 +110,8 @@ def package(project, panda, output, identifier):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
-    parser.add_argument("--panda", default="panda", help="compiler executable")
+    build_options(parser)
+    parser.add_argument("--name", help="display and executable name, default: project directory")
     parser.add_argument("--id", required=True, help="unique reverse-DNS bundle identifier")
     parser.add_argument("--out", type=Path, help="default: PROJECT/target/macos")
     args = parser.parse_args()
@@ -109,7 +119,7 @@ def main():
         parser.error("AppKit and WebKit require a macOS build host")
     project = args.project.resolve()
     output = args.out.resolve() if args.out else project / "target/macos"
-    print(package(project, args.panda, output, args.id))
+    print(package(project, args.panda, output, args.id, args.name, optimize=args.optimize))
 
 
 if __name__ == "__main__":

@@ -309,6 +309,31 @@ impl Project {
         let unit = crate::native::emit(&module).map_err(|e| self.problem(e))?;
         Ok((unit, module.needs_zlib()))
     }
+
+    /// Emit application IR from the same snapshot used to check GUI authority.
+    pub fn llvm_build(&self, gui: bool) -> Result<String> {
+        if !gui {
+            return crate::llvm::emit(&self.check(true)?).map_err(|e| self.problem(e));
+        }
+        let (index, checked) = self.checked_index(None)?;
+        let module = &checked.program;
+        module.require_entry().map_err(|e| self.problem(e))?;
+        let rejected = |reason: &str| {
+            Problem::input(
+                &self.root,
+                format!(
+                    "--host gui requires only Native and the reviewed window_driver bindings ({reason}). Run panda inspect main --locked --json to check hostRequirements."
+                ),
+            )
+        };
+        index
+            .authority
+            .entry()
+            .ok_or_else(|| rejected("no entry report"))?
+            .check_window_driver(module.needs_zlib())
+            .map_err(|e| rejected(&e))?;
+        crate::llvm::gui(module).map_err(|e| self.problem(e))
+    }
 }
 
 #[cfg(test)]

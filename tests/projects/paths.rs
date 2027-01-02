@@ -179,7 +179,7 @@ pub(super) fn output_project(temp: &Temp, name: &str) -> PathBuf {
 }
 
 // Exercise each policy through every producer. Invalid native destinations
-// must fail before invoking rustc, just like Wasm and documentation.
+// must fail before invoking the native toolchain.
 fn reject_outputs(app: &Path, output: &str) {
     for args in [
         &["doc", "-o", output][..],

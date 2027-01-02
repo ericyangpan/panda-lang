@@ -4,7 +4,7 @@ PIL is a typed compiler intermediate language with independent semantics, a read
 
 ## Compiler boundary
 
-**Own the semantics. Reuse the machinery.** Panda owns language analysis, transformation and direct Wasm emission. LLVM is the long-term native code generator. The [checked expression tree](../../src/ir.rs) is shared by [ownership analysis](../../src/ownership.rs), the [Wasm emitter](../../src/wasm.rs) and the [Rust emitter](../../src/native.rs). Native builds currently invoke `rustc`. Direct LLVM integration and a complete IR rewrite are outside the prerequisites for [1.0](../roadmap.md#10--stable-supported-subset).
+The [checked expression tree](../../src/ir.rs) is shared by [ownership analysis](../../src/ownership.rs), the [Wasm emitter](../../src/wasm.rs) and the [LLVM emitter](../../src/llvm/mod.rs). The [native backend](llvm.md) emits LLVM IR for functions reachable from the application entry point and links precompiled SDK components. Compiler tests also exercise a [reference translation to Rust](../../src/native.rs) independently of application builds.
 
 ## Verification
 

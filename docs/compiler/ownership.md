@@ -112,17 +112,17 @@ Wasm uses private linear memory. Integer literals can use permanent array templa
 
 | Property | WebAssembly | Native |
 | --- | --- | --- |
-| Build | Default, or `--target wasm` | `--target native` requires `rustc` and a working host linker |
+| Build | Default, or `--target wasm` | `--target native` uses [LLVM and the host linker](../tooling/installation.md#native-build-requirements). |
 | Artifact | Portable `.wasm` with `panda.print` and `_start` | Host executable, by default in `target/standalone/native/` beside the source, with the platform executable suffix |
 | Execution | `panda run` uses Wasmi. The Node.js host accepts the same module. | Run the executable directly. It uses the native standard library for integer output. |
-| Memory | Private linear memory, instrumentable with `--profile memory` | Rust reference-counted storage and host allocation. A live native view can retain its source longer than a Wasm view. |
+| Memory | Private linear memory, instrumentable with `--profile memory` | Reference-counted storage and host allocation. A live native view can retain its source longer than a Wasm view. |
 | Limits | Wasm validation, memory and engine stack limits | Native toolchain, address space and process stack limits |
 
-The experimental native backend emits a Rust translation unit from checked IR and uses the host Rust compiler and LLVM. Native builds use the host architecture. The compiler accepts the same source subset on both targets. The embedded host's scalar layout limits also apply to the shared checker. Native executable bytes can depend on the toolchain and platform. Only run trusted programs.
+The [native backend](llvm.md) emits LLVM IR directly from verified PIL and links precompiled SDK components for the host architecture. The embedded host’s scalar layout limits also apply to the shared checker. Native executable bytes can depend on the toolchain and platform. Only run trusted programs.
 
 ## Acceptance
 
-Run `cargo test --locked` and `cargo test --locked --release` with Rust and Node.js on PATH. [Cross-target tests](../../tests/cli.rs) compare standard output and preserve existing artifacts on failed builds. [Ownership tests](../../tests/ownership.rs) cover transfers, conflicts, escape paths and nested recoverable failures. [Storage tests](../../tests/storage.rs) check actual copies and releases. [Robustness tests](../../tests/robustness.rs) exercise edits and deep programs.
+Run `cargo test --locked` and `cargo test --locked --release` with the [compiler build prerequisites](../tooling/installation.md#build-paths), [native build tools](../tooling/installation.md#native-build-requirements) and Node.js available. [Cross-target tests](../../tests/cli.rs) compare standard output and preserve existing artifacts on failed builds. [Ownership tests](../../tests/ownership.rs) cover transfers, conflicts, escape paths and nested recoverable failures. [Storage tests](../../tests/storage.rs) check actual copies and releases. [Robustness tests](../../tests/robustness.rs) exercise edits and deep programs.
 
 | Diagnostic | Meaning |
 | --- | --- |

@@ -1,6 +1,5 @@
-//! Lower checked IR to a standalone Rust translation unit. Source identifiers
-//! and text never enter the generated program. The host rustc supplies LLVM
-//! code generation, linking and the native standard library.
+//! Reference translation used to cross-check the compiler and compare
+//! native-only edits. Executable builds use the direct LLVM emitter.
 
 use crate::{
     ast::Op,
@@ -543,7 +542,7 @@ impl<'a> Body<'a> {
                     DecimalArithmetic { .. } | DecimalCompare(_) => unreachable!(),
                     IntToFloat { round: true } => format!("(({args}) as f64)"),
                     IntToFloat { round: false } => format!("numbers::exact_float({args})"),
-                    FloatToInt { round } => format!("float_to_int({args},{round})"),
+                    FloatToInt { round } => format!("numbers::float_to_int({args},{round})"),
                 };
             }
             Target::Host(Host::PrintDecimal) => return format!("println!(\"{{}}\", {args})"),

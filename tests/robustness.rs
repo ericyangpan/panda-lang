@@ -28,8 +28,10 @@ fn compile_or_diagnose(source: &str) {
         }
     } else {
         let checked = panda_lang::check(source).unwrap();
-        let native = panda_lang::native::emit(&checked).unwrap();
-        assert!(native.contains("fn main()"));
+        let native = panda_lang::llvm::emit(&checked).unwrap();
+        assert!(native.contains("define i32 @main()"));
+        let reference = panda_lang::native::emit(&checked).unwrap();
+        assert!(reference.contains("fn main()"));
     }
 }
 
@@ -179,6 +181,11 @@ fn deeply_nested_valid_branches_compile_on_both_backends() {
     panda_lang::execute(&wasm, &mut bytes).unwrap();
     assert_eq!(bytes, b"42\n");
     assert!(panda_lang::native::emit(&ir).unwrap().contains("fn main()"));
+    assert!(
+        panda_lang::llvm::emit(&ir)
+            .unwrap()
+            .contains("define i32 @main()")
+    );
 }
 
 #[test]
@@ -217,6 +224,7 @@ fn deep_checking_is_independent_of_the_callers_stack() {
             let bytes = compile(&source).unwrap();
             panda_lang::execute(&bytes, std::io::sink()).unwrap();
             panda_lang::native::emit(&checked).unwrap();
+            panda_lang::llvm::emit(&checked).unwrap();
             let trace = panda_lang::trace(&source, "deep.panda", true).unwrap();
             trace.execute(std::io::sink()).unwrap();
         })

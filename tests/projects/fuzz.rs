@@ -190,8 +190,20 @@ fn valid_spans(source: &str, value: &Value) {
 }
 
 fn check_translation(path: &Path, unit: &str) {
-    // Native emission can succeed even when the generated Rust has a type
-    // error or moves a value too early. Check it without linking or running it.
+    // Validate the actual native compilation path as well as the independent
+    // Rust reference translation. Never run a mutated application.
+    panda(
+        path.parent().unwrap(),
+        &[
+            "build",
+            path.file_name().unwrap().to_str().unwrap(),
+            "--target",
+            "native",
+            "-o",
+            "checked-program",
+        ],
+        0,
+    );
     let input = path.with_extension("rs");
     fs::write(&input, unit).unwrap();
     let output = std::process::Command::new("rustc")

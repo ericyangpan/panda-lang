@@ -49,4 +49,4 @@ These are implementation choices for the continuous task. They are **not frozen 
 
 Leave unresolved extensions outside the stable subset unless separately specified and verified. These include custom derivation, field configuration, arbitrary macros, a general PIL interpreter, custom resource restrictions, unbounded compile-time execution, arbitrary FFI, public registry distribution and concurrency. Operator overloading remains constrained to pure computation if implemented. General operator declaration syntax, additional capture modes, dynamic JSON APIs and extra derivable interfaces are open.
 
-[Self-hosting](compiler/bootstrap.md) is a long-term goal. 1.0 supplies a reproducible seed, fixtures and the list of missing host or language capabilities. A complete port and direct LLVM integration do not block 1.0.
+[Self-hosting](compiler/bootstrap.md) is a long-term goal. 1.0 supplies a reproducible seed, fixtures and the list of missing host or language capabilities. A complete port does not block 1.0. The [native code generator](compiler/llvm.md) is an implementation detail.

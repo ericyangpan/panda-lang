@@ -1,0 +1,96 @@
+{
+  "format": 1,
+  "target": "panda-bridge",
+  "abi": "c-values-1",
+  "compiler": "panda-bridge-1",
+  "package": "window_driver",
+  "version": "0.1.0",
+  "implementationSha256": "43458498772692cda75b7ef09813dcfb5a89716c88f0285fa03f592ae35666ba",
+  "symbols": {
+    "window_driver.apply": {
+      "contract": {
+        "effects": [
+          "Native"
+        ],
+        "fails": [
+          "NativeError"
+        ],
+        "kind": "function",
+        "parameters": [
+          {
+            "access": "value",
+            "name": "_",
+            "type": "String"
+          }
+        ],
+        "returns": "Unit"
+      },
+      "hostEffects": [
+        "Native"
+      ]
+    },
+    "window_driver.open": {
+      "contract": {
+        "effects": [
+          "Native"
+        ],
+        "fails": [
+          "NativeError"
+        ],
+        "kind": "function",
+        "parameters": [
+          {
+            "access": "value",
+            "name": "title",
+            "type": "String"
+          },
+          {
+            "access": "value",
+            "name": "host",
+            "type": "String"
+          },
+          {
+            "access": "value",
+            "name": "width",
+            "type": "Int"
+          },
+          {
+            "access": "value",
+            "name": "height",
+            "type": "Int"
+          },
+          {
+            "access": "value",
+            "name": "min_width",
+            "type": "Int"
+          },
+          {
+            "access": "value",
+            "name": "min_height",
+            "type": "Int"
+          }
+        ],
+        "returns": "Unit"
+      },
+      "hostEffects": [
+        "Native"
+      ]
+    },
+    "window_driver.poll": {
+      "contract": {
+        "effects": [
+          "Native"
+        ],
+        "fails": [
+          "NativeError"
+        ],
+        "kind": "function",
+        "parameters": [],
+        "returns": "String"
+      },
+      "hostEffects": [
+        "Native"
+      ]
+    }
+  }
+}
