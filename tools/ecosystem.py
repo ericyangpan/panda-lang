@@ -81,6 +81,39 @@ def pins():
     return selected
 
 
+def check_editions(website, selected):
+    """Reject a release that would replace any retained website edition."""
+    release = read(website / "release/ecosystem.json")
+    history = read(website / "release/archives.json")
+    current = release["compilerVersion"]
+    editions = release["website"]["editions"]
+    require(set(history) == set(editions) - {current}, "website archive list differs from its release")
+    expected = {v: {"website": commit, "sha256": editions[v]} for v, commit in history.items()}
+    if current != version():
+        # An independent website update may have changed the last preview
+        # before it became an archive. Preserve that final published edition.
+        preview = read(website / "release/preview.json")
+        expected[current] = preview["releaseEdition"]
+    require(selected["archives"] == expected,
+            "archive pins in .github/ecosystem.json differ from the retained website editions")
+
+
+def check_inputs(website, tooling, panda):
+    selected = pins()
+    require(revision(website) == selected["website"], "check out the pinned website revision")
+    check_editions(website, selected)
+    if tooling is not None:
+        require(revision(tooling) == selected["tooling"], "check out the pinned tooling revision")
+        require(file_hash(tooling / "grammars/panda.tmLanguage.json") ==
+                file_hash(website / "vendor/panda.tmLanguage.json"), "website grammar differs from tooling")
+    if panda is not None:
+        require(tooling is not None, "supply --tooling to check compiler contracts")
+        env = dict(os.environ, PANDA=str(panda.resolve()))
+        subprocess.run(["node", "scripts/verify-docs.js", "--diff"], cwd=website, env=env, check=True)
+        subprocess.run(["node", "scripts/grammar.mjs"], cwd=tooling, env=env, check=True)
+    print("Verified companion inputs and retained website editions")
+
+
 def sources():
     selected = pins()
     return {"compiler": revision(ROOT), "website": selected["website"], "tooling": selected["tooling"]}
@@ -359,6 +392,7 @@ def assemble(args):
     tooling = args.tooling.resolve()
     require(revision(website) == refs["website"] and revision(tooling) == refs["tooling"],
             "check out the website and tooling commits from .github/ecosystem.json")
+    check_editions(website, pins())
     require(len(args.host) == (1 if args.local else len(SYSTEMS)), "wrong number of host inputs")
     with new_directory(args.output) as out:
         evidence = out / "evidence"
@@ -403,6 +437,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pins", help="print required companion commits")
+    inputs = commands.add_parser("inputs", help="check companion pins, archives and optional compiler contracts")
+    inputs.add_argument("--website", type=Path, default=ROOT.parent / "panda-lang-website")
+    inputs.add_argument("--tooling", type=Path)
+    inputs.add_argument("--panda", type=Path)
     host = commands.add_parser("host", help="run the release corpus and install this platform's kit")
     host.add_argument("--panda", required=True, type=Path)
     host.add_argument("--reference", required=True, type=Path)
@@ -417,7 +455,9 @@ def main():
     for command in (build, verify):
         command.add_argument("--local", action="store_true", help="single-host rehearsal only")
     args = parser.parse_args()
-    if args.command == "host":
+    if args.command == "inputs":
+        check_inputs(args.website, args.tooling, args.panda)
+    elif args.command == "host":
         build_host(args)
     elif args.command == "assemble":
         assemble(args)

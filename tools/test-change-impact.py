@@ -1,0 +1,103 @@
+"""Regression tests for selective development checks and archive identity."""
+import copy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import change_impact as impact
+import ecosystem
+
+
+class ImpactTests(unittest.TestCase):
+    def test_only_known_guides_skip_development_checks(self):
+        plan = impact.plan({"README.md", "docs/language/core.md"})
+        self.assertFalse(plan["development"])
+        self.assertFalse(plan["grammar"])
+        self.assertTrue(impact.plan(set())["development"])
+        for path in [*impact.REPORTS, "docs/data.json", "tools/update.py", "src/lib.rs",
+                     "tests/check.rs", "sdk/README.md", "README.md/new", "unrecognized"]:
+            self.assertTrue(impact.plan({"docs/guide.md", path})["development"], path)
+
+    def test_parser_inputs_include_all_source_programs_and_any_pin_update(self):
+        for path in ("src/parser.rs", "src/lexer.rs", "src/ast.rs", "sdk/std/math.panda",
+                     "src/standard.rs", "src/project/capabilities.rs", "examples/src/main.panda",
+                     "benchmarks/fuzz/new.panda", ".github/ecosystem.json", "unknown"):
+            self.assertTrue(impact.plan({path})["grammar"], path)
+        self.assertFalse(impact.plan({"src/native/json_decode.rs", "tests/cli.rs"})["grammar"])
+
+    def test_git_scope_handles_renames_untracked_files_and_interrupted_pushes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(impact, "ROOT", Path(tmp)):
+            root = Path(tmp)
+
+            def commit(title):
+                impact.git("add", "-A")
+                impact.git("-c", "user.name=Panda", "-c", "user.email=test@example.invalid",
+                           "commit", "-qm", title)
+                return impact.git("rev-parse", "HEAD").decode().strip()
+
+            impact.git("init", "-q")
+            (root / "src").mkdir()
+            (root / "docs").mkdir()
+            (root / "src/lib.rs").write_text("example")
+            base = commit("test: establish a successful checkpoint")
+            (root / "src/lib.rs").rename(root / "docs/new name.md")
+            changed = commit("test: move a source file into documentation")
+            (root / "README.md").write_text("guide")
+            commit("docs: clarify wording")
+            self.assertEqual(impact.changed(changed, "HEAD"), {"README.md"})
+            self.assertFalse(impact.plan(impact.changed(changed))["development"])
+            self.assertIn("src/lib.rs", impact.changed(base, "HEAD"))
+            self.assertTrue(impact.plan(impact.changed(base, "HEAD"))["development"])
+            (root / "new.panda").write_text("fn main() => ()")
+            self.assertIn("new.panda", impact.changed(changed))
+            self.assertNotIn("new.panda", impact.changed(base, "HEAD"))
+            self.assertIsNone(impact.baseline())
+
+            def snapshot(sha, status):
+                (root / "progress.json").write_text(json.dumps(dict(format=1, sha=sha, status=status)))
+                # Keep the report ref independent of the main commit graph.
+                impact.git("add", "progress.json")
+                tree = impact.git("write-tree").decode().strip()
+                revision = impact.git("-c", "user.name=Panda", "-c", "user.email=test@example.invalid",
+                                      "commit-tree", tree, "-m", "test: record dashboard").decode().strip()
+                impact.git("update-ref", "refs/remotes/origin/progress-data", revision)
+
+            snapshot(base, "passed")
+            self.assertEqual(impact.baseline(), base)
+            self.assertTrue(impact.plan(impact.changed(impact.baseline(), "HEAD"))["development"])
+            for sha, state in [(changed, "pending"), (changed, "incomplete"),
+                               ("HEAD", "passed"), ("a" * 40, "passed")]:
+                snapshot(sha, state)
+                self.assertIsNone(impact.baseline())
+
+
+class EditionTests(unittest.TestCase):
+    def test_source_pins_must_keep_the_final_archived_edition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            release = site / "release"
+            release.mkdir()
+            baseline = dict(compilerVersion="2.0.0", website=dict(editions={"1.0.0": "old", "2.0.0": "early"}))
+            last = dict(website="b" * 40, sha256="final")
+            (release / "ecosystem.json").write_text(json.dumps(baseline))
+            (release / "archives.json").write_text(json.dumps({"1.0.0": "a" * 40}))
+            (release / "preview.json").write_text(json.dumps(dict(releaseEdition=last)))
+            archives = {"1.0.0": dict(website="a" * 40, sha256="old")}
+            with patch.object(ecosystem, "version", return_value="2.0.0"):
+                ecosystem.check_editions(site, dict(archives=archives))
+            with patch.object(ecosystem, "version", return_value="3.0.0"):
+                with self.assertRaisesRegex(ValueError, "archive pins"):
+                    ecosystem.check_editions(site, dict(archives=archives))
+                archives["2.0.0"] = last
+                ecosystem.check_editions(site, dict(archives=archives))
+                for version, key in (("1.0.0", "website"), ("2.0.0", "sha256")):
+                    wrong = copy.deepcopy(archives)
+                    wrong[version][key] = "early"
+                    with self.assertRaisesRegex(ValueError, "archive pins"):
+                        ecosystem.check_editions(site, dict(archives=wrong))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -22,8 +22,48 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Check change scope and kit inputs
+    runs-on: ubuntu-latest
+    outputs:
+      development: ${{ steps.impact.outputs.development }}
+      grammar: ${{ steps.impact.outputs.grammar }}
+      pins: ${{ steps.pins.outputs.refs }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # The pull request merge commit has the target revision as its first parent.
+          fetch-depth: 2
+          persist-credentials: false
+      - run: python3 tools/test-change-impact.py
+      - id: impact
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE" ]]; then
+            python3 tools/change_impact.py --ci --base "$BASE" --head HEAD
+          else
+            python3 tools/change_impact.py --ci --full
+          fi
+      - id: pins
+        if: steps.impact.outputs.development == 'true'
+        run: |
+          refs=$(python3 tools/ecosystem.py pins)
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        if: inputs.scope == 'all'
+        with:
+          repository: panda-prime/website
+          ref: ${{ fromJSON(steps.pins.outputs.refs).website }}
+          path: target/website
+          persist-credentials: false
+      - name: Check archive pins before starting three host builds
+        if: inputs.scope == 'all'
+        run: python3 tools/ecosystem.py inputs --website target/website
+
   development:
-    if: github.event_name == 'pull_request' || inputs.scope == 'macos'
+    needs: plan
+    if: (github.event_name == 'pull_request' || inputs.scope == 'macos') && needs.plan.outputs.development == 'true'
     name: macOS development
     runs-on: macos-latest
     concurrency:
@@ -44,8 +84,28 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --no-fail-fast
+      - uses: actions/checkout@v6
+        with:
+          repository: panda-prime/website
+          ref: ${{ fromJSON(needs.plan.outputs.pins).website }}
+          path: target/website
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: panda-prime/tooling
+          ref: ${{ fromJSON(needs.plan.outputs.pins).tooling }}
+          path: target/tooling
+          persist-credentials: false
+      - name: Compare public signatures, language inventory and editor grammar
+        run: python3 tools/ecosystem.py inputs --website target/website --tooling target/tooling --panda target/debug/panda
+      - name: Parse examples and libraries with the pinned editor
+        if: needs.plan.outputs.grammar == 'true'
+        run: |
+          npm ci --prefix target/tooling/tree-sitter-panda
+          node target/tooling/tree-sitter-panda/scripts/check.mjs target/website/examples examples sdk benchmarks
 
   test:
+    needs: plan
     if: github.event_name == 'workflow_dispatch' && inputs.scope != 'macos'
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -203,6 +263,7 @@ jobs:
     uses: ./.github/workflows/ecosystem.yml
 
   minimum-rust:
+    needs: plan
     if: inputs.scope == 'all' || inputs.scope == 'windows-linux' || inputs.scope == 'linux'
     name: Minimum Rust toolchain
     runs-on: ubuntu-latest

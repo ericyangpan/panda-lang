@@ -19,18 +19,31 @@ jobs:
       contents: write
     outputs:
       pins: ${{ steps.snapshot.outputs.pins }}
+      development: ${{ steps.impact.outputs.development }}
+      grammar: ${{ steps.impact.outputs.grammar }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - id: snapshot
+      - run: python3 tools/test-change-impact.py && python3 tools/test-progress.py
+      - id: impact
         run: |
-          echo "pins=$(python3 tools/ecosystem.py pins)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 tools/change_impact.py --dashboard --ci
+          else
+            python3 tools/change_impact.py --full --ci
+          fi
+      - id: snapshot
+        if: steps.impact.outputs.development == 'true'
+        run: |
+          pins=$(python3 tools/ecosystem.py pins)
+          echo "pins=$pins" >> "$GITHUB_OUTPUT"
           python3 tools/progress.py --run "$GITHUB_RUN_ID" > "$RUNNER_TEMP/pending.json"
           bash tools/publish-progress.sh "$RUNNER_TEMP/pending.json"
 
   rust_coverage:
     needs: pending
+    if: needs.pending.outputs.development == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
@@ -56,6 +69,7 @@ jobs:
 
   verify:
     needs: pending
+    if: needs.pending.outputs.development == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -101,6 +115,13 @@ jobs:
             (cd target/website && check_suite cookbook node scripts/verify-cookbook.js)
             (cd target/website && check_suite standard node scripts/verify-examples.js)
           fi
+      - name: Check exact companion inputs against the tested compiler
+        run: python3 tools/ecosystem.py inputs --website target/website --tooling target/tooling --panda target/debug/panda
+      - name: Parse examples and libraries with the pinned editor
+        if: needs.pending.outputs.grammar == 'true'
+        run: |
+          npm ci --prefix target/tooling/tree-sitter-panda
+          node target/tooling/tree-sitter-panda/scripts/check.mjs target/website/examples examples sdk benchmarks
       - name: Collect compiler symbols and instrument the Panda SDK
         run: |
           out="$RUNNER_TEMP/checks"
@@ -121,7 +142,7 @@ jobs:
 
   publish:
     needs: [pending, verify, rust_coverage]
-    if: ${{ !cancelled() && needs.pending.result == 'success' }}
+    if: ${{ !cancelled() && needs.pending.result == 'success' && needs.pending.outputs.development == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -138,6 +159,7 @@ jobs:
       - name: Publish this revision, including incomplete checks
         env:
           RUST_REPORT: ${{ needs.rust_coverage.outputs.report }}
+          CHECKS_PASSED: ${{ needs.verify.result == 'success' && needs.rust_coverage.result == 'success' }}
         run: |
           if [[ "${{ steps.results.outcome }}" != success ]]; then
             mkdir -p target/report
@@ -149,7 +171,7 @@ jobs:
           data = json.loads(path.read_text())
           if os.environ["RUST_REPORT"]:
               data["coverage"]["rust"] = json.loads(os.environ["RUST_REPORT"])
-          else:
+          if not os.environ["RUST_REPORT"] or os.environ["CHECKS_PASSED"] != "true":
               data["status"] = "incomplete"
           path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
           PYTHON
