@@ -31,7 +31,7 @@ panda build examples/0.3/views.panda --target native -o target/views
 ## Moving and borrowing
 
 ```panda
-fn finish(take _ data: Buffer[Int]) -> Array[Int]
+fn finish(take data: Buffer[Int]) -> Array[Int]
   Array(take data)
 
 fn main()

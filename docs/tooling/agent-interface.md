@@ -34,19 +34,19 @@ The standard catalog excludes project dependencies. For a [bundled package](../c
 When the module or receiver is unknown, start with `panda capabilities --find join`. The result has one line per call form.
 
 ```text
-use std.path  |  try path.join(_ arg1: String, _ arg2: String) -> String fails path.PathError
-use std.text  |  try text.join(_ arg1: Array[String], with: String) -> String fails text.TextError
+use std.path  |  try path.join(base: String, part: String) -> String fails path.PathError
+use std.text  |  try text.join(items: Array[String], *, with: String) -> String fails text.TextError
 ```
 
-Select by argument types and labels. For an array of strings, import `std.text` and write `try text.join(parts, with: ", ")`. Each line shows a typed signature. Supply values for positional parameters marked `_` and keep named labels. For methods, replace `value` with the receiver. A `mut` receiver must be writable. Keep `do` for effects. Use `try` to propagate a failure or handle the result explicitly.
+Select by argument types and labels. For an array of strings, import `std.text` and write `try text.join(parts, with: ", ")`. Each line shows a typed signature. Supply ordinary arguments by position or by their displayed labels. Keep every label after `*`. Omit the separator at the call site. For methods, replace `value` with the receiver. A `mut` receiver must be writable. Keep `do` for effects. Use `try` to propagate a failure or handle the result explicitly.
 
 `--find` matches the complete final name of a function or method, ignoring ASCII case. Quote names like `'sorted?'` and `'set!'` so the shell preserves the suffix. All matching entries appear in catalog order. With `--json`, check for `"mode":"find"` and read the original catalog entries in `symbols`. The positional and full queries omit `mode`. Keep the query mode in any cache key.
 
 ### Reading a contract
 
-The import resolver uses the same standard names as the catalog. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays call labels. Positional parameter names are illustrative. For example, `std.fs.read` takes one positional string, requires `FileSystem.Read` and can fail with `std.fs.FileError`. With `use std.fs`, a caller can propagate the failure with `try do fs.read(path)`. The host must grant file access separately.
+The import resolver uses the same standard names as the catalog. Each entry includes its display signature, expanded `uses`, `fails` and `forbids`, and constraints. The signature displays call labels. The names before `*` are valid optional labels. For example, `std.fs.read` takes one string with optional label `path:`, requires `FileSystem.Read` and can fail with `std.fs.FileError`. With `use std.fs`, a caller can propagate the failure with `try do fs.read(path)`. The host must grant file access separately.
 
-For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(_ index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods. Query `std.json.DecodeError.path` or `std.json.EncodeError.path` for the `problem.path()` method in a JSON failure arm.
+For instance methods the optional `receiver` gives the receiver type. Query `Array.get` to obtain `get(index: Int) -> Option[T]` on `Array[T]`. Call it as `items.get(index)`. The query key cannot be imported or used as a type-level function. An exclamation mark requires a writable receiver. A type query such as `Map` also returns its methods. Query `std.json.DecodeError.path` or `std.json.EncodeError.path` for the `problem.path()` method in a JSON failure arm.
 
 `additionalForms` lists receiver specializations and alternative argument forms with their own `signature`, `fails` and `constraints`. They share the entry's `uses` and `forbids`. For example `view()` is infallible and `view(start..end)` can fail with `Bounds`. On `Buffer[Byte]` and `View[Byte]`, `get` returns `Option[Int]`. In `Option.require`, `E` denotes the error type supplied by the caller. See the [collection contracts](../language/types.md#collections-and-text).
 
@@ -116,7 +116,7 @@ Run `panda check --json sample.panda`. This mode writes one JSON object to stand
 {
   "diagnostics": [
     {
-      "callSignature": "print[T](_ value: T) -> Unit uses Console  [T is Int, Float, Decimal, Bool or String]",
+      "callSignature": "print[T](value: T) -> Unit uses Console  [T is Int, Float, Decimal, Bool or String]",
       "callee": "print",
       "code": "E0502",
       "enclosingFunction": {
@@ -160,7 +160,7 @@ Run `panda check --json sample.panda`. This mode writes one JSON object to stand
 
 Each suggestion is an edit set against the original file. Review the edits, replace each half-open byte range with its `text` in descending byte order and recheck the program. For an unmarked effectful receiver in `read().n`, the two insertions yield `(do read()).n`. A marker never grants its enclosing function an external capability.
 
-An empty `text` deletes the indicated range. For example, `fn accept?(_ n: Int) -> Bool` declares its Boolean result twice. The syntax error offers one review-only deletion of the redundant result annotation. A conflicting type such as `-> Int` requires a decision about the function's contract and has no suggested edit.
+An empty `text` deletes the indicated range. For example, `fn accept?(n: Int) -> Bool` declares its Boolean result twice. The syntax error offers one review-only deletion of the redundant result annotation. A conflicting type such as `-> Int` requires a decision about the function's contract and has no suggested edit.
 
 Diagnostic fields depend on the check. `related` contains a location and a message for each supporting declaration or previous use. Errors inside named functions can carry `enclosingFunction`. A project `check --json` can also report `reviewImpact`, the callers to revisit if the enclosing contract changes.
 
@@ -182,7 +182,7 @@ An unknown member on an imported standard module or a built-in receiver can have
 | `E0304` | `missingCases` uses the matching file's imports. For example, `use hex` produces `Err(hex.TooLarge)` and `use hex.Error` produces `Err(TooLarge)`. |
 | `E0305` | Actual type of an unused expression and options for explicit consumption |
 | `E0306` | Invalid compile-time expression, arithmetic overflow or cyclic constant dependency |
-| `E0307` | Argument index, expected and actual labels (`_` for positional), with no inferred edit |
+| `E0307` | Supplied argument index and actual label (`_` for positional), with the expected label or the remaining eligible labels (`remainingLabels`) after default omissions. No inferred edit |
 | `E0401` | Write site, binding and parameter, plus a review-only `mut` insertion for an already writable local |
 | `E0501` | Callee, caller's allowed effects, expanded requirements and missing effects |
 | `E0502`, `E0503` | Missing external marker or an unexpected marker on a pure call |

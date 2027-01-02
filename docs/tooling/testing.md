@@ -49,7 +49,7 @@ Examples follow the same purity, assertion and failure rules as fixed tests. `pa
 
 ## Assertions
 
-`assert(_ condition: Bool)` is a test function returning `Unit`. A call evaluates its argument once. The compiler checks calls through helpers and closures. The runner records the site, including the source file and original UTF-8 byte range. Code reachable from a production entry, a public or package-visible API, or a separate production helper cannot depend on an assertion.
+`assert(condition: Bool)` is a test function returning `Unit`. A call evaluates its argument once. The compiler checks calls through helpers and closures. The runner records the site, including the source file and original UTF-8 byte range. Code reachable from a production entry, a public or package-visible API, or a separate production helper cannot depend on an assertion.
 
 For a square operation that can fail with `Overflow`, the test can match the failure before checking the verdict.
 

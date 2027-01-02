@@ -45,7 +45,7 @@ Recoverable resource limits should be exercised with bounded pools and controlle
 **Make semantics explicit. Make costs observable.** The [toolchain](../tooling/agent-interface.md) distinguishes possible storage operations from measured allocation and copy counts. The compiler verifies an explicit allocation bound before optional optimization.
 
 ```panda
-fn write(mut _ samples: Buffer[Int], _ index: Int, _ value: Int)
+fn write(mut samples: Buffer[Int], index: Int, value: Int)
   fails Bounds
   forbids HeapAlloc
 

@@ -55,7 +55,7 @@ extend Rectangle
 
   fn square?() => @width == @height
 
-  fn scale!(factor: Int)
+  fn scale!(*, factor: Int)
     fails Overflow
 
     let w = try (@width * factor)
@@ -110,18 +110,18 @@ fn main()
 
 The calls print 30 and 60. The second call omits `step`. Removing `timeout:` would change the binding. Formatting preserves labels, argument order and the separator.
 
-- Function parameters with defaults form a trailing suffix, including across `*`. Only read-only parameters can have defaults. A default cannot read a parameter, a receiver or a runtime binding. It uses the same checked compile-time expressions as a field default. The declaring module resolves constants. Validate each default even if no call omits the argument.
+- Function parameters with defaults form a trailing suffix, including across `*`. Only read-only parameters can have defaults. A default cannot read a parameter, a receiver or a runtime binding. It uses the same checked compile-time expressions as a field default. Resolve constants at the declaration, including earlier local `const` bindings visible to a closure. Validate each default even if every caller supplies the argument. Materializing a default counts toward the caller’s cost guarantees. For example, using an array default can violate `forbids HeapAlloc` even if the callee only reads the array.
 - The separator and the default answer independent questions. A parameter after `*` with a default can be omitted. Without a default it must be supplied by label. An `Option` type alone never provides a default.
 - Functions, methods and closures share these rules. Interfaces preserve the external labels, label requirements, evaluated defaults, order, parameter types and access modes. An implementation can change its internal names. Public signatures expose evaluated default values so interface comparisons can report behavioral changes.
-- A [record constructor](namespaces.md#construction) requires labels for every visible field. Its visibility and field initialization checks still apply. Factories follow the function declaration. The separator never appears at a call site.
+- A [record constructor](namespaces.md#construction) requires labels for every supplied field. Its visibility and field initialization checks still apply. Factories follow the function declaration. The separator never appears at a call site.
 
 Public and private named functions declare their success type. An omitted result means `Unit`, except that `?` supplies `Bool`. A predicate can still fail or require effects. A Boolean result alone does not force a question mark. A mutating method that reports a Boolean uses `!` with `-> Bool`. Combining `!` and `?` is invalid.
 
 ## Expressions, closures and pipelines
 
 ```panda
-fn positive?(_ n: Int) => n > 0
-fn identity(_ n: Int) -> Int => n
+fn positive?(n: Int) => n > 0
+fn identity(n: Int) -> Int => n
 
 let eligible = fn(n: Int) => n > minimum
 let result = raw |> normalize($) |> parse(text: $)
@@ -139,7 +139,7 @@ fn main()
   uses Console
 
   mut minimum = 3
-  let eligible = fn(_ n: Int) => n > minimum
+  let eligible = fn(n: Int) => n > minimum
   minimum = 9
   if eligible(5)
     do print(5)
@@ -148,7 +148,7 @@ fn main()
 A pipeline may stay on one line or continue at the next indentation level. Each stage receives an immutable snapshot taken before evaluating any of that stage's explicit arguments. A stage can still pass another writable binding as `mut`.
 
 ```panda
-fn keep(_ n: Int) -> Int => n
+fn keep(n: Int) -> Int => n
 
 fn main()
   uses Console

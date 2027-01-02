@@ -1,6 +1,6 @@
 # Type identity, aliases and constraints
 
-`alias` names an existing type transparently. `type` introduces a distinct identity. An alias preserves constraints and construction errors. A nominal single-value constructor takes one positional value. See [record construction](namespaces.md#construction) for named fields. See [integer refinements](refinements.md).
+`alias` names an existing type transparently. `type` introduces a distinct identity. An alias preserves constraints and construction errors. A nominal single-value constructor accepts its input by position or with the label `value:`. See [record construction](namespaces.md#construction) for named fields. See [integer refinements](refinements.md).
 
 | Question | Example | Guarantee |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Expansion of `CustomerId` stops at `UserId`. The compiler may know its represent
 
 ## Construction and use
 
-Assume `same_user?(_ a: UserId, _ b: UserId)` compares same-type values. Let `u: UserId`, `c: CustomerId`, `o: OrderId`, `n: IdNumber` and `raw: Int`.
+Assume `same_user?(a: UserId, b: UserId)` compares same-type values. Let `u: UserId`, `c: CustomerId`, `o: OrderId`, `n: IdNumber` and `raw: Int`.
 
 | Expression | Proposed behavior |
 | --- | --- |
@@ -44,7 +44,7 @@ Nominal types can own extensions. Aliases cannot create separate overloads or me
 type Email = String where valid_email?(@)
 alias ContactEmail = Email
 
-fn parse_contact(_ raw: String) -> Email
+fn parse_contact(raw: String) -> Email
   fails Invalid[Email]
 
   try Email(raw)

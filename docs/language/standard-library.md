@@ -2,6 +2,8 @@
 
 Use [explicit, file-local imports](namespaces.md#name-resolution). The compiler checks parameter labels, result handling, effects and allocation contracts. The [module inventory](programs.md#importable-modules) lists the available names. A grant applies to one invocation. All paths in the examples resolve from the process working directory.
 
+Standard functions and methods use the [same ordered arguments](core.md#signatures-and-calls) as application code. In `clamp(value: Int, *, min: Int, max: Int)`, the `value:` label is optional and `min:` and `max:` are required. Call it as `math.clamp(score, min: 0, max: 100)`. The separator appears only in the declaration.
+
 Run `panda capabilities --find join` to look up a standard call by name. For APIs supplied as packages, use [`panda pkg add`](../compiler/projects.md#bundled-sdk-packages) from a project root and import the package by name.
 
 | Purpose | Offline installation | Import |
@@ -76,7 +78,7 @@ These [`Option[T]` methods](../../sdk/std/option.panda) inspect only the outer v
 | `item.none?()` | `false` | `true` |
 | `item.value_or(fallback)` | `value` | `fallback` |
 
-`value_or` takes one positional argument of type `T` and returns `T`. For example, `names.first().value_or("guest")` returns the first name, including an empty string, or `"guest"` for an empty array. The receiver is evaluated first, then the fallback exactly once, even for `Some`. The fallback expression has its own effects and allocation costs. Use `match` to compute a default only on `None`.
+`value_or` takes one argument of type `T` with the optional label `fallback:` and returns `T`. For example, `names.first().value_or("guest")` returns the first name, including an empty string, or `"guest"` for an empty array. The receiver is evaluated first, then the fallback exactly once, even for `Some`. The fallback expression has its own effects and allocation costs. Use `match` to compute a default only on `None`.
 
 For `let entry: Option[Option[Int]] = Some(None)`, `entry.some?()` is `true` and `entry.value_or(Some(7))` returns `None`. A missing outer value would return `Some(7)`. Arrays and maps keep their [copy-on-write semantics](../compiler/ownership.md) whichever value is selected.
 
@@ -95,7 +97,7 @@ Both predicates are pure, cannot fail and permit `forbids HeapAlloc`. Evaluating
 
 ## Searching arrays
 
-[Array search methods](../../sdk/std/array.panda) compare whole elements with `==`. Pass a single positional argument. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
+[Array search methods](../../sdk/std/array.panda) compare whole elements with `==`. The single argument can be positional or labeled. `starts_with?` and `ends_with?` take another array of the same element type. The other searches take one element. Supported types are `Int`, `Float`, `Decimal`, `Bool`, `String`, scalar domains and payload-free enums. String comparison uses exact UTF-8 bytes.
 
 | Call on `let items = ["tea", "pear", "pear"]` | Result | No match |
 | --- | --- | --- |
@@ -185,7 +187,7 @@ All three methods permit `forbids HeapAlloc`. Taking either snapshot takes O(1) 
 
 ## Reading a map by position
 
-On a `Map[K, V]`, `table.key_at(index)` returns `Option[K]` and `table.value_at(index)` returns `Option[V]`. Both take one positional `Int`. Positions start at zero and follow first insertion order. For `{"b":3,"a":2}`, `key_at(0)` returns `Some("b")` and `value_at(0)` returns `Some(3)`. Replacing a value keeps its position. Removing and reinserting a key moves it to the end.
+On a `Map[K, V]`, `table.key_at(index)` returns `Option[K]` and `table.value_at(index)` returns `Option[V]`. Both take one `Int` with the optional label `index:`. Positions start at zero and follow first insertion order. For `{"b":3,"a":2}`, `key_at(0)` returns `Some("b")` and `value_at(0)` returns `Some(3)`. Replacing a value keeps its position. Removing and reinserting a key moves it to the end.
 
 Both calls return `None` when `index < 0` or `index >= table.length()`. Reading a stored `None` returns `Some(None)`. Each call reads one entry in O(1) time, permits `forbids HeapAlloc` and preserves the result across later edits.
 
@@ -195,11 +197,11 @@ For a mutable `Map[K, V]`, `table.get_or_insert!(key, value)` returns the stored
 
 `table.merge!(other)` accepts another `Map[K, V]` and returns `Unit`. Values from `other` replace values for matching keys without moving them. New keys follow in the order they appear in `other`. Merging `{"a":3,"c":4}` into `{"b":1,"a":2}` gives `{"b":1,"a":3,"c":4}` in JSON. An empty source or a self-merge leaves the contents unchanged.
 
-Both methods take positional arguments, preserve existing snapshots and can allocate. Neither declares effects or failures.
+Both methods accept optional labels, preserve existing snapshots and can allocate. Neither declares effects or failures.
 
 ## Removing map entries
 
-On a mutable `Map[K, V]`, `table.remove!(key)` returns the previous value as `Option[V]`. A missing key returns `None` without writing to the table. Removing a key whose stored value is `None` returns `Some(None)`. The call takes one positional key and has no declared failure.
+On a mutable `Map[K, V]`, `table.remove!(key)` returns the previous value as `Option[V]`. A missing key returns `None` without writing to the table. Removing a key whose stored value is `None` returns `Some(None)`. The call takes one key and has no declared failure.
 
 Removal preserves the order of the remaining entries. If the keys are `["b", "a", "c"]`, removing `"a"` and inserting it again gives `["b", "c", "a"]`. Existing snapshots keep their original keys and values.
 
@@ -211,7 +213,7 @@ Clearing an empty map takes O(1) time with no writes or allocations. For a nonem
 
 ## Ordering and deduplication
 
-[`collections.sorted(items)`](../../sdk/std/collections.panda) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(_ left: Entry, _ right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
+[`collections.sorted(items)`](../../sdk/std/collections.panda) returns a new array in stable order. It compares `Int` and `Decimal` numerically and `String` in UTF-8 byte order. For records, declare `extend type Entry as collections.Ordered` and implement `fn before?(left: Entry, right: Entry)`. Return true only when the left value must come first. A tie preserves input order. The compiler checks the signature and purity. The caller supplies a consistent strict ordering.
 
 `collections.sorted?(items)` returns `Bool` using the same ordering. It returns true for empty and single-element arrays. A tie is allowed. The check stops at the first adjacent pair for which `T.before?(next, current)` is true. It reads a `View[T]` and needs no merge storage. A user comparator can allocate.
 
@@ -252,7 +254,7 @@ The output is `1`, `0` and `[1,2,3,3,3,4]` on separate lines.
 
 ## Searching sorted arrays
 
-`collections.lower_bound(items, value)` and `collections.upper_bound(items, value)` take an `Array[T]` and a `T` as positional arguments, with `T: Ordered`. The array must already be sorted by `T.before?`, the ordering used by [`collections.sorted`](#ordering-and-deduplication). The searches skip validation. Results for unsorted input are unspecified.
+`collections.lower_bound(items, value)` and `collections.upper_bound(items, value)` take an `Array[T]` and a `T` in that order, with `T: Ordered`. The array must already be sorted by `T.before?`, the ordering used by [`collections.sorted`](#ordering-and-deduplication). The searches skip validation. Results for unsorted input are unspecified.
 
 Both return a zero-based insertion index as an `Int`. A tie means neither value comes before the other.
 
@@ -267,7 +269,7 @@ Each binary search leaves the array unchanged, uses O(log n) comparisons and O(1
 
 ## Set operations
 
-The [set functions](../../sdk/std/collections.panda) take two positional `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.
+The [set functions](../../sdk/std/collections.panda) take two `Array[T]` arguments with the same [map key type](types.md#collections-and-text). Duplicate keys have no effect. Array results list qualifying left keys in first occurrence order. Union and symmetric difference then append right-only keys in their first occurrence order.
 
 For `left = [3, 3, 2, 1]` and `right = [1, 3, 4, 1]` the results are as follows.
 
@@ -348,13 +350,13 @@ For example, `try text.replace_first("ababa", "aba", with: "X")` returns `"Xba"`
 
 `text.blank?` and the three trim operations share the whitespace rule used by `words()`. It includes U+0085 and excludes U+FEFF. `text.blank?`, `text.ascii?` and the three [ASCII class predicates](../../sdk/std/text.panda) permit `forbids HeapAlloc`. The class predicates reject signs, whitespace, embedded NULs and non-ASCII characters anywhere in the string.
 
-`text.remove_prefix` and `text.remove_suffix` take two positional `String` arguments. Both are infallible and can allocate their `String` result. They compare exact UTF-8 bytes, including NUL, without normalizing Unicode. For example, `text.remove_prefix("ababcd", "ab")` returns `"abcd"` and `text.remove_suffix("tea.tar.tar", ".tar")` returns `"tea.tar"`.
+`text.remove_prefix` and `text.remove_suffix` take two `String` arguments. Both are infallible and can allocate their `String` result. They compare exact UTF-8 bytes, including NUL, without normalizing Unicode. For example, `text.remove_prefix("ababcd", "ab")` returns `"abcd"` and `text.remove_suffix("tea.tar.tar", ".tar")` returns `"tea.tar"`.
 
 `text.trim`, `text.trim_start`, `text.trim_end`, `text.remove_prefix`, `text.remove_suffix`, `text.lower_ascii`, `text.upper_ascii`, `path.name`, `path.parent`, `path.stem` and `path.extension` return at most as many UTF-8 bytes as their first argument, even for string literals larger than 16 MiB.
 
 ### Parsing decimals and floats
 
-Both functions take one positional `String` of at most 16 MiB. Use ASCII digits with an optional sign, fractional part and decimal exponent. Leading zeros and an initial `+` are valid. A decimal point requires digits on both sides. An exponent begins with `e` or `E`, an optional sign and at least one digit. The entire string must match. Spaces, separators, a trailing `d`, `NaN` and infinities fail with `text.TextError`. Both functions permit `forbids HeapAlloc`.
+Both functions take one `String` of at most 16 MiB. Use ASCII digits with an optional sign, fractional part and decimal exponent. Leading zeros and an initial `+` are valid. A decimal point requires digits on both sides. An exponent begins with `e` or `E`, an optional sign and at least one digit. The entire string must match. Spaces, separators, a trailing `d`, `NaN` and infinities fail with `text.TextError`. Both functions permit `forbids HeapAlloc`.
 
 Use `parse_decimal` for exact quantities. It accepts `"10e-35"` because the value fits at scale 34, but `"1e-35"` fails with `text.TextError`. Zero has no sign. `parse_float` follows [binary64 literal rounding](numeric-conversions.md#compatibility-and-literals). Overflow to infinity fails with `text.TextError`. Underflow can produce signed zero.
 
@@ -453,7 +455,7 @@ Exactly two leading separators before a name introduce a UNC path. Its server an
 
 `path.stem` and `path.extension` operate on `path.name(s)`. The names `.`, `..` and `.env` are their own stems and have empty extensions. A final dot starts an empty extension, so `path.stem("a.")` returns `"a"`. For `"dir/a.tar.gz/"`, the stem is `"a.tar"` and the extension is `"gz"`.
 
-`path.with_name`, `path.with_stem` and `path.with_extension` preserve the directory prefix exactly. Each takes two positional strings and can allocate its result. They fail with `path.PathError` if the original or resulting file name is empty, `.` or `..`, either argument contains NUL, the replacement contains a slash or backslash, or the result exceeds 16 MiB of UTF-8. A trailing separator leaves no file name to edit.
+`path.with_name`, `path.with_stem` and `path.with_extension` preserve the directory prefix exactly. Each takes two strings and can allocate its result. They fail with `path.PathError` if the original or resulting file name is empty, `.` or `..`, either argument contains NUL, the replacement contains a slash or backslash, or the result exceeds 16 MiB of UTF-8. A trailing separator leaves no file name to edit.
 
 A replacement name or stem may contain dots but cannot be empty, `.`, `..` or start with a drive prefix such as `C:`. A replacement extension may be empty but cannot contain a dot. Removing the extension of `"..foo"` fails because it would leave `"."`.
 
@@ -491,7 +493,7 @@ The output is `-2` and `10` on separate lines.
 
 ## Integer signs, parity and common factors
 
-These [`std.math` functions](../../sdk/std/math.panda) take positional `Int` arguments, have no external effects and declare `forbids HeapAlloc`.
+These [`std.math` functions](../../sdk/std/math.panda) take `Int` arguments, have no external effects and declare `forbids HeapAlloc`.
 
 | Call | Result |
 | --- | --- |
@@ -530,7 +532,7 @@ Use `try math.ceil_div(count, size)` to count pages, including a partial last pa
 | 7 | −2 | −4 | −3 | −4 |
 | −6 | −2 | 3 | 3 | 3 |
 
-Both [functions](../../sdk/std/math.panda) take two positional `Int` arguments and return an `Int` without floating-point conversion. Each declares `forbids HeapAlloc` and has no external effects. A zero divisor fails with `DivisionByZero`. Only `Int.min` divided by −1 fails with `Overflow`. Use [exact division](arithmetic.md#exact-division--accepted-design) when a fractional result must report `InexactDivision`.
+Both [functions](../../sdk/std/math.panda) take two `Int` arguments and return an `Int` without floating-point conversion. Each declares `forbids HeapAlloc` and has no external effects. A zero divisor fails with `DivisionByZero`. Only `Int.min` divided by −1 fails with `Overflow`. Use [exact division](arithmetic.md#exact-division--accepted-design) when a fractional result must report `InexactDivision`.
 
 ```panda
 use std.math
@@ -548,7 +550,7 @@ The output is `5`, `2` and `-4` on separate lines.
 
 ## Integer powers
 
-[`math.pow(_ base: Int, _ exponent: Int) -> Int`](../../sdk/std/math.panda) returns the exact integer power. It takes positional arguments, has no external effects and declares `forbids HeapAlloc`.
+[`math.pow(base: Int, exponent: Int) -> Int`](../../sdk/std/math.panda) returns the exact integer power. It has no external effects and declares `forbids HeapAlloc`.
 
 | Exponent | Result |
 | --- | --- |

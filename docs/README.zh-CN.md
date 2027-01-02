@@ -16,7 +16,7 @@ Panda 是一门静态类型编程语言。其设计使代码便于人类阅读�
 **Panda 0.25.3** 是开发版。它能把单个源文件或包含多个包的项目编译为 WebAssembly 或原生可执行文件，支持显式入口、UTF-8 字符串、标准输入、值类型、受检查的修改操作、效应别名、可恢复错误、借用视图和独占缓冲区。Panda 源文件使用 `.panda` 扩展名，例如 [`square.panda`](../examples/0.1/square.panda)。
 
 ```panda
-fn square(_ x: Int) -> Int
+fn square(x: Int) -> Int
   fails Overflow
 
   try (x * x)
@@ -30,6 +30,8 @@ fn main()
 ```
 
 这个程序输出 `144`。乘法本身没有副作用，但 64 位有符号整数的平方可能溢出。`try` 将溢出错误传给调用方，由调用方决定如何处理。`do` 标明这里会与控制台交互。
+
+`square(12)` 和 `square(x: 12)` 都合法。[参数声明](language/core.md#signatures-and-calls)中的 `*` 表示其后传入的实参必须带标签。例如，声明为 `fn connect(host: String, *, port: Int = 443, timeout: Int = 30)` 时，调用 `connect(host, timeout: 60)` 会沿用默认端口 443。
 
 **[Panda 1.0 目标规范](release-1.0.md)** · [一致性测试](release-1.0.md#conformance-index) · [兼容性](release-1.0.md#compatibility) · [0.25 升级说明](release-1.0.md#upgrading-within-025) · [从 0.x 升级](language/core-scope.md#migration-from-04) · [重建引导种子](release-1.0.md#rebuild-the-seed)
 

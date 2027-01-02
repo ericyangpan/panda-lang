@@ -28,16 +28,16 @@ A computation involving a declared interval carries its derived bounds through t
 ## Propagation
 
 ```panda
-fn invert(_ p: Pixel) -> Pixel
+fn invert(p: Pixel) -> Pixel
   255 - p
 
-fn normalize(_ p: Pixel) -> Float
+fn normalize(p: Pixel) -> Float
   p / 255.0
 
-fn rgba_size(_ width: Side, _ height: Side) -> Int
+fn rgba_size(width: Side, height: Side) -> Int
   width * height * 4
 
-fn brighten(_ p: Pixel, _ delta: Pixel) -> Pixel
+fn brighten(p: Pixel, delta: Pixel) -> Pixel
   fails Invalid[Pixel]
 
   try Pixel(p + delta)

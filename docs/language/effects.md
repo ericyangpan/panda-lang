@@ -79,7 +79,7 @@ interface Source
     fails Error
     uses Access
 
-fn load[S: Source](_ source: S) -> String
+fn load[S: Source](source: S) -> String
   fails S.Error
   uses S.Access
 

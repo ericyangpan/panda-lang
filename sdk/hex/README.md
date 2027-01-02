@@ -17,8 +17,8 @@ This prints `00abff`. Both operations are pure and accept empty input.
 
 | Function | Contract |
 | --- | --- |
-| `hex.encode(_ bytes: View[Byte]) -> String` | Two lowercase ASCII digits per byte. Accepts up to 8 MiB of raw bytes, including slices and arbitrary binary data. |
-| `hex.decode(_ encoded: String) -> Buffer[Byte]` | One owned byte per pair of ASCII hex digits. Accepts either case and up to 16 MiB of UTF-8 input. |
+| `hex.encode(bytes: View[Byte]) -> String` | Two lowercase ASCII digits per byte. Accepts up to 8 MiB of raw bytes, including slices and arbitrary binary data. |
+| `hex.decode(encoded: String) -> Buffer[Byte]` | One owned byte per pair of ASCII hex digits. Accepts either case and up to 16 MiB of UTF-8 input. |
 
 Both functions declare `fails hex.Error`. Oversized input fails with `TooLarge` first. Decoding then rejects odd byte counts with `InvalidLength` and other malformed input with `InvalidDigit`. Prefixes, whitespace and separators are invalid. Use `text.from_utf8(raw.view())` from `std.text` to check and convert decoded UTF-8.
 

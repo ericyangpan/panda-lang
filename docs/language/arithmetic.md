@@ -7,7 +7,7 @@
 Ordinary `+`, `-`, `*` and negation of an expression each have a failure boundary. Evaluate operands left to right and check each mathematical result in order. Propagate with `try` inside a function declaring `fails Overflow` or handle the result with `match`. Neither operation adds an external effect.
 
 ```panda
-fn offset(_ x: Int, _ y: Int, _ z: Int) -> Int
+fn offset(x: Int, y: Int, z: Int) -> Int
   fails Overflow
 
   let product = try (x * y)
@@ -77,7 +77,7 @@ errors ArithmeticError = DivisionError, PrecisionLoss
 
 These [transparent sets](contracts.md#aliases) illustrate grouping. A function declaring only `fails DivisionError` cannot propagate `PrecisionLoss` from a newly added conversion. It must handle that error locally or change its public contract. A caller handling an inexact quotient can keep that recovery specific to division.
 
-`a.divide(b, scale: 2, rounding: HalfEven)` requests a rounded quotient for a `Decimal` receiver and a `Decimal` or `Int` divisor. The scale must be an integer literal from 0 through 34. Round once at the requested scale. `1d.divide(8, scale: 2, rounding: HalfEven)` gives `0.12d` and `3d.divide(8, scale: 2, rounding: HalfEven)` gives `0.38d`.
+`a.divide(b, scale: 2, rounding: HalfEven)` requests a rounded quotient for a `Decimal` receiver and a `Decimal` or `Int` divisor. The label `divisor:` is optional. Both `scale:` and `rounding:` are required. The scale must be an integer literal from 0 through 34. Round once at the requested scale. `1d.divide(8, scale: 2, rounding: HalfEven)` gives `0.12d` and `3d.divide(8, scale: 2, rounding: HalfEven)` gives `0.38d`.
 
 A zero divisor gives `DivisionByZero` and an out-of-range rounded value gives `Overflow`. A positive scale can still yield `InexactDivision` if the rounded value needs more than 34 significant digits. A scale of zero rules out this last case.
 

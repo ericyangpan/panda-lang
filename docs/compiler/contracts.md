@@ -14,7 +14,7 @@ node tools/run-wasm.mjs target/readings.wasm
 The [transfer program](../../examples/design/transfer.panda) takes two writable accounts. It computes both new balances before it changes either one.
 
 ```panda
-fn transfer(mut from source: Account, mut to target: Account, amount: Int)
+fn transfer(*, mut from source: Account, mut to target: Account, amount: Int)
   fails TransferError, Overflow
 
   let debit = try source.after_debit(amount: amount)
@@ -60,7 +60,7 @@ Integer comparisons also support `<=` and `>=`. The checked updates `try x += y`
 A fallible operation produces a completed `Result[T, E]`. A local can retain it, a function can accept or return it, and `try` or `match` handles one layer at a time. Multiple failure types use commas in `fails` and a vertical bar inside `Result[T, E1 | E2]`. Duplicate types and order have no effect on set identity.
 
 ```panda
-fn square(_ n: Int) -> Result[Int, Overflow]
+fn square(n: Int) -> Result[Int, Overflow]
   n * n
 
 fn main()

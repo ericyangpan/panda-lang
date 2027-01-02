@@ -34,6 +34,7 @@ The standard layout uses **100 display columns** and two spaces per indentation 
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
 - A logical newline ends a statement or header. Inside parentheses and square brackets, after a comma, `and` or `or`, a physical newline continues the expression. A continuation does not open a block. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, in the order `fails`, `uses`, `forbids`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
+- Write `*` as one comma-separated item in the declaration before the first required label. Keep it at the same indentation as the parameters on a wrapped list. Put spaces around `=` in a default. Preserve argument labels and declaration order.
 - Always include call parentheses. Compare the field `rect.width` with the method `rect.area()`. Write `mut` and `take` on both parameters and corresponding arguments. Use `do` for an effectful call and `try do` to propagate its failure.
 
 See [function contracts](../compiler/contracts.md) and [ownership](../compiler/ownership.md) for the checks behind these forms.

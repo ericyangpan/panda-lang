@@ -43,7 +43,7 @@ At an interface a caller relies on each callee's declared failure and capability
 ## Example
 
 ```panda
-fn first(_ values: View[Int]) -> Int
+fn first(values: View[Int]) -> Int
   fails Bounds
   forbids HeapAlloc
 

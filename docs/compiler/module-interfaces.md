@@ -14,11 +14,13 @@ A checked module exposes a typed contract independent of the language implementi
 | Wasm component | Component signatures, explicit semantic mappings and validated imports |
 | Platform operations | Interfaces supplied by a trusted target SDK |
 
-**Read contracts to use. Read implementations to change.** The public view identifies qualified names, visibility, construction rights, visible fields and defaults, type identities, refinements, parameter labels and order, access modes, results, failures, effects, resource guarantees, generic constraints, implementations and associated bindings. Include the underlying capability bounds needed for [effect reporting](../language/effects.md#entry-points-and-reporting).
+**Read contracts to use. Read implementations to change.** The public view identifies qualified names, visibility, construction rights, visible fields and defaults, type identities, refinements, parameter labels and order, label requirements, evaluated defaults, access modes, results, failures, effects, resource guarantees, generic constraints, implementations and associated bindings. Include the underlying capability bounds needed for [effect reporting](../language/effects.md#entry-points-and-reporting).
 
 A downstream checker can validate calls without implementation source. Check visibility separately for the public and package views. Code generation can additionally require layout, destruction rules, validation entry points or generic bodies. Keep those separate from public member lookup. A private field can affect layout without becoming readable. A declaration alone cannot satisfy a missing implementation at link time.
 
-Compare semantic contracts separately from documentation, code and ABI. A doc-only edit updates documentation. A new public label invalidates affected calls. An implementation-only change can still invalidate inlining, specialization or the resolved host requirements.
+For each explicit function or method parameter, `name` carries the external label, `labelRequired` records the `*` boundary and the optional `default` contains the folded constant in Panda syntax. The implicit receiver has neither a label requirement nor a default. Internal parameter names and references to private constants stay in the defining module.
+
+Compare semantic contracts separately from documentation, code and ABI. A doc-only edit updates documentation. A changed external label, a moved `*` boundary or a different default changes the public contract. Renaming an internal binding or replacing a default with an equivalent constant preserves it. An implementation-only change can still invalidate inlining, specialization or the resolved host requirements.
 
 ## Portable libraries
 

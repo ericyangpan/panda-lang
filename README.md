@@ -16,7 +16,7 @@ A function declares what it returns, how it can fail and which external capabili
 **Panda 0.25.3** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
 
 ```panda
-fn square(_ x: Int) -> Int
+fn square(x: Int) -> Int
   fails Overflow
 
   try (x * x)
@@ -30,6 +30,8 @@ fn main()
 ```
 
 The program prints `144`. Multiplication is pure, but the square of a signed 64-bit integer can overflow. `try` propagates that failure. The caller chooses how to handle it. `do` marks the console interaction.
+
+Both `square(12)` and `square(x: 12)` are valid. In a [parameter list](docs/language/core.md#signatures-and-calls), `*` marks the start of required labels. For example, `fn connect(host: String, *, port: Int = 443, timeout: Int = 30)` accepts `connect(host, timeout: 60)` and uses the default port.
 
 **[Target profile for Panda 1.0](docs/release-1.0.md)** · [Conformance tests](docs/release-1.0.md#conformance-index) · [Compatibility](docs/release-1.0.md#compatibility) · [0.25 upgrade notes](docs/release-1.0.md#upgrading-within-025) · [Upgrade from 0.x](docs/language/core-scope.md#migration-from-04) · [Rebuild the seed](docs/release-1.0.md#rebuild-the-seed)
 

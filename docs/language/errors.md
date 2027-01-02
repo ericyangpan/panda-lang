@@ -13,7 +13,7 @@ type AgeError
   BelowMinimum
   AboveMaximum
 
-fn parse_age(_ text: String) -> Int
+fn parse_age(text: String) -> Int
   fails json.DecodeError, AgeError
 
   let age = try json.decode[Int](text)
@@ -56,7 +56,7 @@ The built-in result type supports immutable local bindings, parameters and retur
 type ReadError
   Unavailable
 
-fn read(_ ready: Bool, _ n: Int) -> Result[Int, Overflow]
+fn read(ready: Bool, n: Int) -> Result[Int, Overflow]
   fails ReadError
 
   if ready
@@ -64,12 +64,12 @@ fn read(_ ready: Bool, _ n: Int) -> Result[Int, Overflow]
   else
     fail Unavailable
 
-fn forward(_ ready: Bool, _ n: Int) -> Result[Int, Overflow]
+fn forward(ready: Bool, n: Int) -> Result[Int, Overflow]
   fails ReadError
 
   try read(ready, n)
 
-fn show(_ ready: Bool, _ n: Int)
+fn show(ready: Bool, n: Int)
   uses Console
 
   match forward(ready, n)

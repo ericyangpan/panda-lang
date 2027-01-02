@@ -11,8 +11,8 @@ interface Printable
 extend User as Printable
   fn text() -> String => @name
 
-fn render(_ item: Printable) -> String => item.text()
-fn render_typed[T: Printable](_ item: T) -> String => item.text()
+fn render(item: Printable) -> String => item.text()
+fn render_typed[T: Printable](item: T) -> String => item.text()
 ```
 
 - `Printable` in a value position denotes an interface value. Different concrete values can inhabit `Array[Printable]`. No `dyn` marker is required. Dynamic dispatch or boxing may be needed.
@@ -39,7 +39,7 @@ type User
 extend User as Label
   fn label() -> String => @name
 
-fn show(_ item: Label) -> String => item.label()
+fn show(item: Label) -> String => item.label()
 
 fn main()
   uses Console
@@ -58,18 +58,18 @@ The [runtime tests](../../tests/cli.rs) cover independent views with conflicting
 interface type Parsable
   errors Error
 
-  fn parse(_ text: String) -> Self
+  fn parse(text: String) -> Self
     fails Error
 
 extend type Color as Parsable
   errors Error = ColorError
 
-  fn parse(_ text: String) -> Color
+  fn parse(text: String) -> Color
     fails Error
 
     try parse_color(text)
 
-fn parse_value[T: Parsable](_ text: String) -> T
+fn parse_value[T: Parsable](text: String) -> T
   fails T.Error
 
   try T.parse(text)
@@ -83,15 +83,15 @@ fn parse_value[T: Parsable](_ text: String) -> T
 
 ```panda
 interface type Factory
-  fn make(_ text: String) -> Self
+  fn make(text: String) -> Self
 
 type Name
   text: String
 
 extend type Name as Factory
-  fn make(_ text: String) -> Self => Name(text: text)
+  fn make(text: String) -> Self => Name(text: text)
 
-fn from_text[T: Factory](_ text: String) -> T => T.make(text)
+fn from_text[T: Factory](text: String) -> T => T.make(text)
 ```
 
 The [project tests](../../tests/projects/modules.rs) exercise `from_text[Name]("Ada")` across a module boundary. `inspect` reports the qualified `bounds` on the function and `typeLevel` on both the interface and its implementation.
@@ -106,14 +106,14 @@ Encoding uses an instance interface. Decoding uses a type-level interface that c
 interface Collection
   alias Item
 
-  fn get(_ index: Int) -> Option[Item]
+  fn get(index: Int) -> Option[Item]
 
 extend UserList as Collection
   alias Item = User
 
-  fn get(_ index: Int) -> Option[User] => @lookup(index: index)
+  fn get(index: Int) -> Option[User] => @lookup(index: index)
 
-fn first[C: Collection](_ items: C) -> Option[C.Item]
+fn first[C: Collection](items: C) -> Option[C.Item]
   items.get(0)
 ```
 

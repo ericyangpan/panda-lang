@@ -8,7 +8,7 @@
 type Email = String where valid_email?(@)
 alias ContactEmail = Email
 
-fn parse_contact(_ raw: String) -> Email
+fn parse_contact(raw: String) -> Email
   fails Invalid[Email]
 
   try Email(raw)
@@ -39,7 +39,7 @@ type ContactError
   Empty
   InvalidFormat
 
-fn parse_email(_ raw: String) -> Email
+fn parse_email(raw: String) -> Email
   fails ContactError
 
   if raw == ""

@@ -31,7 +31,7 @@ Adding `Cancelled` exposes a missing branch.
 
 ## Enum patterns
 
-**Accepted target.** A variant with one payload can suppress its external label with `_` before the internal name, as in `Some(_ value: T)`. Construct it with `Some(user)` and match it with `Some(value)`. Multiple payloads require explicit labels in declaration order. See [Option and Result](errors.md#results-as-values--implemented-subset).
+Construction and matching use the same external labels. A single payload follows the [ordinary parameter rule](core.md#signatures-and-calls). For `Some(value: T)`, both `Some(user)` and `Some(value: user)` are valid. `Ok` uses `value` and `Err` uses `error`. Declaring `Circle(*, radius: Int)` requires `radius:` in both calls and patterns. Multiple payloads require explicit labels in declaration order and omit the separator. Payload declarations cannot have defaults. See [Option and Result](errors.md#results-as-values--implemented-subset).
 
 For a closed enum, name every outer variant. Reject a top-level `_` fallback even when all remaining variants would share a branch. A payload wildcard such as `Err(_)` ignores the payload of a named variant. When [migrating older code](core-scope.md#migration-from-04), replace the final catch-all arm of an ordinary enum with explicit cases.
 
@@ -68,7 +68,7 @@ fn first_positive(values: Array[Int], fallback: Int) -> Int
 With fallback 7, `[0, 4, 9]` yields 4. Both `[-1, 0]` and `[]` yield 7. The first positive exits immediately.
 
 ```panda
-fn find_slot(_ limit: Int, fallback: Int) -> Int
+fn find_slot(limit: Int, *, fallback: Int) -> Int
   fails Overflow
 
   mut i = limit
@@ -81,7 +81,7 @@ fn find_slot(_ limit: Int, fallback: Int) -> Int
     fallback
 ```
 
-Assume a pure predicate `available?(_ slot: Int)`. The loop checks slots in descending order and yields the fallback if none qualify. Align `else` with the loop header. The last expression in an iteration supplies no implicit loop result or collection. Changing the break value to a string should locate both incompatible result positions.
+Assume a pure predicate `available?(slot: Int)`. The loop checks slots in descending order and yields the fallback if none qualify. Align `else` with the loop header. The last expression in an iteration supplies no implicit loop result or collection. Changing the break value to a string should locate both incompatible result positions.
 
 ```panda
 let answer = loop

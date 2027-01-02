@@ -1,5 +1,7 @@
 # Numeric conversions
 
+Numeric constructors accept an ordinary `value` parameter. For example, `Decimal(2)` and `Decimal(value: 2)` have the same meaning. An explicit rounding policy always uses the label `rounding:`.
+
 ## Accepted rules
 
 1. An implicit conversion must preserve every value of the source type exactly.
@@ -60,7 +62,7 @@ Constant folding, branch analysis and cross-function inlining do not grant liter
 Rounded conversion to `Decimal` uses the most fractional places available within the 34-digit limit. For example, `Decimal(0.1, rounding: HalfEven)` produces `0.1000000000000000055511151231257827d` from the actual binary64 value. Rounded integer conversion checks the range after rounding. Exact conversion checks the range before precision.
 
 ```panda
-fn scale(_ count: Int, _ factor: Float) -> Float
+fn scale(count: Int, factor: Float) -> Float
   fails PrecisionLoss
 
   let n = try Float(count)

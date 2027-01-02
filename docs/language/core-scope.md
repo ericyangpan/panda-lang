@@ -71,8 +71,9 @@ The six principles below guide those decisions. The [compiler profile](../releas
 | Same-name rebinding | Choose a new name while the earlier binding remains visible. | 0.6 |
 | Dropped non-Unit result | Consume the result or explicitly `discard` the value after handling failures. | 0.6 |
 | `fn ready?() -> Bool` | Write `fn ready?()`. Other omitted success types mean `Unit`. | 0.6 |
-| `fn scale(n: Int)` called as `scale(2)` | Call `scale(n: 2)`, or declare `fn scale(_ n: Int)` to keep the positional call. | 0.6 |
-| `fn store(mut target: Int)` with positional calls | Use `store(target: mut x)` or declare `mut _ target: Int` to keep `store(mut x)`. | 0.6 |
+| `fn scale(_ n: Int)` | Declare `fn scale(n: Int)`. Both `scale(2)` and `scale(n: 2)` bind the same input. | Current |
+| A required label on `fn store(mut target: Int)` | Declare `fn store(*, mut target: Int)` to require `store(target: mut x)`. Without `*`, `store(mut x)` also works. | Current |
+| A placeholder for a default argument | Omit the argument and label the next supplied value, as in `connect(host, timeout: 60)`. | Current |
 | `Point(x, y)` | Spell `Point(x: x, y: y)` in declaration order. The formatter cannot infer fields or reorder calls. | 0.6 |
 | Public records expose all fields and construction | Add `pub init` only for direct construction. Mark readable fields `pub` and writable fields `mut` independently. Use `pkg` for same-package access. | 0.6 |
 | `src/math.panda` defines the `math` module | Move it to `src/math/square.panda` to preserve `use math.square`. All direct files in `src/` now share the root module. Imports remain file-local. | 0.6 |
@@ -87,4 +88,4 @@ Refresh dependency locks with `panda pkg lock` after moving source files. Run `p
 
 ### Upgrade fixture
 
-The [0.4 input](../../tests/fixtures/0.4) and the [current report](../../examples/0.4) have the same manifests. The [release check](../../tools/check-release.py) requires `E0205` at the old top-level `do` and `E0307` at the unlabeled calibration call. It applies the reviewed source changes above to a temporary copy, checks that the old lock is rejected without modification and runs `panda pkg lock` and `panda verify` in dependency order. The migrated program must produce the same lockfiles, Wasm bytes and observable results as a fresh copy. Repackage precompiled dependencies with the selected compiler and refresh downstream locks when moving across compiler versions.
+The [0.4 input](../../tests/fixtures/0.4) and the [current report](../../examples/0.4) have the same manifests. The [release check](../../tools/check-release.py) requires `E0205` at the old top-level `do` and `E1001` at the old calibration test’s `Bool` result. It applies the reviewed source changes above to a temporary copy, checks that the old lock is rejected without modification and runs `panda pkg lock` and `panda verify` in dependency order. The migrated program must produce the same lockfiles, Wasm bytes and observable results as a fresh copy. Repackage precompiled dependencies with the selected compiler and refresh downstream locks when moving across compiler versions.
