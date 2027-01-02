@@ -1,5 +1,7 @@
 # Panda roadmap
 
+The [ecosystem roadmap](ecosystem-roadmap.md) covers the Cookbook, developer tools, agent workflows, distribution and package publishing.
+
 **Implementation target through 1.0.** [Continuous implementation brief](implementation-1.0.md) · [Design freeze](freeze-1.0.md) · [0.5 first program](compiler/first-programs.md) · [Language decisions](language/core-scope.md) · [Self-hosting criteria](compiler/bootstrap.md)
 
 The [project guide](compiler/projects.md) describes the compiler. The [supported profile](release-1.0.md) maps 1.0 contracts to conformance tests. The following milestones define implementation and acceptance targets. The [freeze](freeze-1.0.md) distinguishes accepted design from working defaults. Each milestone depends on the previous one and needs both its specific evidence and the [shared checks](#shared-release-checks). A blocked or untested requirement stays open.
