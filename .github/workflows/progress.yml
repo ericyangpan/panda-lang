@@ -1,0 +1,114 @@
+name: Development dashboard
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: progress-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pending:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      pins: ${{ steps.snapshot.outputs.pins }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: snapshot
+        run: |
+          echo "pins=$(python3 tools/ecosystem.py pins)" >> "$GITHUB_OUTPUT"
+          python3 tools/progress.py --run "$GITHUB_RUN_ID" > "$RUNNER_TEMP/pending.json"
+          bash tools/publish-progress.sh "$RUNNER_TEMP/pending.json"
+
+  verify:
+    needs: pending
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: panda-prime/website
+          ref: ${{ fromJSON(needs.pending.outputs.pins).website }}
+          path: target/website
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: panda-prime/tooling
+          ref: ${{ fromJSON(needs.pending.outputs.pins).tooling }}
+          path: target/tooling
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install the native backend tools
+        run: |
+          rustup toolchain install stable --profile minimal --component llvm-tools --no-self-update
+          rustup default stable
+          echo "$(dirname "$(rustc --print target-libdir)")/bin" >> "$GITHUB_PATH"
+      - name: Check the compiler and pinned companions
+        run: |
+          out="$RUNNER_TEMP/checks"
+          mkdir "$out"
+          export PANDA="$PWD/target/debug/panda"
+          check_suite() {
+            local name=$1 code=0
+            shift
+            "$@" > "$out/$name.log" 2>&1 || code=$?
+            echo "$code" > "$out/$name.exit"
+            tail -n 12 "$out/$name.log"
+          }
+          check_suite cargo cargo test --locked --no-fail-fast --color never
+          (cd target/tooling && npm ci && check_suite tooling npm test) || echo 'Tooling unavailable'
+          if (cd target/website && npm ci && npm run build); then
+            (cd target/website && check_suite cookbook node scripts/verify-cookbook.js)
+            (cd target/website && check_suite standard node scripts/verify-examples.js)
+          fi
+      - name: Collect public results
+        if: ${{ !cancelled() }}
+        run: python3 tools/progress.py --run "$GITHUB_RUN_ID" --logs "$RUNNER_TEMP/checks" > "$RUNNER_TEMP/progress.json"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: progress
+          path: ${{ runner.temp }}/progress.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: [pending, verify]
+    if: ${{ !cancelled() && needs.pending.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        id: results
+        continue-on-error: true
+        with:
+          name: progress
+          path: target/report
+      - name: Publish this revision, including incomplete checks
+        run: |
+          if [[ "${{ steps.results.outcome }}" != success ]]; then
+            mkdir -p target/report
+            python3 tools/progress.py --run "$GITHUB_RUN_ID" --logs target/report > target/report/progress.json
+          fi
+          bash tools/publish-progress.sh target/report/progress.json
+          node -e 'process.exitCode = Number(require("./target/report/progress.json").status !== "passed")'
