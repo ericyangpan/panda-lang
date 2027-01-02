@@ -1,14 +1,14 @@
 {
-  "website": "e1fe07ff976b4cc0acfc20dbd544342ce9f9fe13",
-  "tooling": "e54304608b2fe918060211af1480b7d08a868407",
+  "website": "bdf40e3020e3df6e8e6e90ac10e17ea441de4b56",
+  "tooling": "15a8890838c6f8a4fd34f6df4ffda5f6d0b9b999",
   "archives": {
     "0.24.0": {
       "website": "c03bb981c9fd434120a22ea7b5682f023fb352aa",
       "sha256": "6ff24f39a1a2356a8212a21327082bf1e22a62d7ff64373a1764a859e28ed1c0"
     },
     "0.25.0": {
-      "website": "e14481db42bfb9083f74536e0f9d076ed5df6dd6",
-      "sha256": "c8e7fb7ebe0da0dab1dc69d8d3f75ff8027b79d22f50e66dc9cb2495c8bec24b"
+      "website": "5666ac9958d829dd57e7328436c92e75d14708f2",
+      "sha256": "30b5ea8da37cfdb155c073520551591f390265c17482e7c59ef565f266350bb8"
     }
   }
 }
