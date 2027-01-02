@@ -1,6 +1,17 @@
-# Panda
+<h1>
+  <a href="https://dotpanda.dev/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/brand/panda-dark.svg">
+      <img src="docs/brand/panda.svg" width="244" alt="Panda">
+    </picture>
+  </a>
+</h1>
 
-Panda is a statically typed language for people to read, agents to write and compilers to verify. A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
+**English** · [简体中文](docs/README.zh-CN.md)
+
+Panda is a statically typed programming language. Its code is easy for humans to read, easy for agents to write, and verified by the compiler.
+
+A function declares what it returns, how it can fail and which external capabilities it needs. The compiler checks each call against that contract.
 
 **Panda 0.25.3** is a development version. It compiles standalone files and multi-package projects to WebAssembly and native executables. It supports explicit entries, UTF-8 strings, standard input, value types, checked mutation, effect aliases, recoverable errors, borrowed views and exclusive buffers. Save Panda source files with the `.panda` extension, as in [`square.panda`](examples/0.1/square.panda).
 
