@@ -45,7 +45,7 @@ All three commands exit with status 1 in this example. After `panda fmt`, lint r
 
 ## Safe edits
 
-`fmt` preserves tokens, significant line breaks, block structure and comment content. Formatting twice produces the same source. It never renames a binding, removes an import or rewrites an expression. An editor can safely request layout alone on save.
+`fmt` preserves significant tokens, logical line breaks, block structure, literal values and comment content. The [100-column layout](../language/style.md#wrapping) can change continuation lines and optional trailing commas. Formatting twice produces the same source. It never renames a binding, removes an import or rewrites an expression. An editor can safely request layout alone on save.
 
 `fix` handles safe repairs for both `lint` and `check`. Any layout edits use the same formatter. The repair pass rechecks edited sources and compares resolved references, contracts and generated Wasm (the native translation unit for native-only bindings) before writing. It rejects changes to the original inputs during editing. For example, an enum import may be used through a variant even when the enum name never appears again.
 

@@ -1,7 +1,9 @@
 """Build the release corpus twice, compare artifacts and check each host.
 
-Only temporary copies are modified. The optional reference is an independently
-built compiler of the same revision. No package registry or network is used.
+Only temporary copies are modified. macOS builds see an empty tool path.
+Other hosts see just their LLVM and linker tools. The optional reference is an
+independently built compiler of the same revision. No package registry or
+network is used.
 """
 import argparse
 from dataclasses import dataclass
@@ -40,24 +42,24 @@ PARTS = ("inputs/answer.panda", "inputs/base.panda")
 READ_PARTS = ("--allow-read", PARTS[1], "--allow-read", PARTS[0])
 
 
-def webview_event(event, scheme="", host="", *, click=False, popup=False):
-    return json.dumps({"event": event, "scheme": scheme, "host": host, "port": 0,
-                       "credentials": False, "user_initiated": click, "new_window": popup}).encode()
-
-
 SCRIPTS = {
-    "0.1/square.panda": "144\n",
-    "0.1/countdown.panda": "3\n2\n1\n",
-    "0.1/fibonacci.panda": "0\n1\n55\n",
-    "0.2/readings.panda": "42\n-1\n-2\n1\n",
-    "design/rectangle.panda": "12\n48\n",
-    "design/first_positive.panda": "4\n7\n7\n",
-    "design/transfer.panda": "0\n1000\n500\n",
-    "0.3/views.panda": "3\n5\n-1\n4\n",
-    "0.3/exclusive.panda": "1\n-1\n0\n42\n0\n",
-    "0.11/exchange.panda": "1\n2\n3\n",
-    "0.11/orders.panda": "1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n",
-    "0.11/order_index.panda": "Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n",
+    "0.1/square.panda": [Case("144\n")],
+    "0.1/countdown.panda": [Case("3\n2\n1\n")],
+    "0.1/fibonacci.panda": [Case("0\n1\n55\n")],
+    "0.2/readings.panda": [Case("42\n-1\n-2\n1\n")],
+    "design/rectangle.panda": [Case("12\n48\n")],
+    "design/first_positive.panda": [Case("4\n7\n7\n")],
+    "design/transfer.panda": [Case("0\n1000\n500\n")],
+    "0.3/views.panda": [Case("3\n5\n-1\n4\n")],
+    "0.3/exclusive.panda": [Case("1\n-1\n0\n42\n0\n")],
+    "0.11/exchange.panda": [Case("1\n2\n3\n")],
+    "0.11/orders.panda": [Case("1\n🐼\n4\nred\n🐼\n4\nred\n2\n1\n2\n0\n")],
+    "0.11/order_index.panda": [Case("Erica\n100\n2\n2\nMary\n550\n0\n1\n49.99\n550\n50.01\n")],
+    "0.9/features/generate.panda": [
+        Case(failure="std.fs.FileError"),
+        Case("fn logging?() => true\n", grants=("--allow-read", "options.json")),
+    ],
+    "1.0/layout_scan/input.panda": [Case("🐼 # Panda\n1\n")],
 }
 PROGRAMS = {
     "0.4/report": [Case(REPORT)],
@@ -274,16 +276,8 @@ PROGRAMS = {
         Case(stdin=b'{"level":"OK"}\n\xff', grants=("--", "--skip-invalid"), failure="InputError"),
         Case(failure="log_summary.LogError.InvalidArguments", grants=("--", "--bad")),
     ],
-    "macos/deepseek": [
-        Case('{"title":"DeepSeek","host":"chat.deepseek.com","width":1140,"height":800,'
-             '"min_width":600,"min_height":440,"external_links":true}\n',
-             webview_event("launch")),
-        Case('{"action":"allow"}\n', webview_event("navigate", "https", "chat.deepseek.com")),
-        Case('{"action":"current"}\n', webview_event("navigate", "https", "chat.deepseek.com", popup=True)),
-        Case('{"action":"block"}\n', webview_event("navigate", "https", "chat.deepseek.com.example.org")),
-        Case('{"action":"external"}\n', webview_event("navigate", "https", "docs.example.org", click=True)),
-        Case('{"action":"block"}\n', webview_event("navigate", "http", "chat.deepseek.com", click=True)),
-    ],
+    # Standard hosts have no window driver. The macOS SDK tests the linked GUI.
+    "desktop/deepseek": [Case(failure="NativeError")],
     "1.0/layout_scan": [
         Case(failure="std.fs.FileError"),
         Case(failure="std.fs.FileError", grants=("--allow-read", "input.panda")),
@@ -301,8 +295,35 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def run(cwd, *command, data=b"", code=0):
-    result = subprocess.run(command, cwd=cwd, input=data, capture_output=True, timeout=180)
+def build_environment(directory):
+    """Keep the host compiler toolchains out of all application builds."""
+    directory.mkdir()
+    if sys.platform == "darwin":
+        return {key: str(directory) for key in ("PATH", "SDKROOT", "DEVELOPER_DIR")}
+    tools = ("opt", "llc", "lld-link" if os.name == "nt" else "ld")
+    for tool in tools:
+        source = shutil.which(tool + EXE)
+        if source:
+            destination = directory / (tool + EXE)
+            if os.name == "nt":
+                # Windows symlinks may require developer mode.
+                shutil.copyfile(source, destination)
+                # Shared LLVM installs ship their DLLs beside the utilities.
+                # Keep only those runtime libraries in the isolated tool path.
+                for library in Path(source).parent.glob("LLVM*.dll"):
+                    copy = directory / library.name
+                    if not copy.exists():
+                        shutil.copyfile(library, copy)
+            else:
+                destination.symlink_to(Path(source).absolute())
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("CARGO", "RUST")) and k not in {"CC", "CXX", "CLANG", "CL"}}
+    env["PATH"] = str(directory)
+    return env
+
+
+def run(cwd, *command, data=b"", code=0, env=None):
+    result = subprocess.run(command, cwd=cwd, input=data, capture_output=True, timeout=180, env=env)
     if result.returncode != code or (code == 0 and result.stderr):
         raise RuntimeError(f"{command!r} exited {result.returncode} in {cwd}\n"
                            f"stdout: {result.stdout[:1400]!r}\nstderr: {result.stderr[:1400]!r}")
@@ -463,7 +484,7 @@ def source_package(root, cli, version, producer, consumer):
 def prepare(root, cli):
     root.mkdir()
     codecs = ("base64", "csv", "hex", "url")
-    for path in ("examples", "sdk/zlib", "sdk/sqlite", "sdk/macos/webview",
+    for path in ("examples", "sdk/zlib", "sdk/sqlite", "sdk/gui", "sdk/window_driver",
                  *(f"sdk/{name}" for name in codecs)):
         shutil.copytree(ROOT / path, root / path,
                         ignore=shutil.ignore_patterns("target", ".DS_Store", "layout.bin"))
@@ -471,12 +492,17 @@ def prepare(root, cli):
     known = set(PROGRAMS) | {f"{v}/{lib}" for v, lib, _ in LIBRARIES + SOURCE_LIBRARIES}
     known.add(NATIVE_ONLY)
     found = {p.parent.relative_to(examples).as_posix() for p in examples.rglob("Panda.toml")}
-    scripts = {p.relative_to(examples).as_posix() for p in examples.glob("*/*.panda")}
+    # Some runnable scripts are nested inside projects. Exclude only package
+    # source trees and the constant fragments read by the frontend example.
+    sources = {examples / key / "src" for key in found}
+    fragments = {examples / "0.18/frontend" / part for part in PARTS}
+    scripts = {p.relative_to(examples).as_posix() for p in examples.rglob("*.panda")
+               if p not in fragments and sources.isdisjoint(p.parents)}
     require(known == found, f"missing package coverage: {known ^ found}")
     require(set(SCRIPTS) == scripts, f"missing script coverage: {set(SCRIPTS) ^ scripts}")
     run(root, cli, "init", "hello")
     verify(root / "hello", cli)
-    verify(root / "sdk/macos/webview", cli)
+    verify(root / "sdk/gui", cli)
     for name in codecs:
         verify(root / "sdk" / name, cli)
         run(root / "hello", cli, "pkg", "add", name, "--sdk")
@@ -488,7 +514,6 @@ def prepare(root, cli):
     for key in SCRIPTS:
         for command in ("check", "lint"):
             report(examples, cli, command, key)
-    run(examples, cli, "lint", "0.9/features/generate.panda")
     receipt = generate(examples / "0.9/features", cli)
     upgrade(root, cli)
     for args in LIBRARIES:
@@ -499,30 +524,30 @@ def prepare(root, cli):
     return receipt
 
 
-def build(root, cli, key, target):
+def build(root, cli, key, target, env):
     path = root / key
     cwd, args = (path.parent, [path.name]) if path.is_file() else (path, [".", "--locked"])
     suffix = ".wasm" if target == "wasm" else EXE
     out = root / "out" / (key.replace("/", "-").removesuffix(".panda") + suffix)
-    run(cwd, cli, "build", *args, "--target", target, "-o", out)
+    run(cwd, cli, "build", *args, "--target", target, "-o", out, env=env)
     require(out.is_file() and out.stat().st_size > 0, f"missing {out}")
     check_paths(out.read_bytes(), [root, cli.parent])
     return cwd, args, out
 
 
-def compression(root, cli):
+def compression(root, cli, env):
     path = root / "examples" / NATIVE_ONLY
     old = root / "out/rejected.wasm"
     old.write_bytes(b"prior artifact")
-    bad = run(path, cli, "build", "--locked", "--target", "wasm", "-o", old, code=1)
+    bad = run(path, cli, "build", "--locked", "--target", "wasm", "-o", old, code=1, env=env)
     require(b"zlib" in bad.stderr and old.read_bytes() == b"prior artifact",
             "unsupported target replaced artifact or omitted dependency")
     if sys.platform not in ("darwin", "linux"):
         rejected = run(path, cli, "build", "--locked", "--target", "native", "-o",
-                       root / "out/unsupported.exe", code=1)
+                       root / "out/unsupported.exe", code=1, env=env)
         require(b"zlib" in rejected.stderr, "missing platform limitation")
         return "unsupported target rejected"
-    _, _, native = build(root, cli, "examples/" + NATIVE_ONLY, "native")
+    _, _, native = build(root, cli, "examples/" + NATIVE_ONLY, "native", env)
     text = "Panda 🐼".encode()
     check_case(path, [native], Case(f"{len(text)}\n" + "".join(f"{b}\n" for b in text)))
     return "native passed"
@@ -530,8 +555,7 @@ def compression(root, cli):
 
 def corpus():
     libraries = []
-    programs = {f"examples/{key}": [Case(value)] for key, value in SCRIPTS.items()}
-    programs.update({f"examples/{key}": cases for key, cases in PROGRAMS.items()})
+    programs = {f"examples/{key}": cases for key, cases in (SCRIPTS | PROGRAMS).items()}
     programs["hello"] = [Case("144\n")]
     programs["upgrade/report"] = [Case(REPORT)]
     for version, lib, app in LIBRARIES:
@@ -546,6 +570,7 @@ def corpus():
 
 def check_release(root, cli, reference):
     a, b = root / "first", root / "separate-checkout"
+    env = build_environment(root / "build-tools")
     label = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
     for binary in (cli, reference):
         check_paths(binary.read_bytes(), [binary.parent])
@@ -560,10 +585,10 @@ def check_release(root, cli, reference):
     wasm = {}
     runs = 0
     for key, cases in programs.items():
-        cwd, args, first = build(a, cli, key, "wasm")
-        _, _, second = build(b, reference, key, "wasm")
+        cwd, args, first = build(a, cli, key, "wasm", env)
+        _, _, second = build(b, reference, key, "wasm", env)
         wasm[key] = same(first, second)
-        _, _, native = build(a, cli, key, "native")
+        _, _, native = build(a, cli, key, "native", env)
         for case in cases:
             for command in ([cli, "run", *args], ["node", NODE, first], [native]):
                 check_case(cwd, command, case)
@@ -579,7 +604,7 @@ def check_release(root, cli, reference):
             "migrated application differs from clean source")
     return {"compiler": label, "compilerSha256": digest(cli),
             "referenceSha256": digest(reference), "platform": sys.platform,
-            "hostRuns": runs, "zlib": compression(a, cli),
+            "hostRuns": runs, "zlib": compression(a, cli, env),
             "pathChecks": {"compilers": 2, "native": len(programs) + int(sys.platform in ("darwin", "linux")),
                            "wasm": 2 * len(programs), "libraryFiles": len(objects)},
             "wasmSha256": wasm, "packageSha256": objects}
@@ -604,6 +629,7 @@ def main():
         print(json.dumps(result, sort_keys=True, indent=2))
     else:
         print(f"Panda {result['compiler']} passed {result['hostRuns']} host runs, "
+              f"{result['pathChecks']['native']} native builds, "
               f"{len(result['wasmSha256'])} matching Wasm builds, "
               f"{len(result['packageSha256'])} matching package files, "
               f"zlib {result['zlib']}")

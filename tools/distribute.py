@@ -185,10 +185,16 @@ def build(target, install):
     else:
         args = ["build", "--release", "--message-format=json-render-diagnostics"]
         binary = target / "release" / Path(BIN).name
+    # macOS kits always include LLVM and LLD. Other platforms can build the
+    # same in-process driver with a prepared host-specific LLVM tree.
+    if sys.platform == "darwin" or os.environ.get("PANDA_LLVM_DIR"):
+        args.extend(["--features", "embedded-llvm"])
     # Applies to dependencies too. Cargo 1.88 does not accept trim-paths.
     # Last match wins, so bind the most specific directory last.
     remaps = {key: to for root, to in roots for key in spellings(root)}
     env = os.environ.copy()
+    if sys.platform == "darwin":
+        env["MACOSX_DEPLOYMENT_TARGET"] = "13.0"
     flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
     options = [flags] if flags else []
     for key in sorted(remaps, key=lambda path: (len(path), path)):
@@ -228,7 +234,7 @@ def offline_guide(name, data, tracked, shipped):
             target = posixpath.relpath(KIT_LICENSE, posixpath.dirname(name))
             return match[0].replace(f"]({href})", f"]({url._replace(path=target).geturl()})")
         require(path in tracked and (path.startswith(("src/", "tests/", ".github/", "tools/"))
-                                    or path in {"Cargo.toml", "Cargo.lock"}),
+                                    or path in {"Cargo.toml", "Cargo.lock", "build.rs"}),
                 f"unresolved link in {name}: {href}")
         # A local kit needs to remain readable without a repository URL.
         if label.strip("`") in {path, posixpath.basename(path)}:
@@ -289,10 +295,29 @@ def bundle(version, files):
     return data.getvalue()
 
 
+def check_macos_compiler(panda):
+    # A local Cargo build can have the same version but rely on external tools.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        empty = root / "empty"
+        empty.mkdir()
+        isolated = {key: str(empty) for key in ("PATH", "SDKROOT", "DEVELOPER_DIR")}
+        source = ROOT / "examples/0.1/countdown.panda"
+        output = root / "countdown"
+        result = subprocess.run([panda.resolve(), "build", source, "--target", "native",
+                                 "-o", output], cwd=root, env=isolated, capture_output=True,
+                                timeout=90)
+        require(result.returncode == 0 and output.is_file(),
+                "the macOS kit requires a compiler with embedded LLVM and LLD. "
+                "Rebuild with tools/distribute.py build")
+
+
 def create(panda, out):
     version = binary_version(panda)
     expected = re.search(r'^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.M)
     require(expected and expected[1] == version, "compiler and checkout versions differ")
+    if sys.platform == "darwin":
+        check_macos_compiler(panda)
     files = inputs(panda)
     check_kit_paths(files, panda.parent)
     data = bundle(version, files)

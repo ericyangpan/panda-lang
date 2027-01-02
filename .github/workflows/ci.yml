@@ -31,12 +31,34 @@ jobs:
       - name: Install stable Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
       - run: rustup default stable
+      - name: Provide standalone LLVM tools for the native driver
+        if: runner.os != 'macOS'
+        shell: pwsh
+        run: |
+          rustup component add llvm-tools
+          $tools = Join-Path (Split-Path (rustc --print target-libdir)) "bin"
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $tools "opt") --version
+          & (Join-Path $tools "llc") --version
+      - name: Prepare the host LLVM and Mach-O linker for the macOS kit
+        if: runner.os == 'macOS'
+        run: |
+          python3 tools/build-llvm.py
+          echo "PANDA_LLVM_DIR=$GITHUB_WORKSPACE/target/llvm/21.1.8" >> "$GITHUB_ENV"
       - run: cargo fmt --check
       - run: rustfmt --edition 2024 --check sdk/bridge/zlib.rs
+      - name: Check the precompiled host SDK
+        shell: bash
+        run: rustfmt --edition 2024 --config skip_children=true --check sdk/bridge/support.rs sdk/bridge/support/*.rs
       - run: rustfmt --edition 2021 --check src/native/json_decode.rs src/native/json_encode.rs
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --no-fail-fast
       - run: cargo test --locked --release --no-fail-fast
+      - name: Check the in-process LLVM driver
+        if: runner.os == 'macOS'
+        run: |
+          cargo clippy --locked --features embedded-llvm --all-targets -- -D warnings
+          cargo test --locked --features embedded-llvm --test llvm
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
@@ -44,9 +66,13 @@ jobs:
         run: python tools/distribute.py build
       - name: Check the compiler version
         run: ./target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }} --version
-      - name: Build and test the offline WebView example
+      - name: Build and test the native GUI application offline
         if: runner.os == 'macOS'
-        run: python sdk/macos/test.py --panda target/release/panda
+        run: |
+          python sdk/macos/test.py --panda target/release/panda --projection
+          for mode in size balanced speed; do
+            python sdk/macos/test.py --panda target/release/panda --optimize "$mode"
+          done
       - name: Test project lifecycle and filesystem protections
         run: python tools/test-filesystems.py target/release/panda${{ runner.os == 'Windows' && '.exe' || '' }}
       - name: Check the offline installer, upgrade and rollback
@@ -92,7 +118,7 @@ jobs:
         run: python tools/check-sqlite.py --panda target/release/panda
       - name: Verify the native zlib adapter
         if: runner.os != 'Windows'
-        run: python tools/check-zlib.py --panda target/release/panda
+        run: python tools/check-zlib.py --panda target/release/panda --bridge
       - name: Check out the tested revision independently
         run: git worktree add --detach target/seed-source HEAD
       - name: Rebuild and install the seed compiler

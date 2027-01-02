@@ -37,6 +37,10 @@ Strict verification requires distinct, clean checkouts. It checks their revision
 The [release corpus](../../tools/check-release.py) uses a second build from an independent checkout of the same commit. A host check creates a kit, installs it into a temporary prefix, checks the license, verifies a new application and runs the square and integer midpoint examples. Use fresh output paths for each attempt.
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then
+  python3 tools/build-llvm.py
+  export PANDA_LLVM_DIR="$PWD/target/llvm/21.1.8"
+fi
 python3 tools/distribute.py build
 git worktree add --detach target/seed-source HEAD
 python3 target/seed-source/tools/distribute.py build --install target/seed --target-dir target/seed-build

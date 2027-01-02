@@ -13,8 +13,8 @@ sys.dont_write_bytecode = True
 import distribute as dist
 
 
-def run(*args, fail=False, cwd=None):
-    proc = subprocess.run(args, capture_output=True, cwd=cwd, timeout=120)
+def run(*args, fail=False, cwd=None, env=None):
+    proc = subprocess.run(args, capture_output=True, cwd=cwd, timeout=120, env=env)
     if proc.returncode != int(fail) or b"Traceback" in proc.stderr:
         raise AssertionError(f"{args}: {proc.returncode} {proc.stdout!r} {proc.stderr!r}")
     return proc.stdout
@@ -249,6 +249,28 @@ def exercise(root, compiler):
     run(exe, "verify", "demo", cwd=root)
     run(exe, "build", "demo", "--locked", "--target", "native", cwd=root)
     assert run(root / ("demo/target/native/demo" + exe.suffix), cwd=root) == b"144\n"
+    if sys.platform == "darwin":
+        # Exercise the executable independently of both the checkout and its
+        # installed resources. No SDK discovery, assemblers or linkers in PATH.
+        empty = root / "empty"
+        empty.mkdir()
+        isolated = {key: str(empty) for key in ("PATH", "SDKROOT", "DEVELOPER_DIR")}
+        compiler_copy = root / "standalone panda"
+        shutil.copy2(exe, compiler_copy)
+        assert (assets / "docs/licenses/llvm.txt").is_file()
+        for mode in ("size", "balanced", "speed"):
+            output = root / f"program-{mode}"
+            run(compiler_copy, "build", app, "--locked", "--target", "native",
+                "--optimize", mode, "-o", output, cwd=root, env=isolated)
+            assert run(output, cwd=root, env=isolated) == expected
+        gui = root / "DeepSeek"
+        run(compiler_copy, "build", examples / "desktop/deepseek", "--locked",
+            "--target", "native", "--host", "gui", "-o", gui, cwd=root, env=isolated)
+        run("codesign", "--verify", "--strict", gui, cwd=root)
+        for executable in (compiler_copy, gui):
+            deps = run("otool", "-L", executable, cwd=root).splitlines()[1:]
+            assert deps and all(line.strip().startswith((b"/usr/lib/", b"/System/Library/"))
+                                for line in deps), deps
     assert tool("status", *dest) == info
     # A modified stable executable must survive even a requested rollback.
     exe.write_bytes(b"local change")

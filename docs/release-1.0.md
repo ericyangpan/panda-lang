@@ -4,9 +4,10 @@ Panda is in 0.x development. The compiler version comes from [Cargo.toml](../Car
 
 ## Build and run
 
-Use stable Rust 1.88 or newer, Cargo and the platform linker. The [distribution builder](tooling/installation.md#build-paths) also requires Python 3.9+. For a pinned rebuild use the [seed recipe](#rebuild-the-seed). A native build also needs `rustc` on PATH when the Panda CLI runs. Wasm emission and embedded execution work without a separate Wasm toolchain. Run trusted programs only.
+To build Panda from source, use stable Rust 1.88 or newer, Cargo, Clang, the host SDK and the platform linker. The [distribution builder](tooling/installation.md#build-paths) also requires Python 3.9+. For a pinned rebuild use the [seed recipe](#rebuild-the-seed). The macOS kit builds applications with embedded LLVM and LLD. See the [host requirements](tooling/installation.md#native-build-requirements) for Linux and Windows. Wasm emission and embedded execution work without a separate Wasm toolchain. Run trusted programs only.
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build --install "$PWD/target/install"
 export PATH="$PWD/target/install/bin:$PATH"
 panda --version
@@ -29,8 +30,8 @@ The output is `{"host":"local","port":8080,"enabled":true}`. Running from the pa
 | --- | --- | --- |
 | `panda run` | Embedded Wasm engine in the CLI | Always runs the emitted Wasm module. No automatic switch to native. |
 | `panda build --target wasm` | Direct Wasm emission. Use [the supplied host](../tools/run-wasm.mjs) with Node.js 22 or newer. | A Panda module needs matching imports. A browser or a generic WASI runner alone does not supply them. |
-| `panda build --target native` | Host Rust compiler and linker on macOS, Linux or Windows | Emits a local executable through Rust. Cross-compiling the CLI does not add a cross-target flag to Panda. |
-| Native zlib | macOS or Linux, C11 `cc`, `zlib.h`, system zlib 1.2.9 through 1.x | The [adapter](compiler/module-interfaces.md#native-zlib) is rejected on Wasm and Windows. No implicit substitution. |
+| `panda build --target native` | A macOS kit, or the [native build tools](tooling/installation.md#native-build-requirements) for Linux or Windows | Panda emits LLVM IR and links precompiled SDK components for the current host. Cross-compilation is unavailable. |
+| Native zlib | macOS or Linux, a zlib-enabled Panda compiler and system zlib 1.2.9 through 1.x | The [adapter](compiler/module-interfaces.md#native-zlib) is rejected on Wasm and Windows. No implicit substitution. |
 | `panda pkg generate` | Locked project, explicit generator input, bounded embedded Wasm | The [generation profile](compiler/module-interfaces.md#bounded-source-generation) restricts imports, input, execution and output. Builds do not run generators. |
 
 [CI](../.github/workflows/ci.yml) runs the same [corpus](../tools/check-release.py) on macOS, Linux and Windows. All three reports must agree on the compiler version, host run count and SHA-256 digests of each Wasm module, `.pandai` interface and `.pandao` object. The native compiler binaries and zlib support vary by host. The report also counts path scans of the two compilers, native executables, Wasm builds and library artifacts.
@@ -99,7 +100,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Portable packages](compiler/module-interfaces.md#portable-libraries) | The checked package pair can replace producer sources for the documented portable subset. The consumer rejects mismatched contracts or objects. Public labels, wire fields and indirect effects are observable changes. | [`precompiled_library`](../tests/projects/archives.rs), [`precompiled_resolution`](../tests/projects/archives.rs), [`portable_derivation`](../tests/projects/archives.rs), [`library_upgrade`](../tests/projects/archives.rs) |
 | [Native binding](compiler/module-interfaces.md#native-zlib) | The pinned in-process zlib adapter and explicitly granted [C value bindings](compiler/foreign-bindings.md) have separate trust boundaries. The project lock pins binding declarations. The host selects trusted native code. | [`native_binding`](../tests/projects/ffi.rs), [`foreign_dependencies`](../tests/projects/ffi.rs), [`native_zlib`](../tests/projects/ffi.rs) |
 | [Generation](compiler/module-interfaces.md#bounded-source-generation) | Declared inputs and explicit invocation produce reproducible, checked source. Refused input, traps and invalid output preserve the previous file. | [`generation_is_explicit`](../tests/projects/generation.rs), [`bounded_generation`](../tests/projects/generation.rs), [`generation_protects`](../tests/projects/generation.rs) |
-| [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation uses `rustc`. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs) |
+| [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation emits [LLVM IR](compiler/llvm.md) directly. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs), [`llvm_ir_is_deterministic`](../tests/llvm.rs), [`native_optimization_modes`](../tests/cli.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
 ### Development coverage through 0.25
@@ -193,11 +194,11 @@ The [candidate checks](tooling/ecosystem.md#verify-a-delivery) cover all three k
 
 The Rust compiler API, internal PIL instructions, [PIL snapshots](compiler/pil.md#compiler-snapshots), sample layout binary format and storage optimization strategy can change independently of source compatibility. Resource limits are documented per operation. The compiler can reject inputs exceeding its checked nesting, representation and host limits.
 
-The [collection specializations](language/types.md#collections-and-text), [typed codecs](language/programs.md#wire-policy) and [portable library profile](compiler/module-interfaces.md#portable-libraries) define narrower sets than the complete source language. Dependencies outside the portable subset need [source packages](compiler/projects.md#source-packages). Native integration is limited to [C value bindings](compiler/foreign-bindings.md) and the audited zlib adapter. Parallel workers use separate Wasm instances. Arbitrary in-process native calls, shared-memory threads, macros, custom derivation, user-defined cost checks, general operator declarations, unbounded build scripts, a public registry and a JavaScript backend are outside the profile. Direct LLVM emission and full self-hosting are [future work](compiler/bootstrap.md).
+The [collection specializations](language/types.md#collections-and-text), [typed codecs](language/programs.md#wire-policy) and [portable library profile](compiler/module-interfaces.md#portable-libraries) define narrower sets than the complete source language. Dependencies outside the portable subset need [source packages](compiler/projects.md#source-packages). Native integration includes [C value bindings](compiler/foreign-bindings.md), the audited zlib adapter and the experimental [GUI driver](compiler/foreign-bindings.md#linked-gui-driver) on macOS. Parallel workers use separate Wasm instances. Arbitrary in-process native calls, shared-memory threads, macros, custom derivation, user-defined cost checks, general operator declarations, unbounded build scripts, a public registry and a JavaScript backend are outside the profile. Full [self-hosting](compiler/bootstrap.md) remains a separate goal.
 
 ## Rebuild the seed
 
-Keep an identified, clean Git revision and its `Cargo.lock`. The seed is the Rust implementation at that revision. Use Rust 1.100.1 for this recipe, Node.js 22 or newer and Python 3.9 or newer. On macOS and Linux install the zlib build prerequisites above. Start with the [shared release checks](roadmap.md#shared-release-checks), including the release build. Then run from the same clean root on a Unix host.
+Keep an identified, clean Git revision and its `Cargo.lock`. The seed is the Rust implementation at that revision. Use Rust 1.100.1 for this recipe, Clang, the host SDK and linker, [native build tools](tooling/installation.md#native-build-requirements), Node.js 22 or newer and Python 3.9 or newer. On macOS and Linux install the zlib development headers and library from 1.2.9 through 1.x. Start with the [shared release checks](roadmap.md#shared-release-checks), including the release build. Then run from the same clean root on a Unix host.
 
 ```sh
 set -eu
@@ -207,6 +208,9 @@ revision=$(git rev-parse HEAD)
 git clone --no-local --no-checkout . "$work/source"
 git -C "$work/source" checkout --detach "$revision"
 rustup toolchain install 1.100.1 --profile minimal
+if [ "$(uname -s)" = Darwin ]; then
+  python3 "$work/source/tools/build-llvm.py"
+fi
 rustup run 1.100.1 python3 "$work/source/tools/distribute.py" build --install "$work/seed" --target-dir "$work/build"
 printf '%s\n' "$revision" > "$work/revision"
 rustup run 1.100.1 rustc -vV > "$work/rustc"

@@ -4,6 +4,12 @@
 
 **Specify properties. Discover counterexamples.** Property testing belongs in Panda's official test tooling. A property states a relationship that must hold across inputs. A failing run should return a concrete, replayable counterexample.
 
+## Test files and discovery
+
+Keep module tests beside the implementation in `src/<name>_test.panda`, for example [events_test.panda](../../sdk/gui/src/events_test.panda) beside [events.panda](../../sdk/gui/src/events.panda). Sibling files share private declarations and have separate imports. This filename is an organization convention. The test runner discovers free functions named `test_*` in every source file of the root package. It does not scan a package-level `tests/` directory. A directory under `src/` defines another module with its own visibility boundary.
+
+Reserve `test_` for test entries, including in files that contain production code. A free function named `test_connection` is discovered even when declared `pub`. If its result is `Int`, `panda test` and `panda verify` reject its signature with `E1001`. A compatible entry that never asserts is reported as `unchecked`. Methods do not participate in this naming rule. Use a name such as `check_connection` for an ordinary operation.
+
 ## Test entry contract
 
 Every test entry returns `Unit`, written by omitting the result type. A case passes only when it completes normally and at least one assertion ran, directly or in a helper. Each generated input starts with a fresh assertion count. Predicates can return `Bool` for reuse in assertions. The runner never interprets a predicate's return value as a test verdict.
