@@ -66,9 +66,22 @@ fn evaluate(_ request: Request) -> Report
   let common = checked(math.gcd(a, b))
   let multiple = checked(math.lcm(a, b))
   let result = power(request.base, request.exponent)
-  let ceiling = quotient(math.ceil_div(a, b))
-  let nearest = quotient(math.round_div_even(a, b))
-  Report(low: math.min(a, b), high: math.max(a, b), middle: math.midpoint(a, b), bounded: bounded, magnitude: checked(math.abs(v)), sign: math.sign(v), even: math.even?(v), odd: math.odd?(v), gcd: common, lcm: multiple, ceiling: ceiling, nearest: nearest, power: result, root: root(request.square))
+  Report(
+    low: math.min(a, b),
+    high: math.max(a, b),
+    middle: math.midpoint(a, b),
+    bounded: bounded,
+    magnitude: checked(math.abs(v)),
+    sign: math.sign(v),
+    even: math.even?(v),
+    odd: math.odd?(v),
+    gcd: common,
+    lcm: multiple,
+    ceiling: quotient(math.ceil_div(a, b)),
+    nearest: quotient(math.round_div_even(a, b)),
+    power: result,
+    root: root(request.square),
+  )
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

@@ -34,7 +34,9 @@ fn spelling(_ bytes: View[Byte], _ token: Token) -> String
 
 # This grammar accepts lower-case ASCII names and has no normalization step.
 fn plain_name?(_ name: String)
-  for reserved in "fn mut pub pkg use let const discard take type extend interface within as if else while for loop break continue in match do try effects errors restrictions forbids alias derive where uses fails fail and or true false _".words()
+  for reserved in "fn mut pub pkg use let const discard take type extend interface within as if " \
+    "else while for loop break continue in match do try effects errors restrictions forbids " \
+    "alias derive where uses fails fail and or true false _".words()
     if reserved == name
       break false
   else
@@ -65,7 +67,12 @@ fn binary(_ raw: String) -> Option[Infix]
       break Some(Infix(op: Modulo, level: 6))
     break None
 
-fn literal(mut _ parser: Parser, _ bytes: View[Byte], _ token: Token, from start: Int) -> Option[Event]
+fn literal(
+  mut _ parser: Parser,
+  _ bytes: View[Byte],
+  _ token: Token,
+  from start: Int,
+) -> Option[Event]
   fails ParseError
 
   let span = Token(kind: Number, start: start, end: token.end)
@@ -85,7 +92,12 @@ fn literal(mut _ parser: Parser, _ bytes: View[Byte], _ token: Token, from start
         None
       Err(_) -> Some(issue("literal_range", span))
 
-fn operand(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], _ depth: Int) -> Option[Event]
+fn operand(
+  mut _ parser: Parser,
+  _ tokens: View[Token],
+  _ bytes: View[Byte],
+  _ depth: Int,
+) -> Option[Event]
   fails ParseError
 
   let token = try tokens.get(parser.cursor).require(Bounds)
@@ -120,7 +132,13 @@ fn operand(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], _ d
       break None
     break Some(issue("expected_operand", token))
 
-fn expression(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], minimum: Int, depth: Int) -> Option[Event]
+fn expression(
+  mut _ parser: Parser,
+  _ tokens: View[Token],
+  _ bytes: View[Byte],
+  minimum: Int,
+  depth: Int,
+) -> Option[Event]
   fails ParseError
 
   if depth >= 64
@@ -140,6 +158,12 @@ fn expression(mut _ parser: Parser, _ tokens: View[Token], _ bytes: View[Byte], 
           if infix.level < minimum
             break None
           try parser.cursor += 1
-          match try expression(mut parser, tokens, bytes, minimum: try (infix.level + 1), depth: nested)
+          match try expression(
+            mut parser,
+            tokens,
+            bytes,
+            minimum: try (infix.level + 1),
+            depth: nested,
+          )
             Some(problem) -> break Some(problem)
             None -> parser.nodes.append!(Node(kind: Binary(infix.op), site: token))

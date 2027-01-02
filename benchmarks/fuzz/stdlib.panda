@@ -54,11 +54,25 @@ fn summarize(_ items: Array[Int], _ needle: Int) -> Summary
   let index = items.index_of(needle)
   let sum = checked(math.sum(items))
   let product = checked(math.product(items))
-  Summary(ordered: ordered, found: found, count: count, index: index, sum: sum, product: product, minimum: math.minimum(items), maximum: math.maximum(items))
+  Summary(
+    ordered: ordered,
+    found: found,
+    count: count,
+    index: index,
+    sum: sum,
+    product: product,
+    minimum: math.minimum(items),
+    maximum: math.maximum(items),
+  )
 
 fn snapshot(_ table: Map[Int, Int], _ needle: Int) -> Snapshot
   let values = table.values()
-  Snapshot(present: table.contains?(needle), keys: table.keys(), values: values, summary: summarize(values, needle))
+  Snapshot(
+    present: table.contains?(needle),
+    keys: table.keys(),
+    values: values,
+    summary: summarize(values, needle),
+  )
 
 fn evaluate(_ request: Request) -> Report
   mut counts = collections.frequencies(request.items)

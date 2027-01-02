@@ -36,7 +36,11 @@ fn evaluate(_ request: Request) -> Report
   for target in request.targets
     let lower = collections.lower_bound(ordered, target)
     let upper = collections.upper_bound(ordered, target)
-    positions.append!(Position(lower: lower, upper: upper, midpoint: math.midpoint(request.pivot, target)))
+    positions.append!(Position(
+      lower: lower,
+      upper: upper,
+      midpoint: math.midpoint(request.pivot, target),
+    ))
   Report(unique: unique, duplicates: duplicates, positions: positions)
 
 fn main()

@@ -5,12 +5,14 @@ use unicode_ident::{is_xid_continue, is_xid_start};
 
 #[cfg(test)]
 mod layout_tests;
+pub(crate) mod literal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind<'s> {
     Word(&'s str),
     Number(&'s str),
     Quoted(&'s str),
+    Json(&'s str),
     Symbol(&'s str),
     Newline,
     Indent,
@@ -23,6 +25,7 @@ impl fmt::Display for Kind<'_> {
         match self {
             Self::Word(s) | Self::Number(s) | Self::Symbol(s) => write!(f, "'{s}'"),
             Self::Quoted(_) => write!(f, "a string literal"),
+            Self::Json(_) => write!(f, "a JSON literal"),
             Self::Newline => write!(f, "end of line"),
             Self::Indent => write!(f, "an indented block"),
             Self::Dedent => write!(f, "end of block"),
@@ -102,7 +105,7 @@ fn escape(ch: char) -> Option<char> {
 
 pub(crate) fn unquote(raw: &str) -> String {
     let mut text = String::with_capacity(raw.len() - 2);
-    let mut chars = raw[1..raw.len() - 1].chars();
+    let mut chars = quoted_parts(raw).flat_map(str::chars);
     while let Some(ch) = chars.next() {
         text.push(if ch == '\\' {
             chars.next().and_then(escape).expect("validated escape")
@@ -111,6 +114,87 @@ pub(crate) fn unquote(raw: &str) -> String {
         });
     }
     text
+}
+
+/// An explicit backslash between quoted segments joins them at compile time.
+/// Indentation is outside the quotes, so even leading spaces are unambiguous.
+pub(crate) fn quoted_parts(raw: &str) -> impl Iterator<Item = &str> {
+    raw.lines().map(|line| {
+        let line = line.trim_start_matches(' ');
+        let end = line.rfind('"').expect("validated string");
+        &line[1..end]
+    })
+}
+
+fn quoted_end(source: &str, mut start: usize, mut end: usize) -> Result<usize> {
+    loop {
+        let mut chars = source[start + 1..end].char_indices();
+        let stop = loop {
+            let Some((i, ch)) = chars.next() else {
+                return Err(Span { start, end }.error("unterminated string literal"));
+            };
+            let at = start + 1 + i;
+            if ch == STRING_DELIMITER {
+                break at + 1;
+            }
+            if ch == '\\' {
+                let Some((_, c)) = chars.next() else {
+                    return Err(Span {
+                        start: at,
+                        end: at + 1,
+                    }
+                    .error("incomplete string escape"));
+                };
+                if escape(c).is_none() {
+                    return Err(Span {
+                        start: at,
+                        end: at + 1 + c.len_utf8(),
+                    }
+                    .error("unknown string escape"));
+                }
+            } else if ch.is_ascii_control() {
+                return Err(Span {
+                    start: at,
+                    end: at + 1,
+                }
+                .error("escape control characters in a string"));
+            }
+        };
+        if source[stop..end].trim_start_matches(' ') != "\\" {
+            return Ok(stop);
+        }
+        let rest = source[end..].trim_start_matches(' ');
+        let next = rest
+            .strip_prefix("\r\n")
+            .or_else(|| rest.strip_prefix('\n'));
+        let Some(next) = next
+            .map(|s| s.trim_start_matches(' '))
+            .filter(|s| s.starts_with('"'))
+        else {
+            return Err(Span {
+                start: end - 1,
+                end,
+            }
+            .error("expected another quoted string on the next line"));
+        };
+        start = source.len() - next.len();
+        end = start + line(source, start).0.len();
+    }
+}
+
+fn line(source: &str, offset: usize) -> (&str, usize) {
+    let raw = source[offset..]
+        .split_inclusive('\n')
+        .next()
+        .unwrap_or_default();
+    let content = raw
+        .strip_suffix("\r\n")
+        .or_else(|| raw.strip_suffix('\n'))
+        .unwrap_or(raw);
+    (
+        split_comment(content).0.trim_end_matches(' '),
+        offset + raw.len(),
+    )
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token<'_>>> {
@@ -128,14 +212,12 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
     let mut tokens = Vec::new();
     let mut levels = vec![0];
     let mut offset = 0;
-    for raw in source.split_inclusive('\n') {
-        let base = offset;
-        offset += raw.len();
-        let line = raw
-            .strip_suffix("\r\n")
-            .or_else(|| raw.strip_suffix('\n'))
-            .unwrap_or(raw);
-        let code = split_comment(line).0.trim_end_matches(' ');
+    let mut nesting = 0usize;
+    let mut count = 0;
+    while offset < source.len() {
+        let mut base = offset;
+        let mut code;
+        (code, offset) = line(source, base);
         if code.is_empty() {
             continue;
         }
@@ -144,34 +226,41 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
             start: base,
             end: base + indent,
         };
-        if indent > *levels.last().unwrap() {
-            if levels.len() > 65 {
-                return Err(margin.error("block nesting limit exceeded"));
-            }
-            levels.push(indent);
-            tokens.push(Token {
-                kind: Indent,
-                span: margin,
-            });
-        } else {
-            while indent < *levels.last().unwrap() {
-                levels.pop();
+        if count == 0 {
+            if indent > *levels.last().unwrap() {
+                if levels.len() > 65 {
+                    return Err(margin.error("block nesting limit exceeded"));
+                }
+                levels.push(indent);
                 tokens.push(Token {
-                    kind: Dedent,
+                    kind: Indent,
                     span: margin,
                 });
-            }
-            if indent != *levels.last().unwrap() {
-                return Err(margin.error("indentation does not match any outer block"));
+            } else {
+                while indent < *levels.last().unwrap() {
+                    levels.pop();
+                    tokens.push(Token {
+                        kind: Dedent,
+                        span: margin,
+                    });
+                }
+                if indent != *levels.last().unwrap() {
+                    return Err(margin.error("indentation does not match any outer block"));
+                }
             }
         }
 
-        let first = tokens.len();
         let mut chars = code.char_indices().peekable();
         while let Some((i, ch)) = chars.next() {
             let start = base + i;
+            // A layout comma before a closing delimiter must not use up the
+            // last token in a statement that was valid before formatting.
+            if matches!(ch, ')' | ']') && matches!(tokens.last().map(|t| t.kind), Some(Symbol(",")))
+            {
+                count -= 1;
+            }
             // Also bound left-associative trees that do not increase parser recursion.
-            if tokens.len() - first >= 256 && ch != ' ' {
+            if count >= 256 && ch != ' ' {
                 return Err(Span {
                     start,
                     end: start + ch.len_utf8(),
@@ -181,44 +270,15 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
             let kind = match ch {
                 ' ' => continue,
                 STRING_DELIMITER => {
-                    let end = loop {
-                        match chars.next() {
-                            Some((i, STRING_DELIMITER)) => break i + 1,
-                            Some((i, '\\')) => {
-                                let at = base + i;
-                                let Some((_, c)) = chars.next() else {
-                                    return Err(Span {
-                                        start: at,
-                                        end: at + 1,
-                                    }
-                                    .error("incomplete string escape"));
-                                };
-                                if escape(c).is_none() {
-                                    return Err(Span {
-                                        start: at,
-                                        end: at + 1 + c.len_utf8(),
-                                    }
-                                    .error("unknown string escape"));
-                                }
-                            }
-                            Some((i, c)) if c.is_ascii_control() => {
-                                return Err(Span {
-                                    start: base + i,
-                                    end: base + i + 1,
-                                }
-                                .error("escape control characters in a string"));
-                            }
-                            Some(_) => {}
-                            None => {
-                                return Err(Span {
-                                    start,
-                                    end: base + code.len(),
-                                }
-                                .error("unterminated string literal"));
-                            }
-                        }
-                    };
-                    Quoted(&code[i..end])
+                    let end = quoted_end(source, start, base + code.len())?;
+                    if end > base + code.len() {
+                        base = end;
+                        (code, offset) = line(source, base);
+                        chars = code.char_indices().peekable();
+                    } else {
+                        while chars.next_if(|(i, _)| base + i < end).is_some() {}
+                    }
+                    Quoted(&source[start..end])
                 }
                 '\t' => {
                     return Err(Span {
@@ -257,7 +317,34 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
                     if let Some((index, c)) = crate::identifier::ignorable(name) {
                         return Err(invisible(start + index, c));
                     }
-                    Word(name)
+                    let tail = &code[start + name.len() - base..];
+                    let body = tail.trim_start_matches(' ');
+                    let at = base + code.len() - body.len();
+                    // Keep json.decode and generic calls such as json [pkg.Type](...).
+                    if name == "json"
+                        && (body.starts_with('{')
+                            || (body.starts_with('[')
+                                && tail.len() != body.len()
+                                && literal::array_start(&source[at + 1..])))
+                    {
+                        let len = crate::json::literal_len(&source[at..]).map_err(|i| {
+                            let start = at + i;
+                            let end =
+                                start + source[start..].chars().next().map_or(0, char::len_utf8);
+                            Span { start, end }.error("invalid JSON literal")
+                        })?;
+                        let end = at + len;
+                        if end > base + code.len() {
+                            base = end;
+                            (code, offset) = line(source, base);
+                            chars = code.char_indices().peekable();
+                        } else {
+                            while chars.next_if(|(i, _)| base + i < end).is_some() {}
+                        }
+                        Json(&source[at..end])
+                    } else {
+                        Word(name)
+                    }
                 }
                 '!' if explain_operators && code[i..].starts_with("!=") => {
                     return Err(inequality_error(start));
@@ -288,11 +375,26 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
                 }
             };
             let end = base + chars.peek().map_or(code.len(), |p| p.0);
+            match kind {
+                Symbol("(" | "[") => nesting += 1,
+                Symbol(")" | "]") => nesting = nesting.saturating_sub(1),
+                _ => {}
+            }
+            count += 1;
             tokens.push(Token {
                 kind,
                 span: Span { start, end },
             });
         }
+        if nesting != 0
+            || matches!(
+                tokens.last().map(|t| t.kind),
+                Some(Word("and" | "or") | Symbol(","))
+            )
+        {
+            continue;
+        }
+        count = 0;
         let end = base + code.len();
         tokens.push(Token {
             kind: Newline,
@@ -303,6 +405,12 @@ fn tokenize(source: &str, explain_operators: bool) -> Result<Vec<Token<'_>>> {
         start: source.len(),
         end: source.len(),
     };
+    if count != 0 {
+        tokens.push(Token {
+            kind: Newline,
+            span,
+        });
+    }
     for _ in 1..levels.len() {
         tokens.push(Token { kind: Dedent, span });
     }

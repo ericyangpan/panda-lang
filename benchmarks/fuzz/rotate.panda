@@ -36,7 +36,11 @@ extend Outcome as json.Encodable
 type Rejected
   Cancelled
 
-fn apply(mut _ rows: Array[String], mut _ table: Map[String, Option[Array[String]]], _ edit: Edit) -> Option[Array[String]]
+fn apply(
+  mut _ rows: Array[String],
+  mut _ table: Map[String, Option[Array[String]]],
+  _ edit: Edit,
+) -> Option[Array[String]]
   fails Rejected
 
   rows.rotate!(edit.distance)
@@ -66,7 +70,13 @@ fn evaluate(_ request: Request) -> Array[Outcome]
         Err(_) -> None
     let key = table.key_at(edit.index)
     let found = table.value_at(edit.index)
-    outcomes.append!(Outcome(items: items, part: part, key: key, present: found.some?(), value: found.value_or(None)))
+    outcomes.append!(Outcome(
+      items: items,
+      part: part,
+      key: key,
+      present: found.some?(),
+      value: found.value_or(None),
+    ))
   outcomes
 
 fn main()

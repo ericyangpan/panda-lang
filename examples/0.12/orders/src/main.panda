@@ -43,7 +43,13 @@ fn summarize(_ orders: Array[Order], _ status: Option[String]) -> Map[String, Su
   result
 
 fn main()
-  fails UsageError, fs.FileError, InputError, json.DecodeError, json.EncodeError, Overflow, PrecisionLoss
+  fails UsageError,
+    fs.FileError,
+    InputError,
+    json.DecodeError,
+    json.EncodeError,
+    Overflow,
+    PrecisionLoss
   uses Arguments, Console, FileSystem.Read
 
   let args = do env.args()

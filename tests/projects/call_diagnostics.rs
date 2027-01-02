@@ -10,7 +10,7 @@ fn a_redundant_predicate_result_has_one_review_only_deletion() {
             "  # keep\r\n  值 > 0\r\n",
         ),
         (
-            "# UTF-8\r\npub fn accept?(_ 值: Int)",
+            "pub fn accept?(\n  _ 值: Int,\n)",
             "  ->  Bool",
             " => 值 > 0\n",
         ),

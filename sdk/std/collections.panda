@@ -44,7 +44,8 @@ fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
     mut left = cursor
     mut right = middle
     while cursor < end
-      let index = if left == middle or (right < end and T.before?(at(input, right), at(input, left)))
+      let index = if left == middle or
+        (right < end and T.before?(at(input, right), at(input, left)))
         let next_right = right
         right = advance(right, 1, end)
         next_right

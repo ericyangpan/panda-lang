@@ -36,9 +36,18 @@ fn evaluate(_ request: Request) -> Report
   let name = checked(path.with_name(value, replacement))
   let stem = checked(path.with_stem(value, replacement))
   let extension = checked(path.with_extension(value, replacement))
-  let normalized = checked(path.normalize(value))
-  let joined = checked(path.join(value, replacement))
-  Report(name: path.name(value), parent: path.parent(value), absolute: path.absolute?(value), normalized: normalized, joined: joined, stem: path.stem(value), extension: path.extension(value), with_name: name, with_stem: stem, with_extension: extension)
+  Report(
+    name: path.name(value),
+    parent: path.parent(value),
+    absolute: path.absolute?(value),
+    normalized: checked(path.normalize(value)),
+    joined: checked(path.join(value, replacement)),
+    stem: path.stem(value),
+    extension: path.extension(value),
+    with_name: name,
+    with_stem: stem,
+    with_extension: extension,
+  )
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

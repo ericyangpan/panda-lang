@@ -42,7 +42,7 @@ fn panda_frontend_unicode_ranges_match_the_locked_properties() {
         entries.len()
     )
     .unwrap();
-    for chunk in entries.chunks(10) {
+    for chunk in entries.chunks(8) {
         writeln!(code, "  ranges.append_all!({chunk:?})").unwrap();
     }
     code.push_str("  take ranges\n");
@@ -73,6 +73,7 @@ fn expected_tokens(source: &str) -> String {
             Kind::Word(_) => "word",
             Kind::Number(_) => "number",
             Kind::Quoted(_) => "quoted",
+            Kind::Json(_) => "json",
             Kind::Symbol(_) => "symbol",
             Kind::Indent => "indent",
             Kind::Dedent => "dedent",
@@ -109,6 +110,7 @@ fn panda_frontend_lexes_its_own_source_and_matches_seed_spans() {
     );
     corpus.push_str(&deep);
     corpus.push_str(&format!("{}  # 256 tokens\n", "+ ".repeat(256)));
+    corpus.push_str(&format!("let values = [\n{}]\n", "  1,\n".repeat(126)));
     corpus.push_str(include_str!("../sdk/std/collections.panda"));
     corpus.push_str(include_str!("../examples/0.12/orders/src/main.panda"));
     // Compare every source file in the bootstrap package, including Unicode data.
@@ -158,10 +160,12 @@ fn panda_frontend_rejects_the_same_first_invalid_source_range() {
         .map(|n| format!("{}x\n", " ".repeat(n)))
         .collect::<String>();
     let long = format!("{}  𐐀", "+".repeat(256));
+    let continued = format!("let values = [\n{}]\n", "  1,\n".repeat(127));
     for (text, prefix, code) in [
         ("a\n   b\n c", "indentation does not", "bad_indent"),
         (&deep, "block nesting", "too_deep"),
         (&long, "line exceeds", "too_many_tokens"),
+        (&continued, "line exceeds", "too_many_tokens"),
         ("\"a\\   \r\n", "incomplete string", "incomplete_escape"),
         ("\"a\\🐼\"", "unknown string", "unknown_escape"),
         ("a\n\"b\0\"", "escape control", "control_character"),

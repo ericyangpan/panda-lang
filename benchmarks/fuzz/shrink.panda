@@ -28,7 +28,11 @@ extend Outcome as json.Encodable
 type Rejected
   Cancelled
 
-fn apply(mut _ rows: Array[Option[Array[Int]]], mut _ table: Map[String, Option[Array[Int]]], _ edit: Edit)
+fn apply(
+  mut _ rows: Array[Option[Array[Int]]],
+  mut _ table: Map[String, Option[Array[Int]]],
+  _ edit: Edit,
+)
   fails Bounds, Rejected
 
   if edit.clear_map
@@ -61,7 +65,14 @@ fn evaluate(_ edits: Array[Edit]) -> Array[Outcome]
     let was_missing = previous.get(edit.key).none?()
     let found = table.get(edit.key)
     let selected = found.value_or(Some([]))
-    outcomes.append!(Outcome(status: status, items: items, entries: table, was_missing: was_missing, present: found.some?(), selected: selected))
+    outcomes.append!(Outcome(
+      status: status,
+      items: items,
+      entries: table,
+      was_missing: was_missing,
+      present: found.some?(),
+      selected: selected,
+    ))
   outcomes
 
 fn main()

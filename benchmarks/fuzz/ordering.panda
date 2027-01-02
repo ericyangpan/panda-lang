@@ -65,10 +65,17 @@ fn evaluate(_ request: Request) -> Reply
   let sorted = collections.sorted(rows)
   let lower = collections.lower_bound(sorted, request.value)
   let upper = collections.upper_bound(sorted, request.value)
-  let merged = collections.merge_sorted(collections.sorted(request.rows), sorted)
-  let minimum = collections.min_index(rows)
-  let maximum = collections.max_index(rows)
-  Reply(selected: selected, changed: changed, sorted: sorted, merged: merged, minimum: minimum, maximum: maximum, lower: lower, upper: upper, original: request.rows)
+  Reply(
+    selected: selected,
+    changed: changed,
+    sorted: sorted,
+    merged: collections.merge_sorted(collections.sorted(request.rows), sorted),
+    minimum: collections.min_index(rows),
+    maximum: collections.max_index(rows),
+    lower: lower,
+    upper: upper,
+    original: request.rows,
+  )
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

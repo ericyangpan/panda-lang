@@ -1671,7 +1671,7 @@ fn main()
     let file = module_path(app, "identity");
     snapshot(&temp, app);
     let formatted = format!("# 🐼\n{source}")
-        .replace(" => accept?(n)", "\n  accept?(n)  # comment")
+        .replace(" => accept?(n)", "\n  accept?(\n    n,\n  )  # comment")
         .replace("n >= minimum", "n>=minimum")
         .replace("unrelated?() => false", "unrelated?() => true");
     fs::write(&file, &formatted).unwrap();
@@ -1744,7 +1744,7 @@ fn main()
 }
 
 #[test]
-fn diff_follows_private_constructor_defaults_and_ignores_layout() {
+fn diff_follows_private_constructor_defaults_and_ignores_literal_wrapping() {
     let source = r#"pub type Token = String where valid?(@)
 
 type Rule
@@ -1756,7 +1756,7 @@ fn valid?(_ text: String) => text.contains?(Rule().prefix) and text.contains?("a
     let app = p.directory();
     let main = app.join("src/main.panda");
     snapshot(&temp, app);
-    let wrapped = source.replace("=> text.contains?", "\n  text.contains?");
+    let wrapped = source.replace("\"a#b\"", "\"a#\" \\\n    \"b\"");
     fs::write(&main, &wrapped).unwrap();
     let same = change(app, false);
     assert_eq!(same["checked"], true, "{same}");

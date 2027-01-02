@@ -96,7 +96,12 @@ fn constants(_ definitions: Array[Definition], output: Option[String])
         None ->
           for row in definitions
             let value = try values.get(row.name).require(Bounds)
-            let binding = Binding(name: row.name, value: value, start: row.site.start, end: row.site.end)
+            let binding = Binding(
+              name: row.name,
+              value: value,
+              start: row.site.start,
+              end: row.site.end,
+            )
             match row.file
               None -> do print(try json.encode(binding))
               Some(path) -> do print(try json.encode(LocatedBinding(file: path, binding: binding)))

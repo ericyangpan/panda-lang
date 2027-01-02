@@ -507,7 +507,7 @@ impl<'s> Parser<'s> {
                     map.insert(p.text.clone(), self.type_name()?);
                 }
                 parameters.push(p);
-                if self.eat(Symbol(",")).is_none() {
+                if self.eat(Symbol(",")).is_none() || self.peek() == Symbol("]") {
                     break;
                 }
             }
@@ -564,7 +564,7 @@ impl<'s> Parser<'s> {
     fn type_arguments(&mut self) -> Result<Vec<Type>> {
         self.expect(Symbol("["))?;
         let mut args = vec![self.ty()?];
-        while self.eat(Symbol(",")).is_some() {
+        while self.eat(Symbol(",")).is_some() && self.peek() != Symbol("]") {
             args.push(self.ty()?);
         }
         self.expect(Symbol("]"))?;
@@ -641,6 +641,7 @@ impl<'s> Parser<'s> {
             while self.eat(Symbol("|")).is_some() {
                 errors.push(self.failure_name()?);
             }
+            self.eat(Symbol(","));
             self.expect(Symbol("]"))?;
             return Ok(Type::Result(span, Box::new(success), errors));
         }
@@ -800,7 +801,7 @@ impl<'s> Parser<'s> {
                     access,
                     ty,
                 });
-                if self.eat(Symbol(",")).is_none() {
+                if self.eat(Symbol(",")).is_none() || self.peek() == Symbol(")") {
                     break;
                 }
             }
@@ -1336,7 +1337,7 @@ impl<'s> Parser<'s> {
                     None
                 };
                 fields.push((label, self.pattern()?));
-                if self.eat(Symbol(",")).is_none() {
+                if self.eat(Symbol(",")).is_none() || self.peek() == Symbol(")") {
                     break;
                 }
             }
@@ -1623,7 +1624,7 @@ impl<'s> Parser<'s> {
                     });
                     break;
                 }
-                if self.eat(Symbol(",")).is_none() {
+                if self.eat(Symbol(",")).is_none() || self.peek() == Symbol(")") {
                     break;
                 }
             }
@@ -1697,6 +1698,10 @@ impl<'s> Parser<'s> {
             }
             Symbol("[") => self.array(depth)?,
             Number(_) => return self.number(None),
+            Json(raw) => {
+                self.pos += 1;
+                Kind::Text(crate::lexer::literal::compact(raw))
+            }
             Quoted(raw) => {
                 self.pos += 1;
                 Kind::Text(crate::lexer::unquote(raw))
@@ -1772,7 +1777,7 @@ impl<'s> Parser<'s> {
         if self.peek() != Symbol("]") {
             loop {
                 values.push(self.expr(0, depth)?);
-                if self.eat(Symbol(",")).is_none() {
+                if self.eat(Symbol(",")).is_none() || self.peek() == Symbol("]") {
                     break;
                 }
             }

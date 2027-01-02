@@ -36,7 +36,11 @@ extend Outcome as json.Encodable
 type Rejected
   Cancelled
 
-fn apply(mut _ rows: Array[Option[Array[Int]]], mut _ table: Map[String, Option[Array[Int]]], _ edit: Edit) -> Option[Array[Int]]
+fn apply(
+  mut _ rows: Array[Option[Array[Int]]],
+  mut _ table: Map[String, Option[Array[Int]]],
+  _ edit: Edit,
+) -> Option[Array[Int]]
   fails Bounds, Rejected
 
   let selected = table.get_or_insert!(edit.key, edit.value)
@@ -49,8 +53,19 @@ fn apply(mut _ rows: Array[Option[Array[Int]]], mut _ table: Map[String, Option[
     fail Cancelled
   selected
 
-fn snapshot(_ items: Array[Option[Array[Int]]], _ table: Map[String, Option[Array[Int]]], _ status: String, _ selected: Option[Array[Int]]) -> Outcome
-  Outcome(status: status, selected: selected, items: items, keys: table.keys(), values: table.values())
+fn snapshot(
+  _ items: Array[Option[Array[Int]]],
+  _ table: Map[String, Option[Array[Int]]],
+  _ status: String,
+  _ selected: Option[Array[Int]],
+) -> Outcome
+  Outcome(
+    status: status,
+    selected: selected,
+    items: items,
+    keys: table.keys(),
+    values: table.values(),
+  )
 
 fn evaluate(_ request: Request) -> Array[Outcome]
   mut items = request.items

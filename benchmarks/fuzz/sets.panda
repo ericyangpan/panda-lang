@@ -41,7 +41,14 @@ fn snapshot(_ items: Array[String], _ part: Array[String], _ needle: String) -> 
   let ends = items.ends_with?(part)
   let unique = collections.unique?(items)
   let duplicates = collections.duplicates(items)
-  Snapshot(items: items, starts: starts, ends: ends, last: items.last_index_of(needle), unique: unique, duplicates: duplicates)
+  Snapshot(
+    items: items,
+    starts: starts,
+    ends: ends,
+    last: items.last_index_of(needle),
+    unique: unique,
+    duplicates: duplicates,
+  )
 
 fn evaluate(_ request: Request) -> Report
   fails Bounds
@@ -59,7 +66,17 @@ fn evaluate(_ request: Request) -> Report
     try left.set!(0, request.needle)
   left.append_all!(right)
   let after = snapshot(left, right, request.needle)
-  Report(before: before, union: union, intersection: intersection, difference: difference, symmetric_difference: exclusive, subset: subset, disjoint: disjoint, after: after, counts: collections.frequencies(left))
+  Report(
+    before: before,
+    union: union,
+    intersection: intersection,
+    difference: difference,
+    symmetric_difference: exclusive,
+    subset: subset,
+    disjoint: disjoint,
+    after: after,
+    counts: collections.frequencies(left),
+  )
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds

@@ -65,8 +65,16 @@ fn arrange(_ batch: Batch) -> Plan
   for request in batch.requests
     match book(mut waiting, mut schedule, request)
       Ok(_) -> history.append!(request.index)
-      Err(NotWaiting) -> rejected.append!(Rejection(id: request.id, index: request.index, reason: "not waiting"))
-      Err(Bounds) -> rejected.append!(Rejection(id: request.id, index: request.index, reason: "index out of range"))
+      Err(NotWaiting) -> rejected.append!(Rejection(
+        id: request.id,
+        index: request.index,
+        reason: "not waiting",
+      ))
+      Err(Bounds) -> rejected.append!(Rejection(
+        id: request.id,
+        index: request.index,
+        reason: "index out of range",
+      ))
 
   # Undoing later insertions first restores each earlier job's original index.
   mut remaining = batch.undo

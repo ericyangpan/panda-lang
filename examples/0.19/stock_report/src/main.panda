@@ -33,7 +33,8 @@ fn test_empty_delivery()
 fn test_first_scan_order()
   let report = summarize(scans: ["B-2", "茶", "B-2", "A-1", "茶", "B-2"])
   match json.encode(report)
-    Ok(output) -> assert(output == "{\"quantities\":{\"B-2\":3,\"茶\":2,\"A-1\":1},\"total\":6,\"maximum\":3}")
+    Ok(output) -> assert(output == "{\"quantities\":{\"B-2\":3,\"茶\":2,\"A-1\":1},\"total\":6," \
+      "\"maximum\":3}")
     Err(_) -> assert(false)
 
 fn test_count_conservation(batch: Int)

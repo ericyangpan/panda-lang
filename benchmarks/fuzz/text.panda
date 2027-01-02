@@ -56,7 +56,16 @@ fn forms(_ value: String) -> Forms
   let end = text.trim_end(value)
   let lower = text.lower_ascii(value)
   let upper = text.upper_ascii(value)
-  Forms(blank: blank, ascii: ascii, trimmed: trimmed, trim_start: start, trim_end: end, lower: lower, upper: upper, lines: try text.lines(value))
+  Forms(
+    blank: blank,
+    ascii: ascii,
+    trimmed: trimmed,
+    trim_start: start,
+    trim_end: end,
+    lower: lower,
+    upper: upper,
+    lines: try text.lines(value),
+  )
 
 fn evaluate(_ request: Request) -> Report
   fails text.TextError
@@ -74,7 +83,20 @@ fn evaluate(_ request: Request) -> Report
   let first = checked(text.replace_first(value, pattern, with: request.replacement))
   let last = checked(text.replace_last(value, pattern, with: request.replacement))
   let repeated = checked(text.repeat(value, times: request.times))
-  Report(forms: try forms(value), starts: starts, ends: ends, without_prefix: without_prefix, without_suffix: without_suffix, order: order, count: count, pieces: pieces, replaced: replaced, replaced_first: first, replaced_last: last, repeated: repeated)
+  Report(
+    forms: try forms(value),
+    starts: starts,
+    ends: ends,
+    without_prefix: without_prefix,
+    without_suffix: without_suffix,
+    order: order,
+    count: count,
+    pieces: pieces,
+    replaced: replaced,
+    replaced_first: first,
+    replaced_last: last,
+    repeated: repeated,
+  )
 
 fn main()
   fails InputError, text.TextError, json.DecodeError, json.EncodeError

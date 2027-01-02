@@ -114,7 +114,17 @@ fn program_and_import_examples_use_the_documented_standard_library() {
     execute(&compile(programs.next().unwrap()).unwrap(), &mut output).unwrap();
     assert_eq!(output, b"Hello, Panda!\n");
     output.clear();
+    execute(&compile(programs.next().unwrap()).unwrap(), &mut output).unwrap();
+    assert_eq!(
+        output,
+        concat!(
+            "{\"scheme\":\"https\",\"host\":\"chat.example.org\",\"port\":443}\n",
+            "[true,null,{\"name\":\"熊猫\"}]\n"
+        )
+        .as_bytes()
+    );
     let forward = compile(programs.next().unwrap()).unwrap();
+    output.clear();
     let text = r#" { "amount": 1.230E+400, "label": "\u0078" } "#;
     panda_lang::execute_with_input(&forward, text.as_bytes(), &mut output).unwrap();
     assert_eq!(output, format!("{text}\n").as_bytes());
@@ -140,6 +150,7 @@ fn program_and_import_examples_use_the_documented_standard_library() {
         .unwrap();
     check(grouped).unwrap();
     for module in [
+        "std.ffi",
         "std.process",
         "std.time.sleep",
         "std.fs.remove",

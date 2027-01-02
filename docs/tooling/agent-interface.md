@@ -347,7 +347,7 @@ Review can only check the supplied boundary and cases. A pass gives no guarantee
 
 ## Formatting and safe repairs
 
-`panda fmt` normalizes spacing, two-space nesting, blank lines and LF endings as defined in the [Panda style guide](../language/style.md). It preserves comments and checks that the token sequence, significant newlines and indentation boundaries stay identical. It parses all selected files before writing. A project edit affects only the root package.
+`panda fmt` applies the fixed 100-column [Panda style guide](../language/style.md), two-space nesting, blank lines and LF endings. It preserves comments and checks significant tokens, literal values, logical newlines and indentation boundaries. Optional trailing separators and continuation layout can change. It parses all selected files before writing. A project edit affects only the root package.
 
 [`panda fix`](verification.md#safe-edits) applies layout, removes proven-unused imports and removes redundant `do` markers on pure calls. It preserves comments on removed imports. The repair pass tolerates redundant markers during planning, then checks the edited program in strict mode and compares resolved references, contracts and generated Wasm (the native translation unit for native-only bindings). Any other compiler error prevents installation of the edit set. Permissions, ownership, recovery and naming decisions remain with the author.
 

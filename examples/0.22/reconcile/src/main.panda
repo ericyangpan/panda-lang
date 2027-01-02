@@ -60,7 +60,10 @@ fn test_empty_album()
   assert(changes.added.length() == 0)
 
 fn test_changed_files()
-  let photos = Snapshots(before: Some(["b", "a", "x", "b"]), after: ["x", "z.png", "x", "y.png", "z.png"])
+  let photos = Snapshots(
+    before: Some(["b", "a", "x", "b"]),
+    after: ["x", "z.png", "x", "y.png", "z.png"],
+  )
   let changes = reconcile(photos)
   assert(changes.removed.length() == 2)
   assert(changes.removed.starts_with?(["b", "a"]))

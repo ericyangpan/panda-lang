@@ -652,6 +652,21 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Validate a JSON literal embedded in source and return its byte length.
+/// Trailing bytes belong to Panda, so only the initial value is consumed.
+pub(crate) fn literal_len(source: &str) -> Result<usize, usize> {
+    let mut parser = Parser::new(source);
+    if parser.value(0).is_ok() && parser.pos <= LIMIT {
+        Ok(parser.pos)
+    } else {
+        let mut pos = parser.pos.min(source.len());
+        while !source.is_char_boundary(pos) {
+            pos -= 1;
+        }
+        Err(pos)
+    }
+}
+
 // Index only the top-level container. Exact input equality is required to
 // reuse offsets across host calls, even for two strings of the same length.
 enum Cached {

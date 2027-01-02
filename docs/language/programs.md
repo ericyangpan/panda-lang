@@ -83,6 +83,23 @@ panda run examples/0.14/fetch --allow-http http://127.0.0.1:8080/status -- http:
 
 `--mock-network receipt` supplies the same local response to every request for that invocation. Choose one of `--allow-http` and `--mock-network`. The [payment example](../../examples/0.8/mock_payment/src/main.panda) exposes `Payment` to callers and `Network` to its implementation. The [host tests](../../tests/console.rs) run each artifact both with and without explicit grants. Library embedders can pass `Grants` to `execute_with_grants`. The default execution functions grant no file or network access.
 
+## JSON literals
+
+Use `json { ... }` for an object or `json [ ... ]` for an array. Leave a space between `json` and the opening bracket. Each literal is a `String` containing compact JSON. No import is required to construct one. Import `std.json` to decode it into a Panda type.
+
+```panda
+fn main()
+  uses Console
+
+  let event = json {"scheme": "https", "host": "chat.example.org", "port": 443}
+  do print(event)
+  do print(json [true, null, {"name": "熊猫"}])
+```
+
+The compiler validates JSON syntax and rejects duplicate keys, including equivalent escaped spellings. The source follows JSON escape rules. Keys are quoted, comments and trailing commas are invalid, and values are literal data. The compiler removes whitespace outside strings and preserves member order, numeric spelling, string content and escape spelling. Use ordinary strings for malformed input tests or when exact whitespace outside strings matters. Use `json.encode` to serialize runtime values.
+
+A literal does not validate an application schema. `json.decode[T]` checks required fields, field types and application constraints. See the [GUI event test](../../sdk/gui/src/events_test.panda) for a complete example.
+
 ## JSON
 
 Encoding and decoding are independent interface implementations. Use [explicit derivation](derivation.md) or ordinary handwritten bodies. Reading a file or stream from the host requires the corresponding external capability. Parsing an in-memory value is pure. Respect [construction permissions](namespaces.md#construction) and [refinement validation](validation-errors.md#constructor-contracts).

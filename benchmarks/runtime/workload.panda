@@ -138,7 +138,13 @@ fn encode_batch[T: json.Encodable](_ rows: T, _ iterations: Int)
   do print(try json.encode(rows))
 
 fn main()
-  fails InputError, text.TextError, json.DecodeError, json.EncodeError, Bounds, DivisionByZero, Overflow
+  fails InputError,
+    text.TextError,
+    json.DecodeError,
+    json.EncodeError,
+    Bounds,
+    DivisionByZero,
+    Overflow
   uses Arguments, Console
 
   let args = do env.args()

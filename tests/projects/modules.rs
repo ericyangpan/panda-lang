@@ -573,7 +573,11 @@ fn count_events(_ events: Array[Event], _ key: Event) -> Int
 
   try ranges.count(events, key)
 
-fn insertion_index[T: collections.Ordered](_ items: View[T], _ value: T, _ after_ties: Bool) -> Int => 17
+fn insertion_index[T: collections.Ordered](
+  _ items: View[T],
+  _ value: T,
+  _ after_ties: Bool,
+) -> Int => 17
 fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T] => []
 fn unix_days(_ millis: Int) -> Int => 99
 fn even?(_ value: Int) => true

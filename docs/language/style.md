@@ -24,7 +24,7 @@ fn main()
 
 ## Style and documentation
 
-**One language, one style.** The formatter has no project-specific style settings. The target uses two spaces, a 100-column layout target, trailing commas in multiline lists and one pipeline stage per continuation line. Preserve comments and evaluation order. Multiline grammar and wrapping are future work.
+The standard layout uses **100 display columns** and two spaces per indentation level. `panda fmt` applies one style for every project. There is no width flag or per-project formatting configuration.
 
 `#` is ordinary commentary. `##` attaches API documentation to a declaration. Extract human documentation, machine-readable information and executable examples from the same source. There is no separate agent-comment syntax. Declarations follow the [label and predicate rules](core.md#signatures-and-calls) and [directory module model](namespaces.md). Scripts and applications have an [explicit entry](programs.md#entry-and-scripts). Place executable statements inside functions. The rules below describe 1.0.
 
@@ -32,7 +32,7 @@ fn main()
 
 - Write UTF-8 source in files with portable ASCII names and the lowercase extension `.panda`. This is the only Panda source extension. LF and CRLF are accepted. Use spaces in code. A `#` starts a comment that runs to the end of the line.
 - Start top-level code in column one. Indent a block, keep siblings at the same depth and dedent to an enclosing level. Align `else` with its `if`, `for` or `while`. Blank lines and comment-only lines do not open or close blocks.
-- Newlines end statements and headers. Keep a signature, argument list or infix expression on one physical line, even inside parentheses. There are no semicolons or continuation markers. A `match` arm can put its expression after `->` or start an indented block on the next line.
+- A logical newline ends a statement or header. Inside parentheses and square brackets, after a comma, `and` or `or`, a physical newline continues the expression. A continuation does not open a block. A `match` arm can put its expression after `->` or start an indented block on the next line.
 - Put each optional contract clause on its own line at body depth, in the order `fails`, `uses`, `forbids`. Separate members with commas. In a result type, separate error alternatives with `|`, as in `Result[Int, Bounds | Overflow]`.
 - Always include call parentheses. Compare the field `rect.width` with the method `rect.area()`. Write `mut` and `take` on both parameters and corresponding arguments. Use `do` for an effectful call and `try do` to propagate its failure.
 
@@ -50,6 +50,30 @@ Indent **two spaces per level**. The parser accepts other consistent widths. Use
 | Call, grouping or brackets | No padding inside delimiters. Attach call and type arguments to the name | `show(n)`, `try (x * x)`, `Array[Int]`, `[1, 2]` |
 | Member, receiver or range | Keep adjacent parts together | `@width`, `data.view(1..3)`, `use math.square` |
 | End-of-line comment | Two spaces before the comment | `limit = 3  # retries` |
+
+### Wrapping
+
+Keep a call or list on one line when it fits. For a long parameter or argument list, place one item per line, indent by two spaces, include a trailing comma and align the closing delimiter with the original statement. Short nested expressions stay together. The formatter measures display width, including wide characters.
+
+```panda
+  try do window_driver.open(
+    title: window.title,
+    host: content.host,
+    width: window.width,
+    height: window.height,
+    min_width: window.min_width,
+    min_height: window.min_height,
+  )
+```
+
+Long ordinary string literals can use a backslash between quoted segments. Place it at the end of the physical line. The next line must start with a quoted segment after any indentation. The compiler joins the segments without inserting a newline or space. Write any desired spaces inside the quotes. The formatter keeps escape sequences and grapheme clusters together.
+
+```panda
+  let message = "This space belongs to the text " \
+    "and the indentation belongs to the source."
+```
+
+[JSON literals](programs.md#json-literals) wrap at array elements and object members. The formatter preserves the text of comments and indivisible tokens such as a long identifier or one JSON string value. These can exceed the layout width. A logical line can contain up to 256 Panda tokens across all nested lists. Optional trailing commas do not count toward the limit.
 
 ## Naming conventions
 
@@ -70,7 +94,7 @@ A name starts with `_` or a Unicode `XID_Start` character and continues with `XI
 
 [Lint](../tooling/agent-interface.md#lint-errors) allows one leading underscore and checks the stem before a function or method suffix. The stem must contain a name after removing the leading underscore and suffix. In `snake_case`, use lowercase letters where applicable and a single underscore between words. Uppercase and Unicode titlecase letters such as `ǅ` are invalid. In `UpperCamelCase`, the first character after an optional underscore must be an uppercase, titlecase or uncased identifier start. For example, `_温度` and `ǅata` are valid and `_1bad` is invalid. Omit word separators. Lint checks the initial case and separators. It cannot infer every word boundary.
 
-The suffixes affect the function contract. The `?` suffix declares `Bool` success. Omit the return annotation on a predicate. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix.
+The suffixes affect the function contract. The `?` suffix declares `Bool` success. Omit the return annotation on a predicate. A method needs `!` to write its receiver. A free function that updates an argument uses `mut`, as in `swap(mut x, mut y)`. The [test runner](../compiler/projects.md#tests-and-documentation) discovers free functions by the `test_` prefix. Keep them in a [sibling test file](../tooling/testing.md#test-files-and-discovery) such as `events_test.panda`.
 
 ## Organization conventions
 
@@ -94,4 +118,4 @@ panda check examples/0.4/report --locked
 panda lint examples/0.4/report --locked
 ```
 
-`panda fmt --dry-run` reports pending edits without writing. Omit `--dry-run` to apply them. The [formatter](../tooling/agent-interface.md#formatting-and-safe-repairs) preserves significant line breaks and single blank lines between groups. It does not introduce missing section breaks, rename symbols, reorder declarations or wrap lines. Run `panda check` separately to verify the program.
+`panda fmt --dry-run` reports pending edits without writing. Omit `--dry-run` to apply them. The [formatter](../tooling/agent-interface.md#formatting-and-safe-repairs) preserves significant line breaks, literal values, comments and single blank lines between groups. Run `panda check` separately to verify the program.
