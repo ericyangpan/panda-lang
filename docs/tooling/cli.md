@@ -126,15 +126,15 @@ The [verification specification](verification.md#command-responsibilities) defin
 
 `panda verify` runs `check`, `lint` and `test` against the same locked inputs. It never formats or repairs the project. Developers, agents and CI use the same command. Add `--host batch` or `--host serve` for [worker checks](verification.md#aggregate-verification) during `check`.
 
-`panda verify-docs [<website>] [--sync]` is a maintainer command. Run it only with trusted website and tooling checkouts. It executes the website's `scripts/verify-docs.js` using Node.js and passes the path of this compiler through `PANDA`. The website defaults to the current directory. Its sibling `panda-lang-tooling` supplies the grammar and editor checks. Set `PANDA_TOOLING` to an absolute path for a different layout. Install the locked Node dependencies in both checkouts first. Verification fails on stale artifacts or failed examples. The explicit `--sync` option refreshes generated files. Expected outputs and translations require review.
+`panda verify-docs [<website>] [--sync]` is a maintainer command. Run it only with trusted website and tooling checkouts. It executes the website's `scripts/verify-docs.js` using Node.js and passes the path of this compiler through `PANDA`. The website defaults to the current directory. Its sibling `tooling` supplies the grammar and editor checks. Set `PANDA_TOOLING` to an absolute path for a different layout. Install the locked Node dependencies in both checkouts first. Verification fails on stale artifacts or failed examples. The explicit `--sync` option refreshes generated files. Expected outputs and translations require review.
 
 ### Checking a compiler change
 
-Keep trusted checkouts of `panda-lang`, `panda-lang-tooling` and `panda-lang-website` together. With Node.js 24, npm, Python 3, Cargo and a C compiler, run these commands from the compiler repository.
+Keep trusted checkouts of `panda`, `tooling` and `website` together. With Node.js 24, npm, Python 3, Cargo and a C compiler, run these commands from the compiler repository.
 
 ```sh
-(cd ../panda-lang-tooling && npm ci && npm run setup)
-(cd ../panda-lang-website && npm ci)
+(cd ../tooling && npm ci && npm run setup)
+(cd ../website && npm ci)
 python3 tools/check-docs.py
 ```
 

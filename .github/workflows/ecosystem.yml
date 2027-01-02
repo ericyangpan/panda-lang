@@ -14,27 +14,27 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          path: panda-lang
+          path: panda
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - id: pins
         name: Resolve reviewed companion revisions
-        working-directory: panda-lang
+        working-directory: panda
         run: echo "refs=$(python tools/ecosystem.py pins)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
           repository: panda-prime/website
           ref: ${{ fromJSON(steps.pins.outputs.refs).website }}
           fetch-depth: 0
-          path: panda-lang-website
+          path: website
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
           repository: panda-prime/tooling
           ref: ${{ fromJSON(steps.pins.outputs.refs).tooling }}
-          path: panda-lang-tooling
+          path: tooling
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -48,27 +48,27 @@ jobs:
           "$tools/llc" --version
           echo "$tools" >> "$GITHUB_PATH"
       - run: npm ci && npm run setup
-        working-directory: panda-lang-tooling
+        working-directory: tooling
       - run: npm ci && npm test
-        working-directory: panda-lang-website
+        working-directory: website
       - uses: actions/download-artifact@v8
         with:
           pattern: host-*
           path: hosts
       - name: Assemble and independently recheck the candidate
-        working-directory: panda-lang
+        working-directory: panda
         run: |
           python tools/ecosystem.py assemble \
             --host ../hosts/host-Linux --host ../hosts/host-macOS --host ../hosts/host-Windows \
             --output target/candidate
           python tools/ecosystem.py check target/candidate
-          python tools/test-vsix.py ../panda-lang-tooling
+          python tools/test-vsix.py ../tooling
           python tools/test-ecosystem.py target/candidate
           cat target/candidate/site/ecosystem.json
       - uses: actions/upload-artifact@v7
         with:
           name: panda-candidate-${{ github.sha }}
-          path: panda-lang/target/candidate/
+          path: panda/target/candidate/
           if-no-files-found: error
           overwrite: true
           retention-days: 14

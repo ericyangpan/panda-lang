@@ -35,13 +35,17 @@ class CheckDocs(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         base = Path(temp.name).resolve()
-        self.compiler = base / "compiler"
-        self.website = base / "panda-lang-website"
-        self.tooling = base / "panda-lang-tooling"
+        self.compiler = base / "panda"
+        self.website = base / "website"
+        self.tooling = base / "tooling"
         self.repos = dict(compiler=self.compiler, website=self.website, tooling=self.tooling)
-        for repo in self.repos.values():
+        for repo, package in [
+            (self.compiler, "panda-lang"),
+            (self.website, "panda-lang-website"),
+            (self.tooling, "panda-lang-tooling"),
+        ]:
             repo.mkdir()
-            (repo / "package.json").write_text(json.dumps({"name": repo.name}))
+            (repo / "package.json").write_text(json.dumps({"name": package}))
         (self.compiler / ".gitignore").write_text("/target/\n")
         self.record = {
             "compiler": "0.0.1", "symbols": 3, "examples": 2,
@@ -116,7 +120,8 @@ class CheckDocs(unittest.TestCase):
         for name, flag in (("website", "assume-unchanged"), ("tooling", "skip-worktree")):
             repo = self.repos[name]
             git(repo, "update-index", "--" + flag, "package.json")
-            (repo / "package.json").write_text(json.dumps({"name": repo.name, "edited": True}))
+            manifest = repo / "package.json"
+            manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "edited": True}))
             self.assertEqual(git(repo, "status", "--porcelain"), "")
             self.rejected(name + ".*" + flag, "--strict")
             git(repo, "update-index", "--no-" + flag, "package.json")

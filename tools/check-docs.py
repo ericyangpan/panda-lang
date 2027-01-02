@@ -96,8 +96,8 @@ def main():
     modes.add_argument("--sync", action="store_true", help="refresh generated tooling and website files")
     modes.add_argument("--strict", action="store_true",
                        help="require three clean Git checkouts at unchanged commits")
-    parser.add_argument("--website", type=Path, default=ROOT.parent / "panda-lang-website")
-    parser.add_argument("--tooling", type=Path, default=ROOT.parent / "panda-lang-tooling")
+    parser.add_argument("--website", type=Path, default=ROOT.parent / "website")
+    parser.add_argument("--tooling", type=Path, default=ROOT.parent / "tooling")
     target = ROOT / "target"
     receipt = target / "docs-verification.json"
     try:

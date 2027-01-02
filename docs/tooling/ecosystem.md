@@ -53,7 +53,7 @@ Development checks compare the complete compiler catalog, editor language invent
 
 Use **Actions → CI → Run workflow** for a platform milestone. Select `all` for a joint candidate. The archive check runs before the three host builds. Artifacts from different runs cannot be combined into a verified candidate. Website and tooling pushes also run standalone workflows in their own repositories.
 
-Use trusted sibling checkouts named `panda-lang`, `panda-lang-website` and `panda-lang-tooling`. Install Node.js 24, npm, Python 3.9 or newer, Rust and a C compiler. The commands below run from the compiler repository on macOS or Linux. The website checkout needs the pinned historical commits. Check the pins before running any code from other repositories.
+Use trusted sibling checkouts named `panda`, `website` and `tooling`. Install Node.js 24, npm, Python 3.9 or newer, Rust and a C compiler. The commands below run from the compiler repository on macOS or Linux. The website checkout needs the pinned historical commits. Check the pins before running any code from other repositories.
 
 The guide checks build and run native examples on the machine assembling the site. On Linux the [native driver](../compiler/llvm.md) needs `opt` and `llc` from LLVM 15 or newer on `PATH`. The commands below use the LLVM tools supplied by rustup.
 
@@ -64,9 +64,9 @@ if [ "$(uname -s)" = Linux ]; then
 fi
 python3 tools/ecosystem.py pins
 cargo build --locked
-python3 tools/ecosystem.py inputs --website ../panda-lang-website --tooling ../panda-lang-tooling --panda target/debug/panda
-(cd ../panda-lang-tooling && npm ci && npm run setup)
-(cd ../panda-lang-website && npm ci && npm test)
+python3 tools/ecosystem.py inputs --website ../website --tooling ../tooling --panda target/debug/panda
+(cd ../tooling && npm ci && npm run setup)
+(cd ../website && npm ci && npm test)
 python3 tools/check-docs.py --strict
 ```
 
