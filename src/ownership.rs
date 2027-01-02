@@ -74,11 +74,12 @@ fn analyze(
     mut extra: Option<&mut Vec<crate::Diagnostic>>,
 ) -> Result<()> {
     crate::pil::verify(module, "lowering")?;
+    guards::optimize(module);
     let mut cleanups = vec![];
     let mut transfers = vec![];
     let mut first = None;
-    for id in 0..module.functions.len() {
-        let (flow, entry) = graph(module, &module.functions[id]);
+    for function in &module.functions {
+        let (flow, entry) = graph(module, function);
         let moves = match flow.check(entry, last_use) {
             Ok(moves) => moves,
             Err(e) => {
@@ -96,17 +97,6 @@ fn analyze(
                 continue;
             }
         };
-        // Check the source before rewriting. Load identities and all path
-        // facts must be computed afresh for the resulting tree.
-        let (flow, moves) = if let Some(plan) = guards::plan(&flow) {
-            plan.apply(&mut module.functions[id]);
-            let (updated, entry) = graph(module, &module.functions[id]);
-            let moves = updated.check(entry, last_use)?;
-            (updated, moves)
-        } else {
-            (flow, moves)
-        };
-        let function = flow.function;
         let mut drops = vec![];
         for (slot, local) in function.locals.iter().enumerate() {
             if borrowed_exclusive(function, slot) {

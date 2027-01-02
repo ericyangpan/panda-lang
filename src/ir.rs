@@ -102,6 +102,10 @@ pub struct Module {
     /// Charge standard library storage operations to their public call sites.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) library: std::collections::BTreeMap<usize, &'static str>,
+    /// Exact bundled Map.set! targets. Profiling groups other helpers under
+    /// the same name, so its operation label cannot identify a store.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) map_setters: std::collections::BTreeSet<usize>,
     pub enums: Vec<Enum>,
     pub outcomes: Vec<Outcome>,
     pub error_sets: Vec<Vec<usize>>,
@@ -121,7 +125,7 @@ pub(crate) struct Refinement {
     pub nominal: bool,
 }
 
-#[derive(Debug, serde::Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
 pub struct Function {
     /// Resolved contract after type and associated-effect substitution.
     pub effects: crate::effects::Effects,

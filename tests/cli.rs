@@ -319,6 +319,14 @@ fn an_earlier_failure_wins_even_on_a_rejecting_path() {
 }
 
 #[test]
+fn rejecting_a_deferred_store_preserves_validation_order_and_state() {
+    all_targets(
+        include_str!("fixtures/deferred_store.panda"),
+        "negative\n-2\nlimit\n0\nok\nlimit\n1\noverflow\n1\n1\n1\n",
+    );
+}
+
+#[test]
 fn string_literals_use_exact_utf8_on_all_hosts() {
     all_targets(
         r#"fn describe(_ text: String) -> String

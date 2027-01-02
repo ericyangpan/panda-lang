@@ -171,6 +171,22 @@ impl Check<'_> {
                 return Err(self.error(ZERO, "invalid tagged payload boundaries"));
             }
         }
+        for &id in &m.map_setters {
+            if m.library.get(&id) != Some(&"set!")
+                || !m.specializations.contains_key(&id)
+                || m.functions.get(id).is_none_or(|f| {
+                    f.params != [Access::Mut, Access::Value, Access::Value]
+                        || f.result != Unit
+                        || f.fails
+                        || !f.effects.is_empty()
+                })
+            {
+                return Err(self.error(
+                    ZERO,
+                    "invalid Map.set! target for stores or JSON map decoding",
+                ));
+            }
+        }
         for (&id, layout) in &m.json_layouts {
             let record = &m.records[id];
             if let Some(map) = layout.map {
@@ -184,15 +200,12 @@ impl Check<'_> {
                     || layout.directions.contains(&ir::JsonDirection::Decode)
                         != map.insert.is_some()
                     || map.insert.is_some_and(|index| {
-                        m.library.get(&index) != Some(&"set!")
-                            || !m.specializations.contains_key(&index)
-                            || m.functions.get(index).is_none_or(|f| {
-                                f.params != [Access::Mut, Access::Value, Access::Value]
-                                    || !f.locals.starts_with(&[Record(id), Text, map.value])
-                                    || f.result != Unit
-                                    || f.fails
-                                    || !f.effects.is_empty()
-                            })
+                        !m.map_setters.contains(&index)
+                            || !m.functions[index].locals.starts_with(&[
+                                Record(id),
+                                Text,
+                                map.value,
+                            ])
                     })
                 {
                     return Err(self.error(ZERO, "invalid JSON map layout or insertion target"));

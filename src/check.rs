@@ -644,10 +644,14 @@ fn lower_inner(
         sites.map(|s| &mut s.test_helpers),
     )?;
     costs::check(module, &mut functions, &specializations)?;
+    let mut map_setters = BTreeSet::new();
     let mut library = BTreeMap::new();
     for (i, body) in functions.iter_mut().enumerate() {
         let decl = specializations.get(&i).copied().unwrap_or(i);
         if let Some(f) = module.functions.get(decl) {
+            if decl != i && f.name.text == "$std.map.set!" {
+                map_setters.insert(i);
+            }
             if library::bundled(f)
                 && let Some(op) = library::operation(&f.name.text)
             {
@@ -715,13 +719,14 @@ fn lower_inner(
     }
     Ok(ir::Module {
         json_layouts: if hosts.contains(&Host::Json) {
-            codec::layouts(&types, &functions, &specializations)
+            codec::layouts(&types, &functions, &map_setters)
         } else {
             Default::default()
         },
         deep: module.deep,
         parameters: types.parameters,
         elements: types.elements,
+        map_setters,
         library,
         domains: types
             .domains

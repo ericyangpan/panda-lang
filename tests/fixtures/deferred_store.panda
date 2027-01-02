@@ -1,0 +1,68 @@
+type Rejection
+  TooLarge
+
+type Stock
+  mut counts: Map[String, Int]
+  mut limits: Map[String, Int]
+
+alias Quantity = Int[1..=Int.max]
+
+fn add(mut _ counts: Map[String, Int], _ name: String, _ amount: Int)
+  fails Bounds, Overflow
+
+  let next = try (counts.get(name).value_or(0) + amount)
+  if next < 0
+    fail Bounds
+  counts.set!(name, next)
+
+extend Stock
+  fn increase!(_ name: String, _ amount: Quantity)
+    fails Bounds, Overflow, Rejection
+
+    let next = try (@counts.get(name).value_or(0) + amount)
+    let limit = @limits.get(name).value_or(Int.max)
+    try add(mut @counts, name, amount)
+    if next > limit
+      fail TooLarge
+
+  fn adjust!(_ name: String, _ delta: Int, _ reject: Bool)
+    fails Bounds, Overflow, Rejection
+
+    try add(mut @counts, name, delta)
+    if reject
+      fail TooLarge
+
+fn attempt(mut _ stock: Stock) -> String
+  match stock.increase!("A", 1)
+    Ok(_) -> "ok"
+    Err(Bounds) -> "negative"
+    Err(Overflow) -> "overflow"
+    Err(TooLarge) -> "limit"
+
+fn main()
+  uses Console
+
+  mut stock = Stock(counts: Map[String, Int](), limits: Map[String, Int]())
+  stock.counts.set!("A", -2)
+  stock.limits.set!("A", -2)
+  do print(attempt(mut stock))
+  do print(stock.counts.get("A").value_or(-9))
+  stock.counts.set!("A", 0)
+  do print(attempt(mut stock))
+  do print(stock.counts.get("A").value_or(-9))
+  stock.limits.set!("A", 1)
+  do print(attempt(mut stock))
+  do print(attempt(mut stock))
+  do print(stock.counts.get("A").value_or(-9))
+  match stock.adjust!("A", Int.max, true)
+    Err(Overflow) -> do print("overflow")
+    Err(Bounds) -> do print("negative")
+    Err(TooLarge) -> do print("limit")
+    Ok(_) -> do print("wrong commit")
+  match stock.adjust!("B", 9, true)
+    Err(TooLarge) -> do print(stock.counts.length())
+    Err(Bounds) -> do print("negative")
+    Err(Overflow) -> do print("overflow")
+    Ok(_) -> do print("wrong commit")
+  do print(stock.counts.get("A").value_or(-9))
+  do print(stock.limits.get("A").value_or(-9))

@@ -186,6 +186,9 @@ fn buffers_require_unique_ownership_or_a_bounded_loan() {
 fn no_failure_can_escape_after_an_in_place_write() {
     for body in [
         "  a.fill!(1)\n  fail Bounds",
+        "  a.fill!(1)\n  if flag\n    fail Bounds",
+        "  try a.set!(0, 1)\n  if flag\n    fail Overflow",
+        "  try change(mut a)\n  if flag\n    fail Overflow",
         "  try a.set!(0, 1)\n  try b.set!(0, 2)",
         "  for i in [0, 1]\n    try a.set!(i, 1)",
         "  while true\n    try a.set!(0, 1)\n    continue",
@@ -208,6 +211,51 @@ fn unsafe_order(mut _ a: Buffer[Int], mut _ b: Buffer[Int], _ flag: Bool)
         assert_eq!(issue.code, Code::ATOMICITY, "{source}: {issue:?}");
         assert!(issue.related.is_some());
     }
+}
+
+#[test]
+fn delayed_stores_preserve_visible_operands_observers_and_ordinary_returns() {
+    let source = "fn value(_ n: Int) -> Int
+  uses Console
+  do print(n)
+  n
+
+fn noisy(mut _ a: Array[Int], _ reject: Bool)
+  fails Bounds
+  uses Console
+  a.fill!(do value(7))
+  if reject
+    fail Bounds
+
+fn observed(mut _ a: Array[Int])
+  fails Bounds
+  a.fill!(3)
+  if a.get(0).value_or(0) == 3
+    fail Bounds
+
+fn earlier_write(mut _ a: Array[Int], _ reject: Bool)
+  fails Bounds, Overflow
+  a.fill!(2)
+  try a.set!(0, 6)
+  if reject
+    fail Overflow
+
+fn returns_error(mut _ a: Array[Int]) -> Result[Unit, Bounds]
+  a.fill!(5)
+  Err(Bounds)
+
+fn main()
+  uses Console
+  mut a = Array(2, 1)
+  do print((do noisy(mut a, true)).err?())
+  do print(a.get(0).value_or(-1))
+  do print(observed(mut a).err?())
+  do print(a.get(0).value_or(-1))
+  do print(earlier_write(mut a, true).err?())
+  do print(a.get(0).value_or(-1))
+  do print(returns_error(mut a).err?())
+  do print(a.get(0).value_or(-1))";
+    assert_eq!(output(source), "7\ntrue\n1\ntrue\n1\ntrue\n1\ntrue\n5\n");
 }
 
 #[test]

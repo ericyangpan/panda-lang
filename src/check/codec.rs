@@ -8,7 +8,7 @@ use crate::json::{self, Lane};
 pub(super) fn layouts(
     types: &Types,
     functions: &[ir::Function],
-    specializations: &BTreeMap<usize, usize>,
+    map_setters: &BTreeSet<usize>,
 ) -> BTreeMap<usize, ir::JsonLayout> {
     use ir::JsonDirection::{Decode, Encode};
     let mut layouts = BTreeMap::<usize, ir::JsonLayout>::new();
@@ -55,9 +55,8 @@ pub(super) fn layouts(
     }
     // The generic decoder already calls the bundled set! method. Keep that
     // exact specialization so the native reader never implements a hash table.
-    for (&index, &declaration) in specializations {
-        if types.source.functions[declaration].name.text == "$std.map.set!"
-            && let Some(Record(id)) = functions[index].locals.first()
+    for &index in map_setters {
+        if let Some(Record(id)) = functions[index].locals.first()
             && let Some(layout) = layouts.get_mut(id)
             && let Some(map) = &mut layout.map
         {

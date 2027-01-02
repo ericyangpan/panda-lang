@@ -10,12 +10,13 @@ The [storage tests](../../tests/storage.rs) measure these instrumented Wasm oper
 | The same writes with a saved copy | 131,072 bytes |
 | Two shared arrays reserved for 16,384 elements with one initialized pair and one initialized integer | 24 bytes |
 | Insert 128 integer pairs, then replace one value while a snapshot remains live | 2,944 bytes |
+| Insert 512 integer pairs, then reject one replacement, with the check before or after the update | 8,064 bytes |
 | Append 4,096 two-handle records, take a snapshot, append the array to itself and reverse the result | 65,536 bytes |
 | Append 512 integers to two observed integers with room for 32 | 16 bytes |
 | Truncate 16,384 integers to three while a snapshot remains live | 24 bytes |
 | Clear 16,384 integers while a snapshot remains live | 0 bytes |
 
-The map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
+The 128-entry map copies 1,920 bytes to grow the two dense arrays. The shared update copies 1,024 bytes of values. The 512-entry map copies 8,064 bytes for growth and zero bytes for the rejected replacement. This holds for both a direct setter and a checked helper. Rebuilding the hash index reads the keys and initializes fresh slots. Run `cargo test --locked --test storage` to check these bounds and the failure paths.
 
 In the [batch example](../../tests/fixtures/bulk_arrays.panda), the snapshot keeps the old rows alive. Only the two handles in each row need copying. The string and nested array payloads remain shared. The [array library](../../sdk/std/array.panda) uses the known output length for reversal and large batches. A write that needs a private block can leave spare capacity with the original. The counters measure existing payload bytes moved between managed blocks. They exclude writing a new element, host allocations and native code.
 

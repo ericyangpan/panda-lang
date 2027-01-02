@@ -166,6 +166,105 @@ fn only_rejected_updates_and_real_observers_need_snapshots() {
 }
 
 #[test]
+fn a_rejected_store_executes_the_checks_but_never_detaches_the_map() {
+    let source = include_str!("fixtures/deferred_store.panda");
+    let expected = "negative\n-2\nlimit\n0\nok\nlimit\n1\noverflow\n1\n1\n1\n";
+    for last_use in [true, false] {
+        let m = measure_with(source, expected, last_use);
+        assert_eq!(m["copiedBytes"], 0);
+    }
+    // Six attempts, including two simultaneous errors and a rejected insert.
+    let report = panda_lang::trace(source, "memory.panda", true)
+        .unwrap()
+        .execute(&mut vec![])
+        .unwrap();
+    let start = source.find("counts.set!").unwrap();
+    let site = report["sites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|site| site["location"]["startByte"] == start)
+        .unwrap();
+    assert_eq!(site["executions"], 1);
+}
+
+#[test]
+fn guard_order_does_not_change_map_growth_or_rejection_cost() {
+    let source = "fn put(mut _ table: Map[Int, Int], _ key: Int, _ value: Int)
+  fails Bounds
+  if value < 0
+    fail Bounds
+  table.set!(key, value)
+
+fn change(mut _ table: Map[Int, Int], _ key: Int, _ value: Int)
+  fails Bounds
+  UPDATE
+
+fn main()
+  fails Bounds, Overflow
+  uses Console
+  mut table = Map[Int, Int]()
+  mut i = 0
+  while i < 512
+    try change(mut table, i, i)
+    try i += 1
+  match change(mut table, 0, i)
+    Ok(_) -> do print(-1)
+    Err(_) -> do print(table.length())
+  do print(table.get(0).value_or(-1))
+  do print(table.get(511).value_or(-1))";
+    let reject = "if value >= 512\n    fail Bounds";
+    let call = "try put(mut table, key, value)";
+    let store = "table.set!(key, value)";
+    for last_use in [true, false] {
+        let run = |a: &str, b: &str| {
+            let body = source.replace("UPDATE", &format!("{a}\n  {b}"));
+            measure_with(&body, "512\n0\n511\n", last_use)
+        };
+        let baseline = run(reject, call);
+        // The two dense columns grow from 8 rows to 512. Rejection adds
+        // no copying, including when automatic transfers are disabled.
+        assert_eq!(baseline["copiedBytes"], (512 - 8) * 2 * 8);
+        for write in [call, store] {
+            let m = run(write, reject);
+            for key in [
+                "copiedBytes",
+                "peakLiveBytes",
+                "allocations",
+                "inPlaceWrites",
+            ] {
+                assert_eq!(m[key], baseline[key], "{write}, {key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_deferred_fill_cannot_skip_a_fallible_value() {
+    let source = "fn set(mut _ rows: Array[Int], _ n: Int)
+  fails Overflow
+  rows.fill!(try (n + 1))
+
+fn change(mut _ rows: Array[Int], _ n: Int, _ reject: Bool)
+  fails Bounds, Overflow
+  try set(mut rows, n)
+  if reject
+    fail Bounds
+
+fn main()
+  uses Console
+  mut rows = Array(3, 0)
+  match change(mut rows, Int.max, true)
+    Ok(_) -> do print(-1)
+    Err(Bounds) -> do print(1)
+    Err(Overflow) -> do print(2)
+  do print(rows.get(0).value_or(-1))";
+    for last in [false, true] {
+        measure_with(source, "2\n0\n", last);
+    }
+}
+
+#[test]
 fn a_propagating_batch_can_reuse_only_an_unobserved_local() {
     let source = "fn batch(mut _ items: Array[Int], _ index: Int)
   fails Bounds
