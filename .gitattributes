@@ -21,5 +21,7 @@ LICENSE text eol=lf
 *.mjs text eol=lf
 *.go text eol=lf
 *.mts text eol=lf
+*.svg text eol=lf
+*.txt text eol=lf
 Cargo.toml text eol=lf
 Cargo.lock text eol=lf

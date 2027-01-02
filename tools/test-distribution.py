@@ -62,6 +62,20 @@ def invalid_archives():
         yield buf.getvalue()
 
 
+def check_checkout_bytes(root, files):
+    # Different hosts must get the same resource bytes before packaging.
+    paths = sorted((set(files) - {dist.BIN, dist.KIT_LICENSE}) | {"LICENSE"})
+    names = b"".join(path.encode() + b"\0" for path in paths)
+    for mode in ("input", "true"):
+        prefix = (root / mode).as_posix() + "/"
+        subprocess.run(["git", "-c", f"core.autocrlf={mode}", "checkout-index",
+                        f"--prefix={prefix}", "-z", "--stdin"],
+                       cwd=dist.ROOT, input=names, check=True, timeout=120)
+    changed = [p for p in paths
+               if (root / "input" / p).read_bytes() != (root / "true" / p).read_bytes()]
+    assert not changed, f"kit resources depend on core.autocrlf: {changed}"
+
+
 def check_guides(files):
     # Every local link left in the kit must resolve against the kit alone.
     shipped = dist.locations(files)
@@ -156,6 +170,7 @@ def exercise(root, compiler):
     current = [release["archive"], "--sha256", release["sha256"]]
     tool("create", "--panda", compiler, "--out", root / "one", fail=True)
     package = dist.unpack(Path(current[0]).read_bytes())
+    check_checkout_bytes(root, package[0]["files"])
     check_guides(package[1])
     license_bytes = (dist.ROOT / "LICENSE").read_bytes()
     assert "LICENSE" not in package[1] and package[1]["docs/LICENSE"] == license_bytes
