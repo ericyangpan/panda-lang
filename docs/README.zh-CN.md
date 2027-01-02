@@ -228,7 +228,9 @@ panda build examples/0.3/views.panda --target native -o target/views
 
 独立宿主和完整测试套件需要 Node.js。在 macOS 和 Linux 上单独运行 zlib 桥接测试，需要 `rustc`、名为 `cc` 的 C11 编译器、开发头文件和系统 zlib（1.2.9 至 1.x）。在这些系统上运行 `python3 tools/check-zlib.py --panda target/release/panda` 可验证互操作性。加上 `--bridge` 可一并运行参考桥接实现的测试。独立宿主直接读取 Wasm 二进制文件，保留整数的全部 64 位。
 
-[持续集成](../.github/workflows/ci.yml)只在拉取请求上自动运行 macOS 开发检查，使用稳定版 Rust、Node.js 22 和系统工具链检查格式、运行 Clippy 和调试版测试。直接推送不会单独触发检查。
+运行 `python3 tools/change_impact.py` 查看工作区改动范围，或用 `python3 tools/change_impact.py --base origin/main --head HEAD` 比较两次提交。[变更影响表](tooling/ecosystem.md#change-impact)列出每类功能需要复核的编译器、官网和编辑器接口。
+
+[持续集成](../.github/workflows/ci.yml)先检查打包资源和文档链接。只修改根目录 README 或普通指南的拉取请求可跳过编译。其他拉取请求在 macOS 上检查格式、Clippy、调试版测试和配套接口。推送到 `main` 后，[开发进展检查](../.github/workflows/progress.yml)按最近通过的提交判断是否需要运行 Linux 测试和覆盖率。仅修改普通指南时保留原来的实测提交。验收索引和两份路线图是进展页的数据来源，仍需运行检查。
 
 在 **Actions → CI → Run workflow** 中，默认的 `macos` 会重跑开发检查。`macos-kit` 验证完整的 Mac 安装包，`windows-linux` 同时验证另外两个平台，也可用 `windows` 或 `linux` 单独复验一个平台。只有 `all` 会把三个平台的安装包与指定版本的官网和编辑器一起验收。
 
