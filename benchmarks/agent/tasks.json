@@ -76,7 +76,7 @@
   {
     "id": "refactor",
     "prompt": "Repair both call sites after rename changed its external labels to from and to. Keep the function contract, the two distinct calls and their order. Print one line per result.",
-    "starter": "use std.text\n\nfn rename(from source: String, to target: String) -> String\n  fails text.TextError\n\n  try text.join([source, target], with: \"->\")\n\nfn main()\n  fails text.TextError\n  uses Console\n\n  do print(try rename(source: \"x\", target: \"y\"))\n  do print(try rename(source: \"a\", target: \"b\"))\n",
+    "starter": "use std.text\n\nfn rename(*, from source: String, to target: String) -> String\n  fails text.TextError\n\n  try text.join([source, target], with: \"->\")\n\nfn main()\n  fails text.TextError\n  uses Console\n\n  do print(try rename(source: \"x\", target: \"y\"))\n  do print(try rename(source: \"a\", target: \"b\"))\n",
     "expectedDiagnostics": ["E0307", "E0307"],
     "uses": ["Console"],
     "cases": [{"output": "x->y\na->b\n"}]

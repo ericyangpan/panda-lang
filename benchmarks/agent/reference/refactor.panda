@@ -1,6 +1,6 @@
 use std.text
 
-fn rename(from source: String, to target: String) -> String
+fn rename(*, from source: String, to target: String) -> String
   fails text.TextError
 
   try text.join([source, target], with: "->")

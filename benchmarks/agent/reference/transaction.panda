@@ -4,7 +4,7 @@ use std.text
 type Rejected
   Cancelled
 
-fn update(mut _ items: Array[String], _ name: String)
+fn update(mut items: Array[String], name: String)
   fails Rejected
 
   items.append!(name)

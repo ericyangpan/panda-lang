@@ -45,7 +45,7 @@ def contract_ok(panda, app, task):
     return (len(calls) == 2 and contract["returns"] == "String"
             and contract["effects"] == [] and contract["fails"] == ["std.text.TextError"]
             and contract["parameters"] == [
-                {"name": label, "access": "value", "type": "String"}
+                {"name": label, "access": "value", "type": "String", "labelRequired": True}
                 for label in ["from", "to"]
             ])
 

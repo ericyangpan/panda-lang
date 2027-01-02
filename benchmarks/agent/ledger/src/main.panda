@@ -1,7 +1,7 @@
 use std.text
 use std.json
 
-pub fn post(mut balances: Map[String, Int], account: String, delta: Int)
+pub fn post(*, mut balances: Map[String, Int], account: String, delta: Int)
   fails Bounds, Overflow
 
   let next = try (balances.get(account).value_or(0) + delta)
@@ -9,7 +9,7 @@ pub fn post(mut balances: Map[String, Int], account: String, delta: Int)
     fail Bounds
   balances.set!(account, next)
 
-fn apply(mut _ balances: Map[String, Int], _ op: String, from: String, to: String, amount: Int)
+fn apply(mut balances: Map[String, Int], op: String, *, from: String, to: String, amount: Int)
   fails Bounds, Overflow
 
   let delta = if op == "credit"
@@ -20,11 +20,11 @@ fn apply(mut _ balances: Map[String, Int], _ op: String, from: String, to: Strin
   if op == "move"
     try post(balances: mut balances, account: to, delta: amount)
 
-fn word?(_ name: String)
+fn word?(name: String)
   let words = name.words()
   words.length() == 1 and words.first().value_or("") == name
 
-fn execute(mut _ balances: Map[String, Int], _ command: String) -> String
+fn execute(mut balances: Map[String, Int], command: String) -> String
   fails text.TextError
 
   let parts = try text.split(command, by: " ")
