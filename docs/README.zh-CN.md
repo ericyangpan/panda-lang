@@ -13,7 +13,7 @@ Panda 是一门静态类型编程语言。其设计使代码便于人类阅读�
 
 函数声明会写明返回值、可能发生的错误和所需的外部能力。编译器根据这份契约检查每一次调用。
 
-**Panda 0.25.0** 是开发版。它能把单个源文件或包含多个包的项目编译为 WebAssembly 或原生可执行文件，支持显式入口、UTF-8 字符串、标准输入、值类型、受检查的修改操作、效应别名、可恢复错误、借用视图和独占缓冲区。Panda 源文件使用 `.panda` 扩展名，例如 [`square.panda`](../examples/0.1/square.panda)。
+**Panda 0.25.3** 是开发版。它能把单个源文件或包含多个包的项目编译为 WebAssembly 或原生可执行文件，支持显式入口、UTF-8 字符串、标准输入、值类型、受检查的修改操作、效应别名、可恢复错误、借用视图和独占缓冲区。Panda 源文件使用 `.panda` 扩展名，例如 [`square.panda`](../examples/0.1/square.panda)。
 
 ```panda
 fn square(_ x: Int) -> Int
@@ -31,17 +31,19 @@ fn main()
 
 这个程序输出 `144`。乘法本身没有副作用，但 64 位有符号整数的平方可能溢出。`try` 将溢出错误传给调用方，由调用方决定如何处理。`do` 标明这里会与控制台交互。
 
-**[Panda 1.0 目标规范](release-1.0.md)** · [一致性测试](release-1.0.md#conformance-index) · [兼容性](release-1.0.md#compatibility) · [从 0.x 升级](language/core-scope.md#migration-from-04) · [重建引导种子](release-1.0.md#rebuild-the-seed)
+**[Panda 1.0 目标规范](release-1.0.md)** · [一致性测试](release-1.0.md#conformance-index) · [兼容性](release-1.0.md#compatibility) · [0.25 升级说明](release-1.0.md#upgrading-within-025) · [从 0.x 升级](language/core-scope.md#migration-from-04) · [重建引导种子](release-1.0.md#rebuild-the-seed)
 
-本开发版提供[英文参考文档](https://dotpanda.dev/v/0.25.0/docs/)和[中文文档](https://dotpanda.dev/v/0.25.0/zh/docs/)。各组件的源码提交、安装检查和配套编辑器版本见[生态系统验证指南](tooling/ecosystem.md)。
+根据 `panda --version` 输出的版本号，在[文档索引](https://dotpanda.dev/versions.json)中查找对应的[英文参考文档](https://dotpanda.dev/docs/)或[中文文档](https://dotpanda.dev/zh/docs/)。[本地指南](language/core-scope.md)对应当前工作副本。各组件的源码提交、安装检查和配套编辑器版本见[生态系统验证指南](tooling/ecosystem.md)。
 
 ## 快速开始
 
-如果你使用预编译开发包，请参阅[离线安装、升级与回滚](tooling/installation.md)。从源码[构建发布版本](tooling/installation.md#build-paths)需要稳定版 Rust 和 Cargo（Rust 1.88 或更高版本），以及 Python 3.9 或更高版本。在仓库根目录运行以下命令。
+如果你使用预编译开发包，请参阅[离线安装、升级与回滚](tooling/installation.md)。从源码[构建 Panda 发布版](tooling/installation.md#build-paths)需要稳定版 Rust 1.88 或更高版本、Cargo、Clang、宿主平台的 SDK 和链接器，以及 Python 3.9 或更高版本。构建 macOS 开发包还需安装 CMake，并在 Ninja 和 Make 中任选其一。在仓库根目录运行以下命令。
 
 ```sh
+if [ "$(uname -s)" = Darwin ]; then python3 tools/build-llvm.py; fi
 python3 tools/distribute.py build
 export PATH="$PWD/target/release:$PATH"
+panda capabilities --find join
 panda capabilities std.text.split --json
 panda capabilities Array.get --json
 panda check examples/0.1/square.panda
@@ -79,6 +81,16 @@ printf 'info ready\nERROR 熊猫\n' | panda run examples/0.17/find_lines --locke
 ```sh
 printf 'const answer = base * 2\nconst base = 21\n' | panda run examples/0.18/frontend --locked -- constants
 ```
+
+## 将 CSV 转换为 JSON
+
+[CSV 转换器](../examples/csv_to_json/README.md)将所有字段都视为文本。加上 `--header` 后，程序将首行作为字段名，把每行数据转换为一个 JSON 对象，保留字段开头的零和引号内的换行符。
+
+```sh
+panda run examples/csv_to_json --locked -- --header < examples/csv_to_json/orders.csv
+```
+
+在自己的项目中，运行 `panda pkg add csv --sdk`，然后在源码中写入 `use csv`。运行 `panda doc vendor/csv --locked` 可查看已安装的 `csv` 包的公开 API。[SDK 随附的包](compiler/projects.md#bundled-sdk-packages)还支持 Base64、字节的十六进制表示和 URL 组成部分的编解码。这四个包都可以离线安装。
 
 ## 处理 JSON
 
@@ -186,28 +198,37 @@ panda inspect Output --impact --project examples/0.4/report
 panda inspect normalize --memory --project examples/0.4/report
 ```
 
-运行 `panda init demo` 创建或初始化目录，省略路径则初始化当前目录。用 `panda init 气象站 --name weather_station` 可以为使用 Unicode 目录名的应用指定 ASCII 包名。在新建的应用中，`panda run --locked` 会输出 `144`。运行 `panda doc` 查看公开 API。[项目指南](compiler/projects.md)介绍了模块、依赖和可复现构建。
+运行 `panda init demo` 创建或初始化目录，省略路径则初始化当前目录。加上 `--lib` 可创建库项目。用 `panda init 气象站 --name weather_station` 可以为使用 Unicode 目录名的应用指定 ASCII 包名。
+
+应用模板和库模板都把测试放在 `src/math/square_test.panda` 中，与 `square.panda` 位于同一目录。在项目目录中运行 `panda test --locked` 执行测试。在新建的应用中，`panda run --locked` 会输出 `144`。运行 `panda doc` 查看公开 API。[项目指南](compiler/projects.md)介绍了模块、依赖和可复现构建。
 
 运行 [`panda verify`](tooling/verification.md) 可对锁定依赖的项目执行编译检查、静态分析和测试。单独运行 `panda check` 可以检查语言错误。`panda lint` 检查排版、命名、未使用的导入以及多余的权限声明。
+
+如果 `../approved` 中保存了可信的项目基线，且两个项目都已锁定依赖，可以运行 [`panda review ../approved --project .`](tooling/agent-interface.md#baseline-review) 检查本次改动。命令会分别验证两个项目，再用基线中的测试检查当前实现。加上 `--protect 'eligible?'` 后，只要 `eligible?` 规则或其依赖的定义发生变化，命令就会提示需要审查，即使所有测试都通过。
 
 只需调整排版时运行 `panda fmt`。要应用所有已验证的修复，运行 `panda fix`。这两个命令都可以加上 `--dry-run` 预览改动。
 
 ## 原生构建与验证
 
-构建原生程序前，请将 `rustc` 和当前平台的链接器加入 `PATH`。生成的程序在构建它的主机上运行。
+`panda build` 默认生成 WebAssembly。加上 `--target native` 可构建在本机运行的可执行文件。Panda [直接生成 LLVM IR](compiler/llvm.md)，并链接为[当前宿主平台](tooling/installation.md#native-build-requirements)预编译的 SDK 组件。macOS 开发包中的编译器内置 LLVM 和 LLD，无需安装 Xcode 或 Command Line Tools 即可编译原生应用。使用已安装的 Panda 编译器构建应用无需 Rust 工具链、Cargo 或 C 编译器。
+
+原生构建默认采用[均衡优化](tooling/cli.md#native-optimization)。使用 `--optimize size` 可优先缩减代码体积，使用 `--optimize speed` 可优先提高吞吐量。
 
 ```sh
+mkdir -p target
 panda build examples/0.3/views.panda --target native -o target/views
 ./target/views
 ```
 
-独立宿主和完整测试套件需要 Node.js。在 macOS 和 Linux 上运行原生压缩测试，还需要名为 `cc` 的 C11 编译器、头文件和系统 zlib（1.2.9 至 1.x）。在这些系统上运行 `python3 tools/check-zlib.py --panda target/release/panda` 可验证互操作性。宿主直接读取二进制数据，保留整数的全部 64 位。
+[SDK](../sdk/README.md) 随附实验性的 [GUI 包](../sdk/gui/README.md)，提供窗口和 WebView。在 macOS 上，可以用 `--target native --host gui` 构建 [DeepSeek Chat 示例](../examples/desktop/deepseek/README.md)。示例的事件循环由 Panda 代码驱动。
 
-[持续集成](../.github/workflows/ci.yml)在 Linux、macOS 和 Windows 上使用稳定版 Rust 和 Node.js 22，检查代码格式，运行 Clippy，并分别在调试和发布配置下执行测试。文件系统测试覆盖初始化、命名、编辑、依赖路径、输出路径和目录链接（Windows 上使用目录联接）。
+独立宿主和完整测试套件需要 Node.js。在 macOS 和 Linux 上单独运行 zlib 桥接测试，需要 `rustc`、名为 `cc` 的 C11 编译器、开发头文件和系统 zlib（1.2.9 至 1.x）。在这些系统上运行 `python3 tools/check-zlib.py --panda target/release/panda` 可验证互操作性。加上 `--bridge` 可一并运行参考桥接实现的测试。独立宿主直接读取 Wasm 二进制文件，保留整数的全部 64 位。
+
+[持续集成](../.github/workflows/ci.yml)在 Linux、macOS 和 Windows 上使用稳定版 Rust 和 Node.js 22，检查代码格式，运行 Clippy，并分别在调试和发布配置下执行测试。文件系统测试覆盖初始化、命名、编辑、依赖路径、输出路径、构建和目录链接（Windows 上使用目录联接）。
 
 [性能与可靠性指南](compiler/performance.md)涵盖与 Rust、Go 和 TypeScript 的比较、可重复的编译器变异测试、随机生成的 JSON 和回滚用例，以及大规模依赖图。
 
-完成发布构建后，运行 `python3 tools/check-release.py`。它会对照两份示例，检查[从 0.4 升级](language/core-scope.md#upgrade-fixture)的过程，在链接使用方之前移除库源码，并核对三个宿主的输出和错误。传入 `--reference /path/to/another/panda --json` 可与独立构建的编译器对比，并生成摘要报告。脚本需要 Python 3.9 或更高版本，只修改临时副本。
+完成发布构建后，运行 `python3 tools/check-release.py`。脚本会在构建应用时从 `PATH` 中排除 Rust 编译器、Cargo 和 C 编译器。它还会对照两份示例，检查[从 0.4 升级](language/core-scope.md#upgrade-fixture)的过程，在链接使用方之前移除库源码，并核对三个宿主的输出和错误。传入 `--reference /path/to/another/panda --json` 可与独立构建的编译器对比，并生成摘要报告。脚本需要 Python 3.9 或更高版本，只修改临时副本。
 
 完成发布构建后，在 macOS 或 Linux 上运行 `python3 tools/test-filesystems.py target/release/panda`，在 Windows 上运行 `python tools/test-filesystems.py target/release/panda.exe`。脚本会测试宿主文件系统。在 macOS 上，它还会临时创建区分大小写的 APFS 卷，以及 HFS+、exFAT 和 FAT32 卷。在 Linux 上，如果 `/dev/shm` 已挂载且可写，脚本也会利用这个挂载点。
 
@@ -241,22 +262,14 @@ node tools/memory-workloads.mjs
 
 ## 设计原则
 
-**精简语言，强化组合。** 优先用普通类型、函数和库代码来构建程序。引入新规则时，它应当能提供现有机制难以可靠实现的保证，或消除一项可测量的开销。
+1. **精简语言，强化组合。**
+2. **让代码更容易推理，哪怕多写几个字。**
+3. **显式声明契约，局部推断类型。**
+4. **默认采用值语义。**
+5. **让计算过程清晰可见，显式标明副作用。**
+6. **每一次变换都必须保持语义不变。**
 
-**让代码更容易推理。** 在声明和调用处多写几个词，就能让读者看清引用的对象、数据的修改、与外部的交互以及错误的传播路径。
-
-| 原则 | 对语言设计的影响 |
-| --- | --- |
-| 一个概念，一种惯用写法 | 函数和方法各有一种调用形式，都要写括号。 |
-| 计算过程清晰可见 | 读取字段不会触发用户定义的取值函数。运算符只能进行纯计算。 |
-| 显式声明效应 | `mut` 和 `!` 允许写入，`uses` 和 `do` 描述与外部的交互。 |
-| 默认使用表达式 | 如果分支或循环产生值，每条正常结束的路径都必须给出类型相容的值。 |
-| 值语义 | 更新一个普通值时，其他可观察的值保持不变。底层存储可以共享或复用。 |
-| 按需细化控制 | 一般应用使用自动存储管理。性能敏感的代码可以在更严格的约束可用时主动采用它们。 |
-| 为智能体提供工具 | 诊断会定位契约变化，并区分可机械执行的修改和需要人工审查的决策。 |
-| 声明性质，寻找反例 | 写明程序必须保持的行为。测试工具应主动寻找违反这些性质的情况，并给出可复现问题的输入。 |
-| 处理预期内的失败，揭示不成立的假设 | 调用方处理声明过的错误。断言失败时，在检查点直接指出哪项假设不成立。 |
-| 明确语义，让成本可观测 | 存储策略必须保持声明的行为。工具区分潜在开销、实测开销和经过验证的上限。 |
+[语言设计](language/core-scope.md#design-principles)介绍了这六项原则如何指导语言规则、编译器检查和标准库的设计。
 
 ## 语言与编译器指南
 
