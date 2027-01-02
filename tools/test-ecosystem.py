@@ -128,7 +128,9 @@ class CandidateTests(unittest.TestCase):
                         eco.check(test, self.refs, self.local)
                 finally:
                     path.write_bytes(original)
-            for name in ("site/llms.txt", "site/zh/index.html", "editors/panda.vsix",
+            chinese, = (page for page in (test / "site").glob("*/index.html")
+                        if '<html lang="zh-Hans"' in page.read_text(encoding="utf-8"))
+            for name in ("site/llms.txt", chinese.relative_to(test), "editors/panda.vsix",
                          "editors/zed/extension.toml", "editors/neovim/parser/panda.so",
                          "editors/jetbrains/panda.tmLanguage.json"):
                 reject(name, b"changed")
