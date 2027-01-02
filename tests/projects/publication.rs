@@ -94,8 +94,8 @@ fn missing_native_scratch_space_preserves_stale_and_missing_locks() {
         let before = snapshot(&app);
         let out = Command::new(env!("CARGO_BIN_EXE_panda"))
             .current_dir(&app)
-            // A missing toolchain is valid for the embedded driver. Force
-            // failure at private SDK staging, before any lock publication.
+            // Windows needs the temporary directory for its directory lease.
+            // Other hosts reach SDK staging. Neither failure may publish a lock.
             .env("TMPDIR", app.join("Panda.toml"))
             .env("TMP", app.join("Panda.toml"))
             .env("TEMP", app.join("Panda.toml"))
@@ -103,8 +103,20 @@ fn missing_native_scratch_space_preserves_stale_and_missing_locks() {
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(1));
+        let error = String::from_utf8_lossy(&out.stderr);
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::ERROR_PATH_NOT_FOUND;
+            let cause = std::io::Error::from_raw_os_error(ERROR_PATH_NOT_FOUND as i32);
+            let directory = app.canonicalize().unwrap();
+            assert_eq!(
+                error.trim_end(),
+                format!("{}: {cause}", directory.display())
+            );
+        }
+        #[cfg(not(windows))]
         assert!(
-            String::from_utf8_lossy(&out.stderr).contains("native build"),
+            error.contains("native build needs temporary storage"),
             "{out:?}"
         );
         assert_eq!(snapshot(&app), before);

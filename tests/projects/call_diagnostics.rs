@@ -395,7 +395,7 @@ fn missing_module_reports_preserve_the_source_of_each_use() {
         "pub fn number(_ s: String) -> Int\n  fails text.TextError\n\n  try text.parse_int(s)\n";
     let (_temp, project) = program(&[("main", main), ("helper", helper)]);
     let files = [
-        project.directory().join("src/main.panda"),
+        project.directory().join("src").join("main.panda"),
         module_path(project.directory(), "helper"),
     ];
     let problems = project.diagnostics();
@@ -404,8 +404,11 @@ fn missing_module_reports_preserve_the_source_of_each_use() {
         let issue = problems
             .iter()
             .map(|p| &p.diagnostic)
-            .find(|d| d["primary"]["file"] == file.to_str().unwrap())
-            .unwrap();
+            .find(|d| {
+                let reported = d["primary"]["file"].as_str().unwrap();
+                same_file::is_same_file(reported, &file).unwrap()
+            })
+            .unwrap_or_else(|| panic!("no diagnostic for {}: {problems:?}", file.display()));
         assert_eq!(issue["importCandidate"]["path"], "std.text");
         assert_eq!(issue["code"], "E0204");
     }
