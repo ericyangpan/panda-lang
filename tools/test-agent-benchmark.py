@@ -8,6 +8,9 @@ import subprocess
 import sys
 import tempfile
 
+# Compare stdout byte for byte, including LF on Windows.
+EMPTY_LEDGER_PYTHON = 'import sys\nsys.stdout.buffer.write(b"{}\\n")\n'
+
 
 def check_edits(tools, panda, root):
     command = [sys.executable, tools / "agent-benchmark.py", "--panda", panda, "--sequence", "ledger"]
@@ -104,7 +107,7 @@ def check_controls(tools, panda, root):
     ledger = tools.parent / "benchmarks/agent/ledger"
     controls = [
         ("panda", "panda", "src/main.panda", 'fn main()\n  uses Console\n\n  do print("{}")\n'),
-        ("python", "py", "reference.py", 'import sys\nsys.stdout.buffer.write(b"{}\\n")\n'),
+        ("python", "py", "reference.py", EMPTY_LEDGER_PYTHON),
     ]
     node = shutil.which("node")
     if node and not subprocess.run([node, "--experimental-strip-types", "--version"],
@@ -185,12 +188,13 @@ def check_long_sequence(tools, root):
     for i in range(1, 6):
         step = root / "ledger-long" / f"{i:02}"
         step.mkdir(parents=True)
-        (step / "01.py").write_bytes(b'print("{}")\n' if i < 5 else b"@\n")
+        (step / "01.py").write_bytes(EMPTY_LEDGER_PYTHON.encode() if i < 5 else b"@\n")
     result = subprocess.run([*command, "--attempts", root], capture_output=True)
     assert result.returncode == 1, result
     report = json.loads(result.stdout)
     assert report["version"] == 3 and report["sequence"] == "ledger-long"
     assert report["summary"]["attempted"] == 5 and report["summary"]["steps"] == 20
+    assert report["results"][3]["attempts"][0]["cases"] == ["passed"] + ["wrong_output"] * 13
     assert report["summary"]["edits"]["editRegressions"] == 1
     assert report["results"][4]["inheritedCases"] == 14
     assert sum(s["newCases"] for s in report["results"]) == 34
