@@ -6,6 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from progress_changes import activity
 from progress_metrics import catalog, read_metric, sdk_coverage
 
 
@@ -55,20 +56,6 @@ def history():
     return result[::-1]
 
 
-def commits(current):
-    for change in git("log", "--first-parent", "--format=%H", "--", "Cargo.toml").splitlines():
-        if version(change + "^") != current:
-            break
-    lines = git("log", "--first-parent", "--format=%H%x09%cs%x09%s", change + "^..HEAD")
-    result = []
-    for line in lines.splitlines():
-        sha, date, subject = line.split("\t", 2)
-        match = re.match(r"([a-z]+)(?:\(([^)]+)\))?!?: (.+)", subject)
-        kind, scope, title = match.groups() if match else ("other", None, subject)
-        result.append(dict(sha=sha, date=date, kind=kind, scope=scope or "", title=title))
-    return result
-
-
 def cargo_tests(log):
     tests = []
     suite = None
@@ -100,7 +87,8 @@ def contract(row, tests):
             break
         if not matched or "ignored" in matched or selector not in Path(path).read_text():
             state = "unknown"
-    return dict(group=group, name=name, doc=doc, filters=[s for s, _ in filters], state=state)
+    return dict(group=group, name=name, doc=doc, documented=Path("docs", doc.split("#")[0]).is_file(),
+                sources=list(dict.fromkeys(path for _, path in filters)), filters=[s for s, _ in filters], state=state)
 
 
 def table(path, pattern):
@@ -148,7 +136,7 @@ def snapshot(run, logs):
         format=1, sha=git("rev-parse", "HEAD"), version=current, run=run,
         updated=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         status="pending" if logs is None else "passed" if complete else "incomplete",
-        checks=checks, tests=tests, contracts=contracts, history=history(), commits=commits(current),
+        checks=checks, tests=tests, contracts=contracts, history=history(), commits=activity(current),
         pins={key: pins[key] for key in ("website", "tooling")},
         roadmap=list(table("roadmap.md", r"^\| (?:[0-9]|Future)")),
         priorities=list(table("ecosystem-roadmap.md", r"^\| (?:P\d|Deferred) \|")),

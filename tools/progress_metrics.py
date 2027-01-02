@@ -3,6 +3,8 @@ import json
 import sys
 from pathlib import Path
 
+from progress_changes import comparisons, lcov_lines, panda_lines
+
 
 def catalog(data, version):
     if (data["version"] != 1 or not data["ok"] or data["compiler"] != version
@@ -17,6 +19,8 @@ def catalog(data, version):
         names.add(name)
         forms = [entry, *entry.get("additionalForms", [])]
         symbols.append(dict(name=name, kind=kind, receiver=entry.get("receiver"),
+                            forms=[{k: f[k] for k in ("receiver", "signature", "uses", "fails",
+                                   "forbids", "constraints") if f.get(k)} for f in forms],
                             signatures=[f["signature"] for f in forms],
                             uses=sorted({u for f in forms for u in f.get("uses", [])}),
                             fails=sorted({e for f in forms for e in f.get("fails", [])})))
@@ -66,6 +70,15 @@ def sdk_coverage(report):
     std.update(runs=report["runs"], cases=report["casesPerGenerator"], seed=report["seed"])
     packages = summarize({name: measures(item["totals"])
                           for name, item in report["packages"].items()})
+    if report.get("mutations"):
+        std["mutations"] = [{k: m[k] for k in ("id", "file", "line", "status") if k in m}
+                            for m in report["mutations"]]
+    if all("sites" in f for f in report["files"].values()):
+        std["changes"] = comparisons(panda_lines(report["files"], "sdk/std/"))
+        lines = {}
+        for name, package in report["packages"].items():
+            lines.update(panda_lines(package["files"], "sdk/" + name + "/"))
+        packages["changes"] = comparisons(lines)
     return dict(std=std, packages=packages)
 
 
@@ -79,4 +92,7 @@ def read_metric(path, parse, *args):
 
 if __name__ == "__main__":
     report = rust_coverage(json.loads(Path(sys.argv[1]).read_text()), Path.cwd())
+    if len(sys.argv) > 2:
+        with open(sys.argv[2]) as stream:
+            report["changes"] = comparisons(lcov_lines(stream, Path.cwd()))
     print(json.dumps(report, separators=(",", ":")))

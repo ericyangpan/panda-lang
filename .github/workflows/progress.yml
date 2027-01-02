@@ -11,6 +11,9 @@ concurrency:
   group: progress-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PROGRESS_BEFORE: ${{ github.event.before }}
+
 jobs:
   pending:
     if: github.ref == 'refs/heads/main'
@@ -51,6 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -62,9 +66,10 @@ jobs:
           cargo install cargo-llvm-cov --version 0.8.7 --locked --debug
           export PATH="$(dirname "$(rustc --print target-libdir)")/bin:$PATH"
           cargo llvm-cov --locked --no-fail-fast --json --summary-only --output-path "$RUNNER_TEMP/rust.json"
+          cargo llvm-cov report --lcov --output-path "$RUNNER_TEMP/rust.lcov"
       - id: summary
         run: |
-          report=$(python3 tools/progress_metrics.py "$RUNNER_TEMP/rust.json")
+          report=$(python3 tools/progress_metrics.py "$RUNNER_TEMP/rust.json" "$RUNNER_TEMP/rust.lcov")
           echo "report=$report" >> "$GITHUB_OUTPUT"
 
   verify:
@@ -126,7 +131,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/checks"
           target/debug/panda capabilities --json > "$out/catalog.json"
-          python3 tools/check-sdk.py --cases 512 --package sdk/hex --package sdk/base64 \
+          python3 tools/check-sdk.py --mutate --cases 512 --package sdk/hex --package sdk/base64 \
             --package sdk/url --package sdk/csv --out "$out/sdk.json"
       - name: Collect public results
         if: ${{ !cancelled() }}

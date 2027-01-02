@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from progress import cargo_tests, contract, snapshot
-from progress_history import timeline
+from progress_changes import changed_coverage, changed_ranges, lcov_lines
+from progress_history import archive, recent, timeline
 from progress_metrics import catalog, rust_coverage, sdk_coverage
 
 
@@ -73,6 +74,32 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual(rows[1]["api"], dict(modules=1, functions=1, methods=2, globals=1,
                          types=2, stdMethods=1, stdTypes=1, costs=0, effects=0))
         self.assertEqual(rows[1]["coverage"]["rust"], coverage["rust"]["totals"])
+
+    def test_patch_counts_only_changed_instrumented_lines(self):
+        root = Path.cwd()
+        lines = lcov_lines([f"SF:{root}/src/run.rs", "DA:2,4", "DA:5,0", "DA:5,1", "DA:6,0",
+                            f"SF:{root}/tests/cli.rs", "DA:1,1"], root)
+        ranges = changed_ranges("+++ b/src/run.rs\n@@ -1 +1,2 @@\n@@ -4 +6 @@\n@@ -9 +8,0 @@")
+        result = changed_coverage(lines, ranges)
+        self.assertEqual((result["hit"], result["total"]), (1, 2))
+        self.assertEqual(result["rows"][0]["firstMiss"], 6)
+        self.assertEqual(changed_coverage(lines, {})["total"], 0)
+
+    def test_archive_preserves_history_and_only_replaces_verified_versions(self):
+        item = dict(name="print", kind="function", forms=[dict(signature="print(x)")])
+        old = dict(status="passed", version="0.25.1", sha="a", catalog=[item],
+                   run=1, updated="2027-01-01", tests=[], checks={})
+        new = dict(old, version="0.25.2", sha="b", run=2)
+        new["apiArchive"] = archive(old, new)
+        self.assertEqual(len(new["apiArchive"]["symbols"]), 1)
+        fail = dict(new, sha="c", status="incomplete", run=3, tests=[
+            dict(suite="tests/a.rs", name="regression", result="FAILED")])
+        self.assertEqual(archive(new, fail), new["apiArchive"])
+        self.assertEqual(recent(new, fail)[1]["failed"], 1)
+        self.assertEqual(len(recent(new, dict(status="pending"))), 1)
+        changed = dict(new, catalog=[dict(item, forms=[dict(signature="print(y)")])])
+        result = archive(new, changed)
+        self.assertEqual([r["ids"] for r in result["versions"]], [[0], [1]])
 
     def test_failed_and_truncated_results(self):
         self.assertFalse(cargo_tests(LOG.split("test result")[0]))
