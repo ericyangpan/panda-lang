@@ -82,11 +82,11 @@ class EditionTests(unittest.TestCase):
             source, published = "1" * 64, "2" * 64
             baseline = dict(compilerVersion="2.0.0", website=dict(editions={"1.0.0": source, "2.0.0": "tip"}))
             (release / "ecosystem.json").write_text(json.dumps(baseline))
-            (release / "archives.json").write_text(json.dumps({"1.0.0": "a" * 40}))
             upgrades = release / "edition-upgrades.json"
             upgrades.write_text(json.dumps({"1.0.0": dict(sourceSha256=source, publishedSha256=published)}))
             pin = dict(website="a" * 40, sha256=published)
             selected = dict(archives={"1.0.0": pin})
+            (release / "archives.json").write_text(json.dumps(selected["archives"]))
             ecosystem.check_editions(site, selected)
             pin["sha256"] = source
             with self.assertRaisesRegex(ValueError, "archive pins"):
@@ -105,23 +105,34 @@ class EditionTests(unittest.TestCase):
             release = site / "release"
             release.mkdir()
             baseline = dict(compilerVersion="2.0.0", website=dict(editions={"1.0.0": "old", "2.0.0": "early"}))
-            last = dict(website="b" * 40, sha256="final")
             (release / "ecosystem.json").write_text(json.dumps(baseline))
-            (release / "archives.json").write_text(json.dumps({"1.0.0": "a" * 40}))
-            (release / "preview.json").write_text(json.dumps(dict(releaseEdition=last)))
+            (release / "preview.json").write_text(json.dumps(dict(compilerVersion="3.0.0")))
             archives = {"1.0.0": dict(website="a" * 40, sha256="old")}
+
+            def check(selected):
+                (release / "archives.json").write_text(json.dumps(archives))
+                ecosystem.check_editions(site, dict(archives=selected))
+
             with patch.object(ecosystem, "version", return_value="2.0.0"):
-                ecosystem.check_editions(site, dict(archives=archives))
+                check(archives)
             with patch.object(ecosystem, "version", return_value="3.0.0"):
-                with self.assertRaisesRegex(ValueError, "archive pins"):
-                    ecosystem.check_editions(site, dict(archives=archives))
-                archives["2.0.0"] = last
-                ecosystem.check_editions(site, dict(archives=archives))
-                for version, key in (("1.0.0", "website"), ("2.0.0", "sha256")):
+                with self.assertRaisesRegex(ValueError, "last published"):
+                    check(archives)
+                archives["2.0.0"] = dict(website="b" * 40, sha256="final")
+                archives["2.1.0"] = dict(website="c" * 40, sha256="preview")
+                check(archives)
+                for version, key in (("1.0.0", "website"), ("2.0.0", "sha256"), ("2.1.0", "website")):
                     wrong = copy.deepcopy(archives)
                     wrong[version][key] = "early"
                     with self.assertRaisesRegex(ValueError, "archive pins"):
-                        ecosystem.check_editions(site, dict(archives=wrong))
+                        check(wrong)
+                archives["3.1.0"] = archives.pop("2.1.0")
+                with self.assertRaisesRegex(ValueError, "unexpected archive"):
+                    check(archives)
+                del archives["3.1.0"]
+                archives["1.0.0"]["sha256"] = "changed"
+                with self.assertRaisesRegex(ValueError, "changed release archive"):
+                    check(archives)
 
 
 if __name__ == "__main__":

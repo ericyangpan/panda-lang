@@ -100,19 +100,30 @@ def check_editions(website, selected):
     history = read(website / "release/archives.json")
     current = release["compilerVersion"]
     editions = release["website"]["editions"]
-    require(set(history) == set(editions) - {current}, "website archive list differs from its release")
-    expected = {v: {"website": commit, "sha256": editions[v]} for v, commit in history.items()}
-    if current != version():
-        # An independent website update may have changed the last preview
-        # before it became an archive. Preserve that final published edition.
-        preview = read(website / "release/preview.json")
-        expected[current] = preview["releaseEdition"]
-    for label, upgrade in edition_upgrades(website).items():
-        require(label in expected and expected[label]["sha256"] in upgrade.values(),
-                "website edition upgrade differs from its release")
-        expected[label]["sha256"] = upgrade["publishedSha256"]
-    require(selected["archives"] == expected,
+    preview = version()
+    require(history == selected["archives"],
             "archive pins in .github/ecosystem.json differ from the retained website editions")
+    require(current in editions, "missing release edition")
+    if preview != current:
+        require(current in history, "missing last published release edition")
+        require(read(website / "release/preview.json")["compilerVersion"] == preview,
+                "website preview targets another compiler")
+    upgrades = edition_upgrades(website)
+    for label, upgrade in upgrades.items():
+        require(label in history and history[label]["sha256"] == upgrade["publishedSha256"]
+                and (label == current or label not in editions or editions[label] in upgrade.values()),
+                "website edition upgrade differs from its release")
+    # The last public tree of an independent preview can differ from the
+    # original candidate. Editions already archived by that candidate cannot.
+    for label, digest in editions.items():
+        if label != current:
+            published = upgrades.get(label, {}).get("publishedSha256", digest)
+            require(label in history and history[label]["sha256"] == published,
+                    f"missing or changed release archive {label}")
+    for label in history:
+        require(dist.key(label) < dist.key(preview) and
+                (label in editions or dist.key(current) < dist.key(label)),
+                f"unexpected archive version {label}")
 
 
 def check_inputs(website, tooling, panda):
