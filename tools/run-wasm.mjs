@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { isUtf8 } from "node:buffer";
+import { isatty } from "node:tty";
 import { decimalText, floatText, math } from "./decimal.mjs";
 import { codec, errorClass } from "./json.mjs";
 import { standard } from "./standard.mjs";
@@ -24,6 +25,7 @@ function readLine() {
   let terminated = false;
   for (;;) {
     if (!buffered.length) {
+      flushOutput();
       const chunk = Buffer.allocUnsafe(65536);
       let n;
       try {
@@ -208,10 +210,28 @@ function copy(offset, length) {
   pending = null;
 }
 
-// A synchronous input import can block the JS event loop before queued
-// stdout writes drain. Finish each complete reply before re-entering Wasm.
+// A synchronous input import can block the event loop. Drain replies
+// synchronously before reading more bytes, even midway through a line.
+const output = Buffer.allocUnsafe(isatty(1) ? 0 : 64 * 1024);
+let used = 0;
+
+function flushOutput() {
+  if (!used) return;
+  const bytes = output.subarray(0, used);
+  used = 0;
+  writeFileSync(1, bytes);
+}
+
 function printLine(value) {
-  writeFileSync(1, value + "\n");
+  const size = Buffer.byteLength(value);
+  if (size >= output.length) {
+    flushOutput();
+    writeFileSync(1, value + "\n");
+    return;
+  }
+  if (used + size + 1 > output.length) flushOutput();
+  used += output.write(value, used);
+  output[used++] = 10;
 }
 
 const bytes = await readFile(process.argv[2]);
@@ -228,6 +248,7 @@ export const instance = await WebAssembly.instantiate(module, {
       printLine(decimalText(lo, hi));
     },
     stdin_size() {
+      flushOutput();
       const input = buffered;
       buffered = Buffer.alloc(0);
       pending = checkedText(readBytes(0, input));
@@ -273,7 +294,12 @@ export const instance = await WebAssembly.instantiate(module, {
   },
 });
 
-const result = instance.exports._start();
+let result;
+try {
+  result = instance.exports._start();
+} finally {
+  flushOutput();
+}
 if (result !== undefined && result !== 0) {
   const [section] = WebAssembly.Module.customSections(module, "panda.failures");
   const name = section && JSON.parse(new TextDecoder().decode(section))[errorClass(result)];

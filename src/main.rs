@@ -9,6 +9,7 @@ use std::{
 mod cli;
 mod llvm_driver;
 mod serve;
+mod stdio;
 use cli::{Action, BuildTarget, HELP, NativeOutput, Request, parse_args};
 use panda_lang::{
     Diagnostic,
@@ -266,20 +267,22 @@ fn perform(request: Request) -> Result<bool> {
                     Problem::input(&input, format!("Wasm execution failed: {e}"))
                 }
             };
-            if profile {
-                let report = program
+            let console = stdio::Console::new();
+            let result = if profile {
+                program
                     .trace(last_use)?
-                    .execute_with_grants(io::stdin().lock(), io::stdout().lock(), grants)
-                    .map_err(fail)?;
-                writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
+                    .execute_with_grants(&console, &console, grants)
+                    .map(Some)
             } else {
-                panda_lang::execute_with_grants(
-                    &program.compile()?,
-                    io::stdin().lock(),
-                    io::stdout().lock(),
-                    grants,
-                )
-                .map_err(fail)?;
+                panda_lang::execute_with_grants(&program.compile()?, &console, &console, grants)
+                    .map(|()| None)
+            };
+            // Drain output before either a failure diagnostic or memory counters.
+            let flushed = (&console).flush();
+            let report = result.map_err(fail)?;
+            flushed.map_err(|e| Problem::input(Path::new("stdout"), e))?;
+            if let Some(report) = report {
+                writeln!(io::stderr().lock(), "{report}").map_err(|e| Problem::input(&input, e))?;
             }
         }
         Action::Lint | Action::Verify(_) | Action::Review { .. } => {
