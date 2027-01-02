@@ -11,7 +11,7 @@ python3 tools/test-check-sdk.py
 
 The default run uses seed 1729 and 512 inputs per [differential generator](../../tools/fuzz-programs.py). Every batch runs against the Python reference output. The console suite runs the Rust tests matching `_sdk::` and records each verified program, input and expected output. The audit replays those cases on Node using instrumented Wasm. A failed baseline or runner error stops the audit.
 
-Use `--seed` and `--cases` to change the generated input set. For a small Wasm-only run, use `--skip-console --cases 16`. Linux CI checks the four bundled packages and all eight targeted mutations with `--skip-console --cases 128 --mutate`. The optional `--large` cases allocate collections with millions of elements and run one at a time. The `runs` object counts executions, with up to 128 generated inputs per batch. Without `--out` the JSON report goes to stdout.
+Use `--seed` and `--cases` to change the generated input set. For a small Wasm-only run, use `--skip-console --cases 16`. The full Linux suite checks the four bundled packages and all eight targeted mutations with `--skip-console --cases 128 --mutate`. The optional `--large` cases allocate collections with millions of elements and run one at a time. The `runs` object counts executions, with up to 128 generated inputs per batch. Without `--out` the JSON report goes to stdout.
 
 ## Reading the report
 

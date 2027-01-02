@@ -1,21 +1,65 @@
 name: CI
+run-name: ${{ inputs.scope || 'macos' }} · ${{ github.ref_name }}
 
 on:
-  push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Development checks, selected platform kits or full verification
+        type: choice
+        required: true
+        default: macos
+        options:
+          - macos
+          - macos-kit
+          - windows-linux
+          - windows
+          - linux
+          - all
 
 permissions:
   contents: read
 
 jobs:
+  development:
+    if: github.event_name == 'pull_request' || inputs.scope == 'macos'
+    name: macOS development
+    runs-on: macos-latest
+    concurrency:
+      group: panda-macos-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+      # The development driver uses Xcode. The embedded LLVM build belongs to the kit suite.
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --no-fail-fast
+
   test:
+    if: github.event_name == 'workflow_dispatch' && inputs.scope != 'macos'
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: >-
+          ${{ fromJSON('{
+            "macos-kit": ["macos-latest"],
+            "windows-linux": ["windows-latest", "ubuntu-latest"],
+            "windows": ["windows-latest"],
+            "linux": ["ubuntu-latest"],
+            "all": ["ubuntu-latest", "macos-latest", "windows-latest"]
+          }')[inputs.scope] }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -154,10 +198,12 @@ jobs:
           retention-days: 14
 
   ecosystem:
+    if: inputs.scope == 'all'
     needs: [test, minimum-rust]
     uses: ./.github/workflows/ecosystem.yml
 
   minimum-rust:
+    if: inputs.scope == 'all' || inputs.scope == 'windows-linux' || inputs.scope == 'linux'
     name: Minimum Rust toolchain
     runs-on: ubuntu-latest
     steps:

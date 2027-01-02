@@ -216,7 +216,9 @@ panda build examples/0.3/views.panda --target native -o target/views
 
 The [SDK](sdk/README.md) includes an experimental [GUI package](sdk/gui/README.md) that provides a window and a WebView. The [DeepSeek Chat example](examples/desktop/deepseek/README.md) builds on macOS with `--target native --host gui` and runs its event loop in Panda.
 
-Node.js is needed for the independent host and the full test suite. The standalone zlib bridge tests on macOS and Linux require `rustc`, a C11 compiler named `cc`, development headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. Add `--bridge` to include the reference bridge tests. The host consumes the binary directly and preserves all 64 bits of an integer. [CI](.github/workflows/ci.yml) runs formatting, Clippy and the debug and release test suites on Linux, macOS and Windows with stable Rust and Node.js 22. The filesystem matrix covers initialization, naming, edits, dependency and output paths, builds and directory links (junctions on Windows).
+Node.js is needed for the independent host and the full test suite. The standalone zlib bridge tests on macOS and Linux require `rustc`, a C11 compiler named `cc`, development headers and system zlib from 1.2.9 through 1.x. Run `python3 tools/check-zlib.py --panda target/release/panda` on those systems to check interoperability. Add `--bridge` to include the reference bridge tests. The host consumes the binary directly and preserves all 64 bits of an integer.
+
+[CI](.github/workflows/ci.yml) checks pull requests on macOS with stable Rust and Node.js 22. It runs formatting, Clippy and the debug tests using the system toolchain. Direct pushes do not start a separate run. Under **Actions → CI → Run workflow**, choose `macos` to repeat these checks, `macos-kit` for the full Mac suite or `windows-linux` for both other platforms. The `windows` and `linux` options run one platform each. Only `all` verifies the three kits together with the pinned website and editors.
 
 The [performance and reliability guide](docs/compiler/performance.md) covers comparisons with Rust, Go and TypeScript, repeatable compiler mutations, random JSON and rollback cases, and large dependency graphs.
 
@@ -235,7 +237,7 @@ For a quick local check, choose a command for the code you touched. The console 
 | JSON codecs | `cargo test --locked -q --test console --test text --test check -- json` |
 | Editor and agent queries | `cargo test --locked -q --test projects -- editor:: queries:: schemas::` |
 
-For a batch of changes, run the full local suites below. Pushes and pull requests trigger the cross-platform checks, including native filesystem and installation tests on each OS.
+For a batch of changes, run the full local suites below. The full platform suites also check release builds, native filesystems, installation, upgrades and rollback.
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm

@@ -19,7 +19,17 @@ The [preview manifest](https://dotpanda.dev/ecosystem.json) describes the curren
 | [Tooling](https://github.com/panda-prime/tooling) | Grammar rules, clients and extension packaging |
 | [Companion pins](../../.github/ecosystem.json) | The exact two companion commits and the original website commit and tree digest of each retained edition |
 
-The compiler commit is the current Git HEAD. The [CI workflow](../../.github/workflows/ci.yml) selects the same three revisions for every host. The [joint check](../../.github/workflows/ecosystem.yml) runs only after the host suites and minimum Rust check succeed. Standalone website and tooling checks are useful while editing. They do not certify a combination.
+The compiler commit is the current Git HEAD. A manual `all` run of the [CI workflow](../../.github/workflows/ci.yml) selects the same three revisions for every host. The [joint check](../../.github/workflows/ecosystem.yml) requires all three host suites and the minimum Rust check to succeed in that run. Only this mode produces the combined candidate.
+
+| Trigger or manual `scope` | Checks |
+| --- | --- |
+| Pull request or `macos` | Formatting, Clippy and debug tests on macOS with the system toolchain |
+| `macos-kit` | Full macOS suite with embedded LLVM, LLD and the offline GUI application |
+| `windows-linux` | Full Windows and Linux suites and minimum Rust |
+| `windows` or `linux` | The selected host suite, including minimum Rust for Linux |
+| `all` | All host suites, minimum Rust and joint verification |
+
+Direct pushes have no separate CI trigger. A newer revision of the same pull request cancels its superseded macOS development check. To check both other platforms for a specific branch, select **Actions → CI → Run workflow** and choose `windows-linux`. The individual host jobs produce their own evidence. Artifacts from different runs cannot be combined into a verified candidate.
 
 Use trusted sibling checkouts named `panda-lang`, `panda-lang-website` and `panda-lang-tooling`. Install Node.js 24, npm, Python 3.9 or newer, Rust and a C compiler. The commands below run from the compiler repository on macOS or Linux. The website checkout needs the pinned historical commits. Check the pins before running any code from other repositories.
 

@@ -226,7 +226,9 @@ panda build examples/0.3/views.panda --target native -o target/views
 
 独立宿主和完整测试套件需要 Node.js。在 macOS 和 Linux 上单独运行 zlib 桥接测试，需要 `rustc`、名为 `cc` 的 C11 编译器、开发头文件和系统 zlib（1.2.9 至 1.x）。在这些系统上运行 `python3 tools/check-zlib.py --panda target/release/panda` 可验证互操作性。加上 `--bridge` 可一并运行参考桥接实现的测试。独立宿主直接读取 Wasm 二进制文件，保留整数的全部 64 位。
 
-[持续集成](../.github/workflows/ci.yml)在 Linux、macOS 和 Windows 上使用稳定版 Rust 和 Node.js 22，检查代码格式，运行 Clippy，并分别在调试和发布配置下执行测试。文件系统测试覆盖初始化、命名、编辑、依赖路径、输出路径、构建和目录链接（Windows 上使用目录联接）。
+[持续集成](../.github/workflows/ci.yml)只在拉取请求上自动运行 macOS 开发检查，使用稳定版 Rust、Node.js 22 和系统工具链检查格式、运行 Clippy 和调试版测试。直接推送不会单独触发检查。
+
+在 **Actions → CI → Run workflow** 中，默认的 `macos` 会重跑开发检查。`macos-kit` 验证完整的 Mac 安装包，`windows-linux` 同时验证另外两个平台，也可用 `windows` 或 `linux` 单独复验一个平台。只有 `all` 会把三个平台的安装包与指定版本的官网和编辑器一起验收。
 
 [性能与可靠性指南](compiler/performance.md)涵盖与 Rust、Go 和 TypeScript 的比较、可重复的编译器变异测试、随机生成的 JSON 和回滚用例，以及大规模依赖图。
 
@@ -247,7 +249,7 @@ panda build examples/0.3/views.panda --target native -o target/views
 | JSON 编解码 | `cargo test --locked -q --test console --test text --test check -- json` |
 | 编辑器与智能体查询 | `cargo test --locked -q --test projects -- editor:: queries:: schemas::` |
 
-如果一批改动涉及多个部分，可以在本地运行以下完整测试套件。推送和拉取请求会触发跨平台检查，包括在各操作系统上进行原生文件系统和安装测试。
+如果一批改动涉及多个部分，可以在本地运行以下完整测试套件。各平台的完整检查还覆盖发布版、原生文件系统、安装、升级和回滚。
 
 ```sh
 node tools/run-wasm.mjs target/square.wasm
