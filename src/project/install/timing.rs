@@ -208,6 +208,18 @@ fn sdk_add_rolls_back_its_own_files_when_the_project_lock_changes() {
     let store = app.join("vendor");
     fs::create_dir(&store).unwrap();
     fs::write(store.join("keep"), "local").unwrap();
+    // FAT volumes on macOS can already contain AppleDouble metadata for
+    // keep. Require the exact original directory, including that metadata.
+    let contents = || {
+        fs::read_dir(&store)
+            .unwrap()
+            .map(|item| {
+                let file = item.unwrap();
+                (file.file_name(), fs::read(file.path()).unwrap())
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let before = contents();
     let original = fs::read(app.join("Panda.toml")).unwrap();
     let lock = app.join("Panda.lock");
     during_hash(
@@ -220,7 +232,7 @@ fn sdk_add_rolls_back_its_own_files_when_the_project_lock_changes() {
         b"intervening edit"
     );
     assert_eq!(fs::read(store.join("keep")).unwrap(), b"local");
-    assert_eq!(fs::read_dir(&store).unwrap().count(), 1);
+    assert_eq!(contents(), before);
 }
 
 #[test]
