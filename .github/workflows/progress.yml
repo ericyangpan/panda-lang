@@ -29,6 +29,31 @@ jobs:
           python3 tools/progress.py --run "$GITHUB_RUN_ID" > "$RUNNER_TEMP/pending.json"
           bash tools/publish-progress.sh "$RUNNER_TEMP/pending.json"
 
+  rust_coverage:
+    needs: pending
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      report: ${{ steps.summary.outputs.report }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Measure instrumented Rust tests separately from conformance tests
+        run: |
+          rustup toolchain install stable --profile minimal --component llvm-tools --no-self-update
+          rustup default stable
+          cargo install cargo-llvm-cov --version 0.8.7 --locked --debug
+          export PATH="$(dirname "$(rustc --print target-libdir)")/bin:$PATH"
+          cargo llvm-cov --locked --no-fail-fast --json --summary-only --output-path "$RUNNER_TEMP/rust.json"
+      - id: summary
+        run: |
+          report=$(python3 tools/progress_metrics.py "$RUNNER_TEMP/rust.json")
+          echo "report=$report" >> "$GITHUB_OUTPUT"
+
   verify:
     needs: pending
     runs-on: ubuntu-latest
@@ -76,6 +101,12 @@ jobs:
             (cd target/website && check_suite cookbook node scripts/verify-cookbook.js)
             (cd target/website && check_suite standard node scripts/verify-examples.js)
           fi
+      - name: Collect compiler symbols and instrument the Panda SDK
+        run: |
+          out="$RUNNER_TEMP/checks"
+          target/debug/panda capabilities --json > "$out/catalog.json"
+          python3 tools/check-sdk.py --cases 512 --package sdk/hex --package sdk/base64 \
+            --package sdk/url --package sdk/csv --out "$out/sdk.json"
       - name: Collect public results
         if: ${{ !cancelled() }}
         run: python3 tools/progress.py --run "$GITHUB_RUN_ID" --logs "$RUNNER_TEMP/checks" > "$RUNNER_TEMP/progress.json"
@@ -89,7 +120,7 @@ jobs:
           overwrite: true
 
   publish:
-    needs: [pending, verify]
+    needs: [pending, verify, rust_coverage]
     if: ${{ !cancelled() && needs.pending.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -105,10 +136,22 @@ jobs:
           name: progress
           path: target/report
       - name: Publish this revision, including incomplete checks
+        env:
+          RUST_REPORT: ${{ needs.rust_coverage.outputs.report }}
         run: |
           if [[ "${{ steps.results.outcome }}" != success ]]; then
             mkdir -p target/report
             python3 tools/progress.py --run "$GITHUB_RUN_ID" --logs target/report > target/report/progress.json
           fi
+          python3 - <<'PYTHON'
+          import json, os, pathlib
+          path = pathlib.Path("target/report/progress.json")
+          data = json.loads(path.read_text())
+          if os.environ["RUST_REPORT"]:
+              data["coverage"]["rust"] = json.loads(os.environ["RUST_REPORT"])
+          else:
+              data["status"] = "incomplete"
+          path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+          PYTHON
           bash tools/publish-progress.sh target/report/progress.json
           node -e 'process.exitCode = Number(require("./target/report/progress.json").status !== "passed")'

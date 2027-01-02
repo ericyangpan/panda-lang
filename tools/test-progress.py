@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from progress import cargo_tests, contract, snapshot
+from progress_metrics import catalog, rust_coverage, sdk_coverage
 
 
 LOG = """    Running tests/entry.rs (target/debug/deps/entry-abc123)
@@ -15,6 +16,42 @@ test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
 
 
 class ProgressTest(unittest.TestCase):
+    def test_catalog_counts_names_once_and_keeps_alternate_signatures(self):
+        entry = dict(name="Array.view", kind="function", receiver="Array[T]", signature="view()",
+                     additionalForms=[dict(signature="view(start..end)", fails=["Bounds"])])
+        data = dict(version=1, ok=True, compiler="1", filter=None, symbols=[entry])
+        symbols = catalog(data, "1")
+        self.assertEqual(len(symbols), 1)
+        self.assertEqual(symbols[0]["signatures"], ["view()", "view(start..end)"])
+        self.assertEqual(symbols[0]["fails"], ["Bounds"])
+        with self.assertRaises(ValueError):
+            catalog(data, "2")
+        with self.assertRaises(ValueError):
+            catalog(dict(data, filter="Array"), "1")
+
+    def test_rust_coverage_keeps_only_relative_source_paths(self):
+        root = Path.cwd()
+        counts = dict(covered=3, count=4)
+        files = [dict(filename=str(root / name), summary=dict(lines=counts, functions=counts))
+                 for name in ("src/main.rs", "tests/console.rs", "target/src/out.rs")]
+        result = rust_coverage(dict(data=[dict(files=files)]), root)
+        self.assertEqual(list(result["rows"]), ["src/main.rs"])
+        self.assertEqual(result["totals"]["functions"], dict(hit=3, total=4))
+
+    def test_sdk_coverage_aggregates_hits_and_omits_fixture_details(self):
+        def stats(n):
+            return dict(lines=dict(hit=1, total=n), branches=dict(hit=0, total=0))
+        report = dict(version=1, runtime="node-wasm", runs={}, seed=1, casesPerGenerator=8,
+                      files={"one": dict(stats(1), sites=["private"]), "two": stats(9)},
+                      totals=dict(stats(10), lines=dict(hit=2, total=10)),
+                      packages={"hex": dict(totals=stats(4))})
+        result = sdk_coverage(report)
+        self.assertEqual(result["std"]["totals"]["lines"], dict(hit=2, total=10))
+        self.assertNotIn("sites", result["std"]["rows"]["one"])
+        self.assertEqual(result["packages"]["totals"], stats(4))
+        with self.assertRaises(ValueError):
+            sdk_coverage(dict(report, totals=stats(1)))
+
     def test_failed_and_truncated_results(self):
         self.assertFalse(cargo_tests(LOG.split("test result")[0]))
         self.assertFalse(cargo_tests(LOG.replace("1 failed", "0 failed")))
@@ -35,6 +72,8 @@ class ProgressTest(unittest.TestCase):
             (logs / "tooling.exit").write_text("1")
             result = snapshot(123, logs)
             self.assertEqual(result["status"], "incomplete")
+            self.assertIsNone(result["catalog"])
+            self.assertEqual(result["coverage"], {})
             self.assertEqual(result["checks"]["cargo"], {"state": "failed", "passed": 1})
             self.assertIsNone(result["checks"]["tooling"]["passed"])
             self.assertEqual(result["checks"]["standard"]["state"], "unknown")
