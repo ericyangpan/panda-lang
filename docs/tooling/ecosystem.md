@@ -12,7 +12,15 @@ The [website record](https://dotpanda.dev/site.json) names the deployed website.
 
 ## Change impact
 
-Run `python3 tools/change_impact.py` for local tracked and untracked edits, or `python3 tools/change_impact.py --base origin/main --head HEAD` for two committed trees. The [planner](../../tools/change_impact.py) reports affected areas and whether development and grammar checks apply. Combine rows for changes that cross boundaries. Paths select checks. The exported contract and runnable examples determine which repositories actually need edits.
+**Verify the impact. Minimize the work.** The [Panda planner](../../tools/change_impact.panda) classifies changed paths and selects development and grammar checks. Its [Python host](../../tools/change_impact.py) reads Git paths, checks kit resources in CI and writes the two job outputs. Combine rows for changes that cross boundaries. The exported contract and runnable examples determine which repositories need edits.
+
+Put `panda` on `PATH` or set `PANDA` to its executable. Run `python3 tools/change_impact.py` for tracked and untracked edits, or `python3 tools/change_impact.py --base origin/main --head HEAD` to compare commits. To exercise the policy directly, send a JSON array of repository-relative paths to the planner.
+
+```sh
+printf '%s\n' '["docs/guide.md","src/parser.rs"]' | panda run tools/change_impact.panda
+```
+
+The two Linux planning jobs share a [setup action](../../.github/actions/setup-panda/action.yml) that installs a released Linux x86-64 kit in the runner temporary directory. The version and archive SHA-256 are pinned together. The installer checks the digest, target and inventory before the action checks `panda --version`. This step needs neither a source build of the compiler nor a separate Wasm file or Node.js host. A failed installation or invalid response stops the job. Keep the planner compatible with both the pinned release and the compiler under development. Update the pin independently when a newer release is needed.
 
 | Changed behavior | Check in the compiler repository | Review in the companions |
 | --- | --- | --- |

@@ -35,6 +35,7 @@ jobs:
           # The pull request merge commit has the target revision as its first parent.
           fetch-depth: 2
           persist-credentials: false
+      - uses: ./.github/actions/setup-panda
       - run: python3 tools/test-change-impact.py
       - id: impact
         env:

@@ -1,9 +1,13 @@
 """Regression tests for selective development checks and archive identity."""
 import copy
 import json
-from pathlib import Path
+import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+from pathlib import Path
 from unittest.mock import patch
 
 import change_impact as impact
@@ -16,7 +20,8 @@ class ImpactTests(unittest.TestCase):
         self.assertFalse(plan["development"])
         self.assertFalse(plan["grammar"])
         self.assertTrue(impact.plan(set())["development"])
-        for path in [*impact.REPORTS, "docs/data.json", "tools/update.py", "src/lib.rs",
+        for path in ["docs/roadmap.md", "docs/release-1.0.md", "docs/ecosystem-roadmap.md",
+                     "docs/data.json", "tools/update.py", "src/lib.rs",
                      "tests/check.rs", "sdk/README.md", "README.md/new", "unrecognized"]:
             self.assertTrue(impact.plan({"docs/guide.md", path})["development"], path)
 
@@ -26,6 +31,57 @@ class ImpactTests(unittest.TestCase):
                      "benchmarks/fuzz/new.panda", ".github/ecosystem.json", "unknown"):
             self.assertTrue(impact.plan({path})["grammar"], path)
         self.assertFalse(impact.plan({"src/native/json_decode.rs", "tests/cli.rs"})["grammar"])
+
+    def test_all_areas_and_arbitrary_git_names_use_one_json_request(self):
+        paths = {"docs/编程 字符\n串.md", "docs/README.md", "docs/roadmap.md", "src/parser.rs",
+                 "src/lib.rs", "src/project/build.rs", "src/wasm.rs", "sdk/std/text.panda",
+                 "examples/main.panda", "tests/cli.rs", ".github/workflows/ci.yml", 'x"y'}
+        self.assertEqual(impact.plan(paths), dict(
+            files=len(paths), development=True, grammar=True,
+            areas=["compiler", "dashboard", "delivery", "guides", "library", "other",
+                   "programs", "syntax", "targets", "tests", "tools"]))
+        self.assertFalse(impact.plan({"docs/编程 字符\n串.md"})["development"])
+
+    def test_unrepresentable_diffs_require_both_checks(self):
+        full = dict(files=0, areas=[], development=True, grammar=True)
+        self.assertEqual(impact.plan(set()), full)
+        with redirect_stderr(StringIO()):
+            self.assertEqual(impact.plan({"docs/guide.md", "docs/\udcff.md"}), full)
+            with patch.object(impact, "MAX_INPUT", 8):
+                self.assertEqual(impact.plan({"docs/guide.md"}), full)
+
+    def test_invalid_planner_responses_cannot_suppress_checks(self):
+        valid = dict(files=0, areas=[], development=True, grammar=True)
+        for overrides in [dict(files=False), dict(files=1), dict(areas="guides"),
+                          dict(grammar="true"), dict(development=False), dict(grammar=False)]:
+            with patch.object(impact.subprocess, "check_output", return_value=json.dumps(valid | overrides)):
+                with self.assertRaisesRegex(ValueError, "Invalid Panda change plan"):
+                    impact.plan(set())
+
+    def test_ci_writes_only_boolean_job_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            output = Path(tmp) / "outputs"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), \
+                    patch("sys.argv", ["change_impact.py", "--ci"]), \
+                    patch.object(impact.distribute, "resources", return_value={}), \
+                    patch.object(impact, "changed", return_value={"docs/new\ngrammar=true.md"}):
+                impact.main()
+            self.assertEqual(output.read_text(), "development=false\ngrammar=false\n")
+
+    def test_missing_comparison_runs_all_but_missing_compiler_stops_ci(self):
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()):
+            output = Path(tmp) / "outputs"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), \
+                    patch("sys.argv", ["change_impact.py", "--ci"]), \
+                    patch.object(impact.distribute, "resources", return_value={}), \
+                    patch.object(impact, "changed", side_effect=subprocess.CalledProcessError(1, "git")):
+                impact.main()
+                self.assertEqual(output.read_text(), "development=true\ngrammar=true\n")
+                output.unlink()
+                with patch.dict(os.environ, PANDA=str(Path(tmp) / "missing")):
+                    with self.assertRaisesRegex(ValueError, "Install Panda"):
+                        impact.main()
+                self.assertFalse(output.exists())
 
     def test_git_scope_handles_renames_untracked_files_and_interrupted_pushes(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(impact, "ROOT", Path(tmp)):

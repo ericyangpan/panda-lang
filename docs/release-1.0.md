@@ -109,6 +109,7 @@ These checks cover the 0.x development toolchain. The stable public profile rema
 
 | Area | Supported contract | Test filters |
 | --- | --- | --- |
+| [Change impact](tooling/ecosystem.md#change-impact) | The compiler runs the repository planner on a JSON array of paths. An empty comparison requires development and grammar checks. | [`change_impact_planner`](../tests/wasm.rs) |
 | [Generic records](language/types.md#generic-records) | Record parameters survive nesting, aliases, field inference, extensions, package boundaries and failed mutations. | [`generic_record_layouts`](../tests/cli.rs), [`generic_record_methods`](../tests/cli.rs), [`generic_extensions_have_distinct`](../tests/projects/modules.rs) |
 | [Collection storage](language/memory.md#storage-roles) | Growable typed arrays and ordered maps preserve snapshots through growth, bulk writes and rehashing. | [`growth_moves`](../tests/storage.rs), [`bulk_append`](../tests/storage.rs), [`nested_maps`](../tests/storage.rs), [`varying_capacities`](../tests/storage.rs) |
 | [Read-only calls](compiler/ownership.md#storage-and-measurement) | Simple lookups borrow storage. Later arguments and early exits preserve snapshots. | [`repeated_map_lookups`](../tests/storage.rs), [`read_only_calls`](../tests/console.rs), [`a_shared_input`](../tests/pil.rs) |

@@ -1,0 +1,81 @@
+use std.collections
+use std.json
+use std.text
+
+type Plan
+  pub files: Int
+  pub areas: Array[String]
+  pub development: Bool
+  pub grammar: Bool
+
+extend Plan as json.Encodable
+  derive
+
+fn prefix?(path: String, prefixes: Array[String])
+  for candidate in prefixes
+    if text.starts_with?(path, candidate)
+      break true
+  else
+    false
+
+fn area(path: String) -> String
+  loop
+    if path == "docs/release-1.0.md" or
+      path == "docs/roadmap.md" or
+      path == "docs/ecosystem-roadmap.md"
+      break "dashboard"
+    if path == "README.md" or (text.starts_with?(path, "docs/") and text.ends_with?(path, ".md"))
+      break "guides"
+    if prefix?(
+      path: path,
+      prefixes: ["src/parser", "src/lexer", "src/ast", "src/format", "src/unicode"],
+    )
+      break "syntax"
+    if prefix?(path: path, prefixes: ["sdk/std/", "src/standard", "src/project/capabilities"])
+      break "library"
+    if prefix?(path: path, prefixes: ["src/project/", "src/cli", "src/diagnostic", "schemas/"])
+      break "tools"
+    if prefix?(
+      path: path,
+      prefixes: ["src/llvm", "src/wasm", "src/native", "sdk/bridge/", "sdk/macos/"],
+    )
+      break "targets"
+    if text.starts_with?(path, "src/")
+      break "compiler"
+    if prefix?(path: path, prefixes: ["sdk/", "examples/", "benchmarks/"])
+      break "programs"
+    if text.starts_with?(path, "tests/")
+      break "tests"
+    if prefix?(path: path, prefixes: ["tools/", ".github/", "Cargo.", "build.rs"])
+      break "delivery"
+    break "other"
+
+fn plan(paths: Array[String]) -> Plan
+  mut areas: Array[String] = []
+  mut development = paths.length() == 0
+  mut grammar = development
+  for path in paths
+    let group = area(path: path)
+    if areas.contains?(group) == false
+      areas.append!(group)
+    if (group == "guides") == false
+      development = true
+    if group == "syntax" or
+      group == "library" or
+      group == "other" or
+      path == ".github/ecosystem.json" or
+      text.ends_with?(path, ".panda")
+      grammar = true
+  Plan(
+    files: paths.length(),
+    areas: collections.sorted(areas),
+    development: development,
+    grammar: grammar,
+  )
+
+fn main()
+  fails InputError, json.DecodeError, json.EncodeError
+  uses Console
+
+  let paths = try json.decode[Array[String]](try do read_stdin())
+  do print(try json.encode(plan(paths: paths)))

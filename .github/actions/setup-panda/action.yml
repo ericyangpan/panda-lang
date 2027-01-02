@@ -1,0 +1,23 @@
+name: Set up Panda for repository tools
+description: Install the reviewed Linux x86-64 release before building the current compiler.
+runs:
+  using: composite
+  steps:
+    - name: Verify and install the pinned release
+      shell: bash
+      env:
+        VERSION: '0.25.3'
+        SHA256: '196dc9ac5d640d65e753b9184e064c3b0087e3966eefe0b21184d6f99bf1a4ed'
+      run: |
+        set -euo pipefail
+        work=$(mktemp -d "$RUNNER_TEMP/panda.XXXXXXXX")
+        archive="panda-$VERSION-linux-x86_64.zip"
+        curl --fail --silent --show-error --location --retry 3 --max-time 90 \
+          --proto '=https' --proto-redir '=https' \
+          "https://github.com/panda-prime/panda/releases/download/v$VERSION/$archive" \
+          --output "$work/$archive"
+        python3 tools/distribute.py install "$work/$archive" --sha256 "$SHA256" --prefix "$work/kit"
+        actual=$("$work/kit/bin/panda" --version)
+        echo "$actual"
+        [[ "$actual" == "panda $VERSION" ]]
+        echo "$work/kit/bin" >> "$GITHUB_PATH"

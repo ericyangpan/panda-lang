@@ -399,3 +399,20 @@ fn main()
 "#;
     assert_eq!(run(source), "true\n9\n10\nfalse\n1\n1\n2\n3\n");
 }
+
+#[test]
+fn change_impact_planner_selects_only_the_necessary_checks() {
+    let wasm = compile(include_str!("../tools/change_impact.panda")).unwrap();
+    for (paths, development, grammar) in [
+        ("[]", true, true),
+        (r#"["README.md","docs/example.md"]"#, false, false),
+        (r#"["src/native.rs"]"#, true, false),
+        (r#"["docs/example.md","src/parser.rs"]"#, true, true),
+    ] {
+        let mut output = Vec::new();
+        panda_lang::execute_with_input(&wasm, paths.as_bytes(), &mut output).unwrap();
+        let plan: serde_json::Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(plan["development"], development, "{paths}");
+        assert_eq!(plan["grammar"], grammar, "{paths}");
+    }
+}

@@ -1,16 +1,18 @@
-"""Plan checks from Git paths. Only a known, nonempty prose-only diff gets the fast path."""
+"""Send Git paths to Panda and expose the resulting plan to developers and GitHub Actions."""
 import argparse
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import distribute
 from git_checkout import git_environment
 
 ROOT = Path(__file__).resolve().parents[1]
-REPORTS = {"docs/release-1.0.md", "docs/roadmap.md", "docs/ecosystem-roadmap.md"}
+SOURCE = Path(__file__).with_suffix(".panda").resolve()
+MAX_INPUT = 16 * 1024 * 1024
 
 
 def git(*args):
@@ -36,6 +38,7 @@ def baseline():
 def changed(base, head=None):
     if not base:
         return set()
+
     def commit(revision):
         return git("rev-parse", "--verify", "--end-of-options", revision + "^{commit}").decode().strip()
 
@@ -49,37 +52,33 @@ def changed(base, head=None):
     return {os.fsdecode(p) for p in names.split(b"\0") if p}
 
 
-def area(path):
-    if path in REPORTS:
-        return "dashboard"
-    if path == "README.md" or path.startswith("docs/") and path.endswith(".md"):
-        return "guides"
-    if path.startswith(("src/parser", "src/lexer", "src/ast", "src/format", "src/unicode")):
-        return "syntax"
-    if path.startswith(("sdk/std/", "src/standard", "src/project/capabilities")):
-        return "library"
-    if path.startswith(("src/project/", "src/cli", "src/diagnostic", "schemas/")):
-        return "tools"
-    if path.startswith(("src/llvm", "src/wasm", "src/native", "sdk/bridge/", "sdk/macos/")):
-        return "targets"
-    if path.startswith("src/"):
-        return "compiler"
-    if path.startswith(("sdk/", "examples/", "benchmarks/")):
-        return "programs"
-    if path.startswith("tests/"):
-        return "tests"
-    if path.startswith(("tools/", ".github/", "Cargo.", "build.rs")):
-        return "delivery"
-    return "other"
-
-
 def plan(paths):
-    areas = {area(p) for p in paths}
-    # Ordering is deterministic for local agents and Action summaries.
-    full = areas != {"guides"}
-    grammar = (not paths or bool(areas & {"syntax", "library", "other"})
-               or ".github/ecosystem.json" in paths or any(p.endswith(".panda") for p in paths))
-    return dict(files=len(paths), areas=sorted(areas), development=full, grammar=grammar)
+    command = [os.environ.get("PANDA", "panda"), "run", SOURCE]
+    # Git paths can contain line breaks and, on Unix, non-UTF-8 bytes. Never
+    # drop a path from the comparison. An empty input selects all checks.
+    try:
+        payload = json.dumps(sorted(paths), ensure_ascii=False, separators=(",", ":")).encode()
+    except UnicodeEncodeError:
+        payload = None
+    if payload is None or len(payload) > MAX_INPUT:
+        print("Git paths exceed the supported input. Requesting all checks.", file=sys.stderr)
+        payload = b"[]"
+        paths = set()
+    try:
+        raw = subprocess.check_output(command, input=payload, timeout=30)
+    except FileNotFoundError as error:
+        raise ValueError("Install Panda on PATH or set PANDA to its executable") from error
+    report = json.loads(raw)
+    if (not isinstance(report, dict) or set(report) != {"files", "areas", "development", "grammar"}
+            or type(report["files"]) is not int or report["files"] != len(paths)
+            or not isinstance(report["areas"], list)
+            or not all(isinstance(name, str) for name in report["areas"])
+            or report["areas"] != sorted(set(report["areas"]))
+            or type(report["development"]) is not bool or type(report["grammar"]) is not bool
+            or (report["grammar"] and not report["development"])
+            or (not paths and not report["grammar"])):
+        raise ValueError("Invalid Panda change plan")
+    return report
 
 
 def main():
@@ -93,6 +92,8 @@ def main():
     args = parser.parse_args()
     if args.head and not args.base:
         parser.error("--head requires --base")
+    if args.ci and not os.environ.get("GITHUB_OUTPUT"):
+        parser.error("--ci requires GITHUB_OUTPUT")
     try:
         if args.dashboard:
             paths = changed(baseline(), "HEAD")
@@ -116,4 +117,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"Change impact failed: {error}")
