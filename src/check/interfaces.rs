@@ -88,6 +88,8 @@ pub(crate) fn layouts(source: &ast::Module) -> Result<Vec<ast::Enum>> {
                         variant(i),
                         vec![Param {
                             label: None,
+                            label_required: false,
+                            default: None,
                             access: Access::Value,
                             name: Name {
                                 text: "$instance".into(),
@@ -128,11 +130,13 @@ fn compatible(
         return Err(mismatch("has the wrong receiver kind"));
     }
     let skip = usize::from(!f.type_method());
-    if needed.labels != actual.labels
+    if needed.rules != actual.rules
         || needed.params[skip..] != actual.params[skip..]
         || (skip == 1 && actual.params[0].1 != needed.params[0].1)
     {
-        return Err(mismatch("must preserve parameter labels, types and access"));
+        return Err(mismatch(
+            "must preserve parameter labels, types and access, including required labels and defaults",
+        ));
     }
     if needed.success != actual.success {
         return Err(mismatch("has an incompatible result"));

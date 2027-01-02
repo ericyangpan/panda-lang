@@ -139,6 +139,25 @@ mod tests {
     }
 
     #[test]
+    fn required_labels_wrap_at_the_same_depth_as_default_parameters() {
+        let source = "fn download(from source:String,to target:String,*,port:Int=443,timeout:Int=2*15,secure:Bool=true)=>()\nfn main()\n  download(\"A\",to:\"B\",secure:false)\n";
+        let expected = r#"fn download(
+  from source: String,
+  to target: String,
+  *,
+  port: Int = 443,
+  timeout: Int = 2 * 15,
+  secure: Bool = true,
+) => ()
+fn main()
+  download("A", to: "B", secure: false)
+"#;
+        assert_eq!(format(source).unwrap(), expected);
+        assert_eq!(format(expected).unwrap(), expected);
+        crate::check(expected).unwrap();
+    }
+
+    #[test]
     fn preserves_layout_signs_suffixes_and_comments() {
         let src = "\r\n# 🐼\r\nfn  negate( n:Int )->Int  \r\n    # edge\r\n    fails Overflow\r\n    try ( n- -1 ) # checked\r\n\r\n\r\nx = [ 1,-2,3 ]\r\nv = x . view( 0 .. 2 )";
         let expected = "# 🐼\nfn negate(n: Int) -> Int\n  # edge\n  fails Overflow\n  try (n - -1)  # checked\n\nx = [1, -2, 3]\nv = x.view(0..2)\n";
@@ -274,7 +293,7 @@ fn main()
             assert!(file.is_char_boundary(err.span.start));
         }
         let generic =
-            "fn json[T](_ value: T) -> T\n  value\n\nfn main()\n  let item = json[Int](4)\n";
+            "fn json[T](value: T) -> T\n  value\n\nfn main()\n  let item = json[Int](4)\n";
         assert_eq!(round_trip(generic), generic);
         assert_eq!(round_trip(&generic.replace("json[", "json [\n  ")), generic);
         assert_eq!(

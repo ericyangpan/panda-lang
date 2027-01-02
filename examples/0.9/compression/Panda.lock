@@ -10,4 +10,4 @@ dependencies = ["zlib ^1.0"]
 name = "zlib"
 version = "1.0.0"
 dependencies = []
-sha256 = "9343c8fd14523dd81af64f5e9af7e82bd9455ce8af84543ad9c11258358afcc6"
+sha256 = "e158460654d4ca7b94f4594d27b8314959967497d9163c342d71df60866e54b8"

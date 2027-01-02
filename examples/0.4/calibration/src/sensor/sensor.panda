@@ -1,7 +1,7 @@
 pub type ReadingError
   Negative
 
-pub fn calibrate(raw: Int) -> Int
+pub fn calibrate(*, raw: Int) -> Int
   fails ReadingError, Overflow
 
   if raw < 0

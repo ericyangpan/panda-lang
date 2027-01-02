@@ -55,7 +55,7 @@ fn native_binding_requires_independent_identity_lifetime_and_cost_evidence() {
 const PROGRAM: &str = r#"use zlib
 use zlib.CompressionError
 
-fn describe(_ reason: CompressionError) -> String
+fn describe(reason: CompressionError) -> String
   match reason
     InvalidLevel -> "level"
     InvalidLength -> "length"
@@ -178,7 +178,7 @@ fn foreign_dependencies_are_visible_and_rejected_by_unsupported_hosts() {
         PROGRAM.find("zlib.compress").unwrap()
     );
     assert_eq!(fs::read(path).unwrap(), b"prior");
-    let no_alloc = "use zlib\n\nfn encode(_ bytes: View[Byte]) -> Buffer[Byte]\n  fails zlib.CompressionError\n  forbids HeapAlloc\n\n  try zlib.compress(bytes, level: 1)\n";
+    let no_alloc = "use zlib\n\nfn encode(bytes: View[Byte]) -> Buffer[Byte]\n  fails zlib.CompressionError\n  forbids HeapAlloc\n\n  try zlib.compress(bytes, level: 1)\n";
     fs::write(app.join("src/main.panda"), no_alloc).unwrap();
     let diag = json_output(&app, &["check", "--json"], 1);
     assert_eq!(diag["diagnostics"][0]["code"], "E0806", "{diag}");
@@ -278,6 +278,12 @@ fn c_binding_checks_visibility_permissions_labels_and_evidence() {
     assert_eq!(execution["gui"]["eligible"], false);
     assert!(execution["gui"].get("mode").is_none());
     let main = app.join("src/main.panda");
+    fs::write(
+        &main,
+        METER_MAIN.replace("smaller(Int.min", "smaller(value: Int.min"),
+    )
+    .unwrap();
+    json_output(&app, &["check", "--locked", "--json"], 0);
     for (from, to, code) in [
         ("uses Console, Native", "uses Console", "E0501"),
         ("try do meter.number()", "try meter.number()", "E0502"),
@@ -314,6 +320,18 @@ fn binding_plan_never_selects_implementation_code_or_linker_flags() {
         METER.replace("\"mode\": \"direct\"", r#""mode": "direct", "effects": []"#),
         METER.replace("\"type\": \"Int\"", r#""type": "Pointer""#),
         METER.replace("\"label\": \"than\"", r#""label": "take""#),
+        METER.replace("\"label\": \"value\"", r#""label": "_""#),
+        METER.replace("\"label\": \"than\"", r#""label": "value""#),
+        METER
+            .replace(
+                r#""label": "value""#,
+                r#""label": "value", "labelRequired": true"#,
+            )
+            .replace(
+                r#""label": "than", "labelRequired": true"#,
+                r#""label": "than""#,
+            ),
+        METER.replace(r#""label": "than""#, r#""label": "than", "default": "1""#),
         METER.replace("\"returns\": \"Int\"", r#""returns": "String""#),
     ] {
         fs::write(temp.0.join("bad.pandao"), plan).unwrap();

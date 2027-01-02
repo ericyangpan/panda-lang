@@ -8,7 +8,7 @@ type Entry
 
 alias Wide = Pair[Pair[Pair[Pair[Pair[Pair[Entry]]]]]]
 
-fn pair[T](_ value: T) -> Pair[T]
+fn pair[T](value: T) -> Pair[T]
   Pair(first: value, last: value)
 
 fn main()

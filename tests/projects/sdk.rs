@@ -66,7 +66,7 @@ fn sdk_advice_is_limited_to_unambiguous_root_package_imports() {
         "use CSV",
         "use std.csv\nfn csv() => ()",
         "use csv\nfn main()\n  let csv = 1",
-        "use csv\nfn f(_ csv: String) => csv",
+        "use csv\nfn f(csv: String) => csv",
         "use std.csv\nuse other.csv",
         "use csv\nuse std.csv",
     ] {

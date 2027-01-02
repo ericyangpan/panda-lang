@@ -5,10 +5,10 @@ type Definition
   nodes: Array[Node]
 
 type Syntax
-  Parsed(_ definitions: Array[Definition])
-  Malformed(_ diagnostic: Event)
+  Parsed(definitions: Array[Definition])
+  Malformed(diagnostic: Event)
 
-fn parse_module(_ tokens: View[Token], _ bytes: View[Byte], file: Option[String]) -> Syntax
+fn parse_module(tokens: View[Token], bytes: View[Byte], *, file: Option[String]) -> Syntax
   fails ParseError
 
   mut definitions: Array[Definition] = []

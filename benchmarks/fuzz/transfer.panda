@@ -17,13 +17,13 @@ type State
 extend State as json.Encodable
   derive
 
-fn cancel(mut _ rows: Array[Array[Int]], take _ row: Array[Int])
+fn cancel(mut rows: Array[Array[Int]], take row: Array[Int])
   fails Bounds
 
   rows.push!(take row)
   fail Bounds
 
-fn evaluate(_ edits: Array[Edit]) -> Array[State]
+fn evaluate(edits: Array[Edit]) -> Array[State]
   mut stack: Array[Buffer[Int]] = []
   mut rows: Array[Array[Int]] = []
   mut states: Array[State] = []

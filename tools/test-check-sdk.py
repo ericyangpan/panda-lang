@@ -76,7 +76,7 @@ fn main()
             'format = 1\nroot = "demo"\n\n[[package]]\nname = "demo"\n'
             'version = "0.1.0"\ndependencies = []\n')
         (src / "demo.panda").write_text(
-            "fn choose(_ flag: Bool) -> Int\n  if flag\n    1\n  else\n    2\n\n"
+            "fn choose(flag: Bool) -> Int\n  if flag\n    1\n  else\n    2\n\n"
             "fn unused() -> Int\n  3\n\nfn test_true()\n  assert(choose(true) == 1)\n")
         (src / "demo_test.panda").write_text(
             "fn test_choices(flag: Bool)\n  assert(choose(flag) > 0)\n")

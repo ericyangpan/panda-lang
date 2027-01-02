@@ -4,7 +4,7 @@ type Entry
   ids: Array[Int]
 
 type Choice
-  Item(_ data: Entry)
+  Item(data: Entry)
   Missing
 
 fn bad() -> Entry

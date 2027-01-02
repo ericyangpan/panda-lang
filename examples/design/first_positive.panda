@@ -1,4 +1,4 @@
-fn first_positive(_ values: Array[Int], fallback: Int) -> Int
+fn first_positive(values: Array[Int], *, fallback: Int) -> Int
   for value in values
     if value > 0
       break value

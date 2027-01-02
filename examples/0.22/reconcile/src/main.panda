@@ -24,7 +24,7 @@ type Changes
 extend Changes as json.Encodable
   derive
 
-fn reconcile(_ photos: Snapshots) -> Changes
+fn reconcile(photos: Snapshots) -> Changes
   let before = photos.before.value_or([])
   let current = collections.frequencies(photos.after)
   mut removed: Array[String] = []

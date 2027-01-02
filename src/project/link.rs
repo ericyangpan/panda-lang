@@ -865,11 +865,17 @@ impl<'a> Scope<'a> {
             for bound in f.bounds.values_mut() {
                 self.type_name(bound, public)?;
             }
+            if self.refs.is_some() {
+                self.caller = check::key(f);
+            }
             self.projections = f.bounds.keys().cloned().collect();
             for p in &mut f.params {
                 self.binding(&p.name)?;
                 self.value_name(&mut p.name);
                 self.ty(&mut p.ty, public)?;
+                if let Some(default) = &mut p.default {
+                    self.expr(default)?;
+                }
             }
             self.ty(&mut f.result, public)?;
             for name in &mut f.fails {
@@ -878,9 +884,6 @@ impl<'a> Scope<'a> {
             self.effects(&mut f.effects)?;
             for bound in &mut f.forbids {
                 self.type_name(bound, Visibility::Private)?;
-            }
-            if self.refs.is_some() {
-                self.caller = check::key(f);
             }
             self.block(&mut f.body)?;
             self.projections.clear();
@@ -997,6 +1000,9 @@ impl<'a> Scope<'a> {
                     self.value_name(&mut p.name);
                     // Local parameter types are never exposed by this declaration.
                     self.local_type(&mut p.ty)?;
+                    if let Some(default) = &mut p.default {
+                        self.expr(default)?;
+                    }
                 }
                 self.block(body)?;
             }

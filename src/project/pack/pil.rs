@@ -65,6 +65,8 @@ pub(super) struct Function {
 #[serde(deny_unknown_fields)]
 pub(super) struct Param {
     pub label: Option<String>,
+    pub label_required: bool,
+    pub default: Option<Literal>,
     pub writable: bool,
     pub ty: Type,
 }

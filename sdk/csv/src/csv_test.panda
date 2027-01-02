@@ -1,6 +1,6 @@
 use std.text
 
-fn expect_rows(_ input: String, _ expected: Array[Array[String]])
+fn expect_rows(input: String, expected: Array[Array[String]])
   assert(error_offset(input).none?())
   match parse(input)
     Ok(rows) ->
@@ -17,14 +17,14 @@ fn expect_rows(_ input: String, _ expected: Array[Array[String]])
           Err(_) -> assert(false)
     Err(_) -> assert(false)
 
-fn expect_csv(_ rows: Array[Array[String]], _ output: String)
+fn expect_csv(rows: Array[Array[String]], output: String)
   match encode(rows)
     Ok(wire) ->
       assert(wire == output)
       expect_rows(wire, rows)
     Err(_) -> assert(false)
 
-fn expect_error(_ input: String, kind: Error, offset: Int)
+fn expect_error(input: String, *, kind: Error, offset: Int)
   match parse(input)
     Ok(_) -> assert(false)
     Err(problem) -> assert(problem == kind)
@@ -58,7 +58,7 @@ fn test_invalid_quotes()
   expect_error("x,\r\n\"b\" ", kind: UnexpectedText, offset: 7)
   expect_error("\"🐼\"z", kind: UnexpectedText, offset: 6)
 
-fn test_round_trip(number: Int, quote_number: Bool)
+fn test_round_trip(*, number: Int, quote_number: Bool)
   let digits = text.from_int(number)
   let cell = if quote_number
     match text.concat("\"\n,", digits)

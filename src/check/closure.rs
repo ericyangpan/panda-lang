@@ -35,6 +35,7 @@ pub(super) struct Closure {
 #[derive(Default)]
 struct Environment {
     parameters: Vec<(Name, Type)>,
+    constants: BTreeMap<usize, crate::constant::Constant>,
     captures: Vec<Place>,
     setup: ir::Block,
     closures: Vec<(Name, Arc<Closure>)>,
@@ -60,8 +61,9 @@ impl Checker<'_, '_> {
         &mut self,
         params: &[ast::Parameter],
         body: &ast::Block,
-    ) -> Result<Vec<Type>> {
+    ) -> Result<Vec<(Type, Rule)>> {
         let mut known = BTreeMap::new();
+        let mut defaults = Vec::with_capacity(params.len());
         for p in params {
             if let Some(outer) = self.scopes.lookup(&p.name) {
                 return Err(p
@@ -70,12 +72,20 @@ impl Checker<'_, '_> {
                     .issue(Code::DUPLICATE, "closure parameter shadows a binding")
                     .note(outer.declared, "already bound here"));
             }
+            let default = p
+                .default
+                .as_ref()
+                .map(|expr| self.evaluate_constant(expr))
+                .transpose()?;
             if !matches!(p.ty, ast::Type::Infer(_)) {
                 known.insert(
                     p.name.text.clone(),
                     self.types.signature_type(&p.ty, &self.substitutions)?,
                 );
+            } else if let Some(value) = &default {
+                known.insert(p.name.text.clone(), value.ty());
             }
+            defaults.push(default);
         }
         // Only uniquely constrained inputs are inferred. The call sites
         // cannot change the meaning of a closure defined above them.
@@ -120,9 +130,12 @@ impl Checker<'_, '_> {
                     } => {
                         if let Some(sig) = self.signatures.get(&name.text)
                             && !matches!(sig.target, Target::Host(Host::PrintInt))
+                            && let Ok(plan) = sig.bind(0, args, name, &name.text)
                         {
-                            for (arg, &(ty, _)) in args.iter().zip(&sig.params) {
-                                constrain(&arg.value, ty, &mut known);
+                            for (input, &(ty, _)) in plan.zip(&sig.params) {
+                                if let Input::Supplied(_, arg) = input {
+                                    constrain(&arg.value, ty, &mut known);
+                                }
                             }
                         }
                     }
@@ -135,8 +148,9 @@ impl Checker<'_, '_> {
         }
         params
             .iter()
-            .map(|p| {
-                known.get(&p.name.text).copied().ok_or_else(|| {
+            .zip(defaults)
+            .map(|(p, default)| {
+                let ty = known.get(&p.name.text).copied().ok_or_else(|| {
                     p.name.span.issue(
                         Code::TYPE,
                         format!(
@@ -144,7 +158,8 @@ impl Checker<'_, '_> {
                             p.name.text
                         ),
                     )
-                })
+                })?;
+                Ok((ty, Rule::checked(self.types, p, ty, default)?))
             })
             .collect()
     }
@@ -219,6 +234,10 @@ impl Checker<'_, '_> {
         ));
         env.captures.push(capture);
         let parameter = Place::new(env.parameters.len(), 0, ty);
+        // A nested closure can use a captured const in its own defaults.
+        if let Some(value) = self.constants.get(&source.slot) {
+            env.constants.insert(parameter.slot, value.clone());
+        }
         env.parameters.push((name, ty));
         Ok(parameter)
     }
@@ -284,17 +303,18 @@ impl Checker<'_, '_> {
         );
         checker.substitutions.clone_from(&self.substitutions);
         checker.specializing = self.specializing;
+        checker.constants = env.constants;
         let mut inputs = Vec::new();
-        let mut labels = Vec::new();
+        let mut rules = Vec::new();
         let mut spans = Vec::new();
         for (n, ty) in &env.parameters {
             checker.declare(n, *ty, false)?;
             inputs.push((*ty, Access::Value));
-            labels.push(None);
+            rules.push(Rule::default());
             spans.push(n.span);
         }
         let mut mutable_params = vec![];
-        for (param, ty) in params.iter().zip(types) {
+        for (param, (ty, rule)) in params.iter().zip(types) {
             let mutable = param.access == Access::Mut;
             if checker.types.has_view(ty) && param.access != Access::Value {
                 return Err(param
@@ -307,7 +327,7 @@ impl Checker<'_, '_> {
                 mutable_params.push(slot);
             }
             inputs.push((ty, param.access));
-            labels.push(param.label.as_ref().map(|n| n.text.clone()));
+            rules.push(rule);
             spans.push(param.label.as_ref().unwrap_or(&param.name).span);
         }
         for (n, c) in env.closures {
@@ -355,7 +375,7 @@ impl Checker<'_, '_> {
             success: result,
             effects: Effects::new(),
             span: Some(name.span),
-            labels,
+            rules,
             param_spans: spans,
         };
         sig.check_layout(self.types, name.span)?;

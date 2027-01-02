@@ -1,6 +1,6 @@
 use std.text
 
-fn check_encoding(_ bytes: View[Byte], _ expected: String)
+fn check_encoding(bytes: View[Byte], expected: String)
   match encode(bytes)
     Ok(actual) -> assert(actual == expected)
     Err(_) -> assert(false)
@@ -52,7 +52,7 @@ fn test_all_bytes()
     Ok(expected) -> check_all_bytes(expected)
     Err(_) -> assert(false)
 
-fn check_all_bytes(_ expected: String)
+fn check_all_bytes(expected: String)
   match decode(text.upper_ascii(expected))
     Ok(bytes) ->
       assert(bytes.length() == 256)

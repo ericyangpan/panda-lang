@@ -3,14 +3,14 @@ type ReadingError
 
 effects Report = Console
 
-fn calibrate(_ raw: Int) -> Int
+fn calibrate(raw: Int) -> Int
   fails ReadingError, Overflow
 
   if raw < 0
     fail NegativeReading
   try (raw + 1)
 
-fn report(_ reading: Result[Int, ReadingError | Overflow])
+fn report(reading: Result[Int, ReadingError | Overflow])
   uses Report
 
   match reading

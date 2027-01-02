@@ -5,7 +5,7 @@
   "compiler": "panda-bridge-1",
   "package": "window_driver",
   "version": "0.1.0",
-  "implementationSha256": "43458498772692cda75b7ef09813dcfb5a89716c88f0285fa03f592ae35666ba",
+  "implementationSha256": "cb3eed8ec6aef9f1ab295f08c87372e0777f23a26f8870a64f54c1f9f58fb55d",
   "symbols": {
     "window_driver.apply": {
       "contract": {
@@ -19,7 +19,8 @@
         "parameters": [
           {
             "access": "value",
-            "name": "_",
+            "labelRequired": false,
+            "name": "command",
             "type": "String"
           }
         ],
@@ -41,31 +42,37 @@
         "parameters": [
           {
             "access": "value",
+            "labelRequired": true,
             "name": "title",
             "type": "String"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "host",
             "type": "String"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "width",
             "type": "Int"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "height",
             "type": "Int"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "min_width",
             "type": "Int"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "min_height",
             "type": "Int"
           }

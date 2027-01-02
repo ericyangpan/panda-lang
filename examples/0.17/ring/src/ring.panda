@@ -6,7 +6,7 @@ pub type Ring[T]
 
 extend type Ring[T]
   ## Reserve space for at least one element.
-  pub fn create(capacity: Int) -> Self
+  pub fn create(*, capacity: Int) -> Self
     fails Bounds
 
     if capacity <= 0
@@ -22,7 +22,7 @@ extend Ring[T]
     @items.length()
 
   ## Append a value and return the displaced oldest entry, if any.
-  pub fn push!(_ value: T) -> Option[T]
+  pub fn push!(value: T) -> Option[T]
     fails Bounds, Overflow
 
     if @items.length() < @capacity
@@ -38,7 +38,7 @@ extend Ring[T]
       Some(removed)
 
   ## Index zero identifies the oldest retained element.
-  pub fn get(_ index: Int) -> Option[T]
+  pub fn get(index: Int) -> Option[T]
     forbids HeapAlloc
 
     if index < 0 or index >= @items.length()
@@ -54,7 +54,7 @@ extend Ring[T]
               Err(_) -> None
         Err(_) -> None
 
-fn rejected[T](mut _ window: Ring[T], _ value: T)
+fn rejected[T](mut window: Ring[T], value: T)
   fails Bounds, Overflow
 
   discard try window.push!(value)

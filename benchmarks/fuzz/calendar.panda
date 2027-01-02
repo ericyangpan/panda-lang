@@ -18,7 +18,7 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   fails Bounds, Overflow
 
   let ms = request.instant

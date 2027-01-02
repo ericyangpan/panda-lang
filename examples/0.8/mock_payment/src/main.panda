@@ -5,7 +5,7 @@ pub interface Payment
 
   fn name() -> String
 
-  fn charge(_ order: String) -> String
+  fn charge(order: String) -> String
     fails net.NetworkError
     uses Payment
 
@@ -15,13 +15,13 @@ pub type Wallet
 extend Wallet as Payment
   fn name() -> String => @label
 
-  fn charge(_ order: String) -> String
+  fn charge(order: String) -> String
     fails net.NetworkError
     uses Network
 
     try do net.request(order)
 
-pub fn checkout(_ payment: Payment, order: String) -> String
+pub fn checkout(payment: Payment, *, order: String) -> String
   fails net.NetworkError
   uses Payment
 

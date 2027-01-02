@@ -20,7 +20,7 @@ errors IndexError = Bounds, Overflow, DivisionByZero
 ##   Ok(encoded) -> assert(encoded == "Zm8=")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn encode(_ bytes: View[Byte]) -> String
+pub fn encode(bytes: View[Byte]) -> String
   fails Error
 
   match encode_bytes(bytes, url: false)
@@ -35,14 +35,14 @@ pub fn encode(_ bytes: View[Byte]) -> String
 ##   Ok(encoded) -> assert(encoded == "__8")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn encode_url(_ bytes: View[Byte]) -> String
+pub fn encode_url(bytes: View[Byte]) -> String
   fails Error
 
   match encode_bytes(bytes, url: true)
     Ok(encoded) -> encoded
     Err(_) -> fail TooLarge
 
-fn encode_bytes(_ bytes: View[Byte], url: Bool) -> String
+fn encode_bytes(bytes: View[Byte], *, url: Bool) -> String
   fails IndexError, text.TextError
 
   if bytes.length() > max_bytes
@@ -84,7 +84,7 @@ fn encode_bytes(_ bytes: View[Byte], url: Bool) -> String
 ##   Ok(data) -> assert(data.get(0).value_or(-1) == 0)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn decode(_ encoded: String) -> Buffer[Byte]
+pub fn decode(encoded: String) -> Buffer[Byte]
   fails Error
 
   try decode_text(encoded, url: false)
@@ -96,12 +96,12 @@ pub fn decode(_ encoded: String) -> Buffer[Byte]
 ##   Ok(data) -> assert(data.get(0).value_or(-1) == 255)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn decode_url(_ encoded: String) -> Buffer[Byte]
+pub fn decode_url(encoded: String) -> Buffer[Byte]
   fails Error
 
   try decode_text(encoded, url: true)
 
-fn decode_text(_ encoded: String, url: Bool) -> Buffer[Byte]
+fn decode_text(encoded: String, *, url: Bool) -> Buffer[Byte]
   fails Error
 
   if encoded.bytes().length() > max_encoded
@@ -118,7 +118,7 @@ fn decode_text(_ encoded: String, url: Bool) -> Buffer[Byte]
         Overflow -> fail TooLarge
         DivisionByZero -> fail TooLarge
 
-fn digit(_ byte: Int, url: Bool) -> Int
+fn digit(byte: Int, *, url: Bool) -> Int
   fails Error, Overflow
   forbids HeapAlloc
 
@@ -143,7 +143,7 @@ fn digit(_ byte: Int, url: Bool) -> Int
         break 63
     fail InvalidDigit
 
-fn decode_bytes(_ encoded: String, url: Bool) -> Buffer[Byte]
+fn decode_bytes(encoded: String, *, url: Bool) -> Buffer[Byte]
   fails Error, IndexError
 
   let bytes = encoded.bytes()

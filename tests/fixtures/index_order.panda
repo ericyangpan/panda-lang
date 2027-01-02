@@ -1,4 +1,4 @@
-fn index(mut _ data: Array[Int]) -> Int
+fn index(mut data: Array[Int]) -> Int
   data.fill!(99)
   1
 

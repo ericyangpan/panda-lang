@@ -26,9 +26,9 @@ extend Binding as json.Encodable
 type Mode
   Tokens
   Constants
-  Wasm(_ path: String)
+  Wasm(path: String)
 
-fn mode(_ args: Array[String]) -> Mode
+fn mode(args: Array[String]) -> Mode
   fails SourceError
 
   loop
@@ -51,7 +51,7 @@ type LocatedBinding
 extend LocatedBinding as json.Encodable
   derive
 
-fn reject(_ problem: Event, file: Option[String])
+fn reject(problem: Event, *, file: Option[String])
   fails SourceError, json.EncodeError
   uses Console
 
@@ -60,7 +60,7 @@ fn reject(_ problem: Event, file: Option[String])
     Some(_) -> do print(try json.encode(LocatedIssue(file: file, diagnostic: problem)))
   fail InvalidSource
 
-fn read_module(_ args: Array[String], from start: Int) -> Array[Definition]
+fn read_module(args: Array[String], *, from start: Int) -> Array[Definition]
   fails InputError, ParseError, SourceError, json.EncodeError, fs.FileError
   uses Console, FileSystem.Read
 
@@ -82,7 +82,7 @@ fn read_module(_ args: Array[String], from start: Int) -> Array[Definition]
     if index >= args.length()
       break take definitions
 
-fn constants(_ definitions: Array[Definition], output: Option[String])
+fn constants(definitions: Array[Definition], *, output: Option[String])
   fails ParseError, SourceError, json.EncodeError, fs.FileError
   uses Console, FileSystem.Write
 

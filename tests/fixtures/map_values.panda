@@ -4,7 +4,7 @@ type Level
 
 type Id = Int
 
-fn broken(mut _ index: Map[Int, Map[Level, String]])
+fn broken(mut index: Map[Int, Map[Level, String]])
   fails Bounds
 
   mut row = Map[Level, String]()

@@ -11,7 +11,7 @@ type StockReport
 extend StockReport as json.Encodable
   derive
 
-fn summarize(scans: Array[String]) -> StockReport
+fn summarize(*, scans: Array[String]) -> StockReport
   let quantities = collections.frequencies(scans)
   let maximum = math.maximum(quantities.values())
   StockReport(quantities: quantities, total: scans.length(), maximum: maximum)
@@ -37,7 +37,7 @@ fn test_first_scan_order()
       "\"maximum\":3}")
     Err(_) -> assert(false)
 
-fn test_count_conservation(batch: Int)
+fn test_count_conservation(*, batch: Int)
   let labels = text.from_int(batch)
   mut scans: Array[String] = []
   for label in labels.scalars()

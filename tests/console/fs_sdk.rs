@@ -170,7 +170,7 @@ fn read_bytes_contract_requires_allocation_authority_and_failure_handling() {
     assert_eq!(item["name"], "std.fs.read_bytes");
     assert_eq!(
         item["signature"],
-        "read_bytes(_ path: String) -> Buffer[Byte]"
+        "read_bytes(path: String) -> Buffer[Byte]"
     );
     assert_eq!(item["fails"], json!(["std.fs.FileError"]));
     assert_eq!(item["uses"], json!(["FileSystem.Read"]));
@@ -180,7 +180,7 @@ fn read_bytes_contract_requires_allocation_authority_and_failure_handling() {
         ("FileSystem.Read", "FileSystem.Write", Code::EFFECT),
         ("  fails fs.FileError\n", "", Code::PROPAGATION),
         ("try do", "try", Code::MARKER),
-        ("\"blob\"", "path: \"blob\"", Code::LABEL),
+        ("\"blob\"", "other_path: \"blob\"", Code::LABEL),
         ("\"blob\"", "7", Code::TYPE),
         ("\"blob\"", "", Code::ARITY),
         (

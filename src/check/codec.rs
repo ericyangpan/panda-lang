@@ -138,7 +138,7 @@ pub(super) fn signatures(types: &mut Types, signatures: &mut Signatures) {
                         success,
                         effects: Effects::new(),
                         span: None,
-                        labels: vec![],
+                        rules: vec![],
                         param_spans: vec![],
                     },
                 );
@@ -158,7 +158,7 @@ pub(super) fn signatures(types: &mut Types, signatures: &mut Signatures) {
                 success,
                 effects: Effects::new(),
                 span: None,
-                labels: vec![],
+                rules: vec![],
                 param_spans: vec![],
             },
         );

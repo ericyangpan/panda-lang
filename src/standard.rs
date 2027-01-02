@@ -24,16 +24,22 @@ pub enum Lane {
     Unit,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Label {
+    pub name: &'static str,
+    pub required: bool,
+}
+
 pub struct Contract {
     pub name: &'static str,
-    pub inputs: &'static [(Lane, Option<&'static str>)],
+    pub inputs: &'static [(Lane, Label)],
     pub output: Lane,
     pub failure: Option<i32>,
     pub effect: Option<&'static str>,
 }
 
 macro_rules! standard {
-    ($( $op:ident => $name:literal, [$( $arg:ident $(=> $label:literal)? ),*], $result:ident, $error:expr, $effect:expr; )*) => {
+    ($( $op:ident => $name:literal, [$( $arg:ident $mode:tt $label:literal ),*], $result:ident, $error:expr, $effect:expr; )*) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
         pub enum Op { $( $op, )* }
         pub const OPS: &[Op] = &[$( Op::$op, )*];
@@ -47,7 +53,7 @@ macro_rules! standard {
                 match self {
                     $( Self::$op => Contract {
                         name: $name,
-                        inputs: &[$( (Lane::$arg, standard!(@label $($label)?)), )*],
+                        inputs: &[$( (Lane::$arg, standard!(@label $mode $label)), )*],
                         output: Lane::$result,
                         failure: $error,
                         effect: $effect,
@@ -56,65 +62,65 @@ macro_rules! standard {
             }
         }
     };
-    (@label $label:literal) => { Some($label) };
-    (@label) => { None };
+    (@label : $label:literal) => { Label { name: $label, required: false } };
+    (@label => $label:literal) => { Label { name: $label, required: true } };
 }
 
 standard! {
     Args => "std.env.args", [], Strings, None, Some("Arguments");
-    Env => "std.env.value", [Text], Text, Some(ENV_ERROR), Some("Environment");
+    Env => "std.env.value", [Text: "key"], Text, Some(ENV_ERROR), Some("Environment");
     Millis => "std.time.unix_millis", [], Int, Some(CLOCK_ERROR), Some("Clock");
-    Utc => "std.time.utc", [Int], Text, Some(CLOCK_ERROR), None;
-    ParseUtc => "std.time.parse_utc", [Text], Int, Some(CLOCK_ERROR), None;
-    FileSize => "std.fs.size", [Text], Int, Some(FILE_ERROR), Some("FileSystem.Read");
-    List => "std.fs.list", [Text], Strings, Some(FILE_ERROR), Some("FileSystem.Read");
-    Trim => "std.text.trim", [Text], Text, None, None;
-    TrimStart => "std.text.trim_start", [Text], Text, None, None;
-    TrimEnd => "std.text.trim_end", [Text], Text, None, None;
-    Blank => "std.text.blank?", [Text], Bool, None, None;
-    Ascii => "std.text.ascii?", [Text], Bool, None, None;
-    Lines => "std.text.lines", [Text], Strings, Some(TEXT_ERROR), None;
-    Split => "std.text.split", [Text, Text => "by"], Strings, Some(TEXT_ERROR), None;
-    Join => "std.text.join", [Strings, Text => "with"], Text, Some(TEXT_ERROR), None;
-    Concat => "std.text.concat", [Text, Text], Text, Some(TEXT_ERROR), None;
-    Replace => "std.text.replace", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
-    ReplaceFirst => "std.text.replace_first", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
-    ReplaceLast => "std.text.replace_last", [Text, Text, Text => "with"], Text, Some(TEXT_ERROR), None;
-    Count => "std.text.count", [Text, Text], Int, Some(TEXT_ERROR), None;
-    Repeat => "std.text.repeat", [Text, Int => "times"], Text, Some(TEXT_ERROR), None;
-    Starts => "std.text.starts_with?", [Text, Text], Bool, None, None;
-    Ends => "std.text.ends_with?", [Text, Text], Bool, None, None;
-    RemovePrefix => "std.text.remove_prefix", [Text, Text], Text, None, None;
-    RemoveSuffix => "std.text.remove_suffix", [Text, Text], Text, None, None;
-    Lower => "std.text.lower_ascii", [Text], Text, None, None;
-    Upper => "std.text.upper_ascii", [Text], Text, None, None;
-    Compare => "std.text.compare", [Text, Text], Int, None, None;
-    Parse => "std.text.parse_int", [Text], Int, Some(TEXT_ERROR), None;
-    ParseRadix => "std.text.parse_int_radix", [Text, Int => "base"], Int, Some(TEXT_ERROR), None;
-    FromUtf8 => "std.text.from_utf8", [Bytes], Text, Some(TEXT_ERROR), None;
-    IntText => "std.text.from_int", [Int], Text, None, None;
-    IntTextRadix => "std.text.from_int_radix", [Int, Int => "base"], Text, Some(TEXT_ERROR), None;
-    FloatText => "std.text.from_float", [Float], Text, None, None;
-    DecimalText => "std.text.from_decimal", [Decimal], Text, None, None;
-    PathName => "std.path.name", [Text], Text, None, None;
-    Parent => "std.path.parent", [Text], Text, None, None;
-    Stem => "std.path.stem", [Text], Text, None, None;
-    Extension => "std.path.extension", [Text], Text, None, None;
-    WithName => "std.path.with_name", [Text, Text], Text, Some(PATH_ERROR), None;
-    WithStem => "std.path.with_stem", [Text, Text], Text, Some(PATH_ERROR), None;
-    WithExtension => "std.path.with_extension", [Text, Text], Text, Some(PATH_ERROR), None;
-    PathJoin => "std.path.join", [Text, Text], Text, Some(PATH_ERROR), None;
-    PathAbsolute => "std.path.absolute?", [Text], Bool, None, None;
-    PathNormalize => "std.path.normalize", [Text], Text, Some(PATH_ERROR), None;
+    Utc => "std.time.utc", [Int: "millis"], Text, Some(CLOCK_ERROR), None;
+    ParseUtc => "std.time.parse_utc", [Text: "text"], Int, Some(CLOCK_ERROR), None;
+    FileSize => "std.fs.size", [Text: "path"], Int, Some(FILE_ERROR), Some("FileSystem.Read");
+    List => "std.fs.list", [Text: "path"], Strings, Some(FILE_ERROR), Some("FileSystem.Read");
+    Trim => "std.text.trim", [Text: "text"], Text, None, None;
+    TrimStart => "std.text.trim_start", [Text: "text"], Text, None, None;
+    TrimEnd => "std.text.trim_end", [Text: "text"], Text, None, None;
+    Blank => "std.text.blank?", [Text: "text"], Bool, None, None;
+    Ascii => "std.text.ascii?", [Text: "text"], Bool, None, None;
+    Lines => "std.text.lines", [Text: "text"], Strings, Some(TEXT_ERROR), None;
+    Split => "std.text.split", [Text: "text", Text => "by"], Strings, Some(TEXT_ERROR), None;
+    Join => "std.text.join", [Strings: "items", Text => "with"], Text, Some(TEXT_ERROR), None;
+    Concat => "std.text.concat", [Text: "left", Text: "right"], Text, Some(TEXT_ERROR), None;
+    Replace => "std.text.replace", [Text: "text", Text: "pattern", Text => "with"], Text, Some(TEXT_ERROR), None;
+    ReplaceFirst => "std.text.replace_first", [Text: "text", Text: "pattern", Text => "with"], Text, Some(TEXT_ERROR), None;
+    ReplaceLast => "std.text.replace_last", [Text: "text", Text: "pattern", Text => "with"], Text, Some(TEXT_ERROR), None;
+    Count => "std.text.count", [Text: "text", Text: "pattern"], Int, Some(TEXT_ERROR), None;
+    Repeat => "std.text.repeat", [Text: "text", Int => "times"], Text, Some(TEXT_ERROR), None;
+    Starts => "std.text.starts_with?", [Text: "text", Text: "prefix"], Bool, None, None;
+    Ends => "std.text.ends_with?", [Text: "text", Text: "suffix"], Bool, None, None;
+    RemovePrefix => "std.text.remove_prefix", [Text: "text", Text: "prefix"], Text, None, None;
+    RemoveSuffix => "std.text.remove_suffix", [Text: "text", Text: "suffix"], Text, None, None;
+    Lower => "std.text.lower_ascii", [Text: "text"], Text, None, None;
+    Upper => "std.text.upper_ascii", [Text: "text"], Text, None, None;
+    Compare => "std.text.compare", [Text: "left", Text: "right"], Int, None, None;
+    Parse => "std.text.parse_int", [Text: "text"], Int, Some(TEXT_ERROR), None;
+    ParseRadix => "std.text.parse_int_radix", [Text: "text", Int => "base"], Int, Some(TEXT_ERROR), None;
+    FromUtf8 => "std.text.from_utf8", [Bytes: "bytes"], Text, Some(TEXT_ERROR), None;
+    IntText => "std.text.from_int", [Int: "value"], Text, None, None;
+    IntTextRadix => "std.text.from_int_radix", [Int: "value", Int => "base"], Text, Some(TEXT_ERROR), None;
+    FloatText => "std.text.from_float", [Float: "value"], Text, None, None;
+    DecimalText => "std.text.from_decimal", [Decimal: "value"], Text, None, None;
+    PathName => "std.path.name", [Text: "path"], Text, None, None;
+    Parent => "std.path.parent", [Text: "path"], Text, None, None;
+    Stem => "std.path.stem", [Text: "path"], Text, None, None;
+    Extension => "std.path.extension", [Text: "path"], Text, None, None;
+    WithName => "std.path.with_name", [Text: "path", Text: "name"], Text, Some(PATH_ERROR), None;
+    WithStem => "std.path.with_stem", [Text: "path", Text: "stem"], Text, Some(PATH_ERROR), None;
+    WithExtension => "std.path.with_extension", [Text: "path", Text: "extension"], Text, Some(PATH_ERROR), None;
+    PathJoin => "std.path.join", [Text: "base", Text: "part"], Text, Some(PATH_ERROR), None;
+    PathAbsolute => "std.path.absolute?", [Text: "path"], Bool, None, None;
+    PathNormalize => "std.path.normalize", [Text: "path"], Text, Some(PATH_ERROR), None;
     HttpMethod => "std.http.method", [], Text, Some(HTTP_ERROR), Some("Http");
     HttpTarget => "std.http.target", [], Text, Some(HTTP_ERROR), Some("Http");
     HttpBody => "std.http.body", [], Text, Some(HTTP_ERROR), Some("Http");
-    HttpRespond => "std.http.respond", [Int => "status",Text => "body",Text => "content_type"], Unit, Some(HTTP_ERROR), Some("Http");
-    NativeInt => "std.ffi.int", [Text, Text, Strings], Int, Some(NATIVE_ERROR), Some("Native");
-    NativeText => "std.ffi.string", [Text, Text, Strings], Text, Some(NATIVE_ERROR), Some("Native");
-    Sqrt => "std.math.sqrt", [Float], Float, Some(7), None;
-    ParseDecimal => "std.text.parse_decimal", [Text], Decimal, Some(TEXT_ERROR), None;
-    ParseFloat => "std.text.parse_float", [Text], Float, Some(TEXT_ERROR), None;
+    HttpRespond => "std.http.respond", [Int => "status", Text => "body", Text => "content_type"], Unit, Some(HTTP_ERROR), Some("Http");
+    NativeInt => "std.ffi.int", [Text: "library", Text: "operation", Strings: "arguments"], Int, Some(NATIVE_ERROR), Some("Native");
+    NativeText => "std.ffi.string", [Text: "library", Text: "operation", Strings: "arguments"], Text, Some(NATIVE_ERROR), Some("Native");
+    Sqrt => "std.math.sqrt", [Float: "value"], Float, Some(7), None;
+    ParseDecimal => "std.text.parse_decimal", [Text: "text"], Decimal, Some(TEXT_ERROR), None;
+    ParseFloat => "std.text.parse_float", [Text: "text"], Float, Some(TEXT_ERROR), None;
 }
 
 impl Op {

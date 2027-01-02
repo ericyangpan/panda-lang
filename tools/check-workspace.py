@@ -66,10 +66,10 @@ extend Reading as json.Encodable
 
     Reading(id: @id, total: try (@total + by))
 """,
-        "pairs.panda": """pub fn pair[T](_ first: T, _ second: T) -> Array[T]
+        "pairs.panda": """pub fn pair[T](first: T, second: T) -> Array[T]
   [first, second]
 
-pub fn select[T](_ items: Array[T], at: Int) -> T
+pub fn select[T](items: Array[T], *, at: Int) -> T
   fails Bounds
 
   try items.get(at).require(Bounds)
@@ -105,7 +105,7 @@ pub fn read_{name}() -> Reading
 """,
                 "sum.panda": """use signals.select
 
-fn combine(_ values: Array[Int]) -> Int
+fn combine(values: Array[Int]) -> Int
   fails Bounds, Overflow
 
   let left = try select(values, at: 0)

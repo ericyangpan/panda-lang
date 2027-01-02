@@ -6,17 +6,17 @@ fn map_queries_preserve_absence_and_both_snapshot_directions() {
   Plain
   Special
 
-fn has?[K, V](_ table: Map[K, V], _ key: K)
+fn has?[K, V](table: Map[K, V], key: K)
   forbids HeapAlloc
 
   table.contains?(key)
 
-fn ids[K, V](_ table: Map[K, V]) -> Array[K]
+fn ids[K, V](table: Map[K, V]) -> Array[K]
   forbids HeapAlloc
 
   table.keys()
 
-fn rows[K, V](_ table: Map[K, V]) -> Array[V]
+fn rows[K, V](table: Map[K, V]) -> Array[V]
   forbids HeapAlloc
 
   table.values()
@@ -70,12 +70,12 @@ fn main()
 
 #[test]
 fn map_positions_read_aligned_rows_without_losing_nested_options_or_snapshots() {
-    let source = r#"fn key[K, V](_ table: Map[K, V], _ index: Int) -> Option[K]
+    let source = r#"fn key[K, V](table: Map[K, V], index: Int) -> Option[K]
   forbids HeapAlloc
 
   table.key_at(index)
 
-fn value[K, V](_ table: Map[K, V], _ index: Int) -> Option[V]
+fn value[K, V](table: Map[K, V], index: Int) -> Option[V]
   forbids HeapAlloc
 
   table.value_at(index)
@@ -165,7 +165,7 @@ fn map_position_reads_never_retain_or_copy_the_columns() {
 
 #[test]
 fn map_replacement_returns_the_previous_option_and_transfers_unique_storage() {
-    let source = r#"fn put[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
+    let source = r#"fn put[K, V](mut table: Map[K, V], key: K, value: V) -> Option[V]
   table.replace!(key, value)
 
 fn main()
@@ -361,7 +361,7 @@ fn main()
 fn map_remove_preserves_optional_payloads_snapshots_and_rollback() {
     let source = r#"use std.json
 
-fn rollback[K, V](mut _ table: Map[K, V], _ key: K)
+fn rollback[K, V](mut table: Map[K, V], key: K)
   fails Bounds
 
   discard try table.remove!(key).require(Bounds)
@@ -425,7 +425,7 @@ fn map_clear_preserves_active_iteration_nested_snapshots_and_rollback() {
 type Catalog
   mut rows: Map[String, Option[Array[String]]]
 
-fn cancel[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+fn cancel[K, V](mut table: Map[K, V], key: K, value: V)
   fails Bounds
 
   table.clear!()
@@ -553,11 +553,11 @@ fn main()
 fn map_updates_evaluate_defaults_preserve_nested_snapshots_and_roll_back() {
     let source = r#"use std.json
 
-fn fallback(mut _ log: Array[Int]) -> Option[Array[String]]
+fn fallback(mut log: Array[Int]) -> Option[Array[String]]
   log.append!(1)
   Some(["default"])
 
-fn rollback[K, V](mut _ table: Map[K, V], _ other: Map[K, V], _ key: K, _ value: V)
+fn rollback[K, V](mut table: Map[K, V], other: Map[K, V], key: K, value: V)
   fails Bounds
 
   table.merge!(other)
@@ -667,11 +667,11 @@ fn map_hits_and_empty_merges_never_detach_shared_columns() {
 fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
     for (expr, reason) in [
         ("table.contains?(1)", "expected String"),
-        ("table.contains?(key: \"a\")", "positional"),
+        ("table.contains?(other_key: \"a\")", "argument label"),
         ("table.key_at(\"a\")", "expected Int"),
         ("table.value_at(false)", "expected Int"),
-        ("table.key_at(index: 0)", "positional"),
-        ("table.value_at(index: 0)", "positional"),
+        ("table.key_at(other_index: 0)", "argument label"),
+        ("table.value_at(other_index: 0)", "argument label"),
         ("table.key_at()", "expects 1 argument"),
         ("table.value_at(1, 2)", "expects 1 argument"),
         ("try table.key_at(1)", "requires a fallible expression"),
@@ -691,7 +691,10 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
         ("table.shift_indices!(1)", "unknown method"),
         ("table.get_or_insert!(1, 2)", "expected String"),
         ("table.get_or_insert!(\"a\", \"b\")", "expected Int"),
-        ("table.get_or_insert!(key: \"a\", 1)", "positional"),
+        (
+            "table.get_or_insert!(other_key: \"a\", 1)",
+            "argument label",
+        ),
         ("table.get_or_insert!(\"a\")", "expects 2 argument"),
         (
             "try table.get_or_insert!(\"a\", 1)",
@@ -702,10 +705,10 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
             "table.merge!(Map[String, Bool]())",
             "expected Map[String, Int]",
         ),
-        ("table.merge!(other: table)", "positional"),
+        ("table.merge!(unexpected: table)", "argument label"),
         ("table.merge!()", "expects 1 argument"),
         ("table.remove!(1)", "expected String"),
-        ("table.remove!(key: \"a\")", "positional"),
+        ("table.remove!(other_key: \"a\")", "argument label"),
         ("table.remove!()", "expects 1 argument"),
         ("table.remove!(\"a\", \"b\")", "expects 1 argument"),
         ("try table.remove!(\"a\")", "requires a fallible expression"),
@@ -725,7 +728,7 @@ fn map_queries_enforce_key_type_labels_arity_and_storage_privacy() {
     }
     for method in ["key_at", "value_at"] {
         let source = format!(
-            "fn read(_ table: Map[String, Int])\n  forbids HeapAlloc\n\n  discard table.{method}(Array(1, 0).length())"
+            "fn read(table: Map[String, Int])\n  forbids HeapAlloc\n\n  discard table.{method}(Array(1, 0).length())"
         );
         let error = check(&source).unwrap_err();
         assert_eq!(error.code, panda_lang::Code::ALLOCATION, "{error:?}");
@@ -748,7 +751,7 @@ fn explicit_map_method_type_arguments_never_suggest_the_sdk_arity() {
     for member in ["key_at", "value_at", "get"] {
         for (count, types) in [(1, "Int"), (2, "Int, Bool"), (3, "Int, Bool, String")] {
             let source =
-                format!("fn read(_ rows: Map[Int, Bool])\n  discard rows.{member}[{types}](0)");
+                format!("fn read(rows: Map[Int, Bool])\n  discard rows.{member}[{types}](0)");
             let issue = check(&source).unwrap_err();
             assert_eq!(issue.code, panda_lang::Code::ARITY);
             assert!(

@@ -177,7 +177,7 @@ type Bag
   n: Int
 
 extend Bag
-  fn contains?(_ n: Int) => @n == n
+  fn contains?(n: Int) => @n == n
 
 fn 读() -> Int
   limit
@@ -262,7 +262,7 @@ fn hover_uses_catalog_signatures_for_checked_prelude_calls() {
         ask(4, "definition", &uri, 4, 6),
     ]);
     for (id, signature, start, end) in [
-        (1, "print[T](_ value: T) -> Unit", 5, 10),
+        (1, "print[T](value: T) -> Unit", 5, 10),
         (2, "read_stdin() -> String", 18, 28),
     ] {
         let reply = result(&answers, id);
@@ -499,7 +499,7 @@ fn standalone_and_standard_names_work_during_edits() {
 }
 
 #[test]
-fn text_removal_hover_and_completion_share_positional_signatures() {
+fn text_removal_hover_and_completion_share_parameter_labels() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("text.panda"));
     let source = r#"use std.text
@@ -517,7 +517,10 @@ fn main()
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let offered = result(&answers, 3).as_array().unwrap();
     for (id, name) in [(1, "remove_prefix"), (2, "remove_suffix")] {
-        let signature = format!("{name}(_ arg1: String, _ arg2: String) -> String");
+        let signature = format!(
+            "{name}(text: String, {}: String) -> String",
+            name.strip_prefix("remove_").unwrap()
+        );
         assert_eq!(result(&answers, id)["contents"]["value"], signature);
         let mut matches = offered.iter().filter(|item| item["label"] == name);
         assert_eq!(matches.next().unwrap()["detail"], signature);
@@ -552,7 +555,7 @@ fn file_read_bytes_hover_and_completion_include_the_owned_result_and_permissions
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let detail =
-        "read_bytes(_ path: String) -> Buffer[Byte] fails std.fs.FileError uses FileSystem.Read";
+        "read_bytes(path: String) -> Buffer[Byte] fails std.fs.FileError uses FileSystem.Read";
     assert_eq!(result(&answers, 1)["contents"]["value"], detail);
     let item = result(&answers, 2)
         .as_array()
@@ -564,7 +567,7 @@ fn file_read_bytes_hover_and_completion_include_the_owned_result_and_permissions
 }
 
 #[test]
-fn path_hover_and_completion_expose_positional_parameters_and_failures() {
+fn path_hover_and_completion_expose_parameter_labels_and_failures() {
     let temp = Temp::new();
     let uri = file_uri(&temp.0.join("paths.panda"));
     let source = r#"use std.path
@@ -592,31 +595,31 @@ fn main()
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
     for (id, name, detail) in [
-        (1, "stem", "stem(_ arg1: String) -> String"),
+        (1, "stem", "stem(path: String) -> String"),
         (
             2,
             "with_extension",
-            "with_extension(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+            "with_extension(path: String, extension: String) -> String fails std.path.PathError",
         ),
         (
             4,
             "with_name",
-            "with_name(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+            "with_name(path: String, name: String) -> String fails std.path.PathError",
         ),
         (
             5,
             "with_stem",
-            "with_stem(_ arg1: String, _ arg2: String) -> String fails std.path.PathError",
+            "with_stem(path: String, stem: String) -> String fails std.path.PathError",
         ),
         (
             6,
             "normalize",
-            "normalize(_ arg1: String) -> String fails std.path.PathError",
+            "normalize(path: String) -> String fails std.path.PathError",
         ),
         (
             7,
             "absolute?",
-            "absolute?(_ arg1: String) -> Bool forbids HeapAlloc",
+            "absolute?(path: String) -> Bool forbids HeapAlloc",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);
@@ -665,35 +668,35 @@ fn main()
         (
             1,
             "millis_of_day",
-            "millis_of_day(_ millis: Int) -> Int forbids HeapAlloc",
+            "millis_of_day(millis: Int) -> Int forbids HeapAlloc",
         ),
         (
             2,
             "from_unix_days",
-            "from_unix_days(_ days: Int, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
+            "from_unix_days(days: Int, *, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
         ),
         (
             3,
             "add_days",
-            "add_days(_ millis: Int, _ days: Int) -> Int fails Overflow forbids HeapAlloc",
+            "add_days(millis: Int, days: Int) -> Int fails Overflow forbids HeapAlloc",
         ),
-        (5, "year", "year(_ millis: Int) -> Int forbids HeapAlloc"),
-        (6, "month", "month(_ millis: Int) -> Int forbids HeapAlloc"),
-        (7, "day", "day(_ millis: Int) -> Int forbids HeapAlloc"),
+        (5, "year", "year(millis: Int) -> Int forbids HeapAlloc"),
+        (6, "month", "month(millis: Int) -> Int forbids HeapAlloc"),
+        (7, "day", "day(millis: Int) -> Int forbids HeapAlloc"),
         (
             8,
             "leap_year?",
-            "leap_year?(_ year: Int) -> Bool forbids HeapAlloc",
+            "leap_year?(year: Int) -> Bool forbids HeapAlloc",
         ),
         (
             9,
             "days_in_month",
-            "days_in_month(year: Int, month: Int) -> Int fails Bounds forbids HeapAlloc",
+            "days_in_month(*, year: Int, month: Int) -> Int fails Bounds forbids HeapAlloc",
         ),
         (
             10,
             "from_date",
-            "from_date(year: Int, month: Int, day: Int, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
+            "from_date(*, year: Int, month: Int, day: Int, millis_of_day: Int) -> Int fails Bounds, Overflow forbids HeapAlloc",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);
@@ -749,44 +752,44 @@ fn main()
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     assert_eq!(
         result(&answers, 1)["contents"]["value"],
-        "sum(_ items: Array[Int]) -> Int fails Overflow forbids HeapAlloc"
+        "sum(items: Array[Int]) -> Int fails Overflow forbids HeapAlloc"
     );
     assert_eq!(
         result(&answers, 2)["contents"]["value"],
-        "minimum(_ items: Array[Int]) -> Option[Int] forbids HeapAlloc"
+        "minimum(items: Array[Int]) -> Option[Int] forbids HeapAlloc"
     );
     let offered = result(&answers, 3).as_array().unwrap();
     for name in ["sum", "product", "minimum", "maximum", "min", "max"] {
         assert_eq!(offered.iter().filter(|v| v["label"] == name).count(), 1);
     }
     for (id, name, detail) in [
-        (4, "sign", "sign(_ value: Int) -> Int forbids HeapAlloc"),
-        (5, "even?", "even?(_ value: Int) -> Bool forbids HeapAlloc"),
-        (6, "odd?", "odd?(_ value: Int) -> Bool forbids HeapAlloc"),
+        (4, "sign", "sign(value: Int) -> Int forbids HeapAlloc"),
+        (5, "even?", "even?(value: Int) -> Bool forbids HeapAlloc"),
+        (6, "odd?", "odd?(value: Int) -> Bool forbids HeapAlloc"),
         (
             7,
             "gcd",
-            "gcd(_ left: Int, _ right: Int) -> Int fails Overflow forbids HeapAlloc",
+            "gcd(left: Int, right: Int) -> Int fails Overflow forbids HeapAlloc",
         ),
         (
             8,
             "lcm",
-            "lcm(_ left: Int, _ right: Int) -> Int fails Overflow forbids HeapAlloc",
+            "lcm(left: Int, right: Int) -> Int fails Overflow forbids HeapAlloc",
         ),
         (
             9,
             "pow",
-            "pow(_ base: Int, _ exponent: Int) -> Int fails DivisionByZero, InexactDivision, Overflow forbids HeapAlloc",
+            "pow(base: Int, exponent: Int) -> Int fails DivisionByZero, InexactDivision, Overflow forbids HeapAlloc",
         ),
         (
             10,
             "ceil_div",
-            "ceil_div(_ dividend: Int, _ divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
+            "ceil_div(dividend: Int, divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
         ),
         (
             11,
             "round_div_even",
-            "round_div_even(_ dividend: Int, _ divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
+            "round_div_even(dividend: Int, divisor: Int) -> Int fails DivisionByZero, Overflow forbids HeapAlloc",
         ),
     ] {
         assert_eq!(result(&answers, id)["contents"]["value"], detail);
@@ -841,80 +844,76 @@ fn main()
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     let completions = result(&answers, 3).as_array().unwrap();
     for (id, name, detail) in [
-        (
-            1,
-            "sorted?",
-            "sorted?[T: Ordered](_ items: Array[T]) -> Bool",
-        ),
+        (1, "sorted?", "sorted?[T: Ordered](items: Array[T]) -> Bool"),
         (
             2,
             "frequencies",
-            "frequencies[T](_ items: Array[T]) -> Map[T, Int]  [T is a Map key]",
+            "frequencies[T](items: Array[T]) -> Map[T, Int]  [T is a Map key]",
         ),
         (
             4,
             "union",
-            "union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
+            "union[T](left: Array[T], right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
         (
             5,
             "intersection",
-            "intersection[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
+            "intersection[T](left: Array[T], right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
         (
             6,
             "difference",
-            "difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
+            "difference[T](left: Array[T], right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
         (
             7,
             "subset?",
-            "subset?[T](_ left: Array[T], _ right: Array[T]) -> Bool  [T is a Map key]",
+            "subset?[T](left: Array[T], right: Array[T]) -> Bool  [T is a Map key]",
         ),
         (
             8,
             "disjoint?",
-            "disjoint?[T](_ left: Array[T], _ right: Array[T]) -> Bool  [T is a Map key]",
+            "disjoint?[T](left: Array[T], right: Array[T]) -> Bool  [T is a Map key]",
         ),
         (
             9,
             "symmetric_difference",
-            "symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]  [T is a Map key]",
+            "symmetric_difference[T](left: Array[T], right: Array[T]) -> Array[T]  [T is a Map key]",
         ),
         (
             10,
             "lower_bound",
-            "lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int  [items sorted by T.before?]",
+            "lower_bound[T: Ordered](items: Array[T], value: T) -> Int  [items sorted by T.before?]",
         ),
         (
             11,
             "upper_bound",
-            "upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int  [items sorted by T.before?]",
+            "upper_bound[T: Ordered](items: Array[T], value: T) -> Int  [items sorted by T.before?]",
         ),
         (
             12,
             "unique?",
-            "unique?[T](_ items: Array[T]) -> Bool  [T is a Map key]",
+            "unique?[T](items: Array[T]) -> Bool  [T is a Map key]",
         ),
         (
             13,
             "duplicates",
-            "duplicates[T](_ items: Array[T]) -> Array[T]  [T is a Map key]",
+            "duplicates[T](items: Array[T]) -> Array[T]  [T is a Map key]",
         ),
         (
             14,
             "min_index",
-            "min_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+            "min_index[T: Ordered](items: Array[T]) -> Option[Int]",
         ),
         (
             15,
             "max_index",
-            "max_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+            "max_index[T: Ordered](items: Array[T]) -> Option[Int]",
         ),
         (
             16,
             "merge_sorted",
-            "merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]",
+            "merge_sorted[T: Ordered](left: Array[T], right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]",
         ),
     ] {
         let hover = &result(&answers, id)["contents"]["value"];
@@ -943,7 +942,7 @@ fn method_locations_and_contracts_follow_the_resolved_receiver() {
   n: Int
 
 extend Bag
-  fn contains?(_ n: Int) => @n == n
+  fn contains?(n: Int) => @n == n
 
 fn main()
   fails Bounds
@@ -1002,26 +1001,20 @@ fn main()
     ]);
     assert_eq!(answers[1]["params"]["diagnostics"], json!([]));
     for (id, prefix) in [
-        (1, "String.contains?(_ pattern: String)"),
-        (
-            2,
-            "Array[T].contains?(_ value: T) -> Bool forbids HeapAlloc",
-        ),
-        (3, "Map[K, V].contains?(_ key: K) -> Bool forbids HeapAlloc"),
+        (1, "String.contains?(pattern: String)"),
+        (2, "Array[T].contains?(value: T) -> Bool forbids HeapAlloc"),
+        (3, "Map[K, V].contains?(key: K) -> Bool forbids HeapAlloc"),
         (4, "Map[K, V].values() -> Array[V]"),
         (5, "Array[T].contains?"),
-        (7, "Option[T].require(_ error: E) -> T fails E"),
+        (7, "Option[T].require(error: E) -> T fails E"),
         (8, "String.Graphemes.count() -> Int"),
-        (9, "Array[T].count(_ value: T) -> Int"),
-        (14, "Array[T].last_index_of(_ value: T) -> Option[Int]"),
-        (15, "Array[T].starts_with?(_ prefix: Array[T]) -> Bool"),
-        (16, "Array[T].ends_with?(_ suffix: Array[T]) -> Bool"),
-        (17, "Array[T].truncate!(_ length: Int) -> Unit fails Bounds"),
+        (9, "Array[T].count(value: T) -> Int"),
+        (14, "Array[T].last_index_of(value: T) -> Option[Int]"),
+        (15, "Array[T].starts_with?(prefix: Array[T]) -> Bool"),
+        (16, "Array[T].ends_with?(suffix: Array[T]) -> Bool"),
+        (17, "Array[T].truncate!(length: Int) -> Unit fails Bounds"),
         (18, "Array[T].clear!() -> Unit"),
-        (
-            21,
-            "Option[T].value_or(_ fallback: T) -> T forbids HeapAlloc",
-        ),
+        (21, "Option[T].value_or(fallback: T) -> T forbids HeapAlloc"),
         (22, "Option[T].some?() -> Bool forbids HeapAlloc"),
         (23, "Option[T].none?() -> Bool forbids HeapAlloc"),
     ] {
@@ -1096,15 +1089,15 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
         ask(4, "completion", &read_only, 2, "  discard table.".len()),
     ]);
     assert_eq!(messages[1]["params"]["diagnostics"], json!([]));
-    let signature = "Map[K, V].remove!(_ key: K) -> Option[V]";
+    let signature = "Map[K, V].remove!(key: K) -> Option[V]";
     assert_eq!(result(&messages, 1)["contents"]["value"], signature);
     for (id, label, contract) in [
         (
             5,
             "get_or_insert!",
-            "Map[K, V].get_or_insert!(_ key: K, _ value: V) -> V",
+            "Map[K, V].get_or_insert!(key: K, value: V) -> V",
         ),
-        (6, "merge!", "Map[K, V].merge!(_ other: Map[K, V]) -> Unit"),
+        (6, "merge!", "Map[K, V].merge!(other: Map[K, V]) -> Unit"),
         (8, "clear!", "Map[K, V].clear!() -> Unit"),
     ] {
         assert_eq!(result(&messages, id)["contents"]["value"], contract);
@@ -1134,7 +1127,7 @@ fn map_removal_and_clear_have_their_own_contracts_and_references() {
     assert!(read_only.iter().any(|item| item["label"] == "get"));
     for (method, payload) in [("key_at", "K"), ("value_at", "V")] {
         let signature =
-            format!("Map[K, V].{method}(_ index: Int) -> Option[{payload}] forbids HeapAlloc");
+            format!("Map[K, V].{method}(index: Int) -> Option[{payload}] forbids HeapAlloc");
         let item = read_only
             .iter()
             .find(|item| item["label"] == method)
@@ -1355,23 +1348,23 @@ fn incomplete_members_offer_only_applicable_methods_without_editing_the_buffer()
         (
             6,
             "set!",
-            "Buffer[Byte].set!(_ index: Int, _ value: Int) -> Unit fails Bounds",
+            "Buffer[Byte].set!(index: Int, value: Int) -> Unit fails Bounds",
         ),
         (
             2,
             "swap!",
-            "Array[T].swap!(_ first: Int, _ second: Int) -> Unit fails Bounds",
+            "Array[T].swap!(first: Int, second: Int) -> Unit fails Bounds",
         ),
         (2, "reverse!", "Array[T].reverse!() -> Unit"),
-        (13, "push!", "Array[T].push!(take _ value: T) -> Unit"),
-        (2, "rotate!", "Array[T].rotate!(_ distance: Int) -> Unit"),
+        (13, "push!", "Array[T].push!(take value: T) -> Unit"),
+        (2, "rotate!", "Array[T].rotate!(distance: Int) -> Unit"),
         (
             2,
             "truncate!",
-            "Array[T].truncate!(_ length: Int) -> Unit fails Bounds",
+            "Array[T].truncate!(length: Int) -> Unit fails Bounds",
         ),
         (2, "clear!", "Array[T].clear!() -> Unit"),
-        (9, "get", "View[Byte].get(_ index: Int) -> Option[Int]"),
+        (9, "get", "View[Byte].get(index: Int) -> Option[Int]"),
         (9, "view", "View[Byte].view() -> View[Byte]"),
     ] {
         let item = result(&answers, id)
@@ -1449,7 +1442,7 @@ fn main()
     let offered = result(&answers, 3).as_array().unwrap();
     for (id, name, ty) in [(1, "parse_decimal", "Decimal"), (2, "parse_float", "Float")] {
         let signature =
-            format!("{name}(_ arg1: String) -> {ty} fails std.text.TextError forbids HeapAlloc");
+            format!("{name}(text: String) -> {ty} fails std.text.TextError forbids HeapAlloc");
         assert_eq!(result(&answers, id)["contents"]["value"], signature);
         let mut matches = offered.iter().filter(|item| item["label"] == name);
         assert_eq!(matches.next().unwrap()["detail"], signature);
@@ -1504,7 +1497,7 @@ fn incomplete_namespace_completion_exposes_only_visible_members_and_variants() {
   TooLarge
 
 pub type Entry[T]
-  Found(_ value: T)
+  Found(value: T)
   Empty
 
 pkg type Internal
@@ -1558,7 +1551,12 @@ fn private() => ()
     );
     let found = &items[3];
     assert_eq!(found["kind"], 20);
-    assert!(found["detail"].as_str().unwrap().contains("Found(_: T)"));
+    assert!(
+        found["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Found(value: T)")
+    );
     assert!(found.get("insertText").is_none());
     assert_eq!(result(&replies, 2), &json!([items[4]]));
     assert_eq!(result(&replies, 3), &json!([items[6]]));

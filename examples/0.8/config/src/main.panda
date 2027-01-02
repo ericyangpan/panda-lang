@@ -45,7 +45,7 @@ extend File as Source
 
     try do fs.read(@path)
 
-fn load[S: Source](_ source: S) -> Config
+fn load[S: Source](source: S) -> Config
   fails S.Error, json.DecodeError
   uses S.Access
 

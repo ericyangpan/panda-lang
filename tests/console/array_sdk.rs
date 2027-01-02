@@ -19,12 +19,12 @@ fn search_specializes_across_packages_and_hosts() {
   pub last: Option[Int]
   pub total: Int
 
-pub fn query[T](_ items: Array[T], _ needle: T) -> Matches
+pub fn query[T](items: Array[T], needle: T) -> Matches
   forbids HeapAlloc
 
   Matches(found: items.contains?(needle), position: items.index_of(needle), last: items.last_index_of(needle), total: items.count(needle))
 
-pub fn edges[T](_ items: Array[T], _ part: Array[T]) -> Int
+pub fn edges[T](items: Array[T], part: Array[T]) -> Int
   forbids HeapAlloc
 
   let first = items.starts_with?(part)
@@ -57,7 +57,7 @@ type Id = Int
 type Label = String
 alias Pixel = Int[0..=255]
 
-fn report[T](_ items: Array[T], _ needle: T)
+fn report[T](items: Array[T], needle: T)
   uses Console
 
   let hits = query(items, needle)
@@ -73,11 +73,11 @@ fn report[T](_ items: Array[T], _ needle: T)
     None -> do print(-1)
   do print(hits.total)
 
-fn change(mut _ items: Array[String]) -> Array[String]
+fn change(mut items: Array[String]) -> Array[String]
   items.fill!("new")
   ["old"]
 
-fn rewrite(mut _ items: Array[String]) -> String
+fn rewrite(mut items: Array[String]) -> String
   items.fill!("new")
   "old"
 
@@ -262,7 +262,7 @@ fn unsupported_equality_reports_the_call_without_widening_user_generics() {
         ("occurrences([Row(x: 1)], Row(x: 1))", "Row"),
     ] {
         let source = format!(
-            "type Row\n  x: Int\n\nfn occurrences[T](_ items: Array[T], _ value: T) -> Int\n  items.count(value)\n\nfn ends?[T](_ items: Array[T], _ part: Array[T])\n  items.ends_with?(part)\n\nfn main()\n  discard {expression}\n"
+            "type Row\n  x: Int\n\nfn occurrences[T](items: Array[T], value: T) -> Int\n  items.count(value)\n\nfn ends?[T](items: Array[T], part: Array[T])\n  items.ends_with?(part)\n\nfn main()\n  discard {expression}\n"
         );
         let err = check(&source).unwrap_err();
         let issue = err.json("search.panda");
@@ -272,20 +272,20 @@ fn unsupported_equality_reports_the_call_without_widening_user_generics() {
         assert!(source[err.span.start..err.span.end].contains('.'));
         assert!(!issue.to_string().contains("$std"), "{issue}");
     }
-    let err = check("fn equal?[T](_ a: T, _ b: T) => a == b\n").unwrap_err();
+    let err = check("fn equal?[T](a: T, b: T) => a == b\n").unwrap_err();
     assert_eq!(err.code, Code::TYPE);
 }
 
 #[test]
-fn searches_infer_the_receiver_and_require_one_positional_read() {
+fn searches_infer_the_receiver_and_require_one_read() {
     for (call, code) in [
         ("items.count()", Code::ARITY),
         ("items.last_index_of()", Code::ARITY),
         ("items.starts_with?([1], [2])", Code::ARITY),
         ("items.ends_with?[Int]([1])", Code::ARITY),
-        ("items.last_index_of(value: 1)", Code::LABEL),
-        ("items.starts_with?(prefix: [1])", Code::LABEL),
-        ("items.ends_with?(suffix: [1])", Code::LABEL),
+        ("items.last_index_of(other_value: 1)", Code::LABEL),
+        ("items.starts_with?(other_prefix: [1])", Code::LABEL),
+        ("items.ends_with?(other_suffix: [1])", Code::LABEL),
         ("items.starts_with?([true])", Code::TYPE),
         ("items.ends_with?(1)", Code::TYPE),
         ("items.ends_with?(items.view())", Code::TYPE),
@@ -293,7 +293,7 @@ fn searches_infer_the_receiver_and_require_one_positional_read() {
         ("items.ends_with?(take items)", Code::TAKE),
         ("items.index_of(1, 2)", Code::ARITY),
         ("items.index_of[Int](1)", Code::ARITY),
-        ("items.contains?(value: 1)", Code::LABEL),
+        ("items.contains?(other_value: 1)", Code::LABEL),
         ("items.count(\"abc\")", Code::TYPE),
         ("items.contains?(mut value)", Code::MUTATION),
         ("items.count(take value)", Code::TAKE),
@@ -318,7 +318,7 @@ fn searches_infer_the_receiver_and_require_one_positional_read() {
         assert_eq!(item["receiver"], "Array[T]");
         assert_eq!(
             item["signature"],
-            format!("{method}(_ {argument}) -> {result}")
+            format!("{method}({argument}) -> {result}")
         );
         assert_eq!(item["constraints"], json!(["T supports =="]));
         assert_eq!(item["uses"], json!([]));
@@ -392,7 +392,7 @@ fn rotate_handles_signed_distances_snapshots_and_rollback_on_all_hosts() {
     let source = r#"type Order
   mut rows: Array[Array[String]]
 
-fn cancel[T](mut _ items: Array[T])
+fn cancel[T](mut items: Array[T])
   fails Bounds
 
   items.rotate!(1)
@@ -451,13 +451,13 @@ fn main()
 }
 
 #[test]
-fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
+fn edits_check_permissions_bounds_obligations_and_argument_labels() {
     for (call, code) in [
         ("items.reverse!(1)", Code::ARITY),
         ("items.rotate!()", Code::ARITY),
         ("items.rotate!(1, 2)", Code::ARITY),
         ("items.rotate![Int](1)", Code::ARITY),
-        ("items.rotate!(distance: 1)", Code::LABEL),
+        ("items.rotate!(other_distance: 1)", Code::LABEL),
         ("items.rotate!(true)", Code::TYPE),
         ("items.rotate!(mut other)", Code::MUTATION),
         ("items.rotate!(take other)", Code::TAKE),
@@ -470,8 +470,8 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
             Code::UNKNOWN,
         ),
         ("try items.swap!(0)", Code::ARITY),
-        ("try items.swap!(first: 0, 0)", Code::LABEL),
-        ("try items.swap!(0, second: 0)", Code::LABEL),
+        ("try items.swap!(other_first: 0, 0)", Code::LABEL),
+        ("try items.swap!(0, other_second: 0)", Code::LABEL),
         ("try items.swap!(false, 0)", Code::TYPE),
         ("try items.swap!(0, true)", Code::TYPE),
         ("items.swap!(0, 1)", Code::UNHANDLED),
@@ -486,7 +486,7 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         ("try items.truncate!()", Code::ARITY),
         ("try items.truncate!(0, 1)", Code::ARITY),
         ("try items.truncate![Int](1)", Code::ARITY),
-        ("try items.truncate!(length: 0)", Code::LABEL),
+        ("try items.truncate!(other_length: 0)", Code::LABEL),
         ("try items.truncate!(false)", Code::TYPE),
         ("try items.truncate!(mut other)", Code::MUTATION),
         ("try items.truncate!(take other)", Code::TAKE),
@@ -511,9 +511,9 @@ fn edits_check_permissions_bounds_obligations_and_positional_arguments() {
         ),
         ("discard try items.remove!()", Code::ARITY),
         ("try items.insert!(0)", Code::ARITY),
-        ("discard try items.remove!(index: 0)", Code::LABEL),
-        ("try items.insert!(index: 0, 1)", Code::LABEL),
-        ("try items.insert!(0, value: 1)", Code::LABEL),
+        ("discard try items.remove!(other_index: 0)", Code::LABEL),
+        ("try items.insert!(other_index: 0, 1)", Code::LABEL),
+        ("try items.insert!(0, other_value: 1)", Code::LABEL),
         ("discard try items.remove!(false)", Code::TYPE),
         ("try items.insert!(0, true)", Code::TYPE),
         ("try items.insert!(0, mut other)", Code::MUTATION),
@@ -628,7 +628,10 @@ fn slice_infers_the_element_and_requires_two_labeled_indices() {
     let report = capabilities(Some("Array.slice"));
     let item = &report.json["symbols"][0];
     assert_eq!(item["receiver"], "Array[T]");
-    assert_eq!(item["signature"], "slice(from: Int, to: Int) -> Array[T]");
+    assert_eq!(
+        item["signature"],
+        "slice(*, from: Int, to: Int) -> Array[T]"
+    );
     assert_eq!(item["fails"], json!(["Bounds"]));
     assert_eq!(item["uses"], json!([]));
     assert_eq!(item["forbids"], json!([]));
@@ -676,7 +679,7 @@ fn optional_lookups_keep_full_width_rows_usable_across_collections() {
     let declarations = source.split_once("fn pair").unwrap().0;
     for fields in ["item: Wide\n  extra: Int", "item: Option[Wide]"] {
         let invalid = format!(
-            "{declarations}type TooWide\n  {fields}\n\nfn read(_ x: Option[TooWide]) => ()\n"
+            "{declarations}type TooWide\n  {fields}\n\nfn read(x: Option[TooWide]) => ()\n"
         );
         let error = check(&invalid).unwrap_err();
         assert_eq!(error.code, Code::TYPE);
@@ -690,7 +693,7 @@ fn private_collection_reads_preserve_the_public_nesting_limit() {
         "alias Item = {}String{}\n\n{}",
         "Option[".repeat(64),
         "]".repeat(64),
-        r#"fn probe[T](_ rows: Array[T])
+        r#"fn probe[T](rows: Array[T])
   discard rows.get(0)
 
 fn main()

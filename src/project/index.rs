@@ -18,6 +18,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Serialize, PartialEq, Eq)]
 pub(super) struct Parameter {
     pub name: String,
+    #[serde(rename = "labelRequired", skip_serializing_if = "Option::is_none")]
+    pub label_required: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
     pub access: &'static str,
     #[serde(rename = "type")]
     pub ty: String,
@@ -293,6 +297,34 @@ pub(super) fn contracts(
         );
     };
     let constants = crate::constant::collect(ast)?;
+    // A partial index can precede type checking. Follow only transparent
+    // aliases, with a finite bound even when an invalid program has cycles.
+    let aliases_by_name: BTreeMap<_, _> = ast
+        .domains
+        .iter()
+        .filter(|d| !d.nominal && d.validator.is_none())
+        .map(|d| (d.name.text.as_str(), &d.base))
+        .collect();
+    let default_value = |expr: Option<&crate::ast::Expr>, ty: &Type| {
+        expr.map(|expr| {
+            let value = crate::constant::resolved(expr, &constants)?;
+            let mut target = ty;
+            for _ in 0..aliases_by_name.len() {
+                let Type::Named(name) = target else { break };
+                let Some(base) = aliases_by_name.get(name.text.as_str()) else {
+                    break;
+                };
+                target = base;
+            }
+            let target = match target {
+                Type::Float => ir::Type::Float,
+                Type::Decimal => ir::Type::Decimal,
+                _ => value.ty(),
+            };
+            value.for_default(expr, target).map(|v| v.contract().1)
+        })
+        .transpose()
+    };
     let associated = |members: &[crate::ast::Associated],
                       id: &str,
                       refs: &mut Vec<Reference>,
@@ -441,18 +473,11 @@ pub(super) fn contracts(
             .fields
             .iter()
             .map(|field| {
-                let default = field
-                    .default
-                    .as_ref()
-                    .map(|expr| {
-                        crate::constant::evaluate(expr, &|n| {
-                            constants.get(&n.text).map(|(_, v)| v.clone())
-                        })
-                    })
-                    .transpose()?
-                    .map(|value| value.contract().1);
+                let default = default_value(field.default.as_ref(), &field.ty)?;
                 Ok(Field {
                     parameter: Parameter {
+                        label_required: None,
+                        default: None,
                         name: field.name.text.clone(),
                         ty: ty(&field.ty, &r.name.text, refs, &sets),
                         access: if field.mutable { "mut" } else { "value" },
@@ -482,6 +507,11 @@ pub(super) fn contracts(
                 if fields.is_empty() {
                     return name.to_owned();
                 }
+                let prefix = if matches!(fields.as_slice(), [p] if p.label_required) {
+                    "*, "
+                } else {
+                    ""
+                };
                 let fields = fields
                     .iter()
                     .map(|p| {
@@ -490,7 +520,7 @@ pub(super) fn contracts(
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("{name}({fields})")
+                format!("{name}({prefix}{fields})")
             })
             .collect();
         add(
@@ -511,22 +541,26 @@ pub(super) fn contracts(
         let parameters = f
             .params
             .iter()
-            .map(|p| Parameter {
-                name: if p.name.text == "@" {
-                    "@".into()
-                } else {
-                    p.label
-                        .as_ref()
-                        .map_or_else(|| "_".into(), |n| n.text.clone())
-                },
-                access: match p.access {
-                    Access::Value => "value",
-                    Access::Mut => "mut",
-                    Access::Take => "take",
-                },
-                ty: ty(&p.ty, &id, refs, &sets),
+            .map(|p| {
+                Ok(Parameter {
+                    label_required: p.label.as_ref().map(|_| p.label_required),
+                    default: default_value(p.default.as_ref(), &p.ty)?,
+                    name: if p.name.text == "@" {
+                        "@".into()
+                    } else {
+                        p.label
+                            .as_ref()
+                            .map_or_else(|| "_".into(), |n| n.text.clone())
+                    },
+                    access: match p.access {
+                        Access::Value => "value",
+                        Access::Mut => "mut",
+                        Access::Take => "take",
+                    },
+                    ty: ty(&p.ty, &id, refs, &sets),
+                })
             })
-            .collect();
+            .collect::<crate::diagnostic::Result<_>>()?;
         let returns = ty(&f.result, &id, refs, &sets);
         for view in f.bounds.values() {
             reference(refs, &id, view, "type");

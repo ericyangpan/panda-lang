@@ -1,3 +1,5 @@
+mod arguments;
+use arguments::{Input, Rule};
 mod arrays;
 mod associated;
 mod bounds;
@@ -39,7 +41,7 @@ struct Signature {
     success: Type,
     effects: Effects,
     span: Option<Span>,
-    labels: Vec<Option<String>>,
+    rules: Vec<Rule>,
     param_spans: Vec<Span>,
 }
 
@@ -49,6 +51,13 @@ fn argument_count_error(at: Span, key: &str, expected: usize, actual: usize) -> 
         format!("'{key}' expects {expected} argument(s), found {actual}"),
     )
     .with(json!({"expected":expected,"actual":actual}))
+}
+
+fn check_ordinary_label(i: usize, arg: &ast::Argument, label: &str) -> Result<()> {
+    if arg.label.is_some() {
+        check_argument_label(i, arg, Some(label), None)?;
+    }
+    Ok(())
 }
 
 fn check_argument_label(
@@ -82,18 +91,6 @@ fn check_argument_label(
 }
 
 impl Signature {
-    fn check_labels(&self, receiver_count: usize, args: &[ast::Argument]) -> Result<()> {
-        for (i, arg) in args.iter().enumerate() {
-            self.check_label(i + receiver_count, i, arg)?;
-        }
-        Ok(())
-    }
-
-    fn check_label(&self, param: usize, i: usize, arg: &ast::Argument) -> Result<()> {
-        let expected = self.labels.get(param).and_then(Option::as_deref);
-        check_argument_label(i, arg, expected, self.param_spans.get(param).copied())
-    }
-
     fn check_layout(&self, types: &Types, at: Span) -> Result<()> {
         // Wasm counts scalar values after flattening records. The return list
         // includes successful write-backs and the optional failure tag.
@@ -150,7 +147,7 @@ fn text_collections(signatures: &mut Signatures) {
                 failures: None,
                 effects: Effects::new(),
                 span: None,
-                labels: vec![],
+                rules: vec![],
                 param_spans: vec![],
             },
         );
@@ -252,10 +249,16 @@ fn lower_inner(
                 success,
                 effects: c.effect.into_iter().map(str::to_owned).collect(),
                 span: None,
-                labels: c
+                rules: c
                     .inputs
                     .iter()
-                    .map(|(_, label)| label.map(str::to_owned))
+                    .map(|(_, label)| {
+                        if label.required {
+                            Rule::named(label.name)
+                        } else {
+                            Rule::ordinary(label.name)
+                        }
+                    })
                     .collect(),
                 param_spans: vec![],
             },
@@ -271,7 +274,7 @@ fn lower_inner(
             failures: None,
             effects: Effects::new(),
             span: None,
-            labels: vec![None],
+            rules: vec![Rule::ordinary("condition")],
             param_spans: vec![],
         },
     );
@@ -285,7 +288,7 @@ fn lower_inner(
             failures: None,
             effects: effects::console(),
             span: None,
-            labels: vec![],
+            rules: vec![Rule::ordinary("value")],
             param_spans: vec![],
         },
     );
@@ -299,7 +302,7 @@ fn lower_inner(
             failures: Some(crate::records::INPUT_SET),
             effects: effects::console(),
             span: None,
-            labels: vec![],
+            rules: vec![],
             param_spans: vec![],
         },
     );
@@ -337,7 +340,11 @@ fn lower_inner(
                 failures: Some(errors),
                 effects: Effects::from([effect.to_owned()]),
                 span: None,
-                labels: vec![None],
+                rules: vec![Rule::ordinary(if name == "std.net.request" {
+                    "key"
+                } else {
+                    "path"
+                })],
                 param_spans: vec![],
             },
         );
@@ -353,7 +360,7 @@ fn lower_inner(
             failures: Some(file_errors),
             effects: Effects::from(["FileSystem.Write".to_owned()]),
             span: None,
-            labels: vec![None, Some("data".into())],
+            rules: vec![Rule::ordinary("path"), Rule::named("data")],
             param_spans: vec![],
         },
     );
@@ -367,7 +374,7 @@ fn lower_inner(
             failures: None,
             effects: Effects::new(),
             span: None,
-            labels: vec![],
+            rules: vec![Rule::default(), Rule::ordinary("pattern")],
             param_spans: vec![],
         },
     );
@@ -391,10 +398,14 @@ fn lower_inner(
                 failures: None,
                 effects: Effects::new(),
                 span: Some(span),
-                labels: record
+                rules: record
                     .fields
                     .iter()
-                    .map(|field| Some(field.name.clone()))
+                    .enumerate()
+                    .map(|(i, field)| Rule {
+                        default: types.defaults.get(&(index, i)).cloned(),
+                        ..Rule::named(&field.name)
+                    })
                     .collect(),
                 param_spans: module.records[index]
                     .fields
@@ -1760,7 +1771,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 return Err(at.issue(Code::PURE, "collection construction is pure"));
             }
             if let [arg] = args.as_slice()
-                && (name.text == "Buffer" || arg.label.is_none())
+                && (name.text == "Buffer" || arg.label.as_ref().is_none_or(|l| l.text == "buffer"))
             {
                 return self.transfer_collection(name, type_args, arg, hint, site);
             }
@@ -1943,7 +1954,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                     failures: Some(crate::records::INPUT_SET),
                     effects: effects::console(),
                     span: None,
-                    labels: vec![],
+                    rules: vec![],
                     param_spans: vec![],
                 })
             }
@@ -2026,13 +2037,8 @@ impl<'a, 'm> Checker<'a, 'm> {
             app.receiver(self, receiver, site)?;
         }
         let params = &sig.params[values.len()..];
-        if args.len() != params.len() {
-            return Err(describe(
-                self,
-                argument_count_error(name.span, &key, params.len(), args.len()),
-            ));
-        }
-        sig.check_labels(values.len(), args)
+        let plan = sig
+            .bind(values.len(), args, name, &key)
             .map_err(|issue| describe(self, issue))?;
         if generic.is_none() {
             self.call_effects(sig, &key, name, site, marker, chain_end)
@@ -2040,14 +2046,23 @@ impl<'a, 'm> Checker<'a, 'm> {
         }
         let mut target = sig.target;
         let receiver_count = values.len();
-        for (i, (arg, &(ty, access))) in args.iter().zip(params).enumerate() {
+        for (i, (item, &(ty, access))) in plan.zip(params).enumerate() {
+            let (index, arg) = match item {
+                Input::Default(default) => {
+                    let mut value = default.literal(name.span);
+                    value.ty = Value(ty);
+                    values.push(value);
+                    continue;
+                }
+                Input::Supplied(index, arg) => (index, arg),
+            };
             let parameter = |issue: crate::Diagnostic| match sig.param_spans.get(i + receiver_count)
             {
                 Some(&at) => issue.note(at, "parameter declared here"),
                 None => issue,
             };
             let input = self
-                .argument_access(arg, access, i)
+                .argument_access(arg, access, index)
                 .map_err(|issue| describe(self, parameter(issue)))?;
             if matches!(target, Target::Host(Host::PrintInt)) {
                 let (host, value) = self.print_argument(&arg.value).map_err(|issue| {
@@ -2252,6 +2267,16 @@ impl<'a, 'm> Checker<'a, 'm> {
         Ok(Expr::new(span, Value(ty), kind))
     }
 
+    fn evaluate_constant(&self, value: &ast::Expr) -> Result<crate::constant::Constant> {
+        crate::constant::evaluate(value, &|n| {
+            if let Some(local) = self.scopes.lookup(n) {
+                self.constants.get(&local.slot).cloned()
+            } else {
+                self.types.constants.get(&n.text).map(|(_, c)| c.clone())
+            }
+        })
+    }
+
     fn assign(
         &mut self,
         span: Span,
@@ -2284,13 +2309,7 @@ impl<'a, 'm> Checker<'a, 'm> {
                 return Ok(Expr::new(span, Value(Unit), Kind::Unit));
             }
             let constant = if mode == ast::Assignment::Constant {
-                Some(crate::constant::evaluate(value, &|n| {
-                    if let Some(local) = self.scopes.lookup(n) {
-                        self.constants.get(&local.slot).cloned()
-                    } else {
-                        self.types.constants.get(&n.text).map(|(_, c)| c.clone())
-                    }
-                })?)
+                Some(self.evaluate_constant(value)?)
             } else {
                 None
             };
@@ -2719,7 +2738,7 @@ mod tests {
 
 fn make() -> Pair => Pair()
 
-fn update(mut _ pair: Pair)
+fn update(mut pair: Pair)
   let saved = pair.label
   pair.count = 43
   discard saved

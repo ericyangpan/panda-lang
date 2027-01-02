@@ -37,7 +37,7 @@ fn subscripts_explain_collection_access_without_masking_generic_calls() {
 
 #[test]
 fn functions_contracts_and_entry_are_distinct() {
-    let source = "fn offset(_ n: Int, _ ready: Bool) -> Int
+    let source = "fn offset(n: Int, ready: Bool) -> Int
   fails Overflow
   uses Console
 

@@ -54,7 +54,7 @@ extend Row as json.Encodable
 
 alias Groups = Map[String, Array[Option[Row]]]
 
-fn edit(_ original: Groups)
+fn edit(original: Groups)
   fails Bounds, json.EncodeError, json.DecodeError
   uses Console
 
@@ -245,7 +245,7 @@ extend Row as Encodable
 extend type Row as Decodable
   derive
 
-fn write[T: Encodable](_ input: T) -> String
+fn write[T: Encodable](input: T) -> String
   fails EncodeError
 
   try input.encode()
@@ -282,11 +282,11 @@ fn main()
         .replace("as Decodable", "as Read")
         .replace("T: Encodable", "T: Write");
     check(&aliased).unwrap();
-    let issue = check(&format!("{aliased}\nfn accept(_ item: Write) => ()\n")).unwrap_err();
+    let issue = check(&format!("{aliased}\nfn accept(item: Write) => ()\n")).unwrap_err();
     assert!(issue.message.contains("128-scalar"), "{issue:?}");
 
     // A genuine interface parameter still needs the combined tagged layout.
-    let view = format!("{source}\nfn accept(_ item: Encodable) => ()\n");
+    let view = format!("{source}\nfn accept(item: Encodable) => ()\n");
     let issue = check(&view).unwrap_err();
     assert_eq!(issue.code, Code::TYPE);
     assert!(issue.message.contains("128-scalar"), "{issue:?}");
@@ -340,7 +340,7 @@ type Secret = String
 alias Token = Secret
 
 type Code = Int where positive?(@)
-fn positive?(_ value: Int) => value > 0
+fn positive?(value: Int) => value > 0
 
 type Packet
   pub init
@@ -359,13 +359,13 @@ extend Secret as json.Encodable
   fn encode() -> String => "\"masked\""
 
 extend type Secret as json.Decodable
-  fn decode(_ input: String) -> Self => Secret("decoded")
+  fn decode(text input: String) -> Self => Secret("decoded")
 
 extend Code as json.Encodable
   fn encode() -> String => "99"
 
 extend type Code as json.Decodable
-  fn decode(_ input: String) -> Self
+  fn decode(text input: String) -> Self
     fails json.DecodeError
 
     match Code(77)
@@ -411,7 +411,7 @@ extend Secret as json.Encodable
     fail json.EncodeError
 
 extend type Secret as json.Decodable
-  fn decode(_ text: String) -> Self
+  fn decode(text: String) -> Self
     fails json.DecodeError
 
     fail json.DecodeError
@@ -447,7 +447,7 @@ fn scalar_default_mapping_remains_available_in_the_other_direction() {
     let source = r#"use std.json
 
 type Port = Int where valid?(@)
-fn valid?(_ n: Int) => n > 0
+fn valid?(n: Int) => n > 0
 
 extend Port as json.Encodable
   fn encode() -> String => "42"
@@ -455,7 +455,7 @@ extend Port as json.Encodable
 type Flag = Int
 
 extend type Flag as json.Decodable
-  fn decode(_ text: String) -> Self => Flag(7)
+  fn decode(text: String) -> Self => Flag(7)
 
 type Config
   pub init
@@ -500,13 +500,13 @@ type Fragment
 extend Fragment as json.Encodable
   fn encode() -> String => @wire
 
-fn quoted(_ content: String) -> Fragment
+fn quoted(content: String) -> Fragment
   fails text.TextError
 
   let prefix = try text.concat("\"", content)
   Fragment(wire: try text.concat(prefix, "\""))
 
-fn show(_ items: Array[Fragment])
+fn show(items: Array[Fragment])
   uses Console
 
   match json.encode(items)
@@ -625,7 +625,7 @@ fn main()
         "",
         Some(r#"main failed: std.json.DecodeError at $["a.b"][1].x"#),
     );
-    let restricted = "use std.json\nfn run(_ text: String)\n  fails json.DecodeError\n  forbids HeapAlloc\n  try json.validate(text)";
+    let restricted = "use std.json\nfn run(text: String)\n  fails json.DecodeError\n  forbids HeapAlloc\n  try json.validate(text)";
     assert_eq!(check(restricted).unwrap_err().code, Code::ALLOCATION);
 }
 

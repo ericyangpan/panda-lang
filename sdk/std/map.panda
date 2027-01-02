@@ -1,9 +1,9 @@
 ## Keys and values stay in insertion order. Slots contain dense indices
 ## and use -1 for an empty position. At least half the slots remain empty.
-fn length[K, V](_ table: Map[K, V]) -> Int
+fn length[K, V](table: Map[K, V]) -> Int
   table.keys.length()
 
-fn probe[K, V](_ table: Map[K, V], _ key: K) -> Int
+fn probe[K, V](table: Map[K, V], key: K) -> Int
   let limit = table.slots.length()
   mut slot = match key.key_hash() % limit
     Ok(index) -> index
@@ -27,14 +27,14 @@ fn probe[K, V](_ table: Map[K, V], _ key: K) -> Int
           slot = next
       Err(_) -> invariant_failed()
 
-fn get[K, V](_ table: Map[K, V], _ key: K) -> Option[V]
+fn get[K, V](table: Map[K, V], key: K) -> Option[V]
   let slot = table.probe(key)
   match table.slots.get(slot)
     Some(index) -> table.values.get(index)
     None -> invariant_failed()
 
 ## Membership depends on the slot, even when the stored value is None.
-fn contains?[K, V](_ table: Map[K, V], _ key: K)
+fn contains?[K, V](table: Map[K, V], key: K)
   forbids HeapAlloc
 
   let slot = table.probe(key)
@@ -43,28 +43,28 @@ fn contains?[K, V](_ table: Map[K, V], _ key: K)
     None -> invariant_failed()
 
 ## A position indexes the ordered columns directly, independent of the hash slots.
-fn key_at[K, V](_ table: Map[K, V], _ index: Int) -> Option[K]
+fn key_at[K, V](table: Map[K, V], index: Int) -> Option[K]
   forbids HeapAlloc
 
   table.keys.get(index)
 
-fn value_at[K, V](_ table: Map[K, V], _ index: Int) -> Option[V]
+fn value_at[K, V](table: Map[K, V], index: Int) -> Option[V]
   forbids HeapAlloc
 
   table.values.get(index)
 
 ## The two snapshots share the table's insertion order.
-fn keys[K, V](_ table: Map[K, V]) -> Array[K]
+fn keys[K, V](table: Map[K, V]) -> Array[K]
   forbids HeapAlloc
 
   table.keys
 
-fn values[K, V](_ table: Map[K, V]) -> Array[V]
+fn values[K, V](table: Map[K, V]) -> Array[V]
   forbids HeapAlloc
 
   table.values
 
-fn reindex[K, V](mut _ table: Map[K, V])
+fn reindex[K, V](mut table: Map[K, V])
   let capacity = match table.slots.length() * 2
     Ok(size) -> size
     Err(_) -> invariant_failed()
@@ -86,7 +86,7 @@ fn reindex[K, V](mut _ table: Map[K, V])
       Err(_) -> invariant_failed()
 
 ## Insert at the vacant slot returned by probe. Growth invalidates the slot.
-fn insert_at[K, V](mut _ table: Map[K, V], _ vacant: Int, take _ key: K, take _ value: V)
+fn insert_at[K, V](mut table: Map[K, V], vacant: Int, take key: K, take value: V)
   mut slot = vacant
   let count = table.keys.length()
   match count * 2
@@ -102,7 +102,7 @@ fn insert_at[K, V](mut _ table: Map[K, V], _ vacant: Int, take _ key: K, take _ 
   table.values.push!(take value)
 
 ## Return the previous value. A new key has no previous value.
-fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
+fn replace[K, V](mut table: Map[K, V], key: K, value: V) -> Option[V]
   let slot = table.probe(key)
   let index = match table.slots.get(slot)
     Some(current) -> current
@@ -118,7 +118,7 @@ fn replace[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[V]
     None
 
 ## Keep each occupied slot reachable from its home without crossing a vacancy.
-fn close_gap[K, V](mut _ table: Map[K, V], _ slot: Int)
+fn close_gap[K, V](mut table: Map[K, V], slot: Int)
   let limit = table.slots.length()
   mut gap = slot
   mut cursor = slot
@@ -155,7 +155,7 @@ fn close_gap[K, V](mut _ table: Map[K, V], _ slot: Int)
     Err(_) -> invariant_failed()
 
 ## Adjust the indices of shifted entries without hashing the keys again.
-fn shift_indices[K, V](mut _ table: Map[K, V], _ removed: Int)
+fn shift_indices[K, V](mut table: Map[K, V], removed: Int)
   let limit = table.slots.length()
   mut slot = 0
   while slot < limit
@@ -174,7 +174,7 @@ fn shift_indices[K, V](mut _ table: Map[K, V], _ removed: Int)
       Err(_) -> invariant_failed()
 
 ## A miss leaves every column untouched. Reinsertion appends a new entry.
-fn remove[K, V](mut _ table: Map[K, V], _ key: K) -> Option[V]
+fn remove[K, V](mut table: Map[K, V], key: K) -> Option[V]
   let slot = table.probe(key)
   let index = match table.slots.get(slot)
     Some(current) -> current
@@ -193,14 +193,14 @@ fn remove[K, V](mut _ table: Map[K, V], _ key: K) -> Option[V]
       Err(_) -> invariant_failed()
 
 ## Discard both dense columns and overwrite every slot without copying old entries.
-fn clear[K, V](mut _ table: Map[K, V])
+fn clear[K, V](mut table: Map[K, V])
   if table.length() > 0
     table.keys.clear!()
     table.values.clear!()
     table.slots.fill!(-1)
 
 ## Return an existing dense index or insert a new entry and return None.
-fn insert_or_find[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[Int]
+fn insert_or_find[K, V](mut table: Map[K, V], key: K, value: V) -> Option[Int]
   let slot = table.probe(key)
   let index = match table.slots.get(slot)
     Some(current) -> current
@@ -211,7 +211,7 @@ fn insert_or_find[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> Option[
     table.insert_at!(slot, take key, take value)
     None
 
-fn increment[K](mut _ table: Map[K, Int], _ key: K)
+fn increment[K](mut table: Map[K, Int], key: K)
   match table.insert_or_find!(key, 1)
     None -> ()
     Some(index) ->
@@ -226,7 +226,7 @@ fn increment[K](mut _ table: Map[K, Int], _ key: K)
         Ok(_) -> ()
         Err(_) -> invariant_failed()
 
-fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+fn set[K, V](mut table: Map[K, V], key: K, value: V)
   match table.insert_or_find!(key, value)
     None -> ()
     Some(index) ->
@@ -235,7 +235,7 @@ fn set[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
         Err(_) -> invariant_failed()
 
 ## Return the stored value without writing on a hit, including a stored None.
-fn get_or_insert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> V
+fn get_or_insert[K, V](mut table: Map[K, V], key: K, value: V) -> V
   match table.insert_or_find!(key, value)
     None -> value
     Some(index) ->
@@ -244,7 +244,7 @@ fn get_or_insert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V) -> V
         None -> invariant_failed()
 
 ## Read aligned rows directly. Replacing an existing key keeps its position.
-fn merge[K, V](mut _ table: Map[K, V], _ other: Map[K, V])
+fn merge[K, V](mut table: Map[K, V], other: Map[K, V])
   if other.length() > 0
     if table.length() == 0
       table = take other

@@ -4,22 +4,22 @@ type Row
   tags: Array[String]
   price: Decimal
 
-fn allocate[T](_ n: Int, _ item: T) -> Buffer[T]
+fn allocate[T](n: Int, item: T) -> Buffer[T]
   fails Bounds
 
   try Buffer[T](n, item)
 
-fn first[T](_ rows: View[T]) -> Option[T]
+fn first[T](rows: View[T]) -> Option[T]
   forbids HeapAlloc
 
   rows.get(0)
 
-fn clear[T](mut _ data: Buffer[T], _ item: T)
+fn clear[T](mut data: Buffer[T], item: T)
   forbids HeapAlloc
 
   data.fill!(item)
 
-fn freeze[T](take _ data: Buffer[T]) -> Array[T]
+fn freeze[T](take data: Buffer[T]) -> Array[T]
   forbids HeapAlloc
 
   Array(take data)

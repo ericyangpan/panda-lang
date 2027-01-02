@@ -10,4 +10,4 @@ dependencies = ["sqlite ^0.1"]
 name = "sqlite"
 version = "0.1.0"
 dependencies = []
-sha256 = "1848b99dd157c6c6417959631a87efe1ba3fbef871f3c70d441a0201de23c92f"
+sha256 = "9e755dab6b6f728722ff81d240e5c6d53d6dfc1f7d2e40db050c3714cc8a8dc7"

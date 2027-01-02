@@ -3,17 +3,17 @@ type Page
   rows: Array[Array[Int]]
   more: Array[Int]
 
-fn read(_ values: Array[Int], _ index: Int) -> Int
+fn read(values: Array[Int], index: Int) -> Int
   fails Bounds
 
   try values.get(index).require(Bounds)
 
-fn child(_ page: Page, _ index: Int) -> Array[Int]
+fn child(page: Page, index: Int) -> Array[Int]
   fails Bounds
 
   try page.rows.get(index).require(Bounds)
 
-fn fill(mut _ values: Array[Int]) -> Int
+fn fill(mut values: Array[Int]) -> Int
   values.fill!(90)
   1
 

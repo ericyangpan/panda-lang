@@ -4,7 +4,7 @@ use calibration.sensor.ReadingError
 
 effects Report = Output
 
-pub fn show(values: Array[Int])
+pub fn show(*, values: Array[Int])
   uses Report
 
   mut data = values

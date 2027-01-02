@@ -13,7 +13,7 @@ extend type Item as json.Decodable
 fn uncalled() -> Float
   1.0
 
-fn show(_ x: Int, _ y: Int)
+fn show(x: Int, y: Int)
   uses Console
 
   match x / y

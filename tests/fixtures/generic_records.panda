@@ -10,17 +10,17 @@ type Package[T]
 
 alias Count = Int
 
-fn wrap[T](_ value: T) -> Package[T]
+fn wrap[T](value: T) -> Package[T]
   let e = Entry(key: "test", value: value)
   Package(things: [e])
 
-fn lookup[T](_ group: Package[T]) -> T
+fn lookup[T](group: Package[T]) -> T
   fails Bounds
 
   let first = try group.things.first().require(Bounds)
   first.value
 
-fn replace[T](mut _ row: Entry[Int, T], _ value: T)
+fn replace[T](mut row: Entry[Int, T], value: T)
   row.value = value
 
 fn main()

@@ -16,7 +16,10 @@ pub(super) fn validators(types: &Types, signatures: &Signatures) -> Result<()> {
         let ordinary = matches!(sig.target,Target::Function(i) if types.source.functions[i].generics.is_empty());
         if !ordinary
             || sig.params != [(d.base, Access::Value)]
-            || sig.labels != [None]
+            || sig
+                .rules
+                .first()
+                .is_some_and(|r| r.required || r.default.is_some())
             || sig.result != Bool
             || !sig.effects.is_empty()
             || !predicate.text.ends_with('?')
@@ -24,7 +27,7 @@ pub(super) fn validators(types: &Types, signatures: &Signatures) -> Result<()> {
             return Err(predicate.span.issue(
                 Code::TYPE,
                 format!(
-                    "validator must be a pure, infallible predicate with one unlabeled {} value",
+                    "validator must be a pure, infallible predicate with one ordinary {} parameter and no default",
                     types.label(d.base)
                 ),
             ));
@@ -219,7 +222,7 @@ impl Checker<'_, '_> {
                 .span
                 .issue(Code::ARITY, "a single-value constructor takes one argument"));
         };
-        variants::label(None, arg.label.as_ref(), arg.value.span)?;
+        check_ordinary_label(0, arg, "value")?;
         self.argument_access(arg, Access::Value, 0)?;
         let d = self.types.domain(ty).unwrap().clone();
         let value = self.value(&arg.value)?;

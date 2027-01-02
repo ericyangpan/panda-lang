@@ -8,7 +8,7 @@ type Document
 extend type Document as json.Decodable
   derive
 
-fn count(_ text: String) -> Map[String, Int]
+fn count(text: String) -> Map[String, Int]
   fails Overflow
 
   mut counts = Map[String, Int]()
@@ -19,7 +19,7 @@ fn count(_ text: String) -> Map[String, Int]
     counts.set!(word, try (old + 1))
   counts
 
-fn reply(status: Int, body: String)
+fn reply(*, status: Int, body: String)
   fails http.HttpError
   uses Http
 

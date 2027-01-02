@@ -47,7 +47,7 @@ const MAIN: &str =
     "use values.id\nuse values.value\n\nfn main()\n  uses Console\n\n  do print(id(value()))\n";
 
 fn source(number: i32) -> String {
-    format!("pub fn id[T](_ x: T) -> T => x\n\npub fn value() -> Int => {number}\n")
+    format!("pub fn id[T](x: T) -> T => x\n\npub fn value() -> Int => {number}\n")
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn git_packages_reject_corrupt_caches_and_mismatched_locks_without_overwriting_t
     let original = snapshot(&app);
     let cache = cache(&app);
     let source = cache.join("src/math/square.panda");
-    fs::write(&source, "pub fn square(_ n: Int) -> Int => 0").unwrap();
+    fs::write(&source, "pub fn square(n: Int) -> Int => 0").unwrap();
     for args in [
         &["pkg", "fetch"][..],
         &["pkg", "lock"],

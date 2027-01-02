@@ -38,7 +38,7 @@ fn test_duration_overflow_rolls_back()
   assert(report.by_level.length() == 1)
   assert(report.by_level.get("WARN").value_or(0) == 1)
 
-fn test_signed_duration(value: Int)
+fn test_signed_duration(*, value: Int)
   let digits = text.from_int(value)
   let parts = ["{\"level\":\"INFO\",\"duration_ms\":", digits, "}"]
   mut report = Summary(by_level: Map[String, Int]())

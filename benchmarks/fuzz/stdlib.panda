@@ -42,12 +42,12 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn checked(_ result: Result[Int, Overflow]) -> Option[Int]
+fn checked(result: Result[Int, Overflow]) -> Option[Int]
   match result
     Ok(value) -> Some(value)
     Err(_) -> None
 
-fn summarize(_ items: Array[Int], _ needle: Int) -> Summary
+fn summarize(items: Array[Int], needle: Int) -> Summary
   let ordered = collections.sorted?(items)
   let found = items.contains?(needle)
   let count = items.count(needle)
@@ -65,7 +65,7 @@ fn summarize(_ items: Array[Int], _ needle: Int) -> Summary
     maximum: math.maximum(items),
   )
 
-fn snapshot(_ table: Map[Int, Int], _ needle: Int) -> Snapshot
+fn snapshot(table: Map[Int, Int], needle: Int) -> Snapshot
   let values = table.values()
   Snapshot(
     present: table.contains?(needle),
@@ -74,7 +74,7 @@ fn snapshot(_ table: Map[Int, Int], _ needle: Int) -> Snapshot
     summary: summarize(values, needle),
   )
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   mut counts = collections.frequencies(request.items)
   let before = snapshot(counts, request.needle)
   for key in request.updates

@@ -6,7 +6,7 @@ pub type Balance
   pub label: String
   secret: Int
 
-fn adjust(_ hidden: Int) -> Int
+fn adjust(hidden: Int) -> Int
   fails Overflow
 
   try (hidden + 1)
@@ -288,7 +288,7 @@ fn validator_comparison_marks_package_level_evidence_without_private_names() {
     let temp = Temp::new();
     let lib = temp.package("rules", true);
     let source = lib.join("src/level.panda");
-    let code = "fn enough?(_ n: Int) => n >= 18\n\npub fn allow?(_ n: Int) => enough?(n)\n";
+    let code = "fn enough?(n: Int) => n >= 18\n\npub fn allow?(n: Int) => enough?(n)\n";
     for (name, body) in [
         ("../one", code.to_owned()),
         ("../same", format!("# comment\n{code}")),
@@ -302,7 +302,7 @@ fn validator_comparison_marks_package_level_evidence_without_private_names() {
         rename_package(&app, "demo");
         fs::write(
             app.join("src/main.panda"),
-            "use rules.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => allow?(n)\n"
+            "use rules.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(n: Int) => allow?(n)\n"
         ).unwrap();
         panda(&app, &["pkg", "add", "rules", "--path", path], 0);
         app
@@ -333,7 +333,7 @@ fn portable_methods_keep_argument_modes_atomicity_defaults_and_authority() {
   mut value: Int = 0
 
 extend Counter
-  pub fn increment!(_ amount: Int)
+  pub fn increment!(amount: Int)
     fails Overflow
 
     let before = @label
@@ -345,7 +345,7 @@ extend Counter
 
     @value
 
-pub fn show(_ data: Counter)
+pub fn show(data: Counter)
   uses Console
 
   do print(data.label)
@@ -390,7 +390,7 @@ fn main()
         program.replace("do show(a)", "show(a)"),
         program.replace("  uses Console\n", ""),
         program.replace("Counter()", "Counter(value: 100)"),
-        program.replace("a.increment!(10)", "a.increment!(amount: 10)"),
+        program.replace("a.increment!(10)", "a.increment!(other: 10)"),
     ] {
         fs::write(&file, bad).unwrap();
         json_output(&app, &["check", "--json"], 1);
@@ -410,7 +410,7 @@ fn pack_requires_a_locked_supported_library_and_never_merges_outputs() {
     reject(&app);
     let lib = library(&temp);
     let extra = lib.join("src/extra.panda");
-    fs::write(&extra, "pub fn id[T](_ item: T) -> T => item\n").unwrap();
+    fs::write(&extra, "pub fn id[T](item: T) -> T => item\n").unwrap();
     reject(&lib);
     fs::remove_file(&extra).unwrap();
     fs::remove_file(lib.join("Panda.lock")).unwrap();
@@ -504,12 +504,12 @@ fn library_upgrade_reports_public_labels_and_transitive_effects_at_call_sites() 
     let lib = temp.package("sensor", true);
     let file = lib.join("src/reading.panda");
     let pure =
-        "fn echo(_ n: Int) -> Int => n\n\npub fn read(from sample: Int) -> Int => echo(sample)\n";
+        "fn echo(n: Int) -> Int => n\n\npub fn read(from sample: Int) -> Int => echo(sample)\n";
     fs::write(&file, pure).unwrap();
     pack(&lib, "../old_bin");
     fs::write(&file, pure.replace("from sample", "at sample")).unwrap();
     pack(&lib, "../new_label");
-    let logged = r#"fn echo(_ n: Int) -> Int
+    let logged = r#"fn echo(n: Int) -> Int
   uses Console
 
   do print(n)
@@ -645,7 +645,7 @@ fn relocatable_enums_keep_their_identity_after_the_consumers_tags() {
   Ready
   Waiting
 
-pkg fn describe(_ state: State) -> Int
+pkg fn describe(state: State) -> Int
   match state
     Waiting -> 1
     Ready -> 2
@@ -661,7 +661,7 @@ pub type Problem
   Stopped
   BadMode
 
-pub fn evaluate(_ state: State) -> Int
+pub fn evaluate(state: State) -> Int
   fails Problem
 
   let n = describe(state)
@@ -794,4 +794,67 @@ fn source_pack_needs_a_current_lock_and_an_unused_destination_outside_src() {
     fs::write(lib.join("src/balance.panda"), "bad").unwrap();
     export("../broken");
     assert!(!temp.0.join("broken").exists());
+}
+
+#[test]
+fn portable_parameter_defaults_survive_removal_of_their_defining_sources() {
+    let temp = Temp::new();
+    let lib = temp.package("delay", true);
+    let api = r#"const interval = 15
+
+pub fn wait(base: Int, step: Int = 1, *, timeout delay_ms: Int = interval * 2) -> Int
+  delay_ms
+
+pub fn ratio(*, factor: Float = 2) -> Float => factor
+
+pub fn caption(*, text: String = "ready") -> String => text
+"#;
+    fs::write(lib.join("src/api.panda"), api).unwrap();
+    pack(&lib, "../dist");
+    for name in ["Panda.pandai", "Panda.pandao"] {
+        let published = fs::read_to_string(temp.0.join("dist").join(name)).unwrap();
+        for private in ["interval", "delay_ms"] {
+            assert!(!published.contains(private), "{name} exposed {private}");
+        }
+    }
+    fs::remove_dir_all(&lib).unwrap();
+    let app = temp.package("client", false);
+    let source = r#"use delay
+
+const interval = 800
+
+fn main()
+  uses Console
+
+  do print(delay.wait(1))
+  do print(delay.wait(base: 2, timeout: 60))
+  do print(delay.ratio() == 2.0)
+  do print(delay.caption())
+"#;
+    let file = app.join("src/main.panda");
+    fs::write(&file, source).unwrap();
+    panda(&app, &["pkg", "add", "delay", "--path", "../dist"], 0);
+    assert_eq!(
+        panda(&app, &["run", "--locked"], 0).stdout,
+        b"30\n60\ntrue\nready\n"
+    );
+    let inspect = json_output(&app, &["inspect", "delay.wait", "--json"], 0);
+    let params = &inspect["symbol"]["contract"]["parameters"];
+    assert_eq!(params[0]["labelRequired"], false);
+    assert!(params[0].get("default").is_none());
+    assert_eq!(params[1]["default"], "1");
+    assert_eq!(params[2]["name"], "timeout");
+    assert_eq!(params[2]["labelRequired"], true);
+    assert_eq!(params[2]["default"], "30");
+    let inspect = panda(&app, &["inspect", "delay.wait"], 0);
+    assert!(
+        String::from_utf8(inspect.stdout)
+            .unwrap()
+            .contains("base: Int, step: Int = 1, *, timeout: Int = 30")
+    );
+    for bad in ["2, 3, 60", "2, delay_ms: 60", "2, timeout: 60, step: 3"] {
+        fs::write(&file, source.replace("base: 2, timeout: 60", bad)).unwrap();
+        let report = json_output(&app, &["check", "--locked", "--json"], 1);
+        assert_eq!(report["diagnostics"][0]["code"], "E0307", "{report}");
+    }
 }

@@ -189,29 +189,29 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         item(
             "std.collections.sorted",
             "function",
-            "sorted[T: Ordered](_ items: Array[T]) -> Array[T]",
+            "sorted[T: Ordered](items: Array[T]) -> Array[T]",
         ),
         item(
             "std.collections.sorted?",
             "function",
-            "sorted?[T: Ordered](_ items: Array[T]) -> Bool",
+            "sorted?[T: Ordered](items: Array[T]) -> Bool",
         ),
         item(
             "std.collections.min_index",
             "function",
-            "min_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+            "min_index[T: Ordered](items: Array[T]) -> Option[Int]",
         ),
         item(
             "std.collections.max_index",
             "function",
-            "max_index[T: Ordered](_ items: Array[T]) -> Option[Int]",
+            "max_index[T: Ordered](items: Array[T]) -> Option[Int]",
         ),
         Item {
             constraints: vec!["both inputs sorted by T.before?"],
             ..item(
                 "std.collections.merge_sorted",
                 "function",
-                "merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+                "merge_sorted[T: Ordered](left: Array[T], right: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -219,7 +219,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.lower_bound",
                 "function",
-                "lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int",
+                "lower_bound[T: Ordered](items: Array[T], value: T) -> Int",
             )
         },
         Item {
@@ -227,7 +227,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.upper_bound",
                 "function",
-                "upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int",
+                "upper_bound[T: Ordered](items: Array[T], value: T) -> Int",
             )
         },
         Item {
@@ -235,7 +235,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.frequencies",
                 "function",
-                "frequencies[T](_ items: Array[T]) -> Map[T, Int]",
+                "frequencies[T](items: Array[T]) -> Map[T, Int]",
             )
         },
         Item {
@@ -243,7 +243,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.unique",
                 "function",
-                "unique[T](_ items: Array[T]) -> Array[T]",
+                "unique[T](items: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -251,7 +251,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.unique?",
                 "function",
-                "unique?[T](_ items: Array[T]) -> Bool",
+                "unique?[T](items: Array[T]) -> Bool",
             )
         },
         Item {
@@ -259,7 +259,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.duplicates",
                 "function",
-                "duplicates[T](_ items: Array[T]) -> Array[T]",
+                "duplicates[T](items: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -267,7 +267,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.union",
                 "function",
-                "union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+                "union[T](left: Array[T], right: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -275,7 +275,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.intersection",
                 "function",
-                "intersection[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+                "intersection[T](left: Array[T], right: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -283,7 +283,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.difference",
                 "function",
-                "difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+                "difference[T](left: Array[T], right: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -291,7 +291,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.symmetric_difference",
                 "function",
-                "symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]",
+                "symmetric_difference[T](left: Array[T], right: Array[T]) -> Array[T]",
             )
         },
         Item {
@@ -299,7 +299,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.subset?",
                 "function",
-                "subset?[T](_ left: Array[T], _ right: Array[T]) -> Bool",
+                "subset?[T](left: Array[T], right: Array[T]) -> Bool",
             )
         },
         Item {
@@ -307,7 +307,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.collections.disjoint?",
                 "function",
-                "disjoint?[T](_ left: Array[T], _ right: Array[T]) -> Bool",
+                "disjoint?[T](left: Array[T], right: Array[T]) -> Bool",
             )
         },
         Item {
@@ -315,7 +315,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.min",
                 "function",
-                "min(_ left: Int, _ right: Int) -> Int",
+                "min(left: Int, right: Int) -> Int",
             )
         },
         Item {
@@ -323,7 +323,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.max",
                 "function",
-                "max(_ left: Int, _ right: Int) -> Int",
+                "max(left: Int, right: Int) -> Int",
             )
         },
         Item {
@@ -331,7 +331,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.midpoint",
                 "function",
-                "midpoint(_ a: Int, _ b: Int) -> Int",
+                "midpoint(a: Int, b: Int) -> Int",
             )
         },
         Item {
@@ -340,25 +340,25 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.clamp",
                 "function",
-                "clamp(_ value: Int, min: Int, max: Int) -> Int",
+                "clamp(value: Int, *, min: Int, max: Int) -> Int",
             )
         },
         Item {
             fails: vec!["Overflow"],
             forbids: vec!["HeapAlloc"],
-            ..item("std.math.abs", "function", "abs(_ value: Int) -> Int")
+            ..item("std.math.abs", "function", "abs(value: Int) -> Int")
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.math.sign", "function", "sign(_ value: Int) -> Int")
+            ..item("std.math.sign", "function", "sign(value: Int) -> Int")
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.math.even?", "function", "even?(_ value: Int) -> Bool")
+            ..item("std.math.even?", "function", "even?(value: Int) -> Bool")
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.math.odd?", "function", "odd?(_ value: Int) -> Bool")
+            ..item("std.math.odd?", "function", "odd?(value: Int) -> Bool")
         },
         Item {
             fails: vec!["Overflow"],
@@ -366,7 +366,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.gcd",
                 "function",
-                "gcd(_ left: Int, _ right: Int) -> Int",
+                "gcd(left: Int, right: Int) -> Int",
             )
         },
         Item {
@@ -375,7 +375,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.lcm",
                 "function",
-                "lcm(_ left: Int, _ right: Int) -> Int",
+                "lcm(left: Int, right: Int) -> Int",
             )
         },
         Item {
@@ -384,7 +384,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.ceil_div",
                 "function",
-                "ceil_div(_ dividend: Int, _ divisor: Int) -> Int",
+                "ceil_div(dividend: Int, divisor: Int) -> Int",
             )
         },
         Item {
@@ -393,7 +393,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.round_div_even",
                 "function",
-                "round_div_even(_ dividend: Int, _ divisor: Int) -> Int",
+                "round_div_even(dividend: Int, divisor: Int) -> Int",
             )
         },
         Item {
@@ -402,17 +402,13 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.pow",
                 "function",
-                "pow(_ base: Int, _ exponent: Int) -> Int",
+                "pow(base: Int, exponent: Int) -> Int",
             )
         },
         Item {
             fails: vec!["Overflow"],
             forbids: vec!["HeapAlloc"],
-            ..item(
-                "std.math.sum",
-                "function",
-                "sum(_ items: Array[Int]) -> Int",
-            )
+            ..item("std.math.sum", "function", "sum(items: Array[Int]) -> Int")
         },
         Item {
             fails: vec!["Overflow"],
@@ -420,7 +416,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.product",
                 "function",
-                "product(_ items: Array[Int]) -> Int",
+                "product(items: Array[Int]) -> Int",
             )
         },
         Item {
@@ -428,7 +424,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.minimum",
                 "function",
-                "minimum(_ items: Array[Int]) -> Option[Int]",
+                "minimum(items: Array[Int]) -> Option[Int]",
             )
         },
         Item {
@@ -436,7 +432,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.math.maximum",
                 "function",
-                "maximum(_ items: Array[Int]) -> Option[Int]",
+                "maximum(items: Array[Int]) -> Option[Int]",
             )
         },
         Item {
@@ -444,7 +440,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.unix_days",
                 "function",
-                "unix_days(_ millis: Int) -> Int",
+                "unix_days(millis: Int) -> Int",
             )
         },
         Item {
@@ -452,7 +448,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.weekday",
                 "function",
-                "weekday(_ millis: Int) -> Int",
+                "weekday(millis: Int) -> Int",
             )
         },
         Item {
@@ -460,7 +456,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.millis_of_day",
                 "function",
-                "millis_of_day(_ millis: Int) -> Int",
+                "millis_of_day(millis: Int) -> Int",
             )
         },
         Item {
@@ -469,7 +465,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.from_unix_days",
                 "function",
-                "from_unix_days(_ days: Int, millis_of_day: Int) -> Int",
+                "from_unix_days(days: Int, *, millis_of_day: Int) -> Int",
             )
         },
         Item {
@@ -478,7 +474,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.add_days",
                 "function",
-                "add_days(_ millis: Int, _ days: Int) -> Int",
+                "add_days(millis: Int, days: Int) -> Int",
             )
         },
         Item {
@@ -486,7 +482,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.leap_year?",
                 "function",
-                "leap_year?(_ year: Int) -> Bool",
+                "leap_year?(year: Int) -> Bool",
             )
         },
         Item {
@@ -495,7 +491,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.days_in_month",
                 "function",
-                "days_in_month(year: Int, month: Int) -> Int",
+                "days_in_month(*, year: Int, month: Int) -> Int",
             )
         },
         Item {
@@ -504,25 +500,25 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.time.from_date",
                 "function",
-                "from_date(year: Int, month: Int, day: Int, millis_of_day: Int) -> Int",
+                "from_date(*, year: Int, month: Int, day: Int, millis_of_day: Int) -> Int",
             )
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.time.year", "function", "year(_ millis: Int) -> Int")
+            ..item("std.time.year", "function", "year(millis: Int) -> Int")
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.time.month", "function", "month(_ millis: Int) -> Int")
+            ..item("std.time.month", "function", "month(millis: Int) -> Int")
         },
         Item {
             forbids: vec!["HeapAlloc"],
-            ..item("std.time.day", "function", "day(_ millis: Int) -> Int")
+            ..item("std.time.day", "function", "day(millis: Int) -> Int")
         },
         Item {
             uses: vec!["Console"],
             constraints: vec!["T is Int, Float, Decimal, Bool or String"],
-            ..item("print", "function", "print[T](_ value: T) -> Unit")
+            ..item("print", "function", "print[T](value: T) -> Unit")
         },
         Item {
             uses: vec!["Console"],
@@ -541,7 +537,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         Item {
             uses: vec!["FileSystem.Read"],
             fails: vec!["std.fs.FileError"],
-            ..item("std.fs.read", "function", "read(_ path: String) -> String")
+            ..item("std.fs.read", "function", "read(path: String) -> String")
         },
         Item {
             uses: vec!["FileSystem.Read"],
@@ -549,7 +545,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.fs.read_bytes",
                 "function",
-                "read_bytes(_ path: String) -> Buffer[Byte]",
+                "read_bytes(path: String) -> Buffer[Byte]",
             )
         },
         Item {
@@ -558,7 +554,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.fs.create",
                 "function",
-                "create(_ path: String, data: View[Byte]) -> Unit",
+                "create(path: String, *, data: View[Byte]) -> Unit",
             )
         },
         Item {
@@ -568,7 +564,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.net.request",
                 "function",
-                "request(_ key: String) -> String",
+                "request(key: String) -> String",
             )
         },
         Item {
@@ -576,7 +572,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.json.validate",
                 "function",
-                "validate(_ text: String) -> Unit",
+                "validate(text: String) -> Unit",
             )
         },
         Item {
@@ -584,7 +580,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.json.decode",
                 "function",
-                "decode[T: Decodable](_ text: String) -> T",
+                "decode[T: Decodable](text: String) -> T",
             )
         },
         Item {
@@ -592,7 +588,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
             ..item(
                 "std.json.encode",
                 "function",
-                "encode[T: Encodable](_ value: T) -> String",
+                "encode[T: Encodable](value: T) -> String",
             )
         },
         item("HeapAlloc", "cost", "HeapAlloc"),
@@ -608,7 +604,7 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         let short = name.rsplit('.').next().unwrap();
         out.push(Item {
             forbids: vec!["HeapAlloc"],
-            ..item(name, "function", format!("{short}(_ text: String) -> Bool"))
+            ..item(name, "function", format!("{short}(text: String) -> Bool"))
         });
     }
     methods::add(&mut out);
@@ -624,18 +620,17 @@ pub(super) static CATALOG: LazyLock<Vec<Item>> = LazyLock::new(|| {
         if c.name.starts_with("std.ffi.") {
             continue;
         }
-        let args = c
-            .inputs
-            .iter()
-            .enumerate()
-            .map(|(i, &(ty, label))| {
-                let name = label
-                    .map(String::from)
-                    .unwrap_or_else(|| format!("_ arg{}", i + 1));
-                format!("{name}: {}", lane(ty))
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
+        let mut params = Vec::new();
+        let mut named = false;
+        for &(ty, label) in c.inputs {
+            if label.required && !named {
+                params.push("*".to_owned());
+                named = true;
+            }
+            debug_assert_eq!(named, label.required);
+            params.push(format!("{}: {}", label.name, lane(ty)));
+        }
+        let args = params.join(", ");
         let short = c.name.rsplit('.').next().unwrap();
         let fails = c
             .failure

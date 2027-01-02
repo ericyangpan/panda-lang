@@ -10,10 +10,10 @@ dependencies = ["gui ^0.1"]
 name = "gui"
 version = "0.1.0"
 dependencies = ["window_driver ^0.1"]
-sha256 = "611c4bb32af7465580e455c02598ee688d8557f5e94663a960562bebdaa1ffe7"
+sha256 = "7d6975a9be7636f96ad1e2c0d80b2dea880a9521a7585ad9759258d67192c260"
 
 [[package]]
 name = "window_driver"
 version = "0.1.0"
 dependencies = []
-sha256 = "d0b2ab8280f356dbf234343429ce66c4ddf0657d39974526559ec21d42a671a6"
+sha256 = "c70d4bdd48209a0875eb056c007d6513485b74b40209e3ac938a2ba3acc4201c"

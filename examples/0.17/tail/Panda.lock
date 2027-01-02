@@ -5,7 +5,7 @@ root = "tail"
 name = "ring"
 version = "0.1.0"
 dependencies = []
-sha256 = "085da2bdb27c88ac3acf8083251d52a0e4506e848d4134640121114d8bb17719"
+sha256 = "895bfc2049f991ac182af12432643e20dc54223bdfa0c47b0e8be6683fe3face"
 
 [[package]]
 name = "tail"

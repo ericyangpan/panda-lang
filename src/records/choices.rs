@@ -23,7 +23,9 @@ pub(super) fn option() -> ast::Enum {
         variants: vec![name("Some"), name("None")],
         payloads: vec![
             vec![Parameter {
-                label: None,
+                label: Some(name("value")),
+                label_required: false,
+                default: None,
                 name: name("value"),
                 ty: ast::Type::Named(name("T")),
                 access: Access::Value,

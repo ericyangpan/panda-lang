@@ -2,20 +2,20 @@ type Rows
   mut other: Array[Int]
   mut data: Array[Int]
 
-fn put(_ index: Int, mut _ data: Array[Int], _ value: Int)
+fn put(index: Int, mut data: Array[Int], value: Int)
   fails Bounds
 
   try data.set!(index, value)
 
 extend Rows
-  fn update!(_ index: Int, _ value: Int, _ limit: Int)
+  fn update!(index: Int, value: Int, limit: Int)
     fails Bounds, Overflow
 
     try put(index, mut @data, value)
     if value > limit
       fail Overflow
 
-fn update(mut _ rows: Rows, _ index: Int, _ value: Int) -> String
+fn update(mut rows: Rows, index: Int, value: Int) -> String
   match rows.update!(index, value, 10)
     Ok(_) -> "ok"
     Err(Bounds) -> "bounds"

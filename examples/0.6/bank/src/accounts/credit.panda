@@ -3,7 +3,7 @@ pub type CreditError
 
 extend Account
   ## Add a strictly positive amount. A rejected credit preserves the balance.
-  pub fn credit!(amount: Int)
+  pub fn credit!(*, amount: Int)
     fails CreditError, Overflow
 
     if amount <= 0

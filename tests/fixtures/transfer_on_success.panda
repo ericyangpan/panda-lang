@@ -1,28 +1,28 @@
-fn batch(mut _ rows: Array[Int], _ index: Int)
+fn batch(mut rows: Array[Int], index: Int)
   fails Bounds
 
   try rows.set!(0, 7)
   try rows.set!(index, 8)
 
-fn forward(mut _ rows: Array[Int])
+fn forward(mut rows: Array[Int])
   fails Bounds
 
   try batch(mut rows, 2)
 
-fn local(_ index: Int) -> Int
+fn local(index: Int) -> Int
   fails Bounds
 
   mut rows = Array(2, 4)
   try batch(mut rows, index)
   try rows.get(0).require(Bounds)
 
-fn exchange(mut _ a: Array[Int], mut _ b: Array[Int])
+fn exchange(mut a: Array[Int], mut b: Array[Int])
   fails Bounds
 
   try a.set!(0, 10)
   try b.set!(0, 11)
 
-fn with_snapshot(mut _ a: Array[Int], _ before: Array[Int]) -> Int
+fn with_snapshot(mut a: Array[Int], before: Array[Int]) -> Int
   fails Bounds
 
   try a.set!(0, 12)

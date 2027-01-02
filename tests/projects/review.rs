@@ -84,7 +84,7 @@ fn two_independently_green_trees_can_fail_the_original_expectation() {
 
 #[test]
 fn old_asserting_helpers_survive_edits_and_new_helpers_do_not_block() {
-    let src = "fn value() -> Int\n  7\n\nfn expect(_ n: Int)\n  assert(n == 7)\n\nfn test_value()\n  expect(value())\n";
+    let src = "fn value() -> Int\n  7\n\nfn expect(n: Int)\n  assert(n == 7)\n\nfn test_value()\n  expect(value())\n";
     let after = src.replace('7', "8") + "\nfn more()\n  assert(true)\n\nfn test_more()\n  more()\n";
     let (_temp, app) = pair(src, &after);
     let r = review(&app, "failed");
@@ -103,8 +103,9 @@ fn old_asserting_helpers_survive_edits_and_new_helpers_do_not_block() {
 
 #[test]
 fn replays_removed_properties_with_counterexample_and_original_source() {
-    let src = "fn accept?(_ n: Int)\n  n == 7\n\nfn test_rule(_ n: Int)\n  assert(accept?(n) == (n == 7))\n";
-    let (_temp, app) = pair(src, "fn accept?(_ n: Int)\n  n >= 0\n");
+    let src =
+        "fn accept?(n: Int)\n  n == 7\n\nfn test_rule(n: Int)\n  assert(accept?(n) == (n == 7))\n";
+    let (_temp, app) = pair(src, "fn accept?(n: Int)\n  n >= 0\n");
     let r = review(&app, "failed");
     assert_eq!(r["testChanges"][0]["kind"], "removed");
     assert_eq!(r["current"]["stages"]["test"]["status"], "skipped");
@@ -243,8 +244,8 @@ fn test_fixtures_retain_private_expectations_but_leave_the_implementation_curren
     for fixture in [
         "const expected = 7\n\nfn test_amount()\n  assert(amount() == expected)\n",
         "fn expected() -> Int => 7\n\nfn test_amount()\n  assert(amount() == expected())\n",
-        "fn correct?(_ n: Int) => n == 7\n\nfn test_amount()\n  assert(correct?(amount()))\n",
-        "const expected = 7\n\nfn correct?(_ n: Int) => n == expected\n\nfn test_amount()\n  assert(correct?(amount()))\n",
+        "fn correct?(n: Int) => n == 7\n\nfn test_amount()\n  assert(correct?(amount()))\n",
+        "const expected = 7\n\nfn correct?(n: Int) => n == expected\n\nfn test_amount()\n  assert(correct?(amount()))\n",
     ] {
         let (temp, app) = pair(src, &src.replace('7', "8"));
         fs::write(temp.0.join("old/src/value_test.panda"), fixture).unwrap();
@@ -370,7 +371,7 @@ fn an_obsolete_standard_import_cannot_shadow_an_unrelated_current_binding() {
         src,
         &src.replace(
             "use std.math.min",
-            "fn min(_ a: Int, _ b: Int) -> Int\n  if a < b\n    a\n  else\n    b",
+            "fn min(a: Int, b: Int) -> Int\n  if a < b\n    a\n  else\n    b",
         ),
     );
     review(&app, "passed");
@@ -387,7 +388,7 @@ fn require_review_when_an_inline_expected_constant_changes() {
 
 #[test]
 fn doc_examples_ignore_layout_only_pipeline_continuations() {
-    let src = "## ```panda\n## let valid = amount() |> good?($)\n## assert(valid)\n## ```\npub fn amount() -> Int => 7\n\npub fn good?(_ n: Int) => n == 7\n";
+    let src = "## ```panda\n## let valid = amount() |> good?($)\n## assert(valid)\n## ```\npub fn amount() -> Int => 7\n\npub fn good?(n: Int) => n == 7\n";
     let (_temp, app) = pair(src, &src.replace(" |>", "\n##   |>"));
     review(&app, "passed");
 }
@@ -413,7 +414,7 @@ fn matching_version_numbers_do_not_hide_changes_to_the_locked_source() {
 
 #[test]
 fn protecting_a_private_business_rule_traces_its_dependencies() {
-    let src = "const cutoff = 18\n\nfn adult?(_ age: Int) => age >= cutoff\n\nfn eligible?(_ age: Int) => adult?(age)\n\nfn test_eligible() => assert(eligible?(29))\n";
+    let src = "const cutoff = 18\n\nfn adult?(age: Int) => age >= cutoff\n\nfn eligible?(age: Int) => adult?(age)\n\nfn test_eligible() => assert(eligible?(29))\n";
     let (_temp, app) = pair(src, &src.replace("18", "16"));
     review(&app, "passed");
     let r = json_output(

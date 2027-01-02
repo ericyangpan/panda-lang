@@ -1,7 +1,7 @@
 use std.json
 use std.text
 
-fn size[T: json.Encodable](_ value: T)
+fn size[T: json.Encodable](value: T)
   uses Console
 
   match json.encode(value)

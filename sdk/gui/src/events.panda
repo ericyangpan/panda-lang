@@ -11,7 +11,7 @@ pub type WindowError
 
 pub errors Error = NativeError, WindowError, json.DecodeError
 
-fn command(_ view: WebView, _ event: String) -> String
+fn command(view: WebView, event: String) -> String
   fails WindowError, json.DecodeError
 
   loop
@@ -30,14 +30,14 @@ fn command(_ view: WebView, _ event: String) -> String
       break event
     fail UnknownEvent
 
-fn valid?(_ window: Window, _ view: WebView)
+fn valid?(window: Window, view: WebView)
   let width = window.min_width <= window.width
   let height = window.min_height <= window.height
   let title = text.blank?(window.title) == false and window.title.bytes().length() <= 256
   width and height and title and domain?(view.host) and text.lower_ascii(view.host) == view.host
 
 ## Process platform events on the calling thread until the window closes.
-pub fn run(_ window: Window, content: WebView)
+pub fn run(window: Window, *, content: WebView)
   fails Error
   uses Native
 

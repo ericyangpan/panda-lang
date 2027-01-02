@@ -33,7 +33,7 @@ extend Outcome as json.Encodable
 type Rejected
   Cancelled
 
-fn apply(mut _ items: Array[String], mut _ entries: Map[String, String], _ edit: Edit) -> Outcome
+fn apply(mut items: Array[String], mut entries: Map[String, String], edit: Edit) -> Outcome
   fails Bounds, Rejected
 
   # An invalid array index must also roll back the earlier map edit.
@@ -57,7 +57,7 @@ fn apply(mut _ items: Array[String], mut _ entries: Map[String, String], _ edit:
     None
   Outcome(committed: true, removed: removed, previous: previous, saved: saved)
 
-fn evaluate(_ edits: Array[Edit]) -> Array[Outcome]
+fn evaluate(edits: Array[Edit]) -> Array[Outcome]
   mut entries = Map[String, String]()
   mut items: Array[String] = []
   mut outcomes: Array[Outcome] = []

@@ -476,7 +476,7 @@ fn lint_and_check_report_disjoint_findings_and_verify_combines_them_once() {
             vec!["E0901"],
         ),
         (
-            "use missing.name\nfn badName(_ rawInput: Int)\n  uses Console\n  ()\n",
+            "use missing.name\nfn badName(rawInput: Int)\n  uses Console\n  ()\n",
             "E0204",
             vec!["E0901", "E0901"],
         ),
@@ -585,9 +585,9 @@ fn blocked_lint_checks_each_declaration_but_skips_updates() {
     let temp = Temp::new();
     let app = temp.package("demo", false);
     for source in [
-        "fn f(_ badName: Int)\n  mut badName = 1\n  badName = 2\n",
-        "fn f(_ badName: Int, _ badName: Int)\n  ()\n",
-        "fn f(_ badName: Int)\n  for badName in [1]\n    ()\n",
+        "fn f(badName: Int)\n  mut badName = 1\n  badName = 2\n",
+        "fn f(first badName: Int, second badName: Int)\n  ()\n",
+        "fn f(badName: Int)\n  for badName in [1]\n    ()\n",
     ] {
         fs::write(app.join("src/main.panda"), source).unwrap();
         let lint = json_output(&app, &["lint", "--json"], 1);
@@ -621,7 +621,7 @@ fn assertion_outcomes_are_per_case_and_cannot_be_caught_as_failures() {
     let app = temp.package("demo", false);
     let main = app.join("src/main.panda");
     let helper = app.join("src/helper.panda");
-    let code = "# 🐼\nfn checked(_ n: Int)\n  fails Overflow\n  assert(n == 7)\n  fail Overflow\n";
+    let code = "# 🐼\nfn checked(n: Int)\n  fails Overflow\n  assert(n == 7)\n  fail Overflow\n";
     fs::write(&helper, code).unwrap();
     fs::write(&main,"fn test_false()\n  assert(true)\n  match checked(5)\n    Ok(_) -> assert(true)\n    Err(_) -> assert(true)\n\nfn test_unchecked()\n  if false\n    assert(true)\n\nfn recurse() => recurse()\n\nfn test_trap()\n  assert(true)\n  recurse()\n\nfn test_helper()\n  match checked(7)\n    Ok(_) -> ()\n    Err(_) -> ()\n\nfn test_after()\n  assert(true)\n  assert(true)\n\nfn main()\n  uses Console\n\n  do print(123)\n").unwrap();
     let report = json_output(&app, &["test", "--json"], 1);
@@ -868,7 +868,7 @@ fn executable_documentation_keeps_real_ranges_and_never_runs_during_doc_or_check
 ## ```panda
 ## assert(identity("雪") == "雾")
 ## ```
-pub fn identity(_ text: String) -> String => text
+pub fn identity(text: String) -> String => text
 
 ## ```panda
 ## assert(false)

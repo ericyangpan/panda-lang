@@ -1,16 +1,16 @@
 interface type Ordered
-  fn before?(_ left: Self, _ right: Self)
+  fn before?(left: Self, right: Self)
 
-fn int_before?(_ left: Int, _ right: Int)
+fn int_before?(left: Int, right: Int)
   left < right
 
-fn decimal_before?(_ left: Decimal, _ right: Decimal)
+fn decimal_before?(left: Decimal, right: Decimal)
   left < right
 
-fn string_before?(_ left: String, _ right: String)
+fn string_before?(left: String, right: String)
   compare_text(left, right) < 0
 
-fn advance(_ index: Int, _ count: Int, _ end: Int) -> Int
+fn advance(index: Int, count: Int, end: Int) -> Int
   match index + count
     Ok(next) ->
       if next < end
@@ -19,12 +19,12 @@ fn advance(_ index: Int, _ count: Int, _ end: Int) -> Int
         end
     Err(_) -> end
 
-fn at[T](_ items: View[T], _ index: Int) -> T
+fn at[T](items: View[T], index: Int) -> T
   match items.get(index)
     Some(value) -> value
     None -> invariant_failed()
 
-fn ordered?[T: Ordered](_ input: View[T])
+fn ordered?[T: Ordered](input: View[T])
   let size = input.length()
   mut cursor = 0
   loop
@@ -35,7 +35,7 @@ fn ordered?[T: Ordered](_ input: View[T])
       break false
     cursor = next
 
-fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
+fn merge[T: Ordered](input: View[T], mut output: Buffer[T], width: Int)
   let size = input.length()
   mut cursor = 0
   while cursor < size
@@ -59,11 +59,11 @@ fn merge[T: Ordered](_ input: View[T], mut _ output: Buffer[T], _ width: Int)
       cursor = advance(cursor, 1, end)
 
 ## Accept equal neighbors and stop at the first inversion.
-fn sorted?[T: Ordered](_ items: Array[T])
+fn sorted?[T: Ordered](items: Array[T])
   ordered?(items.view())
 
 # Replace the current candidate only on a strict improvement.
-fn extreme_index[T: Ordered](_ items: View[T], _ maximum: Bool) -> Option[Int]
+fn extreme_index[T: Ordered](items: View[T], maximum: Bool) -> Option[Int]
   let size = items.length()
   if size == 0
     None
@@ -81,15 +81,15 @@ fn extreme_index[T: Ordered](_ items: View[T], _ maximum: Bool) -> Option[Int]
     Some(best)
 
 ## First minimum in input order. Empty arrays have no minimum.
-fn min_index[T: Ordered](_ items: Array[T]) -> Option[Int]
+fn min_index[T: Ordered](items: Array[T]) -> Option[Int]
   extreme_index(items.view(), false)
 
 ## First maximum in input order. Empty arrays have no maximum.
-fn max_index[T: Ordered](_ items: Array[T]) -> Option[Int]
+fn max_index[T: Ordered](items: Array[T]) -> Option[Int]
   extreme_index(items.view(), true)
 
 ## Merge sorted inputs in one pass. Consume left ties before right ties.
-fn merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]
+fn merge_sorted[T: Ordered](left: Array[T], right: Array[T]) -> Array[T]
   if left.length() == 0
     right
   else
@@ -115,7 +115,7 @@ fn merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]
       take result
 
 # The unexamined range is [start, end). Its width always fits in Int.
-fn insertion_index[T: Ordered](_ items: View[T], _ value: T, _ after_ties: Bool) -> Int
+fn insertion_index[T: Ordered](items: View[T], value: T, after_ties: Bool) -> Int
   mut start = 0
   mut end = items.length()
   while start < end
@@ -138,15 +138,15 @@ fn insertion_index[T: Ordered](_ items: View[T], _ value: T, _ after_ties: Bool)
   start
 
 ## Return the insertion index before any ties in a sorted array.
-fn lower_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int
+fn lower_bound[T: Ordered](items: Array[T], value: T) -> Int
   insertion_index(items.view(), value, false)
 
 ## Return the insertion index after any ties in a sorted array.
-fn upper_bound[T: Ordered](_ items: Array[T], _ value: T) -> Int
+fn upper_bound[T: Ordered](items: Array[T], value: T) -> Int
   insertion_index(items.view(), value, true)
 
 ## Bottom-up stable merge. Equal elements from the left run come first.
-fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
+fn sorted[T: Ordered](items: Array[T]) -> Array[T]
   if ordered?(items.view())
     items
   else
@@ -165,21 +165,21 @@ fn sorted[T: Ordered](_ items: Array[T]) -> Array[T]
       width = advance(width, width, size)
     Array(take current)
 
-fn key_set[T](_ items: View[T]) -> Map[T, Bool]
+fn key_set[T](items: View[T]) -> Map[T, Bool]
   mut seen = Map[T, Bool]()
   for item in items
     discard seen.insert_or_find!(item, true)
   take seen
 
 ## Keep the first occurrence of each key in input order.
-fn unique[T](_ items: Array[T]) -> Array[T]
+fn unique[T](items: Array[T]) -> Array[T]
   if items.length() < 2
     items
   else
     key_set(items.view()).keys()
 
 ## Stop as soon as a key appears twice.
-fn unique?[T](_ items: Array[T])
+fn unique?[T](items: Array[T])
   if items.length() < 2
     true
   else
@@ -192,7 +192,7 @@ fn unique?[T](_ items: Array[T])
       true
 
 ## Read marked rows in insertion order, reusing the keys when all qualify.
-fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T]
+fn selected_keys[T](table: Map[T, Bool], count: Int) -> Array[T]
   let size = table.length()
   if count == size
     table.keys()
@@ -209,7 +209,7 @@ fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T]
     take result
 
 ## Insert keys on the first occurrence and mark them on the second.
-fn duplicates[T](_ items: Array[T]) -> Array[T]
+fn duplicates[T](items: Array[T]) -> Array[T]
   if items.length() < 2
     Array[T](capacity: 0)
   else
@@ -226,7 +226,7 @@ fn duplicates[T](_ items: Array[T]) -> Array[T]
     selected_keys(repeated, count)
 
 ## Keep the first occurrence across both inputs without concatenating them.
-fn union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+fn union[T](left: Array[T], right: Array[T]) -> Array[T]
   if left.length() == 0
     unique(right)
   else
@@ -239,7 +239,7 @@ fn union[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
       seen.keys()
 
 ## A true entry is a right-hand key that has not yet appeared in the output.
-fn intersection[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+fn intersection[T](left: Array[T], right: Array[T]) -> Array[T]
   if left.length() == 0
     left
   else
@@ -258,7 +258,7 @@ fn intersection[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
       take result
 
 ## Exclude right-hand keys and any left-hand keys already emitted.
-fn difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+fn difference[T](left: Array[T], right: Array[T]) -> Array[T]
   if left.length() == 0
     left
   else
@@ -274,7 +274,7 @@ fn difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
       take result
 
 ## Only rows below the original left key count can become shared.
-fn symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+fn symmetric_difference[T](left: Array[T], right: Array[T]) -> Array[T]
   if left.length() == 0
     unique(right)
   else
@@ -297,7 +297,7 @@ fn symmetric_difference[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
         Err(_) -> invariant_failed()
 
 ## Equal sets qualify. Repeated keys on the left need only one match.
-fn subset?[T](_ left: Array[T], _ right: Array[T])
+fn subset?[T](left: Array[T], right: Array[T])
   if left.length() == 0 or right.length() == 0
     left.length() == 0
   else
@@ -308,7 +308,7 @@ fn subset?[T](_ left: Array[T], _ right: Array[T])
     else
       true
 
-fn disjoint_keys?[T](_ shorter: View[T], _ longer: View[T])
+fn disjoint_keys?[T](shorter: View[T], longer: View[T])
   if shorter.length() == 0
     true
   else
@@ -320,14 +320,14 @@ fn disjoint_keys?[T](_ shorter: View[T], _ longer: View[T])
       true
 
 ## Index the shorter input and stop at the first common key.
-fn disjoint?[T](_ left: Array[T], _ right: Array[T])
+fn disjoint?[T](left: Array[T], right: Array[T])
   if left.length() <= right.length()
     disjoint_keys?(left.view(), right.view())
   else
     disjoint_keys?(right.view(), left.view())
 
 ## Count keys in first occurrence order.
-fn frequencies[T](_ items: Array[T]) -> Map[T, Int]
+fn frequencies[T](items: Array[T]) -> Map[T, Int]
   mut counts = Map[T, Int]()
   for item in items.view()
     counts.increment!(item)

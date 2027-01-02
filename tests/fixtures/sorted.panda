@@ -6,7 +6,7 @@ type Entry
   pub name: String
 
 extend type Entry as collections.Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     left.rank < right.rank
 
 extend Entry as json.Encodable

@@ -83,7 +83,7 @@ fn dependency_contract_changes_report_transitive_application_impact_without_relo
         &sensor,
         fs::read_to_string(&sensor)
             .unwrap()
-            .replace("calibrate(raw: Int)", "calibrate(mut raw: Int)"),
+            .replace("calibrate(*, raw: Int)", "calibrate(*, mut raw: Int)"),
     )
     .unwrap();
     panda(&report, &["build", "--locked"], 1);

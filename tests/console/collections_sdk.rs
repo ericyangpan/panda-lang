@@ -13,16 +13,16 @@ fn frequencies_and_ordering_match_independent_models_on_all_hosts() {
   duplicates
 use std.json
 
-fn count[T](_ items: Array[T]) -> Map[T, Int]
+fn count[T](items: Array[T]) -> Map[T, Int]
   frequencies(items)
 
-fn ascending?[T: Ordered](_ items: Array[T])
+fn ascending?[T: Ordered](items: Array[T])
   sorted?(items)
 
-fn repeated[T](_ items: Array[T]) -> Array[T]
+fn repeated[T](items: Array[T]) -> Array[T]
   duplicates(items)
 
-fn distinct?[T](_ items: Array[T])
+fn distinct?[T](items: Array[T])
   unique?(items)
 
 fn main()
@@ -104,13 +104,13 @@ type Entry
   name: String
 
 extend type Entry as collections.Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     left.rank > right.rank
 
-fn ordered?[T: collections.Ordered](_ items: Array[T])
+fn ordered?[T: collections.Ordered](items: Array[T])
   collections.sorted?(items)
 
-fn multiplicity[T](_ items: Array[T], _ key: T) -> Int
+fn multiplicity[T](items: Array[T], key: T) -> Int
   match collections.frequencies(items).get(key)
     Some(n) -> n
     None -> 0
@@ -214,9 +214,9 @@ type Entry
   id: Int
 
 type Tag
-  Tagged(_ value: Int)
+  Tagged(value: Int)
 
-fn distinct[T](_ items: Array[T])
+fn distinct[T](items: Array[T])
   discard collections.{op}({args})
 
 fn main()
@@ -255,9 +255,17 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             Code::ARITY,
             "collections.frequencies",
         ),
-        ("collections.sorted?(items: [1])", Code::LABEL, "items"),
+        (
+            "collections.sorted?(other_items: [1])",
+            Code::LABEL,
+            "other_items",
+        ),
         ("collections.unique?([1], [1])", Code::ARITY, "unique?"),
-        ("collections.duplicates(items: [1])", Code::LABEL, "items"),
+        (
+            "collections.duplicates(other_items: [1])",
+            Code::LABEL,
+            "other_items",
+        ),
         ("do collections.unique?([1])", Code::PURE, "do"),
         ("try collections.duplicates([1])", Code::PROPAGATION, "try"),
         (
@@ -267,9 +275,9 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
         ),
         ("collections.union([1], [\"x\"])", Code::TYPE, "\"x\""),
         (
-            "collections.difference(left: [1], [2])",
+            "collections.difference(other_left: [1], [2])",
             Code::LABEL,
-            "left",
+            "other_left",
         ),
         ("collections.intersection([1])", Code::ARITY, "intersection"),
         (
@@ -283,13 +291,17 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
             "symmetric_difference",
         ),
         (
-            "collections.symmetric_difference([1], right: [2])",
+            "collections.symmetric_difference([1], other_right: [2])",
             Code::LABEL,
-            "right",
+            "other_right",
         ),
         ("collections.subset?([1], [true])", Code::TYPE, "true"),
         ("collections.disjoint?([1])", Code::ARITY, "disjoint?"),
-        ("collections.subset?(left: [1], [2])", Code::LABEL, "left"),
+        (
+            "collections.subset?(other_left: [1], [2])",
+            Code::LABEL,
+            "other_left",
+        ),
         (
             "collections.disjoint_keys?([1], [2])",
             Code::IMPORT,
@@ -315,7 +327,7 @@ fn collection_contracts_reject_invalid_calls_and_unbounded_comparisons() {
         assert_eq!(error.code, code, "{expr}: {error:?}");
         assert_eq!(&source[error.span.start..error.span.end], at, "{expr}");
     }
-    let source = "use std.collections\nfn bad?[T](_ items: Array[T])\n  collections.sorted?(items)";
+    let source = "use std.collections\nfn bad?[T](items: Array[T])\n  collections.sorted?(items)";
     let error = check(source).unwrap_err();
     assert!(error.message.contains("std.collections.Ordered"));
     assert_eq!(&source[error.span.start..error.span.end], "items");
@@ -333,14 +345,14 @@ type Entry
   rank: Int
 
 extend type Entry as collections.Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     let scratch = Array(1, left.rank)
     scratch.length() == 1 and left.rank < right.rank
 
-fn ordered?(_ rows: Array[Entry])
+fn ordered?(rows: Array[Entry])
   collections.sorted?(rows)
 
-fn ascending?(_ items: Array[Int])
+fn ascending?(items: Array[Int])
   forbids HeapAlloc
 
   collections.sorted?(items)
@@ -371,7 +383,7 @@ fn main()
     let error = check(&with_cost).unwrap_err();
     assert_eq!(error.code, Code::ALLOCATION);
     assert_eq!(&with_cost[error.span.start..error.span.end], "Array");
-    let error = check("use std.collections\nfn count(_ items: Array[Int])\n  forbids HeapAlloc\n\n  discard collections.frequencies(items)").unwrap_err();
+    let error = check("use std.collections\nfn count(items: Array[Int])\n  forbids HeapAlloc\n\n  discard collections.frequencies(items)").unwrap_err();
     assert_eq!(error.code, Code::ALLOCATION);
     assert_eq!(
         error.json("cost.panda")["callPath"][1],
@@ -398,16 +410,16 @@ fn dependency_generics_resolve_the_callers_ordering_and_key_type_on_all_hosts() 
   difference
   symmetric_difference
 
-pub fn unmatched[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+pub fn unmatched[T](left: Array[T], right: Array[T]) -> Array[T]
   symmetric_difference(left, right)
 
-pub fn excluded[T](_ left: Array[T], _ right: Array[T]) -> Array[T]
+pub fn excluded[T](left: Array[T], right: Array[T]) -> Array[T]
   difference(left, right)
 
-pub fn tally[T](_ items: Array[T]) -> Map[T, Int]
+pub fn tally[T](items: Array[T]) -> Map[T, Int]
   frequencies(items)
 
-pub fn ordered?[T: Ordered](_ items: Array[T])
+pub fn ordered?[T: Ordered](items: Array[T])
   sorted?(items)
 "#,
     )
@@ -421,7 +433,7 @@ type Rank
   number: Int
 
 extend type Rank as Ordered
-  fn before?(_ left: Rank, _ right: Rank)
+  fn before?(left: Rank, right: Rank)
     left.number > right.number
 
 type Id = Int
@@ -579,12 +591,12 @@ type State
   On
   Off
 
-fn disjoint_keys?(_ n: Int) => n == 0
+fn disjoint_keys?(n: Int) => n == 0
 
-fn compare[T](_ left: Array[T], _ right: Array[T]) -> Array[Array[T]]
+fn compare[T](left: Array[T], right: Array[T]) -> Array[Array[T]]
   [union(left, right), intersection(left, right), difference(left, right), symmetric_difference(left, right)]
 
-fn predicates[T](_ left: Array[T], _ right: Array[T]) -> Array[Bool]
+fn predicates[T](left: Array[T], right: Array[T]) -> Array[Bool]
   [subset?(left, right), disjoint?(left, right)]
 
 fn main()
@@ -863,10 +875,10 @@ type Entry
   name: String
 
 extend type Entry as Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     left.rank > right.rank
 
-fn positions[T: Ordered](_ items: Array[T], _ value: T)
+fn positions[T: Ordered](items: Array[T], value: T)
   uses Console
 
   do print(lower_bound(items, value))
@@ -914,12 +926,12 @@ fn main()
 }
 
 #[test]
-fn search_bounds_require_positional_arguments_and_an_ordered_element_type() {
+fn search_bounds_check_argument_labels_and_require_an_ordered_element_type() {
     for op in ["lower_bound", "upper_bound"] {
         let call = format!("collections.{op}");
         for (args, code, at) in [
             ("([1])", Code::ARITY, op),
-            ("([1], value: 1)", Code::LABEL, "value"),
+            ("([1], other_value: 1)", Code::LABEL, "other_value"),
             ("([1], true)", Code::TYPE, "true"),
             ("([true], true)", Code::TYPE, "["),
             ("[Float]([1.5], 1.5)", Code::TYPE, call.as_str()),
@@ -934,7 +946,7 @@ fn search_bounds_require_positional_arguments_and_an_ordered_element_type() {
             assert_eq!(&source[error.span.start..error.span.end], at, "{op}{args}");
         }
         let source = format!(
-            "use std.collections\nfn bad[T](_ items: Array[T], _ value: T) -> Int\n  collections.{op}(items, value)"
+            "use std.collections\nfn bad[T](items: Array[T], value: T) -> Int\n  collections.{op}(items, value)"
         );
         let error = check(&source).unwrap_err();
         assert_eq!(error.code, Code::TYPE);
@@ -954,11 +966,11 @@ type Entry
   rank: Int
 
 extend type Entry as collections.Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     let scratch = Array(1, left.rank)
     scratch.length() == 1 and left.rank < right.rank
 
-fn probe[T: collections.Ordered](_ items: Array[T], _ value: T)
+fn probe[T: collections.Ordered](items: Array[T], value: T)
   forbids HeapAlloc
 
   discard collections.lower_bound(items, value)
@@ -996,7 +1008,7 @@ fn main()
     }
     for op in ["lower_bound", "upper_bound"] {
         let restricted = format!(
-            "{source}\nfn restricted(_ rows: Array[Entry], _ value: Entry) -> Int\n  forbids HeapAlloc\n\n  collections.{op}(rows, value)"
+            "{source}\nfn restricted(rows: Array[Entry], value: Entry) -> Int\n  forbids HeapAlloc\n\n  collections.{op}(rows, value)"
         );
         let error = check(&restricted).unwrap_err();
         assert_eq!(error.code, Code::ALLOCATION);
@@ -1026,10 +1038,10 @@ type Entry
   label: String
 
 extend type Entry as Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     left.rank > right.rank
 
-fn indices[T: Ordered](_ items: Array[T])
+fn indices[T: Ordered](items: Array[T])
   uses Console
 
   do print(min_index(items).value_or(-1))
@@ -1087,11 +1099,11 @@ type Key
   rank: Int
 
 extend type Key as collections.Ordered
-  fn before?(_ left: Key, _ right: Key)
+  fn before?(left: Key, right: Key)
     let scratch = Array(1, left.rank)
     scratch.length() == 1 and left.rank < right.rank
 
-fn scan[T: collections.Ordered](_ items: Array[T])
+fn scan[T: collections.Ordered](items: Array[T])
   forbids HeapAlloc
 
   discard collections.min_index(items)
@@ -1137,7 +1149,7 @@ fn main()
     }
     for name in ["min_index", "max_index"] {
         let restricted = format!(
-            "{source}\nfn restricted(_ rows: Array[Key])\n  forbids HeapAlloc\n  discard collections.{name}(rows)"
+            "{source}\nfn restricted(rows: Array[Key])\n  forbids HeapAlloc\n  discard collections.{name}(rows)"
         );
         let error = check(&restricted).unwrap_err();
         assert_eq!(error.code, Code::ALLOCATION);

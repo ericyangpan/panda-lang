@@ -2,7 +2,7 @@ use super::{Program, check, trace};
 
 #[test]
 fn option_queries_inspect_only_the_outer_variant_and_evaluate_the_fallback_once() {
-    let source = r#"fn fallback(mut _ calls: Array[Int]) -> Int
+    let source = r#"fn fallback(mut calls: Array[Int]) -> Int
   calls.append!(1)
   calls.length()
 
@@ -11,7 +11,7 @@ fn reject() -> Int
 
   fail Bounds
 
-fn strict(_ item: Option[Int]) -> Int
+fn strict(item: Option[Int]) -> Int
   fails Bounds
 
   item.value_or(try reject())
@@ -45,7 +45,7 @@ fn main()
 
 #[test]
 fn option_defaults_share_nested_storage_until_either_result_is_written() {
-    let source = r#"fn select[T](_ item: Option[T], _ fallback: T) -> T
+    let source = r#"fn select[T](item: Option[T], fallback: T) -> T
   forbids HeapAlloc
 
   discard item.some?()
@@ -86,7 +86,7 @@ fn main()
 
 #[test]
 fn option_reads_keep_the_receiver_snapshot_without_allocating_or_copying() {
-    let source = r#"fn clear(mut _ item: Option[Array[String]], _ other: Array[String]) -> Array[String]
+    let source = r#"fn clear(mut item: Option[Array[String]], other: Array[String]) -> Array[String]
   forbids HeapAlloc
 
   item = None
@@ -125,7 +125,7 @@ fn option_methods_enforce_receiver_payload_labels_arity_and_costs() {
     for (expr, reason) in [
         ("item.value_or(false)", "expected Int"),
         ("item.value_or(Some(2))", "expected Int"),
-        ("item.value_or(fallback: 3)", "positional"),
+        ("item.value_or(other_fallback: 3)", "argument label"),
         ("item.value_or()", "expects 1 argument"),
         ("item.value_or(1, 2)", "expects 1 argument"),
         ("item.some?(1)", "expects 0 argument"),
@@ -156,20 +156,20 @@ fn require_points_to_the_method_or_incorrect_argument_label() {
             serde_json::json!(2),
         ),
         (
-            "error: Bounds",
-            "error",
-            serde_json::json!("_"),
+            "reason: Bounds",
+            "reason",
             serde_json::json!("error"),
+            serde_json::json!("reason"),
         ),
     ] {
         let source =
-            format!("fn unwrap(_ x: Option[Int]) -> Int\n  fails Bounds\n  try x.require({args})");
+            format!("fn unwrap(x: Option[Int]) -> Int\n  fails Bounds\n  try x.require({args})");
         let error = check(&source).unwrap_err();
         assert_eq!(&source[error.span.start..error.span.end], blamed);
         let report = error.json("option.panda");
         assert_eq!(report["expected"], expected);
         assert_eq!(report["actual"], actual);
-        if blamed == "error" {
+        if blamed == "reason" {
             assert_eq!(report["argument"], 0);
         }
     }

@@ -1,16 +1,16 @@
-fn symbol?(_ byte: Int)
+fn symbol?(byte: Int)
   let punctuation = byte == 36 or byte == 37 or (byte >= 40 and byte <= 47) or byte == 58
   let comparison = byte >= 60 and byte <= 62
   punctuation or comparison or byte == 64 or byte == 91 or byte == 93 or byte == 124
 
-fn pair?(_ a: Int, _ b: Int)
+fn pair?(a: Int, b: Int)
   # .. and //, then ->, => and |>, then *=, +=, -=, <=, == and >=.
   let repeated = a == b and (a == 46 or a == 47)
   let arrow = b == 62 and (a == 45 or a == 61 or a == 124)
   let assign = b == 61 and (a == 42 or a == 43 or a == 45 or (a >= 60 and a <= 62))
   repeated or arrow or assign
 
-fn token_at(_ bytes: View[Byte], _ ranges: View[Int], from start: Int, to end: Int) -> Token
+fn token_at(bytes: View[Byte], ranges: View[Int], *, from start: Int, to end: Int) -> Token
   fails ScanError
 
   let byte = try bytes.get(start).require(Bounds)
@@ -33,10 +33,11 @@ fn token_at(_ bytes: View[Byte], _ ranges: View[Int], from start: Int, to end: I
     break Token(kind: Symbol, start: start, end: next)
 
 fn scan_line(
-  _ bytes: View[Byte],
-  _ ranges: View[Int],
-  mut _ count: Int,
-  mut _ comma: Bool,
+  bytes: View[Byte],
+  ranges: View[Int],
+  mut count: Int,
+  mut comma: Bool,
+  *,
   from first: Int,
   to end: Int,
 ) -> Scan
@@ -73,7 +74,7 @@ fn scan_line(
     else
       break Rejected(token)
 
-fn continues?(_ bytes: View[Byte], _ token: Token)
+fn continues?(bytes: View[Byte], token: Token)
   fails Overflow
 
   let start = token.start
@@ -89,7 +90,7 @@ fn continues?(_ bytes: View[Byte], _ token: Token)
   else
     first == 44
 
-fn lex(_ bytes: View[Byte]) -> Scan
+fn lex(bytes: View[Byte]) -> Scan
   fails ScanError
 
   let ranges = identifier_ranges()

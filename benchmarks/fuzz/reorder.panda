@@ -37,9 +37,9 @@ type Rejected
   Cancelled
 
 fn apply(
-  mut _ rows: Array[Option[Array[Int]]],
-  mut _ table: Map[String, Option[Array[Int]]],
-  _ edit: Edit,
+  mut rows: Array[Option[Array[Int]]],
+  mut table: Map[String, Option[Array[Int]]],
+  edit: Edit,
 ) -> Option[Array[Int]]
   fails Bounds, Rejected
 
@@ -54,10 +54,10 @@ fn apply(
   selected
 
 fn snapshot(
-  _ items: Array[Option[Array[Int]]],
-  _ table: Map[String, Option[Array[Int]]],
-  _ status: String,
-  _ selected: Option[Array[Int]],
+  items: Array[Option[Array[Int]]],
+  table: Map[String, Option[Array[Int]]],
+  status: String,
+  selected: Option[Array[Int]],
 ) -> Outcome
   Outcome(
     status: status,
@@ -67,7 +67,7 @@ fn snapshot(
     values: table.values(),
   )
 
-fn evaluate(_ request: Request) -> Array[Outcome]
+fn evaluate(request: Request) -> Array[Outcome]
   mut items = request.items
   mut table = Map[String, Option[Array[Int]]]()
   mut outcomes: Array[Outcome] = []

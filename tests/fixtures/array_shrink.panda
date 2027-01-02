@@ -6,7 +6,7 @@ type Row
 type Order
   mut items: Array[Row]
 
-fn cancel[T](mut _ items: Array[T], _ all: Bool)
+fn cancel[T](mut items: Array[T], all: Bool)
   fails Bounds
 
   if all

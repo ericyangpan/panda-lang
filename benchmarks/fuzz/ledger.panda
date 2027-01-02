@@ -36,12 +36,12 @@ extend Report as json.Encodable
 type Rejected
   Cancelled
 
-fn remove_history[K, V](mut _ entries: Map[K, Array[V]], _ key: K) -> Array[V]
+fn remove_history[K, V](mut entries: Map[K, Array[V]], key: K) -> Array[V]
   match entries.replace!(key, [])
     Some(items) -> items
     None -> []
 
-fn append_change(mut _ items: Array[Item], _ change: Change)
+fn append_change(mut items: Array[Item], change: Change)
   fails Overflow, Rejected
 
   let previous = match items.last()
@@ -52,14 +52,14 @@ fn append_change(mut _ items: Array[Item], _ change: Change)
   if change.cancel
     fail Cancelled
 
-fn apply(mut _ entries: Map[String, Array[Item]], _ change: Change)
+fn apply(mut entries: Map[String, Array[Item]], change: Change)
   fails Overflow, Rejected
 
   mut items = remove_history(mut entries, change.key)
   try append_change(mut items, change)
   entries.set!(change.key, items)
 
-fn balance(_ entries: Map[String, Array[Item]], _ key: String) -> Option[Int]
+fn balance(entries: Map[String, Array[Item]], key: String) -> Option[Int]
   match entries.get(key)
     None -> None
     Some(items) ->
@@ -67,7 +67,7 @@ fn balance(_ entries: Map[String, Array[Item]], _ key: String) -> Option[Int]
         None -> None
         Some(item) -> Some(item.total)
 
-fn evaluate(_ changes: Array[Change]) -> Report
+fn evaluate(changes: Array[Change]) -> Report
   mut entries = Map[String, Array[Item]]()
   mut outcomes: Array[Outcome] = []
   for change in changes

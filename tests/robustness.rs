@@ -80,7 +80,7 @@ fn nested_layout_and_operands_stay_within_the_compiler_stack() {
                 ""
             };
             let source = format!(
-                "fn id(_ x: Int) -> Int\n  x\nfn main()\n{prefix}{}{lead}{tail}",
+                "fn id(x: Int) -> Int\n  x\nfn main()\n{prefix}{}{lead}{tail}",
                 " ".repeat(65)
             );
             compile_or_diagnose(&source);
@@ -150,7 +150,7 @@ fn large_signatures_reach_the_same_limit_in_check_and_build() {
 
 #[test]
 fn oversized_function_has_a_source_location_before_wasm_validation() {
-    let mut source = format!("{}fn large(_ p: Wide)\n", wide_record(128));
+    let mut source = format!("{}fn large(p: Wide)\n", wide_record(128));
     for i in 1..=255 {
         source.push_str(&format!("  let x{i} = p\n"));
     }
@@ -162,7 +162,7 @@ fn oversized_function_has_a_source_location_before_wasm_validation() {
 #[test]
 fn deeply_nested_valid_branches_compile_on_both_backends() {
     let mut program =
-        String::from("fn id(_ n: Int) -> Int\n  n\nfn main()\n uses Console\n match 1 + 1\n");
+        String::from("fn id(n: Int) -> Int\n  n\nfn main()\n uses Console\n match 1 + 1\n");
     for i in 1..64 {
         program.push_str(&format!("{}Ok(_) -> match 1 + 1\n", " ".repeat(i + 1)));
     }
@@ -191,7 +191,7 @@ fn deeply_nested_valid_branches_compile_on_both_backends() {
 #[test]
 fn a_long_pipeline_uses_a_flat_sequence_of_evaluations() {
     let source = format!(
-        "fn id(_ n: Int) -> Int => n\nfn main()\n  uses Console\n  17\n{}    |> do print($)\n",
+        "fn id(n: Int) -> Int => n\nfn main()\n  uses Console\n  17\n{}    |> do print($)\n",
         "    |> id($)\n".repeat(1024)
     );
     let checked = panda_lang::check(&source).unwrap();
@@ -208,7 +208,7 @@ fn a_long_pipeline_uses_a_flat_sequence_of_evaluations() {
 #[test]
 fn deep_checking_is_independent_of_the_callers_stack() {
     let source = format!(
-        "fn id(_ n: Int) -> Int => n\nfn main()\n{}{}discard {}1{}\n",
+        "fn id(n: Int) -> Int => n\nfn main()\n{}{}discard {}1{}\n",
         (1..=64)
             .map(|i| format!("{}while false\n", " ".repeat(i)))
             .collect::<String>(),

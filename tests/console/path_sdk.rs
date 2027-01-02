@@ -3,16 +3,19 @@ use panda_lang::{Code, INPUT_LIMIT, check, project::capabilities};
 use serde_json::json;
 
 #[test]
-fn path_contracts_are_pure_allocating_and_positional() {
+fn path_contracts_are_pure_allocating_and_accept_optional_labels() {
     for name in ["stem", "with_extension", "with_name", "with_stem"] {
         let id = format!("std.path.{name}");
         let catalog = capabilities(Some(&id));
         let item = &catalog.json["symbols"][0];
         let (args, fails) = if name == "stem" {
-            ("_ arg1: String", json!([]))
+            ("path: String".to_owned(), json!([]))
         } else {
             (
-                "_ arg1: String, _ arg2: String",
+                format!(
+                    "path: String, {}: String",
+                    name.strip_prefix("with_").unwrap()
+                ),
                 json!(["std.path.PathError"]),
             )
         };
@@ -33,7 +36,7 @@ fn path_contracts_are_pure_allocating_and_positional() {
   stem
   {name}
 
-fn rename(_ s: String) -> String
+fn rename(s: String) -> String
   fails PathError
 
   try {name}(s, stem(s))
@@ -47,7 +50,7 @@ fn rename(_ s: String) -> String
             (format!("try {name}(s)"), Code::ARITY),
             (format!("try {name}(1, s)"), Code::TYPE),
             (format!("try {name}(s, 1)"), Code::TYPE),
-            (format!("try {name}(s, {label}: s)"), Code::LABEL),
+            (format!("try {name}(s, bad_{label}: s)"), Code::LABEL),
         ] {
             let invalid = source.replace(&original, &call);
             assert_eq!(check(&invalid).unwrap_err().code, code, "{call}");
@@ -137,7 +140,7 @@ fn path_renames_only_replace_one_component_on_every_host() {
         r#"use std.path
 use std.text
 
-fn show(_ result: Result[String, path.PathError])
+fn show(result: Result[String, path.PathError])
   uses Console
 
   match result
@@ -203,7 +206,7 @@ fn path_extension_limits_count_utf8_result_bytes_on_every_host() {
         r#"use std.path
 use std.text
 
-fn size(_ result: Result[String, path.PathError])
+fn size(result: Result[String, path.PathError])
   uses Console
 
   match result
@@ -279,7 +282,7 @@ fn path_normalization_and_absolute_prefix_contracts() {
         assert_eq!(symbol["name"], id);
         assert_eq!(
             symbol["signature"],
-            format!("{name}(_ arg1: String) -> {result}")
+            format!("{name}(path: String) -> {result}")
         );
         assert_eq!(symbol["uses"], json!([]));
         assert_eq!(symbol["fails"], fails);
@@ -290,12 +293,12 @@ fn path_normalization_and_absolute_prefix_contracts() {
   absolute?
   normalize
 
-fn check_root?(_ input: String)
+fn check_root?(input: String)
   forbids HeapAlloc
 
   absolute?(input)
 
-fn clean(_ input: String) -> String
+fn clean(input: String) -> String
   fails PathError
 
   try normalize(input)
@@ -304,7 +307,7 @@ fn clean(_ input: String) -> String
     for (before, after, code) in [
         ("absolute?(input)", "absolute?(1)", Code::TYPE),
         ("absolute?(input)", "do absolute?(input)", Code::PURE),
-        ("normalize(input)", "normalize(path: input)", Code::LABEL),
+        ("normalize(input)", "normalize(source: input)", Code::LABEL),
         ("normalize(input)", "normalize()", Code::ARITY),
         ("fails PathError", "", Code::PROPAGATION),
         (

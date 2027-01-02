@@ -1,4 +1,4 @@
-fn collect[T](_ x: T) -> Array[T]
+fn collect[T](x: T) -> Array[T]
   mut items = Array[T]()
   items.append!(x)
   items.append_all!(items)

@@ -527,20 +527,21 @@ impl<'s> Parser<'s> {
                 if fields.is_empty() {
                     return Err(variant.span.error("omit parentheses on an empty variant"));
                 }
-                for (i, p) in fields.iter().enumerate() {
-                    if p.access != Access::Value {
-                        return Err(p.name.span.error("variant payloads are values"));
+                let multiple = fields.len() > 1;
+                if multiple && let Some(field) = fields.iter().find(|p| p.label_required) {
+                    return Err(field.name.span.error("all fields of a multi-field variant require labels. Remove the '*' separator"));
+                }
+                let mut names = std::collections::BTreeSet::new();
+                for p in &mut fields {
+                    if p.access != Access::Value || p.default.is_some() {
+                        return Err(p
+                            .name
+                            .span
+                            .error("variant payloads must be values without defaults"));
                     }
-                    if fields.len() > 1 && p.label.is_none() {
-                        return Err(p.name.span.issue(
-                            crate::Code::LABEL,
-                            "every payload of a multi-field variant requires a label",
-                        ));
-                    }
-                    if fields[..i]
-                        .iter()
-                        .any(|other| other.name.text == p.name.text)
-                    {
+                    // Multiple payloads are named fields, like record construction.
+                    p.label_required |= multiple;
+                    if !names.insert(&p.name.text) {
                         return Err(p
                             .name
                             .span
@@ -756,8 +757,25 @@ impl<'s> Parser<'s> {
     }
 
     fn parameters(&mut self, params: &mut Vec<Parameter>, anonymous: bool) -> Result<()> {
+        let mut label_required = false;
+        let mut labels = std::collections::BTreeMap::new();
+        let mut first_default = None;
         if self.peek() != Symbol(")") {
             loop {
+                if let Some(star) = self.eat(Symbol("*")) {
+                    if label_required {
+                        return Err(
+                            star.error("a parameter list can contain only one '*' separator")
+                        );
+                    }
+                    if self.eat(Symbol(",")).is_none() || self.peek() == Symbol(")") {
+                        return Err(
+                            star.error("write '*,' followed by a parameter that requires a label")
+                        );
+                    }
+                    label_required = true;
+                    continue;
+                }
                 let access = if self.eat(Word("mut")).is_some() {
                     Access::Mut
                 } else if self.eat(Word("take")).is_some() {
@@ -765,38 +783,49 @@ impl<'s> Parser<'s> {
                 } else {
                     Access::Value
                 };
-                let (label, param) = if self.eat(Word("_")).is_some() {
-                    (None, self.binding_name()?)
-                } else {
-                    let first = self.binding_name()?;
-                    if matches!(self.peek(), Word(_)) {
-                        (Some(first), self.binding_name()?)
-                    } else {
-                        (Some(first.clone()), first)
-                    }
-                };
-                let ty = if anonymous && matches!(self.peek(), Symbol("," | ")")) {
-                    Type::Infer(param.span)
-                } else {
-                    self.expect(Symbol(":"))?;
-                    self.ty()?
-                };
-                if let Some(label) = &label
-                    && let Some(prev) = params
-                        .iter()
-                        .filter_map(|p| p.label.as_ref())
-                        .find(|n| n.text == label.text)
-                {
+                if let Some(at) = self.eat(Word("_")) {
+                    return Err(at.error("remove '_' before a parameter. Ordinary parameters accept positional arguments. Use '*,' before the first required label"));
+                }
+                let label = self.binding_name()?;
+                if let Some(prev) = labels.insert(label.text.clone(), label.span) {
                     return Err(label
                         .span
                         .issue(
                             crate::Code::DUPLICATE,
                             format!("duplicate parameter label '{}'", label.text),
                         )
-                        .note(prev.span, "first label here"));
+                        .note(prev, "first label here"));
                 }
+                let param = if matches!(self.peek(), Word(_)) {
+                    self.binding_name()?
+                } else {
+                    label.clone()
+                };
+                let ty = if anonymous && matches!(self.peek(), Symbol("," | ")" | "=")) {
+                    Type::Infer(param.span)
+                } else {
+                    self.expect(Symbol(":"))?;
+                    self.ty()?
+                };
+                let default = if let Some(at) = self.eat(Symbol("=")) {
+                    if access != Access::Value {
+                        return Err(at.error("only read-only parameters can have defaults"));
+                    }
+                    first_default.get_or_insert(at);
+                    Some(self.expr(0, 0)?)
+                } else {
+                    if let Some(at) = first_default {
+                        return Err(param
+                            .span
+                            .error("parameters after a default must also have defaults")
+                            .note(at, "defaults start here"));
+                    }
+                    None
+                };
                 params.push(Parameter {
-                    label,
+                    label: Some(label),
+                    label_required,
+                    default,
                     name: param,
                     access,
                     ty,
@@ -891,6 +920,8 @@ impl<'s> Parser<'s> {
         {
             params.push(Parameter {
                 label: None,
+                label_required: false,
+                default: None,
                 name: Name {
                     text: "@".into(),
                     span: name.span,
@@ -1607,6 +1638,15 @@ impl<'s> Parser<'s> {
                 } else {
                     None
                 };
+                if matches!(self.peek(), Word("_") | Symbol(",")) {
+                    return Err(self.current().span.error("expected an argument expression. To skip defaults, write the next argument with its label"));
+                }
+                if self.peek() == Symbol("*") {
+                    return Err(self
+                        .current()
+                        .span
+                        .error("'*' belongs in a declaration. Supply the argument by label"));
+                }
                 args.push(Argument {
                     label,
                     start: self.current().span.start,

@@ -5,7 +5,7 @@ type Line
   next: Int
 
 # Scan one physical line. Ignore spaces and comments after the last token.
-fn read_line(_ bytes: View[Byte], from base: Int) -> Line
+fn read_line(bytes: View[Byte], *, from base: Int) -> Line
   fails Bounds, Overflow
 
   mut cursor = base

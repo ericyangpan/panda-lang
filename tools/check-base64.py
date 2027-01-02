@@ -16,7 +16,7 @@ use std.io
 use std.json
 use std.text
 
-fn unpack(_ bytes: View[Byte]) -> Array[Int]
+fn unpack(bytes: View[Byte]) -> Array[Int]
   mut values: Array[Int] = []
   for byte in bytes
     values.append!(byte)

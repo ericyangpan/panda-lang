@@ -76,13 +76,17 @@ pub(super) fn unit(
             params: vec![
                 ast::Parameter {
                     name: name("data", at),
-                    label: None,
+                    label: Some(name("data", at)),
+                    label_required: false,
+                    default: None,
                     access: ast::Access::Value,
                     ty: Type::ViewByte,
                 },
                 ast::Parameter {
                     name: name(label, at),
                     label: Some(name(label, at)),
+                    label_required: true,
+                    default: None,
                     access: ast::Access::Value,
                     ty: Type::Int,
                 },

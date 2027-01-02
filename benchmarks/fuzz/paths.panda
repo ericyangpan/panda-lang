@@ -25,12 +25,12 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn checked(_ result: Result[String, path.PathError]) -> Option[String]
+fn checked(result: Result[String, path.PathError]) -> Option[String]
   match result
     Ok(output) -> Some(output)
     Err(_) -> None
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   let value = request.value
   let replacement = request.replacement
   let name = checked(path.with_name(value, replacement))

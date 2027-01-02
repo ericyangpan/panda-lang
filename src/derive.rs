@@ -42,7 +42,9 @@ fn attempt(value: Expr) -> Expr {
 fn param(at: Span, n: &str, ty: A) -> Parameter {
     Parameter {
         name: name(at, n),
-        label: None,
+        label: (n == "$text").then(|| name(at, "text")),
+        label_required: false,
+        default: None,
         access: Access::Value,
         ty,
     }
@@ -116,6 +118,7 @@ fn standard(module: &mut ast::Module, anchor: Span, encode: bool) {
             A::Text
         },
     )];
+    wrapper.params[0].label = Some(name(at, if encode { "value" } else { "text" }));
     let mut dispatch = if encode {
         invoke(at, "encode", vec![])
     } else {

@@ -25,6 +25,37 @@ pub(crate) enum Constant {
 pub(crate) type Constants = BTreeMap<String, (Span, Constant)>;
 
 impl Constant {
+    pub(crate) fn ty(&self) -> Type {
+        match self {
+            Self::Int(_) => Type::Int,
+            Self::Float(_) => Type::Float,
+            Self::Decimal(_) => Type::Decimal,
+            Self::Bool(_) => Type::Bool,
+            Self::Text(_) => Type::Text,
+            Self::Array(_) => Type::ArrayInt,
+            Self::Unit => Type::Unit,
+        }
+    }
+
+    /// Normalize the exact implicit conversions before comparing or publishing defaults.
+    pub(crate) fn for_default(self, expr: &Expr, ty: Type) -> Result<Self> {
+        match (self, ty) {
+            (Self::Int(n), Type::Float) if matches!(expr.kind, Kind::Int(_)) => {
+                let value = crate::numbers::exact_float(n).map_err(|_| {
+                    expr.span.issue(
+                        Code::LITERAL,
+                        "integer literal cannot be represented exactly as Float",
+                    )
+                })?;
+                Ok(Self::Float(value.to_bits()))
+            }
+            (Self::Int(n), Type::Decimal) => {
+                Ok(Self::Decimal(crate::decimal::Decimal::from_int(n).0))
+            }
+            (v, _) => Ok(v),
+        }
+    }
+
     pub(crate) fn syntax(&self, span: Span) -> Expr {
         let kind = match self {
             Self::Int(n) => Kind::Int(*n),
@@ -40,16 +71,16 @@ impl Constant {
 
     pub(crate) fn literal(&self, span: Span) -> ir::Expr {
         use ir::Kind as K;
-        let (ty, kind) = match self {
-            Self::Int(n) => (Type::Int, K::Int(*n)),
-            Self::Float(n) => (Type::Float, K::Float(*n)),
-            Self::Decimal(n) => (Type::Decimal, K::Decimal(*n)),
-            Self::Bool(b) => (Type::Bool, K::Bool(*b)),
-            Self::Text(t) => (Type::Text, K::Text(t.to_string())),
-            Self::Array(a) => (Type::ArrayInt, K::Array(a.to_vec())),
-            Self::Unit => (Type::Unit, K::Unit),
+        let kind = match self {
+            Self::Int(n) => K::Int(*n),
+            Self::Float(n) => K::Float(*n),
+            Self::Decimal(n) => K::Decimal(*n),
+            Self::Bool(b) => K::Bool(*b),
+            Self::Text(t) => K::Text(t.to_string()),
+            Self::Array(a) => K::Array(a.to_vec()),
+            Self::Unit => K::Unit,
         };
-        ir::Expr::new(span, Ty::Value(ty), kind)
+        ir::Expr::new(span, Ty::Value(self.ty()), kind)
     }
 
     pub(crate) fn contract(&self) -> (&'static str, String) {
@@ -63,6 +94,10 @@ impl Constant {
             Self::Unit => ("Unit", "()".into()),
         }
     }
+}
+
+pub(crate) fn resolved(expr: &Expr, constants: &Constants) -> Result<Constant> {
+    evaluate(expr, &|n| constants.get(&n.text).map(|(_, c)| c.clone()))
 }
 
 pub(crate) fn evaluate(

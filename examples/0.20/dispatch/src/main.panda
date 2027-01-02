@@ -46,14 +46,14 @@ type BookingError
 type BatchError
   NegativeUndo
 
-fn book(mut _ waiting: Map[String, String], mut _ schedule: Array[Job], _ request: Request)
+fn book(mut waiting: Map[String, String], mut schedule: Array[Job], request: Request)
   fails BookingError, Bounds
 
   let recipient = try waiting.remove!(request.id).require(NotWaiting)
   let job = Job(id: request.id, recipient: recipient)
   try schedule.insert!(request.index, job)
 
-fn arrange(_ batch: Batch) -> Plan
+fn arrange(batch: Batch) -> Plan
   fails BatchError, Bounds, Overflow
 
   if batch.undo < 0
@@ -108,7 +108,7 @@ fn test_undo_skips_rejections()
       assert(plan.waiting.contains?("B"))
     Err(_) -> assert(false)
 
-fn test_booking_index(index: Int)
+fn test_booking_index(*, index: Int)
   mut waiting = Map[String, String]()
   waiting.set!("B", "Café")
   mut schedule = [Job(id: "A", recipient: "Market")]

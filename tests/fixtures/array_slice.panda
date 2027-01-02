@@ -1,9 +1,9 @@
-fn part[T](_ items: Array[T], _ start: Int, _ end: Int) -> Array[T]
+fn part[T](items: Array[T], start: Int, end: Int) -> Array[T]
   fails Bounds
 
   try items.slice(from: start, to: end)
 
-fn reset(mut _ items: Array[String]) -> Int
+fn reset(mut items: Array[String]) -> Int
   items.fill!("new")
   1
 

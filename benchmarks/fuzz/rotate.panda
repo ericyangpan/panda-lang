@@ -37,9 +37,9 @@ type Rejected
   Cancelled
 
 fn apply(
-  mut _ rows: Array[String],
-  mut _ table: Map[String, Option[Array[String]]],
-  _ edit: Edit,
+  mut rows: Array[String],
+  mut table: Map[String, Option[Array[String]]],
+  edit: Edit,
 ) -> Option[Array[String]]
   fails Rejected
 
@@ -55,7 +55,7 @@ fn apply(
     fail Cancelled
   part
 
-fn evaluate(_ request: Request) -> Array[Outcome]
+fn evaluate(request: Request) -> Array[Outcome]
   mut items = request.items
   mut table = Map[String, Option[Array[String]]]()
   mut outcomes: Array[Outcome] = []

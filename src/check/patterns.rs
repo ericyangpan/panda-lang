@@ -14,7 +14,7 @@ type Branches<'a> = Vec<(&'a Pattern, Row<'a>)>;
 struct Case {
     name: String,
     tag: i32,
-    fields: Vec<(Option<Name>, Place)>,
+    fields: Vec<(Option<Name>, bool, Place)>,
 }
 
 fn describe(name: &str) -> &str {
@@ -262,7 +262,13 @@ impl Checker<'_, '_> {
                     .span
                     .issue(Code::ARITY, "a Result pattern requires one payload"));
             };
-            variants::label(None, label.as_ref(), child.name.span)?;
+            if label.is_some() {
+                variants::label(
+                    variants::result_label(&p.name.text),
+                    label.as_ref(),
+                    child.name.span,
+                )?;
+            }
             branches[i].push((child, row));
         }
         let mut slots = [None; 2];
@@ -340,7 +346,9 @@ impl Checker<'_, '_> {
                         fields: decl.payloads[i]
                             .iter()
                             .enumerate()
-                            .map(|(j, p)| (p.label.clone(), place(c.starts[i] + j)))
+                            .map(|(j, p)| {
+                                (p.label.clone(), p.label_required, place(c.starts[i] + j))
+                            })
                             .collect(),
                     })
                     .collect();
@@ -445,17 +453,24 @@ impl Checker<'_, '_> {
                     format!("expected {} payload pattern(s)", case.fields.len()),
                 ));
             }
-            for (i, ((label, child), (expected, place))) in
+            for (i, ((label, child), (expected, required, place))) in
                 p.fields.iter().zip(&case.fields).enumerate()
             {
-                variants::label(expected.as_ref(), label.as_ref(), child.name.span)?;
+                if *required || label.is_some() {
+                    variants::label(
+                        expected.as_ref().map_or("_", |n| n.text.as_str()),
+                        label.as_ref(),
+                        child.name.span,
+                    )?;
+                }
                 let labels = case
                     .fields
                     .iter()
                     .enumerate()
-                    .map(|(j, (n, _))| {
+                    .map(|(j, (n, required, _))| {
                         let val = if i == j { "$" } else { "_" };
                         n.as_ref()
+                            .filter(|_| *required)
                             .map_or_else(|| val.into(), |n| format!("{}: {val}", n.text))
                     })
                     .collect::<Vec<_>>()

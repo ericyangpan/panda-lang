@@ -2,11 +2,6 @@
 //! any argument. Omissions insert already checked constants in field order.
 use super::*;
 
-enum Input<'a> {
-    Supplied(&'a ast::Argument),
-    Default(crate::constant::Constant),
-}
-
 impl Checker<'_, '_> {
     pub(super) fn construct(
         &mut self,
@@ -99,36 +94,9 @@ impl Checker<'_, '_> {
                 .note(record.name.span, "record declared here"));
         }
 
-        let mut cursor = 0;
-        let mut plan = Vec::with_capacity(fields.len());
-        for (i, field) in fields.iter().enumerate() {
-            let arg = args.get(cursor);
-            let matches = arg
-                .and_then(|a| a.label.as_ref())
-                .is_some_and(|n| n.text == field.name.text);
-            if !matches && let Some(value) = self.types.defaults.get(&(template, i)) {
-                plan.push(Input::Default(value.clone()));
-                continue;
-            }
-            let Some(arg) = arg else {
-                return Err(name
-                    .span
-                    .issue(Code::LABEL, format!("missing field '{}:'", field.name.text))
-                    .note(field.name.span, "required field declared here"));
-            };
-            sig.check_label(i, cursor, arg)?;
-            self.argument_access(arg, Access::Value, cursor)?;
-            cursor += 1;
-            plan.push(Input::Supplied(arg));
-        }
-        if let Some(arg) = args.get(cursor) {
-            let at = arg.label.as_ref().map_or(arg.value.span, |l| l.span);
-            return Err(at
-                .issue(
-                    Code::LABEL,
-                    "expected an explicit field label in declaration order",
-                )
-                .note(record.name.span, "record declared here"));
+        let plan = sig.bind(0, args, name, &name.text)?;
+        for (i, arg) in args.iter().enumerate() {
+            self.argument_access(arg, Access::Value, i)?;
         }
         let mut values = Vec::with_capacity(plan.len());
         let mut sub = HashMap::new();
@@ -136,7 +104,7 @@ impl Checker<'_, '_> {
             // Resolve fields in evaluation order. A supplied value can bind
             // a parameter once, then provide context for later literals.
             let value = match item {
-                Input::Supplied(arg)
+                Input::Supplied(_, arg)
                     if layout.is_none()
                         && generics::needs_inference(&field.ty, &record.generics, &sub) =>
                 {
@@ -153,7 +121,7 @@ impl Checker<'_, '_> {
                     }
                     value
                 }
-                Input::Supplied(arg) => {
+                Input::Supplied(_, arg) => {
                     let ty = match layout {
                         Some(id) => self.types.records[id].fields[i].ty,
                         None => self.types.substitute(&field.ty, &sub)?,

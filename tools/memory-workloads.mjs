@@ -31,7 +31,7 @@ const modes = [
 
 function program({buffer, history}) {
   const lines = [
-    "fn checksum(_ items: View[Int]) -> Int",
+    "fn checksum(items: View[Int]) -> Int",
     "  fails Overflow",
     "  mut total = 0",
     "  mut weight = 1",

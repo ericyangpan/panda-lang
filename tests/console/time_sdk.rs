@@ -17,19 +17,19 @@ fn utc_day_contracts_are_pure_and_link_only_the_required_functions() {
         let item = &catalog.json["symbols"][0];
         assert_eq!(item["name"], id);
         assert_eq!(item["kind"], "function");
-        assert_eq!(item["signature"], format!("{name}(_ millis: Int) -> Int"));
+        assert_eq!(item["signature"], format!("{name}(millis: Int) -> Int"));
         assert_eq!(item["fails"], json!([]));
         assert_eq!(item["uses"], json!([]));
         assert_eq!(item["forbids"], json!(["HeapAlloc"]));
 
         let source =
-            format!("use {id}\nfn probe(_ ms: Int) -> Int\n  forbids HeapAlloc\n\n  {name}(ms)");
+            format!("use {id}\nfn probe(ms: Int) -> Int\n  forbids HeapAlloc\n\n  {name}(ms)");
         let checked = check(&source).unwrap();
         assert!(checked.hosts.is_empty());
         assert_eq!(checked.functions.len(), linked + 1);
         for (call, code) in [
             (format!("{name}()"), Code::ARITY),
-            (format!("{name}(millis: ms)"), Code::LABEL),
+            (format!("{name}(other_millis: ms)"), Code::LABEL),
             (format!("{name}(1.0)"), Code::TYPE),
             (format!("try {name}(ms)"), Code::PROPAGATION),
             (format!("do {name}(ms)"), Code::PURE),
@@ -68,9 +68,9 @@ fn utc_days_and_iso_weekdays_span_all_signed_milliseconds_on_all_hosts() {
     let mut source = String::from(
         r#"use std.time
 
-fn unix_days(_ ms: Int) -> Int => 42
+fn unix_days(ms: Int) -> Int => 42
 
-fn show(_ ms: Int)
+fn show(ms: Int)
   uses Console
 
   do print(time.unix_days(ms))
@@ -119,11 +119,11 @@ fn utc_day_arithmetic_checks_only_the_final_millisecond_range() {
     let mut source = String::from(
         r#"use std.time
 
-fn compose_millis(_ days: Int, _ offset: Int) -> Int => 0
+fn compose_millis(days: Int, offset: Int) -> Int => 0
 
-fn millis_of_day(_ ms: Int) -> Int => -1
+fn millis_of_day(ms: Int) -> Int => -1
 
-fn join(_ days: Int, _ offset: Int)
+fn join(days: Int, offset: Int)
   uses Console
 
   match time.from_unix_days(days, millis_of_day: offset)
@@ -133,7 +133,7 @@ fn join(_ days: Int, _ offset: Int)
         Bounds -> do print("Bounds")
         Overflow -> do print("Overflow")
 
-fn shift(_ ms: Int, _ days: Int)
+fn shift(ms: Int, days: Int)
   uses Console
 
   match time.add_days(ms, days)
@@ -194,11 +194,11 @@ fn gregorian_dates_validate_components_before_checking_the_instant() {
     let mut source = String::from(
         r#"use std.time
 
-fn leap_year?(_ year: Int) => false
+fn leap_year?(year: Int) => false
 
-fn calendar_part(_ ms: Int, _ field: Int) -> Int => -1
+fn calendar_part(ms: Int, field: Int) -> Int => -1
 
-fn show(_ y: Int, _ m: Int, _ d: Int, _ offset: Int)
+fn show(y: Int, m: Int, d: Int, offset: Int)
   uses Console
 
   match time.from_date(year: y, month: m, day: d, millis_of_day: offset)
@@ -213,7 +213,7 @@ fn show(_ y: Int, _ m: Int, _ d: Int, _ offset: Int)
         Bounds -> do print("Bounds")
         Overflow -> do print("Overflow")
 
-fn february(_ y: Int)
+fn february(y: Int)
   uses Console
 
   do print(time.leap_year?(y))
@@ -288,7 +288,7 @@ fn parse_utc_is_pure_and_reports_clock_errors() {
     let catalog = capabilities(Some("std.time.parse_utc"));
     let item = &catalog.json["symbols"][0];
     assert_eq!(item["name"], "std.time.parse_utc");
-    assert_eq!(item["signature"], "parse_utc(_ arg1: String) -> Int");
+    assert_eq!(item["signature"], "parse_utc(text: String) -> Int");
     assert_eq!(item["fails"], json!(["std.time.ClockError"]));
     assert_eq!(item["uses"], json!([]));
     assert_eq!(item["forbids"], json!(["HeapAlloc"]));
@@ -297,7 +297,7 @@ fn parse_utc_is_pure_and_reports_clock_errors() {
   ClockError
   parse_utc
 
-fn parse(_ s: String) -> Int
+fn parse(s: String) -> Int
   fails ClockError
   forbids HeapAlloc
 

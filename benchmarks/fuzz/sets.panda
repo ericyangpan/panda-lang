@@ -36,7 +36,7 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn snapshot(_ items: Array[String], _ part: Array[String], _ needle: String) -> Snapshot
+fn snapshot(items: Array[String], part: Array[String], needle: String) -> Snapshot
   let starts = items.starts_with?(part)
   let ends = items.ends_with?(part)
   let unique = collections.unique?(items)
@@ -50,7 +50,7 @@ fn snapshot(_ items: Array[String], _ part: Array[String], _ needle: String) -> 
     duplicates: duplicates,
   )
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   fails Bounds
 
   mut left = request.left

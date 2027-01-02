@@ -19,7 +19,7 @@ fn reduction_contracts_match_the_calls_and_catalog() {
         assert_eq!(item["kind"], "function");
         assert_eq!(
             item["signature"],
-            format!("{name}(_ items: Array[Int]) -> {output}")
+            format!("{name}(items: Array[Int]) -> {output}")
         );
         assert_eq!(item["fails"], fails);
         assert_eq!(item["uses"], json!([]));
@@ -32,7 +32,7 @@ fn reduction_contracts_match_the_calls_and_catalog() {
         };
         let source = format!(
             "use {id}
-fn reduce(_ xs: Array[Int]) -> {output}
+fn reduce(xs: Array[Int]) -> {output}
 {failure}  forbids HeapAlloc
 
   discard {marker}{name}(xs)
@@ -51,7 +51,7 @@ fn reductions_reject_implicit_imports_bad_inputs_and_unhandled_failures() {
         ("math.product([1.0])", Code::TYPE),
         ("math.minimum(items.view())", Code::TYPE),
         ("math.maximum(3, 4)", Code::ARITY),
-        ("math.minimum(items: [1])", Code::LABEL),
+        ("math.minimum(other_items: [1])", Code::LABEL),
         ("math.min([1])", Code::ARITY),
         ("math.sum([1])", Code::UNHANDLED),
         ("math.product([1])", Code::UNHANDLED),
@@ -249,7 +249,7 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
                 json!(["DivisionByZero", "InexactDivision", "Overflow"])
             );
             (
-                "_ base: Int, _ exponent: Int",
+                "base: Int, exponent: Int",
                 "base, exponent",
                 "  fails DivisionByZero, InexactDivision, Overflow\n",
                 "try ",
@@ -257,18 +257,18 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
         } else if matches!(name, "ceil_div" | "round_div_even") {
             assert_eq!(item["fails"], json!(["DivisionByZero", "Overflow"]));
             (
-                "_ dividend: Int, _ divisor: Int",
+                "dividend: Int, divisor: Int",
                 "dividend, divisor",
                 "  fails DivisionByZero, Overflow\n",
                 "try ",
             )
         } else if name == "midpoint" {
             assert_eq!(item["fails"], json!([]));
-            ("_ a: Int, _ b: Int", "a, b", "", "")
+            ("a: Int, b: Int", "a, b", "", "")
         } else if name == "clamp" {
             assert_eq!(item["fails"], json!(["Bounds"]));
             (
-                "_ value: Int, min: Int, max: Int",
+                "value: Int, *, min: Int, max: Int",
                 "value, min: min, max: max",
                 "  fails Bounds\n",
                 "try ",
@@ -276,14 +276,14 @@ fn scalar_integer_contracts_link_only_the_required_panda_functions() {
         } else if matches!(name, "gcd" | "lcm") {
             assert_eq!(item["fails"], json!(["Overflow"]));
             (
-                "_ left: Int, _ right: Int",
+                "left: Int, right: Int",
                 "left, right",
                 "  fails Overflow\n",
                 "try ",
             )
         } else {
             assert_eq!(item["fails"], json!([]));
-            ("_ value: Int", "value", "", "")
+            ("value: Int", "value", "", "")
         };
         assert_eq!(item["name"], id);
         assert_eq!(item["kind"], "function");
@@ -310,7 +310,7 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
     for (call, code) in [
         ("math.midpoint(1, 2.0)", Code::TYPE),
         ("math.midpoint(1)", Code::ARITY),
-        ("math.midpoint(a: 1, b: 2)", Code::LABEL),
+        ("math.midpoint(other_a: 1, b: 2)", Code::LABEL),
         ("try math.midpoint(1, 2)", Code::PROPAGATION),
         ("math.clamp(0, min: 1, max: false)", Code::TYPE),
         ("math.clamp(0, min: 1)", Code::ARITY),
@@ -329,11 +329,11 @@ fn scalar_integer_math_rejects_wrong_types_labels_and_failure_handling() {
         ("math.pow(1.0, 2)", Code::TYPE),
         ("math.pow(2, 3d)", Code::TYPE),
         ("math.pow(2)", Code::ARITY),
-        ("math.pow(base: 2, exponent: 3)", Code::LABEL),
+        ("math.pow(other_base: 2, exponent: 3)", Code::LABEL),
         ("math.pow(2, 3)", Code::UNHANDLED),
         ("math.lcm(1)", Code::ARITY),
-        ("math.even?(value: 2)", Code::LABEL),
-        ("math.gcd(left: 1, right: 2)", Code::LABEL),
+        ("math.even?(other_value: 2)", Code::LABEL),
+        ("math.gcd(other_left: 1, right: 2)", Code::LABEL),
         ("math.gcd(6, 3)", Code::UNHANDLED),
         ("math.lcm(6, 3)", Code::UNHANDLED),
         ("try math.sign(2)", Code::PROPAGATION),
@@ -402,9 +402,9 @@ fn integer_quotients_match_wide_arithmetic_on_all_hosts() {
   ceil_div
   round_div_even
 
-fn even?(_ n: Int) => false
+fn even?(n: Int) => false
 
-fn show(_ result: Result[Int, DivisionByZero | Overflow])
+fn show(result: Result[Int, DivisionByZero | Overflow])
   uses Console
 
   match result
@@ -460,9 +460,9 @@ type abs = Int
 type gcd
   value: Int
 
-fn even?(_ n: Int) => false
+fn even?(n: Int) => false
 
-fn power(_ base: Int, _ exponent: Int)
+fn power(base: Int, exponent: Int)
   uses Console
 
   match math.pow(base, exponent)
@@ -471,14 +471,14 @@ fn power(_ base: Int, _ exponent: Int)
     Err(DivisionByZero) -> do print("DivisionByZero")
     Err(InexactDivision) -> do print("InexactDivision")
 
-fn show(_ result: Result[Int, Overflow])
+fn show(result: Result[Int, Overflow])
   uses Console
 
   match result
     Ok(value) -> do print(value)
     Err(Overflow) -> do print("Overflow")
 
-fn sample(_ a: Int, _ b: Int)
+fn sample(a: Int, b: Int)
   uses Console
 
   match math.clamp(math.midpoint(a, b), min: a, max: b)

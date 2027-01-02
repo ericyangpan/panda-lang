@@ -1,4 +1,4 @@
-fn ascii_digits?(_ text: String)
+fn ascii_digits?(text: String)
   forbids HeapAlloc
 
   let bytes = text.bytes()
@@ -8,7 +8,7 @@ fn ascii_digits?(_ text: String)
   else
     bytes.length() > 0
 
-fn ascii_letters?(_ text: String)
+fn ascii_letters?(text: String)
   forbids HeapAlloc
 
   let bytes = text.bytes()
@@ -20,7 +20,7 @@ fn ascii_letters?(_ text: String)
   else
     bytes.length() > 0
 
-fn ascii_alphanumeric?(_ text: String)
+fn ascii_alphanumeric?(text: String)
   forbids HeapAlloc
 
   let bytes = text.bytes()

@@ -119,12 +119,12 @@ fn a_checked_helper_does_not_introduce_a_snapshot() {
     let source = "type Samples
   mut data: Array[Int]
 
-fn put(mut _ items: Array[Int], _ i: Int)
+fn put(mut items: Array[Int], i: Int)
   fails Bounds
   try items.set!(i, i)
 
 extend Samples
-  fn update!(_ i: Int)
+  fn update!(i: Int)
     fails Bounds
     try put(mut @data, i)
 
@@ -190,13 +190,13 @@ fn a_rejected_store_executes_the_checks_but_never_detaches_the_map() {
 
 #[test]
 fn guard_order_does_not_change_map_growth_or_rejection_cost() {
-    let source = "fn put(mut _ table: Map[Int, Int], _ key: Int, _ value: Int)
+    let source = "fn put(mut table: Map[Int, Int], key: Int, value: Int)
   fails Bounds
   if value < 0
     fail Bounds
   table.set!(key, value)
 
-fn change(mut _ table: Map[Int, Int], _ key: Int, _ value: Int)
+fn change(mut table: Map[Int, Int], key: Int, value: Int)
   fails Bounds
   UPDATE
 
@@ -241,11 +241,11 @@ fn main()
 
 #[test]
 fn a_deferred_fill_cannot_skip_a_fallible_value() {
-    let source = "fn set(mut _ rows: Array[Int], _ n: Int)
+    let source = "fn set(mut rows: Array[Int], n: Int)
   fails Overflow
   rows.fill!(try (n + 1))
 
-fn change(mut _ rows: Array[Int], _ n: Int, _ reject: Bool)
+fn change(mut rows: Array[Int], n: Int, reject: Bool)
   fails Bounds, Overflow
   try set(mut rows, n)
   if reject
@@ -266,7 +266,7 @@ fn main()
 
 #[test]
 fn a_propagating_batch_can_reuse_only_an_unobserved_local() {
-    let source = "fn batch(mut _ items: Array[Int], _ index: Int)
+    let source = "fn batch(mut items: Array[Int], index: Int)
   fails Bounds
   try items.set!(0, 7)
   try items.set!(index, 8)
@@ -307,7 +307,7 @@ fn ordinary_arguments_have_independent_rollback_and_loan_plans() {
 #[test]
 fn failed_mutations_discard_the_callees_copy() {
     measured(
-        "fn update(mut _ data: Array[Int])
+        "fn update(mut data: Array[Int])
   fails Bounds
   try data.set!(0, 100)
   try data.set!(3, 200)
@@ -334,7 +334,7 @@ fn pending_call_operands_loop_cursors_and_temporary_fields_release_on_failure() 
 fn bundle() -> Bundle
   Bundle(left: Array(4, 6), n: 8, right: Array(2, 3))
 
-fn choose(_ b: Bundle, _ index: Int) -> Int
+fn choose(b: Bundle, index: Int) -> Int
   b.n
 
 fn read() -> Int
@@ -363,7 +363,7 @@ fn alias_inside_record_and_stored_result_are_independent() {
         "type Pair
   mut first: Array[Int]
   second: Array[Int]
-fn copy(_ data: Pair) -> Pair
+fn copy(data: Pair) -> Pair
   fails Overflow
   data
 fn main()
@@ -456,7 +456,7 @@ fn last_use_transfers_exclusive_storage_but_keeps_needed_snapshots() {
 
 #[test]
 fn last_use_preserves_loop_inputs_and_mutable_destinations() {
-    let source = "fn edit(mut _ data: Array[Int])
+    let source = "fn edit(mut data: Array[Int])
   fails Bounds
   try data.set!(0, try data.get(1).require(Bounds))
 fn main()
@@ -478,7 +478,7 @@ fn main()
 
 #[test]
 fn last_use_preserves_a_reference_on_each_branch() {
-    let source = "fn select(_ flag: Bool, _ data: Array[Int]) -> Array[Int]
+    let source = "fn select(flag: Bool, data: Array[Int]) -> Array[Int]
   if flag
     data
   else
@@ -498,13 +498,13 @@ fn main()
 
 #[test]
 fn owned_buffers_transfer_return_freeze_and_borrow_without_copying() {
-    let source = "fn edit(take _ input: Buffer[Int]) -> Buffer[Int]
+    let source = "fn edit(take input: Buffer[Int]) -> Buffer[Int]
   mut data = take input
   data.fill!(3)
   take data
-fn inspect(_ data: Buffer[Int]) -> Int
+fn inspect(data: Buffer[Int]) -> Int
   data.length()
-fn change(mut _ data: Buffer[Int])
+fn change(mut data: Buffer[Int])
   fails Bounds
   try data.set!(1, 5)
 fn main()
@@ -551,7 +551,7 @@ fn thaw_detaches_a_shared_array_and_preserves_all_observers() {
 #[test]
 fn consumed_buffer_is_destroyed_on_a_failed_call_even_in_a_loop() {
     let m = measured(
-        "fn consume(take _ data: Buffer[Int])
+        "fn consume(take data: Buffer[Int])
   fails Overflow
   fail Overflow
 fn main()
@@ -570,7 +570,7 @@ fn main()
 
 #[test]
 fn views_allocate_and_copy_no_elements_and_keep_the_owner_live() {
-    let src = "fn visit(_ part: View[Int])
+    let src = "fn visit(part: View[Int])
   uses Console
   do print(part.length())
 fn main()
@@ -615,7 +615,7 @@ fn an_expired_view_does_not_prevent_last_use_transfer() {
 
 #[test]
 fn a_view_keeps_its_source_alive_during_later_arguments_and_iterations() {
-    let source = "fn check(_ v: View[Int], _ other: Array[Int])
+    let source = "fn check(v: View[Int], other: Array[Int])
   uses Console
   mut tmp = other
   tmp.fill!(7)
@@ -673,7 +673,7 @@ fn check_sites(source: &str, trace: &serde_json::Value) {
 
 #[test]
 fn storage_sites_charge_nested_evaluation_once_and_skip_unreached_operations() {
-    let source = "fn build(_ n: Int) -> Array[Int]
+    let source = "fn build(n: Int) -> Array[Int]
   fails Overflow
   Array(3, try (n + 1))
 fn read() -> Int
@@ -712,7 +712,7 @@ fn main()
 #[test]
 fn pipeline_releases_hidden_inputs_including_a_later_failure() {
     measured(
-        "fn choose(_ n: Int, data: Array[Int]) -> Int => data.length()
+        "fn choose(n: Int, *, data: Array[Int]) -> Int => data.length()
 fn run()
   fails Overflow
   for item in [1, 2, 3]
@@ -1017,7 +1017,7 @@ fn main()
 
 #[test]
 fn failed_array_edits_do_not_detach_or_write_shared_storage() {
-    let source = "fn early(mut _ rows: Array[Int])
+    let source = "fn early(mut rows: Array[Int])
   fails Bounds
 
   try rows.insert!(0, try rows.get(10).require(Bounds))
@@ -1139,7 +1139,7 @@ fn nested_array_storage_releases_partial_and_detached_children() {
   fails Bounds
   fail Bounds
 
-fn unfinished(_ values: Array[String]) -> Array[String]
+fn unfinished(values: Array[String]) -> Array[String]
   fails Bounds
   [try values.get(0).require(Bounds), try fail_text()]
 
@@ -1358,7 +1358,7 @@ fn nested_maps_keep_old_children_alive_during_rehash_and_rollback() {
 #[test]
 fn map_growth_and_failure_release_dynamic_keys() {
     use std::fmt::Write;
-    let mut source = r#"fn edit(mut _ counts: Map[String, Int], _ key: String)
+    let mut source = r#"fn edit(mut counts: Map[String, Int], key: String)
   fails Bounds
 
   counts.set!(key, 77)
@@ -1439,7 +1439,7 @@ fn direct_word_loops_allocate_only_for_consumed_words() {
 
 #[test]
 fn dynamic_text_views_release_each_segment_on_all_exits() {
-    let source = r#"fn first(_ text: String)
+    let source = r#"fn first(text: String)
   fails Bounds
   uses Console
 
@@ -1488,7 +1488,7 @@ fn main()
 
 #[test]
 fn checked_dynamic_text_keeps_the_candidate_alive_until_validation_finishes() {
-    let source = r#"fn valid?(_ s: String) => s.contains?("@")
+    let source = r#"fn valid?(s: String) => s.contains?("@")
 type Email = String where valid?(@)
 alias Contact = Email
 
@@ -1523,12 +1523,12 @@ fn main()
 #[test]
 fn allocation_guarantees_hold_with_optimization_disabled() {
     let source = r#"restrictions Realtime = HeapAlloc
-fn edit(mut _ data: Buffer[Int])
+fn edit(mut data: Buffer[Int])
   fails Bounds
   forbids Realtime
 
   try data.set!(0, 42)
-fn first(_ data: View[Int]) -> Int
+fn first(data: View[Int]) -> Int
   fails Bounds
   forbids HeapAlloc
 
@@ -1764,7 +1764,7 @@ fn rounding_is_bounded_and_large_allocations_keep_the_exact_word_count() {
 fn collisions_preserve_disjoint_blocks_and_every_initialized_byte() {
     // 32 and 176 words have the same bucket. A mismatched block must
     // remain linked, and its contents must never be exposed to a reader.
-    let source = "fn scratch(_ count: Int) -> Int
+    let source = "fn scratch(count: Int) -> Int
   fails Bounds
 
   let items = try Array(count, count)
@@ -1822,7 +1822,7 @@ fn fixed_storage_moves_and_slices_have_no_hidden_heap_work() {
   x: Int
   y: Int
 
-fn freeze[T](take _ data: Buffer[T]) -> Array[T]
+fn freeze[T](take data: Buffer[T]) -> Array[T]
   forbids HeapAlloc
 
   Array(take data)
@@ -1856,7 +1856,7 @@ type Box
   rank: Int
 
 extend type Box as collections.Ordered
-  fn before?(_ left: Box, _ right: Box)
+  fn before?(left: Box, right: Box)
     let inner = collections.sorted([left.rank, right.rank])
     let digits = Array(1, inner)
     digits.length() > 0 and left.rank < right.rank
@@ -1920,7 +1920,7 @@ fn projected_results_retain_the_selected_field_without_retaining_its_siblings() 
   amounts: Array[Int]
   counts: Array[Int]
 
-fn amounts(_ data: Columns) -> Array[Int]
+fn amounts(data: Columns) -> Array[Int]
   forbids HeapAlloc
 
   data.amounts

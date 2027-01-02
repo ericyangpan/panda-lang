@@ -19,7 +19,7 @@ use std::{
 };
 
 /// The compiler, not the package being compiled, selects the reviewed ABI.
-pub const WINDOW_PLAN: &str = "43458498772692cda75b7ef09813dcfb5a89716c88f0285fa03f592ae35666ba";
+pub const WINDOW_PLAN: &str = "cb3eed8ec6aef9f1ab295f08c87372e0777f23a26f8870a64f54c1f9f58fb55d";
 
 /// Emit target-independent, textual LLVM IR for a checked executable.
 pub fn emit(module: &Module) -> Result<String> {

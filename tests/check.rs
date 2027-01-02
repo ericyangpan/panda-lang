@@ -1,5 +1,7 @@
 use panda_lang::{check, ir::Ty, ir::Type};
 
+#[path = "check/arguments.rs"]
+mod arguments;
 #[path = "check/costs.rs"]
 mod costs;
 
@@ -59,21 +61,20 @@ fn map_storage_is_private_and_key_constraints_survive_specialization() {
         "cannot own a view",
     );
     rejected(
-        "fn build[K](_ key: K) -> Map[K, Int] => Map[K, Int]()\nfn main()\n  discard build(2.5)",
+        "fn build[K](key: K) -> Map[K, Int] => Map[K, Int]()\nfn main()\n  discard build(2.5)",
         "map key",
     );
     rejected(
-        "fn store(mut _ m: Map[String, Decimal])\n  forbids HeapAlloc\n  m.set!(\"x\", 1d)",
+        "fn store(mut m: Map[String, Decimal])\n  forbids HeapAlloc\n  m.set!(\"x\", 1d)",
         "HeapAlloc",
     );
-    check("fn get[K,V](_ m: Map[K,V], _ k: K) -> Option[V]\n  forbids HeapAlloc\n  m.get(k)")
-        .unwrap();
+    check("fn get[K,V](m: Map[K,V], k: K) -> Option[V]\n  forbids HeapAlloc\n  m.get(k)").unwrap();
 }
 
 #[test]
 fn library_growth_is_checked_before_storage_optimizations() {
     rejected(
-        "fn update(mut _ items: Array[Int])\n  forbids HeapAlloc\n  items.append!(4)",
+        "fn update(mut items: Array[Int])\n  forbids HeapAlloc\n  items.append!(4)",
         "HeapAlloc",
     );
     rejected(
@@ -88,40 +89,37 @@ fn library_growth_is_checked_before_storage_optimizations() {
         "fn main()\n  mut data = [1]\n  data.write_next!(2, -1)",
         "unknown method",
     );
-    check("fn one[T](_ a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.first()").unwrap();
+    check("fn one[T](a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.first()").unwrap();
 }
 
 #[test]
 fn arrays_enforce_their_element_and_ownership_contracts() {
     rejected(
-        "fn bad(_ values: Array[View[Int]]) => ()",
+        "fn bad(values: Array[View[Int]]) => ()",
         "cannot own a view",
     );
     rejected(
-        "fn bad(_ values: Array[Array[Buffer[Byte]]]) => ()",
+        "fn bad(values: Array[Array[Buffer[Byte]]]) => ()",
         "nested exclusive",
     );
+    rejected("fn bad(values: Array[Int, Int]) => ()", "one type argument");
     rejected(
-        "fn bad(_ values: Array[Int, Int]) => ()",
-        "one type argument",
-    );
-    rejected(
-        "fn bad(_ values: Array[Decimal])\n  discard values.get(true)",
+        "fn bad(values: Array[Decimal])\n  discard values.get(true)",
         "expected Int",
     );
     rejected(
-        "type Point\n  n: Int\nfn bad(mut _ p: Array[Point])\n  fails Bounds\n  try p.set!(0, false)",
+        "type Point\n  n: Int\nfn bad(mut p: Array[Point])\n  fails Bounds\n  try p.set!(0, false)",
         "expected Point, found Bool",
     );
     rejected(
-        "fn add[T](mut _ a: Array[T], _ v: T)\n  fails Bounds\n  try a.set!(0, v)\nfn main()\n  fails Bounds\n  mut a = [true]\n  try add(mut a, 1)",
+        "fn add[T](mut a: Array[T], v: T)\n  fails Bounds\n  try a.set!(0, v)\nfn main()\n  fails Bounds\n  mut a = [true]\n  try add(mut a, 1)",
         "expected Bool",
     );
     rejected(
-        "fn bad(_ values: Array[Bool])\n  forbids HeapAlloc\n  let b = [values]",
+        "fn bad(values: Array[Bool])\n  forbids HeapAlloc\n  let b = [values]",
         "HeapAlloc",
     );
-    check("fn front[T](_ a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.get(0)").unwrap();
+    check("fn front[T](a: Array[T]) -> Option[T]\n  forbids HeapAlloc\n  a.get(0)").unwrap();
 }
 
 #[test]
@@ -130,9 +128,9 @@ fn signatures_cover_mutual_recursion_and_forward_calls() {
   uses Console
 
   do print(first(12))
-fn first(_ x: Int) -> Int
+fn first(x: Int) -> Int
   second(x)
-fn second(_ x: Int) -> Int
+fn second(x: Int) -> Int
   if x == 0
     first(1)
   else
@@ -146,7 +144,10 @@ fn second(_ x: Int) -> Int
 fn names_and_types() {
     for (source, reason) in [
         ("fn f()\n  ()\nfn f()\n  ()", "duplicate function"),
-        ("fn f(_ a: Bool, _ a: Int)\n  ()", "duplicate binding"),
+        (
+            "fn f(left a: Bool, right a: Int)\n  ()",
+            "duplicate binding",
+        ),
         ("fn print()\n  ()", "built-in"),
         (
             "fn main()\n  uses Console\n\n  do print(x)",
@@ -155,7 +156,7 @@ fn names_and_types() {
         ("fn f()\n  1", "must return Unit"),
         ("fn f() -> Int\n  true", "must return Int"),
         (
-            "fn f(_ x: Int) -> Int\n  x\nfn main()\n  f()",
+            "fn f(x: Int) -> Int\n  x\nfn main()\n  f()",
             "expects 1 argument",
         ),
         ("fn main()\n  print", "requires parentheses"),
@@ -164,7 +165,7 @@ fn names_and_types() {
             "fn f() -> Int\n  x\nfn main()\n  let x = 1",
             "unknown binding",
         ),
-        ("fn f(_ x: Int)\n  x = 5", "immutable binding"),
+        ("fn f(x: Int)\n  x = 5", "immutable binding"),
         (
             "fn main()\n  mut x = 1\n  x = false",
             "expected Int, found Bool",
@@ -208,7 +209,7 @@ fn immutable_write_links_to_declaration() {
 #[test]
 fn external_effects_are_checked_at_every_call_boundary() {
     check(
-        "fn show(_ x: Int)\n  uses Console\n  do print(x)\nfn main()\n  uses Console\n\n  do show(1)",
+        "fn show(x: Int)\n  uses Console\n  do print(x)\nfn main()\n  uses Console\n\n  do show(1)",
     )
     .unwrap();
     rejected("fn main()\n  uses Console\n\n  print(2)", "requires do");
@@ -221,7 +222,7 @@ fn external_effects_are_checked_at_every_call_boundary() {
         "uses Console",
     );
     rejected(
-        "fn f(_ x: Int) -> Int\n  x\nfn main()\n  uses Console\n\n  do print(do f(12))",
+        "fn f(x: Int) -> Int\n  x\nfn main()\n  uses Console\n\n  do print(do f(12))",
         "pure call",
     );
     rejected(
@@ -232,7 +233,7 @@ fn external_effects_are_checked_at_every_call_boundary() {
 
 #[test]
 fn failure_is_distinct_from_console_access() {
-    let source = "fn echo(_ n: Int) -> Int
+    let source = "fn echo(n: Int) -> Int
   fails Overflow
   uses Console
   do print(n)
@@ -301,7 +302,7 @@ fn overflow_cannot_be_ignored_or_implicitly_propagated() {
 
 #[test]
 fn a_failing_path_does_not_constrain_the_success_type() {
-    let source = "fn checked(_ x: Int) -> Bool
+    let source = "fn checked(x: Int) -> Bool
   fails Overflow
   if x < 0
     fail Overflow
@@ -313,8 +314,8 @@ fn a_failing_path_does_not_constrain_the_success_type() {
 
 #[test]
 fn loop_hints_keep_exit_types_and_error_handling_local() {
-    check("fn find(_ ready: Bool) -> Option[Int]\n  loop\n    if ready\n      break None\n    break Some(2)").unwrap();
-    check("fn lookup(_ ready: Bool)\n  let answer = while ready\n    break Some(1)\n  else\n    None\n  discard answer").unwrap();
+    check("fn find(ready: Bool) -> Option[Int]\n  loop\n    if ready\n      break None\n    break Some(2)").unwrap();
+    check("fn lookup(ready: Bool)\n  let answer = while ready\n    break Some(1)\n  else\n    None\n  discard answer").unwrap();
     check("fn integers() -> Array[Int]\n  for n in [1]\n    break []\n  else\n    []").unwrap();
     rejected("fn bad() -> Int\n  loop\n    break 1 + 1", "unhandled");
     rejected(
@@ -363,7 +364,7 @@ fn loop_exits_are_typed_and_scoped() {
 
 #[test]
 fn arguments_grant_non_overlapping_write_permission() {
-    let swap = "fn swap(mut _ a: Int, mut _ b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  let z = 3\n";
+    let swap = "fn swap(mut a: Int, mut b: Int)\n  ()\nfn main()\n  uses Console\n\n  mut x = 1\n  mut y = 2\n  let z = 3\n";
     for (call, reason) in [
         ("swap(x, mut y)", "requires mut"),
         ("swap(mut z, mut y)", "immutable binding"),
@@ -374,7 +375,7 @@ fn arguments_grant_non_overlapping_write_permission() {
         rejected(&format!("{swap}  {call}"), reason);
     }
     rejected(
-        "fn f(mut _ a: Int, _ n: Int) -> Int\n  n\nfn main()\n  mut x = 0\n  f(mut x, f(mut x, 1))",
+        "fn f(mut a: Int, n: Int) -> Int\n  n\nfn main()\n  mut x = 0\n  f(mut x, f(mut x, 1))",
         "overlapping mutable",
     );
 }
@@ -402,11 +403,11 @@ fn record_and_receiver_constraints() {
         ("fn main()\n  Pair(x: 1)", "expects 2"),
         ("fn main()\n  Pair(x: true,y: 2)", "expected Int"),
         (
-            "fn f(mut _ p: Pair, mut _ a: Int)\n  ()\nfn main()\n  mut p = Pair(x: 1,y: 2)\n  f(mut p, mut p.x)",
+            "fn f(mut p: Pair, mut a: Int)\n  ()\nfn main()\n  mut p = Pair(x: 1,y: 2)\n  f(mut p, mut p.x)",
             "overlapping mutable",
         ),
         (
-            "type Other\n  x: Int\n  y: Int\nfn f(_ p: Pair)\n  ()\nfn main()\n  f(Other(x: 1, y: 2))",
+            "type Other\n  x: Int\n  y: Int\nfn f(p: Pair)\n  ()\nfn main()\n  f(Other(x: 1, y: 2))",
             "expected Pair, found Other",
         ),
     ] {
@@ -415,7 +416,7 @@ fn record_and_receiver_constraints() {
     rejected("type Bad\n  x: Bad", "recursive record");
     rejected("type A\n  b: B\ntype B\n  a: A", "recursive record");
     rejected("type Bad\n  x: Int\n  x: Bool", "duplicate field");
-    rejected("fn f(_ v: Absent)\n  ()", "unknown type");
+    rejected("fn f(v: Absent)\n  ()", "unknown type");
 }
 
 #[test]
@@ -513,7 +514,7 @@ fn stored_results_require_explicit_handling() {
             "unhandled",
         ),
         ("fn main()\n  mut r = 1 + 2", "immutable"),
-        ("fn ignore(_ x: Result[Int, Overflow])\n  ()", "never used"),
+        ("fn ignore(x: Result[Int, Overflow])\n  ()", "never used"),
         (
             "fn bad() -> Result[Bool, Overflow]\n  1 + 3",
             "must return Result[Bool, Overflow]",
@@ -578,14 +579,14 @@ fn caret_uses_terminal_width_while_columns_count_scalars() {
 
 #[test]
 fn only_declarations_bind_and_lexically_disjoint_names_are_independent() {
-    check("fn f(_ ready: Bool)\n  if ready\n    let x = 1\n  else\n    mut x = 2\n  let x = 3")
+    check("fn f(ready: Bool)\n  if ready\n    let x = 1\n  else\n    mut x = 2\n  let x = 3")
         .unwrap();
     for (source, reason) in [
         ("fn f()\n  totla = 4", "unknown binding 'totla'"),
         ("fn f()\n  let x = 4\n  x = 5", "immutable"),
         ("fn f()\n  mut x = 4\n  let x = 5", "duplicate binding"),
         (
-            "fn f(_ x: Int)\n  if true\n    let x = 5",
+            "fn f(x: Int)\n  if true\n    let x = 5",
             "duplicate binding",
         ),
         ("fn f()\n  let mut x = 4", "reserved"),
@@ -681,7 +682,7 @@ fn constants_require_known_values_and_never_run_initializers() {
         ("const x = true * 3", "invalid constant operands"),
         ("const x = do read_stdin()", "constant"),
         ("fn value() -> Int => 1\nconst x = value()", "constant"),
-        ("fn f(_ x: Int)\n  const a = x", "constant"),
+        ("fn f(x: Int)\n  const a = x", "constant"),
         ("fn f()\n  let x = 2\n  const a = x", "constant"),
         ("const x = 1\nfn f()\n  let x = 2", "shadows"),
         ("const x = 4\nconst x = 3", "duplicate constant"),
@@ -704,12 +705,12 @@ fn constants_require_known_values_and_never_run_initializers() {
 
 #[test]
 fn labels_are_checked_by_position_and_never_inferred() {
-    let api = "type Point\n  x: Int\n  y: Int\nfn copy(from source: Int, to target: Int) => ()\nfn choose(_ first: Int, _b: Int) => ()\nfn main()\n  let x = 1\n  let y = 2\n";
+    let api = "type Point\n  x: Int\n  y: Int\nfn copy(from source: Int, to target: Int) => ()\nfn choose(first: Int, *, _b: Int) => ()\nfn main()\n  let x = 1\n  let y = 2\n";
     for (call, expected, actual) in [
         ("copy(to: y, from: x)", "from", "to"),
         ("copy(source: x, target: y)", "from", "source"),
         ("copy(from: x, from: y)", "to", "from"),
-        ("choose(first: x, _b: y)", "_", "first"),
+        ("choose(other: x, _b: y)", "first", "other"),
         ("choose(x, y)", "_b", "_"),
         ("discard Point(x, y)", "x", "_"),
         ("discard Point(x: x, y)", "y", "_"),
@@ -725,7 +726,7 @@ fn labels_are_checked_by_position_and_never_inferred() {
         assert!(issue.related.is_some());
     }
     check(&format!(
-        "{api}  copy(from: x, to: y)\n  choose(x, _b: y)\n  discard Point(x: x, y: y)"
+        "{api}  copy(from: x, to: y)\n  choose(first: x, _b: y)\n  choose(x, _b: y)\n  discard Point(x: x, y: y)"
     ))
     .unwrap();
     rejected(&format!("{api}  discard Point(x:, y:)"), "expression");
@@ -733,7 +734,7 @@ fn labels_are_checked_by_position_and_never_inferred() {
         "fn f(a x: Int, a y: Int) => ()",
         "duplicate parameter label",
     );
-    rejected("fn f(_ x: Int, other x: Int) => ()", "duplicate binding");
+    rejected("fn f(x: Int, *, other x: Int) => ()", "duplicate binding");
     rejected("fn f() => [1].length(value: 1)", "expects 0 argument");
 }
 
@@ -756,33 +757,33 @@ fn pipeline_placeholders_are_unique_and_obey_call_contracts() {
     for (bad, reason) in [
         ("1 |> id(2)", "exactly one"),
         ("1 |> id($, $)", "exactly one"),
-        ("1 |> id(_)", "reserved"),
+        ("1 |> id(_)", "skip defaults"),
         ("1 |> $", "call argument"),
         ("1 |> id($ + 1)", "call argument"),
         ("id($)", "only valid in a pipeline"),
-        ("1 |> id(x: $)", "unexpected argument label"),
+        ("1 |> id(x: $)", "expected argument label"),
         ("1 |> id($) |> id(2)", "exactly one"),
         ("1 |> print($)", "requires do"),
         ("1 |> do print($)", "uses Console"),
     ] {
         rejected(
-            &format!("fn id(_ n: Int) -> Int => n\nfn f()\n  discard {bad}"),
+            &format!("fn id(n: Int) -> Int => n\nfn f()\n  discard {bad}"),
             reason,
         );
     }
     let issue = check("fn f() => 5 |> add($, $)").unwrap_err();
     assert_eq!(issue.span.start, "fn f() => 5 |> add($, ".len());
     assert!(issue.related.is_some());
-    check("fn id(_ x: Int) -> Int => x\nfn f(_ n: Int) -> Int => n\n  |> id($)").unwrap();
+    check("fn id(x: Int) -> Int => x\nfn f(n: Int) -> Int => n\n  |> id($)").unwrap();
 }
 
 #[test]
 fn closures_check_even_unused_bodies_and_cannot_capture_loans() {
     for (bad, reason) in [
-        ("let f = fn(_) => 1", "expected a name"),
+        ("let f = fn(_) => 1", "remove '_'"),
         ("let f = fn(n) => n", "cannot infer"),
         (
-            "let f = fn(n: Int) => n\n  discard f(2)",
+            "let f = fn(*, n: Int) => n\n  discard f(2)",
             "expected argument label",
         ),
         (
@@ -816,7 +817,7 @@ fn closures_check_even_unused_bodies_and_cannot_capture_loans() {
 
 #[test]
 fn every_field_and_binding_in_a_write_path_requires_permission() {
-    let prefix = "type Leaf\n  mut n: Int\nextend Leaf\n  fn clear!() => ()\ntype Tree\n  leaf: Leaf\nfn reset(mut _ x: Int) => ()\nfn main()\n  mut tree = Tree(leaf: Leaf(n: 1))\n";
+    let prefix = "type Leaf\n  mut n: Int\nextend Leaf\n  fn clear!() => ()\ntype Tree\n  leaf: Leaf\nfn reset(mut x: Int) => ()\nfn main()\n  mut tree = Tree(leaf: Leaf(n: 1))\n";
     for operation in [
         "tree.leaf.n = 2",
         "tree.leaf.clear!()",
@@ -868,7 +869,7 @@ fn record_defaults_are_type_checked_constants_and_factories_have_no_receiver() {
 
 #[test]
 fn nested_coverage_reports_the_missing_path() {
-    let program = "fn read(_ input: Result[Option[Int], Bounds]) -> Int
+    let program = "fn read(input: Result[Option[Int], Bounds]) -> Int
   match input
     Ok(Some(n)) -> n
     Err(_) -> -1";
@@ -883,13 +884,13 @@ fn nested_coverage_reports_the_missing_path() {
         "duplicate",
     );
     rejected(&format!("{program}\n    _ -> 0"), "wildcard");
-    rejected("type Pair[T]\n  Both(_ a: T, b: T)", "label");
+    rejected("type Pair[T]\n  Both(a: T, _ b: T)", "label");
     rejected(
         "type Pair[T]\n  Both(a: T, b: T)\nfn pair() -> Pair[Int] => Both(b: 2, a: 1)",
         "label",
     );
     rejected(
-        "type Pair[T]\n  Both(a: T, b: T)\nfn first(_ p: Pair[Int]) -> Int\n  match p\n    Both(b: x, a: _) -> x",
+        "type Pair[T]\n  Both(a: T, b: T)\nfn first(p: Pair[Int]) -> Int\n  match p\n    Both(b: x, a: _) -> x",
         "label",
     );
     rejected("fn f() -> Option[Int] => Some(true)", "Int");
@@ -899,53 +900,50 @@ fn nested_coverage_reports_the_missing_path() {
 
 #[test]
 fn optional_lookup_does_not_grant_a_failure_policy() {
-    check("fn read(_ a: Array[Int]) -> Option[Int] => a.get(0)").unwrap();
+    check("fn read(a: Array[Int]) -> Option[Int] => a.get(0)").unwrap();
     rejected(
-        "fn read(_ a: Array[Int]) -> Int\n  fails Bounds\n  try a.get(1)",
+        "fn read(a: Array[Int]) -> Int\n  fails Bounds\n  try a.get(1)",
         "requires a fallible",
     );
     rejected(
-        "fn read(_ a: Array[Int]) -> Int => try a.get(1).require(Bounds)",
+        "fn read(a: Array[Int]) -> Int => try a.get(1).require(Bounds)",
         "fails Bounds",
     );
     rejected("fn f()\n  discard Some(1).require(0)", "error enum");
     rejected("fn f()\n  discard Some(1).require(Bounds)", "unhandled");
     rejected(
-        "fn read(_ a: Array[Int]) -> Result[Int, Bounds] => a.get(1)",
+        "fn read(a: Array[Int]) -> Result[Int, Bounds] => a.get(1)",
         "Option[Int]",
     );
-    rejected(
-        "fn f(mut _ data: Array[Int]) => data.set!(3, 4)",
-        "unhandled",
-    );
+    rejected("fn f(mut data: Array[Int]) => data.set!(3, 4)", "unhandled");
 }
 
 #[test]
 fn generic_contracts_are_checked_before_instantiation() {
-    rejected("fn invalid[T](_ input: T) -> T => 42", "must return");
+    rejected("fn invalid[T](input: T) -> T => 42", "must return");
     rejected(
-        "fn invalid[T](_ x: T) -> Int\n  fails Overflow\n  try (x + 1)",
+        "fn invalid[T](x: T) -> Int\n  fails Overflow\n  try (x + 1)",
         "operand",
     );
     rejected(
-        "fn first[T](_ a: T, _ b: T) -> T => a\nfn bad() -> Int => first(1, true)",
+        "fn first[T](a: T, b: T) -> T => a\nfn bad() -> Int => first(1, true)",
         "Int",
     );
     rejected(
-        "fn id[T](_ a: T) -> T => a\nfn f() -> Bool => id[Bool](1)",
+        "fn id[T](a: T) -> T => a\nfn f() -> Bool => id[Bool](1)",
         "Bool",
     );
     rejected(
-        "fn id[T](_ a: T) -> T => a\nfn f() -> Int => id[Int, Bool](1)",
+        "fn id[T](a: T) -> T => a\nfn f() -> Int => id[Int, Bool](1)",
         "type argument",
     );
     rejected(
-        "fn id(_ a: Int) -> Int => a\nfn f() -> Int => id[Int](1)",
+        "fn id(a: Int) -> Int => a\nfn f() -> Int => id[Int](1)",
         "type argument",
     );
     rejected("fn main[T]() => ()", "fn main");
     rejected("fn f()\n  let x: Option[Int] = Some(true)", "expected Int");
-    rejected("fn f[T, T](_ a: T) -> T => a", "duplicate type");
+    rejected("fn f[T, T](a: T) -> T => a", "duplicate type");
 }
 
 #[test]
@@ -973,16 +971,16 @@ fn map_updates_respect_type_and_mutation_contracts() {
 fn scanned_views_cannot_claim_constant_time_length() {
     for receiver in ["text", "text.scalars()", "text.graphemes()"] {
         rejected(
-            &format!("fn count(_ text: String) -> Int => {receiver}.length()"),
+            &format!("fn count(text: String) -> Int => {receiver}.length()"),
             "unknown method",
         );
     }
     rejected(
-        "fn f(_ text: String) -> Int => text.bytes().count()",
+        "fn f(text: String) -> Int => text.bytes().count()",
         "unknown method",
     );
     rejected(
-        "fn f(_ text: String) -> Int => text.graphemes().get(0)",
+        "fn f(text: String) -> Int => text.graphemes().get(0)",
         "unknown method",
     );
 }
@@ -990,7 +988,7 @@ fn scanned_views_cannot_claim_constant_time_length() {
 #[test]
 fn integer_operators_have_distinct_contracts_and_constant_diagnostics() {
     let code = |op: &str, errors: &str| {
-        format!("fn op(_ x: Int, _ y: Int) -> Int\n  fails {errors}\n  try (x {op} y)")
+        format!("fn op(x: Int, y: Int) -> Int\n  fails {errors}\n  try (x {op} y)")
     };
     for (op, errors, missing) in [
         ("/", "Overflow, DivisionByZero", "InexactDivision"),
@@ -1060,11 +1058,11 @@ fn decimal_domains_and_rounding_are_checked_before_lowering() {
         "must return Decimal, found Float",
     );
     rejected(
-        "fn f(_ a: Decimal) -> Int\n  fails Overflow, DivisionByZero, InexactDivision\n  try Int(a)",
+        "fn f(a: Decimal) -> Int\n  fails Overflow, DivisionByZero, InexactDivision\n  try Int(a)",
         "PrecisionLoss",
     );
     rejected(
-        "fn f(_ a: Decimal) -> Decimal\n  fails PrecisionLoss, DivisionByZero, Overflow\n  try (a / 3)",
+        "fn f(a: Decimal) -> Decimal\n  fails PrecisionLoss, DivisionByZero, Overflow\n  try (a / 3)",
         "InexactDivision",
     );
     rejected("const third = 1d / 3", "inexact division");
@@ -1075,11 +1073,11 @@ fn decimal_domains_and_rounding_are_checked_before_lowering() {
 fn named_error_sets_expand_transitively_without_adding_identity() {
     let source = r#"errors All = Division, PrecisionLoss, Overflow
 errors Division = DivisionByZero, InexactDivision, Overflow
-fn quotient(_ x: Int, _ y: Int) -> Int
+fn quotient(x: Int, y: Int) -> Int
   fails Division
   try (x / y)
 fn saved() -> Result[Int, Division] => quotient(2, 3)
-fn convert(_ x: Int, _ y: Int) -> Float
+fn convert(x: Int, y: Int) -> Float
   fails All
   let result = try saved()
   try Float(try quotient(result, y))"#;
@@ -1097,27 +1095,21 @@ fn convert(_ x: Int, _ y: Int) -> Float
 #[test]
 fn aliases_preserve_nominal_identity_and_range_guarantees() {
     let defs = "alias IdNumber = Int[1..=1000000]\ntype UserId = IdNumber\ntype OrderId = IdNumber\nalias CustomerId = UserId\nalias Ids = Array[Int]\n";
-    check(&format!("{defs}fn same?(_ user: UserId, _ other: CustomerId) => user == other\nfn convert(_ id: IdNumber) -> CustomerId => UserId(id)\nfn list() -> Ids => [1, 2]")).unwrap();
+    check(&format!("{defs}fn same?(user: UserId, other: CustomerId) => user == other\nfn convert(id: IdNumber) -> CustomerId => UserId(id)\nfn list() -> Ids => [1, 2]")).unwrap();
     for (body, reason) in [
-        (
-            "fn bad(_ x: OrderId) -> UserId => x",
-            "UserId, found OrderId",
-        ),
+        ("fn bad(x: OrderId) -> UserId => x", "UserId, found OrderId"),
         ("fn bad() -> UserId => 42", "UserId, found Int"),
         (
-            "fn bad(_ user: UserId) -> Int => user + 1",
+            "fn bad(user: UserId) -> Int => user + 1",
             "expected Int operand",
         ),
         (
-            "fn bad(_ order: OrderId) -> UserId => UserId(order)",
+            "fn bad(order: OrderId) -> UserId => UserId(order)",
             "expected Int",
         ),
         ("fn bad() -> IdNumber => 0", "outside"),
         ("fn bad() -> CustomerId => CustomerId(0)", "outside"),
-        (
-            "fn bad(_ raw: Int) -> IdNumber => raw",
-            "IdNumber, found Int",
-        ),
+        ("fn bad(raw: Int) -> IdNumber => raw", "IdNumber, found Int"),
         ("extend CustomerId\n  fn test() => ()", "alias"),
     ] {
         rejected(&format!("{defs}{body}"), reason);
@@ -1125,7 +1117,7 @@ fn aliases_preserve_nominal_identity_and_range_guarantees() {
     rejected("alias A = B\nalias B = A", "cyclic type");
     rejected("alias Empty = Int[10..=9]", "empty interval");
     rejected(
-        "alias Pixel = Int[0..=255]\nfn add(_ x: Pixel, _ y: Pixel) -> Pixel => x + y",
+        "alias Pixel = Int[0..=255]\nfn add(x: Pixel, y: Pixel) -> Pixel => x + y",
         "cannot prove 0..=510 lies in 0..=255",
     );
     check("alias Item = Sample\ntype Sample\n  x: Int\nfn demo() -> Sample => Item(x: 2)").unwrap();
@@ -1135,28 +1127,28 @@ fn aliases_preserve_nominal_identity_and_range_guarantees() {
 #[test]
 fn validation_rejects_effects_mutation_fallibility_and_nominal_confusion() {
     for validator in [
-        "fn valid?(mut _ s: String) => true",
-        "fn valid?(s: String) => true",
-        "fn valid?(_ s: String)\n  uses Console\n  do print(s)\n  true",
-        "fn valid?(_ s: String)\n  fails Overflow\n  true",
-        "fn valid?(_ s: Int) => true",
+        "fn valid?(mut s: String) => true",
+        "fn valid?(*, s: String) => true",
+        "fn valid?(s: String)\n  uses Console\n  do print(s)\n  true",
+        "fn valid?(s: String)\n  fails Overflow\n  true",
+        "fn valid?(s: Int) => true",
     ] {
         rejected(
             &format!("type Email = String where valid?(@)\n{validator}"),
             "validator must be a pure",
         );
     }
-    let defs = "fn valid?(_ s: String) => s.contains?(\"@\")\ntype Email = String where valid?(@)\ntype Login = String where valid?(@)\nalias Contact = Email\n";
+    let defs = "fn valid?(s: String) => s.contains?(\"@\")\ntype Email = String where valid?(@)\ntype Login = String where valid?(@)\nalias Contact = Email\n";
     rejected(
-        &format!("{defs}fn wrong(_ s: String) -> Login\n  fails Invalid[Contact]\n  try Login(s)"),
+        &format!("{defs}fn wrong(s: String) -> Login\n  fails Invalid[Contact]\n  try Login(s)"),
         "Invalid[Login]",
     );
     rejected(
-        &format!("{defs}fn bypass(_ s: String) -> Contact => s"),
+        &format!("{defs}fn bypass(s: String) -> Contact => s"),
         "Email, found String",
     );
     rejected(
-        "alias Pixel = Int[0..=255]\nfn set(mut _ n: Int)\n  n = 256\nfn go()\n  mut p: Pixel = 10\n  set(mut p)",
+        "alias Pixel = Int[0..=255]\nfn set(mut n: Int)\n  n = 256\nfn go()\n  mut p: Pixel = 10\n  set(mut p)",
         "writable binding",
     );
     rejected(
@@ -1168,14 +1160,14 @@ fn validation_rejects_effects_mutation_fallibility_and_nominal_confusion() {
         "outside",
     );
     rejected(
-        "alias Size = Int[1..=9223372036854775807]\nfn large(_ x: Size) -> Int => x * 2",
+        "alias Size = Int[1..=9223372036854775807]\nfn large(x: Size) -> Int => x * 2",
         "unhandled",
     );
     rejected(
-        "alias Large = Int[1..=9223372036854775807]\nfn large(_ x: Large) -> Float => x",
+        "alias Large = Int[1..=9223372036854775807]\nfn large(x: Large) -> Float => x",
         "must return",
     );
-    check("alias Side = Int[1..=16384]\nfn buffer_size(_ w: Side, _ h: Side) -> Int => w * h * 4\nfn count(_ x: Int[-20..=20]) -> Int[-60..=60] => x * -3").unwrap();
+    check("alias Side = Int[1..=16384]\nfn buffer_size(w: Side, h: Side) -> Int => w * h * 4\nfn count(x: Int[-20..=20]) -> Int[-60..=60] => x * -3").unwrap();
 }
 
 #[test]
@@ -1184,15 +1176,15 @@ fn allocation_contract_checks_all_paths_generated_work_and_unknown_bounds() {
     let valid = r#"restrictions Fast = HeapAlloc
 restrictions Realtime = Fast, HeapAlloc
 
-fn first(_ view: View[Int]) -> Int
+fn first(view: View[Int]) -> Int
   fails Bounds
   try view.get(0).require(Bounds)
-fn cycle(_ input: Bool) -> Bool
+fn cycle(input: Bool) -> Bool
   if input
     cycle(false)
   else
     true
-fn read(_ view: View[Int]) -> Int
+fn read(view: View[Int]) -> Int
   fails Bounds
   forbids Realtime
 
@@ -1200,18 +1192,18 @@ fn read(_ view: View[Int]) -> Int
     try first(view)
   else
     0
-fn edit(mut _ values: Buffer[Int])
+fn edit(mut values: Buffer[Int])
   fails Bounds
   forbids HeapAlloc
 
   try values.set!(0, 1)
-fn count(_ text: String) -> Int
+fn count(text: String) -> Int
   forbids HeapAlloc
   text.graphemes().count()"#;
     check(valid).unwrap();
     for (body, code, site) in [
         (
-            "fn update(mut _ a: Array[Int])\n  fails Bounds\n  forbids HeapAlloc\n  try a.set!(0, 4)",
+            "fn update(mut a: Array[Int])\n  fails Bounds\n  forbids HeapAlloc\n  try a.set!(0, 4)",
             Code::ALLOCATION,
             "copy-on-write",
         ),
@@ -1221,27 +1213,27 @@ fn count(_ text: String) -> Int
             "array",
         ),
         (
-            "fn f(_ s: String)\n  forbids HeapAlloc\n  for c in s.scalars()\n    discard c.bytes().length()",
+            "fn f(s: String)\n  forbids HeapAlloc\n  for c in s.scalars()\n    discard c.bytes().length()",
             Code::ALLOCATION,
             "segment",
         ),
         (
-            "fn f(_ s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s)",
+            "fn f(s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s)",
             Code::UNPROVEN,
             "print",
         ),
         (
-            "fn f(_ s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s.words().length())",
+            "fn f(s: String)\n  uses Console\n  forbids HeapAlloc\n  do print(s.words().length())",
             Code::ALLOCATION,
             "words",
         ),
         (
-            "fn f(_ n: Bool) -> Int\n  forbids HeapAlloc\n  if n\n    g(n)\n  else\n    0\nfn g(_ x: Bool) -> Int\n  if x\n    f(false)\n  else\n    Buffer(1, 0).length()",
+            "fn f(n: Bool) -> Int\n  forbids HeapAlloc\n  if n\n    g(n)\n  else\n    0\nfn g(x: Bool) -> Int\n  if x\n    f(false)\n  else\n    Buffer(1, 0).length()",
             Code::ALLOCATION,
             "collection",
         ),
         (
-            "fn f(_ a: Int) -> Int\n  forbids HeapAlloc\n  let work = fn(x: Int) => Array(3, x).length()\n  work(x: a)",
+            "fn f(a: Int) -> Int\n  forbids HeapAlloc\n  let work = fn(x: Int) => Array(3, x).length()\n  work(x: a)",
             Code::ALLOCATION,
             "collection",
         ),
@@ -1298,7 +1290,7 @@ fn interface_aliases_do_not_create_implementations_or_runtime_values() {
     assert_eq!(err.code, panda_lang::Code::DUPLICATE, "{err:?}");
     assert_eq!(err.span.start, duplicate.rfind("Face").unwrap());
     rejected(
-        &format!("{source}fn f(_ x: Item) -> Face => x as Face"),
+        &format!("{source}fn f(x: Item) -> Face => x as Face"),
         "does not implement 'Face'",
     );
     rejected(
@@ -1311,7 +1303,7 @@ fn interface_aliases_do_not_create_implementations_or_runtime_values() {
     );
     let factory = "interface type Factory\n  fn make() -> Self\nalias Build = Factory\n";
     check(factory).unwrap();
-    assert!(check(&format!("{factory}fn f(_ value: Build) => ()")).is_err());
+    assert!(check(&format!("{factory}fn f(value: Build) => ()")).is_err());
     assert!(check(&format!("{factory}fn f() => 1 as Build")).is_err());
     rejected("alias A = B\nalias B = A\n", "cyclic type alias");
 }
@@ -1325,7 +1317,7 @@ fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
         source.replace("as Label", "as User"),
         source.replace(
             "  fn show(prefix: String) -> String =>",
-            "  fn show(_ prefix: String) -> String =>",
+            "  fn show(*, prefix: String) -> String =>",
         ),
         source.replace(" -> String => @name", " -> Int => 1"),
         source.replace(
@@ -1342,10 +1334,9 @@ fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
         ),
         format!("{source}  fn more() => ()\n"),
         format!("{source}extend User as Label\n  fn show(prefix: String) -> String => @name"),
-        format!("{source}fn f(_ user: User) -> String => user.show(prefix: \"\")"),
-        format!("{source}fn f(_ user: User) -> Label => user as Label")
-            .replace(" as Label\n", "\n"),
-        format!("{source}fn f(_ user: User) -> Label => user as User"),
+        format!("{source}fn f(user: User) -> String => user.show(prefix: \"\")"),
+        format!("{source}fn f(user: User) -> Label => user as Label").replace(" as Label\n", "\n"),
+        format!("{source}fn f(user: User) -> Label => user as User"),
     ] {
         assert!(check(&bad).is_err(), "accepted: {bad}");
     }
@@ -1355,16 +1346,13 @@ fn instance_interfaces_require_intent_and_check_every_method_without_calls() {
 fn interface_members_do_not_create_ordinary_methods_or_grant_write_access() {
     use panda_lang::Code;
     let source = "interface A\n  fn key() -> Int\ninterface B\n  fn key() -> Int\ntype Item\n  id: Int\nextend Item as A\n  fn key() -> Int => @id\nextend Item as B\n  fn key() -> Int => 2\n";
-    let error = check(&format!(
-        "{source}fn show(_ item: Item) -> Int => item.key()"
-    ))
-    .unwrap_err();
+    let error = check(&format!("{source}fn show(item: Item) -> Int => item.key()")).unwrap_err();
     assert_eq!(error.code, Code::UNKNOWN);
     assert!(
         error.message.contains("as A") && error.message.contains("as B"),
         "{error:?}"
     );
-    let read_only = "interface Set\n  fn set!(_ value: Int)\ntype Row\n  mut value: Int\nextend Row as Set\n  fn set!(_ value: Int)\n    @value = value\n";
+    let read_only = "interface Set\n  fn set!(value: Int)\ntype Row\n  mut value: Int\nextend Row as Set\n  fn set!(value: Int)\n    @value = value\n";
     check(&format!(
         "{read_only}fn run()\n  mut view = Row(value: 1) as Set\n  view.set!(2)"
     ))
@@ -1376,13 +1364,12 @@ fn interface_members_do_not_create_ordinary_methods_or_grant_write_access() {
         let e = check(&format!("{read_only}fn run()\n{source}")).unwrap_err();
         assert_eq!(e.code, Code::MUTATION);
     }
-    check("interface Abstract\n  fn get() -> Int\nfn read(_ v: Abstract) -> Int => v.get()")
-        .unwrap();
+    check("interface Abstract\n  fn get() -> Int\nfn read(v: Abstract) -> Int => v.get()").unwrap();
 }
 
 #[test]
 fn only_an_explicit_implementation_satisfies_a_generic_bound() {
-    let base = "interface Read\n  fn get() -> Int\ntype Row\n  value: Int\nextend Row\n  fn get() -> Int => @value\nfn value[T: Read](_ x: T) -> Int => x.get()\n";
+    let base = "interface Read\n  fn get() -> Int\ntype Row\n  value: Int\nextend Row\n  fn get() -> Int => @value\nfn value[T: Read](x: T) -> Int => x.get()\n";
     check(base).unwrap();
     rejected(
         &format!("{base}fn bad() -> Int => value(Row(value: 1))"),
@@ -1406,9 +1393,9 @@ fn only_an_explicit_implementation_satisfies_a_generic_bound() {
         factory.replace("extend type", "extend"),
         factory.replace("interface type", "interface"),
         factory.replace("T.make()", "Factory.make()"),
-        format!("{factory}fn bad(_ value: Factory) => ()"),
+        format!("{factory}fn bad(value: Factory) => ()"),
         format!("{factory}fn bad() -> Int => new[Int]()"),
-        format!("{factory}fn bad(_ value: Self) => ()"),
+        format!("{factory}fn bad(value: Self) => ()"),
         format!("{factory}type Factory\n  x: Int"),
         format!(
             "type Other\n  value: Int\n{}",
@@ -1440,7 +1427,7 @@ extend Sample as Fetch
 
     @value
 
-fn first[C: Fetch](_ data: C) -> C.Item
+fn first[C: Fetch](data: C) -> C.Item
   fails C.Error
 
   try data.get()
@@ -1467,18 +1454,18 @@ fn first[C: Fetch](_ data: C) -> C.Item
             "fails Error\n\n    @value",
             "fails InputError\n\n    @value",
         ),
-        format!("{base}fn bad(_ x: Sample) -> Fetch => x as Fetch"),
+        format!("{base}fn bad(x: Sample) -> Fetch => x as Fetch"),
         format!(
-            "{base}fn wrong[T: Fetch, U: Fetch](_ left: T, _ right: U) -> U.Item\n  fails T.Error\n  try left.get()"
+            "{base}fn wrong[T: Fetch, U: Fetch](left: T, right: U) -> U.Item\n  fails T.Error\n  try left.get()"
         ),
         format!(
-            "{base}fn wrong[T: Fetch, U: Fetch](_ left: T, _ right: U) -> T.Item\n  fails U.Error\n  try left.get()"
+            "{base}fn wrong[T: Fetch, U: Fetch](left: T, right: U) -> T.Item\n  fails U.Error\n  try left.get()"
         ),
     ] {
         assert!(check(&bad).is_err(), "accepted {bad}");
     }
     check(&format!(
-        "{base}fn saved[T: Fetch](_ x: T) -> Result[T.Item, T.Error] => x.get()"
+        "{base}fn saved[T: Fetch](x: T) -> Result[T.Item, T.Error] => x.get()"
     ))
     .unwrap();
 }
@@ -1506,7 +1493,7 @@ extend Local as Payment
 fn send() -> Int
   uses Network
   1
-fn pay(_ p: Payment) -> Int
+fn pay(p: Payment) -> Int
   uses Payment
   do p.charge()
 "#;
@@ -1540,7 +1527,7 @@ fn pay(_ p: Payment) -> Int
         serde_json::json!(["Network"])
     );
     check(&format!(
-        "{source}fn pure(_ p: Payment) -> String => p.name()"
+        "{source}fn pure(p: Payment) -> String => p.name()"
     ))
     .unwrap();
     check(&source.replace("    uses Network\n\n    do send()", "    0")).unwrap();
@@ -1564,7 +1551,7 @@ fn raw() -> Int
   uses Network
   1
 
-fn fetch[S: Source](_ source: S) -> Int
+fn fetch[S: Source](source: S) -> Int
   uses S.Access
   do source.read()
 "#;
@@ -1583,7 +1570,7 @@ fn fetch[S: Source](_ source: S) -> Int
         base.replace("do source.read()", "source.read()"),
         format!("{base}fn f() -> Int => do fetch(Memory(value: 1))"),
         format!(
-            "{base}fn bad[S: Source,T: Source](_ s: S,_ t: T) -> Int\n  uses T.Access\n  do s.read()"
+            "{base}fn bad[S: Source,T: Source](s: S,t: T) -> Int\n  uses T.Access\n  do s.read()"
         ),
     ] {
         assert!(check(&bad).is_err(), "accepted {bad}");
@@ -1597,16 +1584,16 @@ fn prelude_and_source_bindings_have_one_visible_identity() {
         "type Clock\n  ticks: Int",
         "alias FileSystem = Int",
         "type Mode\n  Network",
-        "fn f(_ print: Int) => ()",
+        "fn f(print: Int) => ()",
         "fn f()\n  let read_stdin = 0",
         "fn f()\n  let copy = fn(assert: Int) => assert",
         "fn f()\n  for print in [1]\n    ()",
-        "fn f(_ n: Option[Int])\n  match n\n    Some(print) -> ()\n    None -> ()",
+        "fn f(n: Option[Int])\n  match n\n    Some(print) -> ()\n    None -> ()",
         "fn helper() => ()\nfn run()\n  let helper = 4\n  helper()",
-        "fn f[Network](_ x: Network) => ()",
-        "fn f[T](_ T: T) => ()",
-        "type Meter\n  n: Int\nfn f(_ Meter: Int) => ()",
-        "errors ReadError = Bounds\nfn f(_ ReadError: Int) => ()",
+        "fn f[Network](x: Network) => ()",
+        "fn f[T](T: T) => ()",
+        "type Meter\n  n: Int\nfn f(Meter: Int) => ()",
+        "errors ReadError = Bounds\nfn f(ReadError: Int) => ()",
         "effects Logging = Console\nfn f()\n  let Logging = 5",
     ] {
         for prefix in ["", "use std.fs\n"] {
@@ -1620,22 +1607,22 @@ fn prelude_and_source_bindings_have_one_visible_identity() {
         check(imported).unwrap_err().code,
         panda_lang::Code::DUPLICATE
     );
-    check("type Page\n  print: Int\nextend Page\n  fn read_stdin() -> Int => @print\nfn f(_ x: Page) -> Int => x.read_stdin()").unwrap();
+    check("type Page\n  print: Int\nextend Page\n  fn read_stdin() -> Int => @print\nfn f(x: Page) -> Int => x.read_stdin()").unwrap();
 }
 
 #[test]
 fn result_obligations_belong_to_the_implementation_body() {
     let source = "interface Receiver
-  fn accept(_ value: Result[Int, Overflow])
+  fn accept(value: Result[Int, Overflow])
 
 interface type Build
-  fn from(_ value: Result[Int, Overflow]) -> Self
+  fn from(value: Result[Int, Overflow]) -> Self
 
 type Boxed
   n: Int
 
 extend type Boxed as Build
-  fn from(_ value: Result[Int, Overflow]) -> Self
+  fn from(value: Result[Int, Overflow]) -> Self
     match value
       Ok(n) -> Boxed(n: n)
       Err(_) -> Boxed(n: 0)
@@ -1649,7 +1636,7 @@ fn main()
 
 #[test]
 fn stored_results_must_reach_a_consumer_on_every_normal_path() {
-    let prefix = "fn check_path(_ ready: Bool, _ items: Array[Int])
+    let prefix = "fn check_path(ready: Bool, items: Array[Int])
   let stored = Int.max + 1
 ";
     let handle = "match stored\n      Ok(_) -> ()\n      Err(_) -> ()";
@@ -1668,7 +1655,7 @@ fn stored_results_must_reach_a_consumer_on_every_normal_path() {
         assert_eq!(json["failureTypes"], serde_json::json!(["Overflow"]));
         assert_eq!(json["canPropagate"], false);
     }
-    let param = "fn check_path(_ ready: Bool, _ stored: Result[Int, Overflow])
+    let param = "fn check_path(ready: Bool, stored: Result[Int, Overflow])
   fails Overflow
 
   if ready
@@ -1690,7 +1677,7 @@ fn stored_results_must_reach_a_consumer_on_every_normal_path() {
 
 #[test]
 fn stored_results_do_not_carry_over_to_a_new_iteration() {
-    let source = "fn looped(_ ready: Bool)
+    let source = "fn looped(ready: Bool)
   loop
     let stored = Int.max + 1
     if ready
@@ -1704,12 +1691,12 @@ fn stored_results_do_not_carry_over_to_a_new_iteration() {
 
 #[test]
 fn short_circuiting_can_skip_a_result_argument() {
-    let source = "fn success?(_ value: Result[Int, Overflow])
+    let source = "fn success?(value: Result[Int, Overflow])
   match value
     Ok(_) -> true
     Err(_) -> false
 
-fn check_path?(_ ready: Bool)
+fn check_path?(ready: Bool)
   let stored = 1 + 2
   ready and success?(stored)";
     for op in ["and", "or"] {
@@ -1732,7 +1719,7 @@ fn mismatched_generic_arguments_point_to_the_value_without_losing_inference_hint
 fn empty[T]() -> Array[T]
   []
 
-fn nested[T](_ items: Array[Array[T]]) -> Int
+fn nested[T](items: Array[Array[T]]) -> Int
   items.length()
 
 fn main()
@@ -1787,19 +1774,19 @@ fn generic_records_check_unused_fields_inference_and_storage() {
         ("type Bad[T]\n  value: T\n  value: T", "duplicate field"),
         ("type Bad[T, T]\n  value: T", "duplicate type parameter"),
         (
-            "type Bad[T]\n  value: T\nfn f(_ x: Bad) => ()",
+            "type Bad[T]\n  value: T\nfn f(x: Bad) => ()",
             "requires type arguments",
         ),
         (
-            "type Bad[T]\n  value: T\nfn f(_ x: Bad[Int, Bool]) => ()",
+            "type Bad[T]\n  value: T\nfn f(x: Bad[Int, Bool]) => ()",
             "requires 1 type argument",
         ),
         (
-            "type Bad[T]\n  value: T\nfn f(_ x: Bad[View[Int]]) => ()",
+            "type Bad[T]\n  value: T\nfn f(x: Bad[View[Int]]) => ()",
             "ordinary storable",
         ),
         (
-            "type Bad[T]\n  value: T\nfn f(_ x: Bad[Buffer[Byte]]) => ()",
+            "type Bad[T]\n  value: T\nfn f(x: Bad[Buffer[Byte]]) => ()",
             "ordinary storable",
         ),
         (
@@ -1819,7 +1806,7 @@ fn generic_records_check_unused_fields_inference_and_storage() {
             "cannot infer 'T'",
         ),
         (
-            "type Bad[T]\n  value: T\nfn consume(_ a: Bad[Int]) => ()\nfn main()\n  consume(Bad[String](value: \"x\"))",
+            "type Bad[T]\n  value: T\nfn consume(a: Bad[Int]) => ()\nfn main()\n  consume(Bad[String](value: \"x\"))",
             "expected Bad[Int], found Bad[String]",
         ),
         (
@@ -1839,14 +1826,14 @@ fn generic_extensions_bind_self_and_do_not_rebind_receiver_parameters() {
 alias Label = Box[String]
 
 extend type Box[T]
-  fn make(_ value: T) -> Self
+  fn make(value: T) -> Self
     Box(value: value)
 
 extend Box[T]
-  fn set!(_ value: T)
+  fn set!(value: T)
     @value = value
 
-  fn append!(_ other: Self)
+  fn append!(other: Self)
     @value = other.value
 
 "#;
@@ -1883,7 +1870,7 @@ extend Box[T]
             "must return T, found Int",
         ),
         (
-            "extend Box[T]\n  fn invalid!(_ value: T)\n    @value = value\n    fail Bounds",
+            "extend Box[T]\n  fn invalid!(value: T)\n    @value = value\n    fail Bounds",
             "requires 'fails Bounds'",
         ),
     ] {

@@ -1,5 +1,5 @@
 # -1 is distinct from every source byte, including NUL.
-fn peek(_ bytes: View[Byte], _ cursor: Int, _ end: Int) -> Int
+fn peek(bytes: View[Byte], cursor: Int, end: Int) -> Int
   if cursor >= end
     -1
   else
@@ -7,7 +7,7 @@ fn peek(_ bytes: View[Byte], _ cursor: Int, _ end: Int) -> Int
       None -> -1
       Some(value) -> value
 
-fn digits(_ bytes: View[Byte], _ start: Int, _ end: Int) -> Int
+fn digits(bytes: View[Byte], start: Int, end: Int) -> Int
   fails Overflow
 
   mut cursor = start
@@ -15,7 +15,7 @@ fn digits(_ bytes: View[Byte], _ start: Int, _ end: Int) -> Int
     try cursor += 1
   cursor
 
-fn number(_ bytes: View[Byte], from start: Int, to end: Int) -> Token
+fn number(bytes: View[Byte], *, from start: Int, to end: Int) -> Token
   fails Overflow
 
   mut cursor = try digits(bytes, start, end)
@@ -36,10 +36,10 @@ fn number(_ bytes: View[Byte], from start: Int, to end: Int) -> Token
     try cursor += 1
   Token(kind: kind, start: start, end: cursor)
 
-fn escape?(_ byte: Int)
+fn escape?(byte: Int)
   byte == 34 or byte == 92 or byte == 110 or byte == 116 or byte == 114 or byte == 48
 
-fn quoted(_ bytes: View[Byte], from start: Int, to end: Int) -> Token
+fn quoted(bytes: View[Byte], *, from start: Int, to end: Int) -> Token
   fails Bounds, Overflow
 
   mut cursor = try (start + 1)

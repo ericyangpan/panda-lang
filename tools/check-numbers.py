@@ -169,7 +169,7 @@ def show(expression, errors):
 
 
 def program(pairs, rounding, radices):
-    yield "use std.math\nuse std.text\n\nfn sample(_ x: Decimal, _ y: Decimal, _ left: Int, _ right: Int)\n  uses Console\n"
+    yield "use std.math\nuse std.text\n\nfn sample(x: Decimal, y: Decimal, left: Int, right: Int)\n  uses Console\n"
     for expression, errors in EXPRESSIONS:
         yield from show(expression, errors)
     yield """  match Float(x)
@@ -205,11 +205,11 @@ def program(pairs, rounding, radices):
     # Panda requires a literal rounding scale, and scale zero has a
     # narrower failure set because its result cannot have a fraction.
     for digits in sorted({digits for digits, _, _ in rounding}):
-        yield f"\nfn scale_{digits}(_ x: Decimal, _ y: Decimal)\n  uses Console\n"
+        yield f"\nfn scale_{digits}(x: Decimal, y: Decimal)\n  uses Console\n"
         errors = (*QUOTIENT_ERRORS, "InexactDivision") if digits else QUOTIENT_ERRORS
         yield from show(f"x.divide(y, scale: {digits}, rounding: HalfEven)", errors)
     yield """
-fn convert(_ base: Int, _ token: String)
+fn convert(base: Int, token: String)
   fails text.TextError
   uses Console
 

@@ -65,8 +65,8 @@ fn strings(values: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> String {
-    let range = matches!(params, [("_", "start..end", false)]);
+fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool, bool)]) -> String {
+    let range = matches!(params, [("_", "start..end", false, false)]);
     let value = |i| {
         if range {
             "start..end".to_owned()
@@ -84,7 +84,7 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> S
     let args = params
         .iter()
         .enumerate()
-        .map(|(i, &(label, _, take))| argument(label, &value(i), take))
+        .map(|(i, &(label, _, take, _))| argument(label, &value(i), take))
         .collect::<Vec<_>>();
     let probe = |args: &[String]| format!("{prefix}({})\n", args.join(", "));
     let source = probe(&args);
@@ -111,9 +111,19 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> S
         }
     }
 
-    for (i, &(expected, ty, take)) in params.iter().enumerate() {
+    // Every ordinary argument may also be passed without its public label.
+    // Exercise both spellings and each optional omission independently.
+    let mut minimal = args.clone();
+    for (i, &(expected, ty, take, required)) in params.iter().enumerate() {
         let mut wrong = args.clone();
-        let actual = if expected == "_" { "unexpected" } else { "_" };
+        let actual = if required { "_" } else { "unexpected" };
+        if !required && !range {
+            minimal[i] = argument("_", &value(i), take);
+            let mut mixed = args.clone();
+            mixed[i] = minimal[i].clone();
+            let labeled = probe(&mixed);
+            check(&labeled).unwrap_or_else(|e| panic!("{labeled}\n{}", e.render(name, &labeled)));
+        }
         if take {
             wrong[i] = argument(expected, &value(i), false);
             rejection(name, &probe(&wrong), Code::TAKE);
@@ -130,6 +140,8 @@ fn check_arguments(name: &str, prefix: &str, params: &[(&str, &str, bool)]) -> S
             assert_eq!(details["callee"], name, "{source}\n{details}");
         }
     }
+    let minimal = probe(&minimal);
+    check(&minimal).unwrap_or_else(|e| panic!("{minimal}\n{}", e.render(name, &minimal)));
     source
 }
 
@@ -162,7 +174,7 @@ fn check_call(symbol: &Value, form: &Value) {
             input
         };
         let access = if member.ends_with('!') { "mut " } else { "" };
-        inputs.push(format!("{access}_ item: {}", instantiate(input)));
+        inputs.push(format!("{access}item: {}", instantiate(input)));
         format!("{expr}.{member}")
     } else if owner.is_empty() {
         // The prelude needs no import. In print[T], T describes the
@@ -185,24 +197,36 @@ fn check_call(symbol: &Value, form: &Value) {
     };
 
     let mut parameters = vec![];
-    for (i, param) in list(params).enumerate() {
+    let mut required = false;
+    for param in list(params) {
+        if param == "*" {
+            assert!(!required, "{signature}");
+            required = true;
+            continue;
+        }
+        let i = parameters.len();
         if param == "start..end" {
-            inputs.extend(["_ start: Int".into(), "_ end: Int".into()]);
-            parameters.push(("_", param, false));
+            inputs.extend(["start: Int".into(), "end: Int".into()]);
+            parameters.push(("_", param, false, false));
             continue;
         }
         let (label, ty) = param
             .split_once(": ")
             .unwrap_or_else(|| panic!("{signature}"));
-        inputs.push(format!("_ arg{i}: {}", instantiate(ty)));
+        inputs.push(format!("arg{i}: {}", instantiate(ty)));
         let consuming = label.strip_prefix("take ");
         let name = consuming
             .unwrap_or(label)
             .split_whitespace()
             .next()
             .unwrap();
-        parameters.push((name, ty, consuming.is_some()));
+        assert_ne!(name, "_", "{signature}");
+        parameters.push((name, ty, consuming.is_some(), required));
     }
+    assert!(
+        !required || parameters.last().is_some_and(|p| p.3),
+        "{signature}"
+    );
     header += &format!("fn probe({})\n", inputs.join(", "));
     let fails = strings(&form["fails"])
         .into_iter()

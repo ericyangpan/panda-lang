@@ -9,7 +9,7 @@
 ##       None -> assert(false)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn frequencies(_ text: String) -> Map[String, Int]
+pub fn frequencies(text: String) -> Map[String, Int]
   fails Overflow
 
   mut counts = Map[String, Int]()

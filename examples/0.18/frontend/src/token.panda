@@ -26,8 +26,8 @@ type Token
   end: Int
 
 type Scan
-  Complete(_ tokens: Array[Token])
-  Rejected(_ problem: Token)
+  Complete(tokens: Array[Token])
+  Rejected(problem: Token)
 
 extend Token
   fn label() -> String

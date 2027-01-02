@@ -219,7 +219,17 @@
             "requirement": {"const": true},
             "receiverTypeParameters": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
             "typeParameters": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
-            "parameters": {"type": "array", "items": {"$ref": "#/$defs/parameter"}},
+            "parameters": {"type": "array", "items": {
+              "$ref": "#/$defs/parameter",
+              "properties": {
+                "labelRequired": {"type": "boolean"},
+                "default": {"type": "string", "minLength": 1}
+              },
+              "if": {"properties": {"name": {"const": "@"}}},
+              "then": {"not": {"anyOf": [{"required": ["labelRequired"]}, {"required": ["default"]}]}},
+              "else": {"required": ["labelRequired"]},
+              "dependentSchemas": {"default": {"properties": {"access": {"const": "value"}}}}
+            }},
             "returns": {"type": "string", "minLength": 1},
             "forbids": {"type": "array", "items": {"const": "HeapAlloc"}, "minItems": 1, "uniqueItems": true},
             "fails": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},

@@ -16,7 +16,7 @@ pub type Action
   External
   Block
 
-fn valid_label?(_ label: String)
+fn valid_label?(label: String)
   let size = label.bytes().length()
   if size == 0 or size > 63 or text.starts_with?(label, "-") or text.ends_with?(label, "-")
     false
@@ -28,7 +28,7 @@ fn valid_label?(_ label: String)
     else
       true
 
-fn domain?(_ host: String)
+fn domain?(host: String)
   if host.bytes().length() > 253
     false
   else
@@ -42,13 +42,13 @@ fn domain?(_ host: String)
           let suffix = labels.last().value_or("")
           labels.length() > 1 and (text.ascii_letters?(suffix) or text.starts_with?(suffix, "xn--"))
 
-fn secure?(_ request: Navigation)
+fn secure?(request: Navigation)
   let default_port = request.port == 0 or request.port == 443
   request.scheme == "https" and default_port and request.credentials == false
 
 extend WebView
   ## Decide a navigation without launching a browser or performing I/O.
-  pub fn decide(_ request: Navigation) -> Action
+  pub fn decide(request: Navigation) -> Action
     loop
       if (secure?(request) and domain?(request.host)) == false
         break Block

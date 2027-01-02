@@ -33,30 +33,30 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn checked(_ result: Result[Int, Overflow]) -> Option[Int]
+fn checked(result: Result[Int, Overflow]) -> Option[Int]
   match result
     Ok(value) -> Some(value)
     Err(Overflow) -> None
 
-fn quotient(_ result: Result[Int, DivisionByZero | Overflow]) -> String
+fn quotient(result: Result[Int, DivisionByZero | Overflow]) -> String
   match result
     Ok(value) -> text.from_int(value)
     Err(Overflow) -> "Overflow"
     Err(DivisionByZero) -> "DivisionByZero"
 
-fn power(_ base: Int, _ exponent: Int) -> String
+fn power(base: Int, exponent: Int) -> String
   match math.pow(base, exponent)
     Ok(value) -> text.from_int(value)
     Err(Overflow) -> "Overflow"
     Err(DivisionByZero) -> "DivisionByZero"
     Err(InexactDivision) -> "InexactDivision"
 
-fn root(_ square: Int) -> String
+fn root(square: Int) -> String
   match math.sqrt(Float(square, rounding: HalfEven))
     Ok(value) -> text.from_float(value)
     Err(NonFinite) -> "NonFinite"
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   let a = request.left
   let b = request.right
   let v = request.value

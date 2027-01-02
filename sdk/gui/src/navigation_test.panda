@@ -1,7 +1,7 @@
 fn sample() -> WebView
   WebView(host: "chat.example.com", external_links: true)
 
-fn link(_ host: String, port: Int, click: Bool, popup: Bool) -> Action
+fn link(host: String, *, port: Int, click: Bool, popup: Bool) -> Action
   sample().decide(Navigation(
     scheme: "https",
     host: host,

@@ -23,12 +23,12 @@ type Summary
 extend Summary as json.Encodable
   derive
 
-fn include?(_ order: Order, _ status: Option[String])
+fn include?(order: Order, status: Option[String])
   match status
     None -> true
     Some(wanted) -> text.lower_ascii(text.trim(order.status)) == wanted
 
-fn summarize(_ orders: Array[Order], _ status: Option[String]) -> Map[String, Summary]
+fn summarize(orders: Array[Order], status: Option[String]) -> Map[String, Summary]
   fails Overflow, PrecisionLoss
 
   mut result = Map[String, Summary]()

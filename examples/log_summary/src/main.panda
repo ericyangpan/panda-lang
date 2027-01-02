@@ -6,7 +6,7 @@ use std.text
 alias Level = String where valid_level?(@)
 alias Millis = Int[0..=Int.max]
 
-fn valid_level?(_ level: String)
+fn valid_level?(level: String)
   level.bytes().length() <= 64 and text.blank?(level) == false
 
 type Event
@@ -35,7 +35,7 @@ type LogError
   TooManyLevels
   TooManyErrors
 
-fn add(mut _ summary: Summary, _ line: String, skip_invalid: Bool)
+fn add(mut summary: Summary, line: String, *, skip_invalid: Bool)
   fails LogError, json.DecodeError, Overflow
 
   match json.decode[Event](line)

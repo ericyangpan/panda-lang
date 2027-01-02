@@ -180,7 +180,7 @@ fn language_examples_execute_capture_pipelines_failures_and_interface_views() {
     for (guide, expected) in [
         (
             include_str!("../docs/language/core.md"),
-            &["5\n", "3\n"][..],
+            &["30\n60\n", "5\n", "3\n"][..],
         ),
         (
             include_str!("../docs/language/errors.md"),
@@ -263,7 +263,7 @@ fn failure_examples_preserve_each_layer_and_handle_input_locally() {
     let age = programs.next().unwrap();
     check(age).unwrap();
     let unsupported = age
-        .replace("  BelowMinimum", "  BelowMinimum(_ n: Int)")
+        .replace("  BelowMinimum", "  BelowMinimum(n: Int)")
         .replace("fail BelowMinimum", "fail BelowMinimum(age)");
     let issue = check(&unsupported).unwrap_err();
     assert!(issue.message.contains("error enum"), "{issue:?}");

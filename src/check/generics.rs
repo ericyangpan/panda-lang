@@ -29,33 +29,36 @@ pub(super) fn signature(
             .issue(Code::TYPE, "a predicate must return Bool"));
     }
     let failures = types.projected_errors(&f.fails, sub)?;
+    let params: Vec<_> = f
+        .params
+        .iter()
+        .map(|p| {
+            let ty = if p.name.text == "@"
+                && f.requirement()
+                && let Some(receiver) = sub.get("Self")
+            {
+                *receiver
+            } else {
+                types.signature_type(&p.ty, sub)?
+            };
+            Ok((ty, p.access))
+        })
+        .collect::<Result<_>>()?;
+    let rules = f
+        .params
+        .iter()
+        .zip(&params)
+        .map(|(p, &(ty, _))| Rule::declared(types, p, ty))
+        .collect::<Result<_>>()?;
     let signature = Signature {
         target: Target::Function(index),
-        params: f
-            .params
-            .iter()
-            .map(|p| {
-                let ty = if p.name.text == "@"
-                    && f.requirement()
-                    && let Some(receiver) = sub.get("Self")
-                {
-                    *receiver
-                } else {
-                    types.signature_type(&p.ty, sub)?
-                };
-                Ok((ty, p.access))
-            })
-            .collect::<Result<_>>()?,
+        params,
         failures,
         success: result,
         result: failures.map_or(result, |set| types.outcome(result, set)),
         effects,
         span: Some(f.name.span),
-        labels: f
-            .params
-            .iter()
-            .map(|p| p.label.as_ref().map(|n| n.text.clone()))
-            .collect(),
+        rules,
         // Bundled declarations reuse an application span for linking. It
         // may belong to an unrelated call or import, never a parameter.
         param_spans: if library::bundled(f) {

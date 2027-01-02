@@ -1,20 +1,39 @@
 use super::*;
 
 #[test]
+fn constructor_labels_do_not_suggest_private_defaulted_fields() {
+    let (_temp, p) = program(&[
+        (
+            "model",
+            "pub type Badge\n  pub init\n  secret: Int = 7\n  pub id: Int\n",
+        ),
+        (
+            "main",
+            "use demo.model.Badge\nfn main()\n  discard Badge(1)\n",
+        ),
+    ]);
+    let report = json_output(p.directory(), &["check", "--json"], 1);
+    let issue = &report["diagnostics"][0];
+    assert_eq!(issue["code"], "E0307", "{report}");
+    assert_eq!(issue["expected"], "id");
+    assert!(!issue.to_string().contains("secret"), "{issue}");
+}
+
+#[test]
 fn a_redundant_predicate_result_has_one_review_only_deletion() {
     let main = "use demo.validate.accept?\nfn main()\n  uses Console\n\n  do print(accept?(2))\n";
     for (header, annotation, body) in [
         (
-            "pub fn accept?(_ 值: Int)",
+            "pub fn accept?(值: Int)",
             " -> Bool",
             "  # keep\r\n  值 > 0\r\n",
         ),
         (
-            "pub fn accept?(\n  _ 值: Int,\n)",
+            "pub fn accept?(\n  值: Int,\n)",
             "  ->  Bool",
             " => 值 > 0\n",
         ),
-        ("pub fn accept?(_ 值: Int)", "->Bool", "=> 值 > 0\n"),
+        ("pub fn accept?(值: Int)", "->Bool", "=> 值 > 0\n"),
     ] {
         let source = format!("{header}{annotation}{body}");
         let (_temp, p) = program(&[("main", main), ("validate", &source)]);
@@ -64,7 +83,7 @@ fn conflicting_or_incomplete_predicate_results_do_not_offer_edits() {
         "",
         "# keep\n  Bool",
     ] {
-        let source = format!("fn accept?(_ n: Int) -> {result}\n  n > 0\n");
+        let source = format!("fn accept?(n: Int) -> {result}\n  n > 0\n");
         fs::write(&file, source).unwrap();
         let report = json_output(&temp.0, &["check", "example.panda", "--json"], 1);
         let issue = &report["diagnostics"][0];
@@ -144,7 +163,7 @@ fn main()
   discard try text.split("one,two", by: ",")
   discard try 1
 "#;
-    let pricing = "pub fn quote(_ units: String, digits: Int) -> String => units\n";
+    let pricing = "pub fn quote(units: String, *, digits: Int) -> String => units\n";
     let (_temp, p) = program(&[("main", main), ("pricing", pricing)]);
     let report = json_output(p.directory(), &["check", "--json"], 1);
     let errors = report["diagnostics"].as_array().unwrap();
@@ -175,7 +194,7 @@ fn main()
     assert_eq!(location["startByte"], pricing.find("digits").unwrap());
     assert_eq!(
         errors[0]["callSignature"],
-        "fn demo.pricing.quote(_: String, digits: Int) -> String"
+        "fn demo.pricing.quote(units: String, *, digits: Int) -> String"
     );
     assert!(errors[1].get("related").is_none());
     assert_eq!(errors[2]["expected"], 2);
@@ -279,7 +298,7 @@ fn main()
     assert_eq!(report["diagnostics"][0]["remainingCases"], json!([]));
 
     // A lowercase payload would introduce another binding instead of a case.
-    fs::write(&file, "type Problem\n  Absent\n  other\nfn label(_ v: Result[Int, Problem]) -> Int\n  match v\n    Ok(n) -> n\n    Err(Absent) -> 0\n    Err(_) -> 1\n").unwrap();
+    fs::write(&file, "type Problem\n  Absent\n  other\nfn label(v: Result[Int, Problem]) -> Int\n  match v\n    Ok(n) -> n\n    Err(Absent) -> 0\n    Err(_) -> 1\n").unwrap();
     let report = json_output(&temp.0, &args, 1);
     assert_eq!(report["diagnostics"][0]["failureTypes"], json!(["Problem"]));
     assert!(report["diagnostics"][0].get("remainingCases").is_none());
@@ -289,7 +308,7 @@ fn main()
 fn collection_diagnostics_include_byte_specializations_and_view_ranges() {
     let source = r#"fn main()
   let bytes = "a".bytes()
-  discard bytes.get(index: 0)
+  discard bytes.get(offset: 0)
   let items = [1, 2]
   discard items.view(0, 1)
   discard try items.length()
@@ -300,7 +319,7 @@ fn collection_diagnostics_include_byte_specializations_and_view_ranges() {
     let errors = report["diagnostics"].as_array().unwrap();
     assert_eq!(errors.len(), 4, "{report}");
     let signature = |i: usize| errors[i]["callSignature"].as_str().unwrap();
-    assert!(signature(0).starts_with("View[Byte].get(_ index: Int) -> Option[Int]"));
+    assert!(signature(0).starts_with("View[Byte].get(index: Int) -> Option[Int]"));
     assert!(signature(1).contains("Array[T].view() -> View[T]"));
     assert!(signature(1).contains("Array[T].view(start..end) -> View[T] fails Bounds"));
     assert_eq!(errors[2]["callee"], "Array.length");
@@ -392,7 +411,7 @@ fn one_report_restores_qualified_calls_hidden_behind_missing_standard_types() {
 fn missing_module_reports_preserve_the_source_of_each_use() {
     let main = "fn main()\n  fails text.TextError\n\n  discard try text.parse_int(\"0\")\n";
     let helper =
-        "pub fn number(_ s: String) -> Int\n  fails text.TextError\n\n  try text.parse_int(s)\n";
+        "pub fn number(s: String) -> Int\n  fails text.TextError\n\n  try text.parse_int(s)\n";
     let (_temp, project) = program(&[("main", main), ("helper", helper)]);
     let files = [
         project.directory().join("src").join("main.panda"),

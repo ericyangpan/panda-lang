@@ -16,7 +16,7 @@ type UsageError
   InvalidOption
   ConflictingModes
 
-fn parse(_ args: Array[String]) -> Query
+fn parse(args: Array[String]) -> Query
   fails UsageError
 
   let pattern = try args.first().require(MissingPattern)
@@ -50,7 +50,7 @@ fn parse(_ args: Array[String]) -> Query
   Query(needle: needle, ignore_case: ignore_case, invert: invert, output: output)
 
 extend Query
-  fn matches?(_ line: String)
+  fn matches?(line: String)
     let candidate = if @ignore_case
       text.lower_ascii(line)
     else

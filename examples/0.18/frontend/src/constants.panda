@@ -1,10 +1,10 @@
 errors Arithmetic = Overflow, DivisionByZero, InexactDivision
 
 type Value
-  Computed(_ value: Int)
-  InvalidValue(_ diagnostic: Event)
+  Computed(value: Int)
+  InvalidValue(diagnostic: Event)
 
-fn apply(_ op: Operation, _ left: Int, _ right: Int) -> Int
+fn apply(op: Operation, left: Int, right: Int) -> Int
   fails Arithmetic
 
   match op
@@ -15,7 +15,7 @@ fn apply(_ op: Operation, _ left: Int, _ right: Int) -> Int
     Floor -> try (left // right)
     Modulo -> try (left % right)
 
-fn evaluate(_ nodes: Array[Node], _ values: Map[String, Int]) -> Value
+fn evaluate(nodes: Array[Node], values: Map[String, Int]) -> Value
   fails Bounds, Overflow
 
   mut stack = try Array(nodes.length(), 0)
@@ -53,15 +53,15 @@ type LocatedIssue
   pub diagnostic: Event
 
 type Module
-  Resolved(_ values: Map[String, Int])
-  InvalidModule(_ problem: LocatedIssue)
+  Resolved(values: Map[String, Int])
+  InvalidModule(problem: LocatedIssue)
 
-fn invalid(_ row: Definition, _ problem: Event) -> Module
+fn invalid(row: Definition, problem: Event) -> Module
   InvalidModule(LocatedIssue(file: row.file, diagnostic: problem))
 
 # Each reference adds a link from its definition to its user. Prepending
 # in reverse source order visits ready users in declaration order.
-fn resolve(_ definitions: Array[Definition]) -> Module
+fn resolve(definitions: Array[Definition]) -> Module
   fails Bounds, Overflow
 
   let size = definitions.length()

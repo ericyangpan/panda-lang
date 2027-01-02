@@ -48,7 +48,7 @@ pub(super) fn add(out: &mut Vec<Item>) {
         });
     }
     for name in ["Array.get", "Buffer.get", "View.get"] {
-        let mut read = method(name, "get(_ index: Int) -> Option[T]");
+        let mut read = method(name, "get(index: Int) -> Option[T]");
         if name != "Array.get" {
             read.additional_forms.push(Form {
                 receiver: if name == "View.get" {
@@ -56,7 +56,7 @@ pub(super) fn add(out: &mut Vec<Item>) {
                 } else {
                     "Buffer[Byte]"
                 },
-                signature: "get(_ index: Int) -> Option[Int]",
+                signature: "get(index: Int) -> Option[Int]",
                 fails: &[],
                 constraints: &["a byte reads as an Int from 0 through 255"],
             });
@@ -64,18 +64,18 @@ pub(super) fn add(out: &mut Vec<Item>) {
         out.push(read);
     }
     for (name, signature) in [
-        ("Array.contains?", "contains?(_ value: T) -> Bool"),
-        ("Array.index_of", "index_of(_ value: T) -> Option[Int]"),
+        ("Array.contains?", "contains?(value: T) -> Bool"),
+        ("Array.index_of", "index_of(value: T) -> Option[Int]"),
         (
             "Array.last_index_of",
-            "last_index_of(_ value: T) -> Option[Int]",
+            "last_index_of(value: T) -> Option[Int]",
         ),
         (
             "Array.starts_with?",
-            "starts_with?(_ prefix: Array[T]) -> Bool",
+            "starts_with?(prefix: Array[T]) -> Bool",
         ),
-        ("Array.ends_with?", "ends_with?(_ suffix: Array[T]) -> Bool"),
-        ("Array.count", "count(_ value: T) -> Int"),
+        ("Array.ends_with?", "ends_with?(suffix: Array[T]) -> Bool"),
+        ("Array.count", "count(value: T) -> Int"),
     ] {
         out.push(Item {
             constraints: vec!["T supports =="],
@@ -94,12 +94,12 @@ pub(super) fn add(out: &mut Vec<Item>) {
         out.push(view);
     }
     for name in ["Array.set!", "Buffer.set!"] {
-        let mut write = method(name, "set!(_ index: Int, _ value: T) -> Unit");
+        let mut write = method(name, "set!(index: Int, value: T) -> Unit");
         write.fails.push("Bounds");
         if name == "Buffer.set!" {
             write.additional_forms.push(Form {
                 receiver: "Buffer[Byte]",
-                signature: "set!(_ index: Int, _ value: Int) -> Unit",
+                signature: "set!(index: Int, value: Int) -> Unit",
                 fails: &["Bounds"],
                 constraints: &["value must be from 0 through 255"],
             });
@@ -107,8 +107,8 @@ pub(super) fn add(out: &mut Vec<Item>) {
         out.push(write);
     }
     for (name, signature) in [
-        ("Map.key_at", "key_at(_ index: Int) -> Option[K]"),
-        ("Map.value_at", "value_at(_ index: Int) -> Option[V]"),
+        ("Map.key_at", "key_at(index: Int) -> Option[K]"),
+        ("Map.value_at", "value_at(index: Int) -> Option[V]"),
     ] {
         out.push(Item {
             forbids: vec!["HeapAlloc"],
@@ -121,20 +121,17 @@ pub(super) fn add(out: &mut Vec<Item>) {
         });
     }
     out.extend([
-        method("Array.fill!", "fill!(_ value: T) -> Unit"),
+        method("Array.fill!", "fill!(value: T) -> Unit"),
         Item {
             constraints: vec!["unavailable on Buffer[Byte]"],
-            ..method("Buffer.fill!", "fill!(_ value: T) -> Unit")
+            ..method("Buffer.fill!", "fill!(value: T) -> Unit")
         },
         Item {
             constraints: vec!["T is copyable"],
-            ..method("Array.append!", "append!(_ value: T) -> Unit")
+            ..method("Array.append!", "append!(value: T) -> Unit")
         },
-        method("Array.push!", "push!(take _ value: T) -> Unit"),
-        method(
-            "Array.append_all!",
-            "append_all!(_ values: Array[T]) -> Unit",
-        ),
+        method("Array.push!", "push!(take value: T) -> Unit"),
+        method("Array.append_all!", "append_all!(values: Array[T]) -> Unit"),
         Item {
             constraints: vec!["returns None for an empty array"],
             ..method("Array.pop!", "pop!() -> Option[T]")
@@ -142,45 +139,45 @@ pub(super) fn add(out: &mut Vec<Item>) {
         Item {
             fails: vec!["Bounds"],
             constraints: vec!["0 <= length <= length()"],
-            ..method("Array.truncate!", "truncate!(_ length: Int) -> Unit")
+            ..method("Array.truncate!", "truncate!(length: Int) -> Unit")
         },
         method("Array.clear!", "clear!() -> Unit"),
         Item {
             fails: vec!["Bounds"],
             constraints: vec!["0 <= index < length()"],
-            ..method("Array.remove!", "remove!(_ index: Int) -> T")
+            ..method("Array.remove!", "remove!(index: Int) -> T")
         },
         Item {
             fails: vec!["Bounds"],
             constraints: vec!["0 <= index <= length()"],
-            ..method("Array.insert!", "insert!(_ index: Int, _ value: T) -> Unit")
+            ..method("Array.insert!", "insert!(index: Int, value: T) -> Unit")
         },
         Item {
             fails: vec!["Bounds"],
             constraints: vec!["0 <= from <= to <= length()", "to is exclusive"],
-            ..method("Array.slice", "slice(from: Int, to: Int) -> Array[T]")
+            ..method("Array.slice", "slice(*, from: Int, to: Int) -> Array[T]")
         },
         method("Array.first", "first() -> Option[T]"),
         method("Array.last", "last() -> Option[T]"),
         Item {
             fails: vec!["Bounds"],
             constraints: vec!["both indices must be from 0 through length() - 1"],
-            ..method("Array.swap!", "swap!(_ first: Int, _ second: Int) -> Unit")
+            ..method("Array.swap!", "swap!(first: Int, second: Int) -> Unit")
         },
         method("Array.reverse!", "reverse!() -> Unit"),
         Item {
             constraints: vec!["positive distances rotate left, negative distances rotate right"],
-            ..method("Array.rotate!", "rotate!(_ distance: Int) -> Unit")
+            ..method("Array.rotate!", "rotate!(distance: Int) -> Unit")
         },
         method("Array.reversed", "reversed() -> Array[T]"),
         Item {
             fails: vec!["Bounds"],
-            ..method("Array.replace!", "replace!(_ index: Int, _ value: T) -> T")
+            ..method("Array.replace!", "replace!(index: Int, value: T) -> T")
         },
-        method("Map.get", "get(_ key: K) -> Option[V]"),
+        method("Map.get", "get(key: K) -> Option[V]"),
         Item {
             forbids: vec!["HeapAlloc"],
-            ..method("Map.contains?", "contains?(_ key: K) -> Bool")
+            ..method("Map.contains?", "contains?(key: K) -> Bool")
         },
         Item {
             forbids: vec!["HeapAlloc"],
@@ -192,22 +189,19 @@ pub(super) fn add(out: &mut Vec<Item>) {
             constraints: vec!["O(1)", "first insertion order"],
             ..method("Map.values", "values() -> Array[V]")
         },
-        method("Map.set!", "set!(_ key: K, _ value: V) -> Unit"),
-        method(
-            "Map.replace!",
-            "replace!(_ key: K, _ value: V) -> Option[V]",
-        ),
-        method("Map.remove!", "remove!(_ key: K) -> Option[V]"),
+        method("Map.set!", "set!(key: K, value: V) -> Unit"),
+        method("Map.replace!", "replace!(key: K, value: V) -> Option[V]"),
+        method("Map.remove!", "remove!(key: K) -> Option[V]"),
         method("Map.clear!", "clear!() -> Unit"),
         method(
             "Map.get_or_insert!",
-            "get_or_insert!(_ key: K, _ value: V) -> V",
+            "get_or_insert!(key: K, value: V) -> V",
         ),
-        method("Map.merge!", "merge!(_ other: Map[K, V]) -> Unit"),
+        method("Map.merge!", "merge!(other: Map[K, V]) -> Unit"),
         Item {
             forbids: vec!["HeapAlloc"],
             constraints: vec!["fallback is evaluated even for Some"],
-            ..method("Option.value_or", "value_or(_ fallback: T) -> T")
+            ..method("Option.value_or", "value_or(fallback: T) -> T")
         },
         Item {
             forbids: vec!["HeapAlloc"],
@@ -220,7 +214,7 @@ pub(super) fn add(out: &mut Vec<Item>) {
         Item {
             fails: vec!["E"],
             constraints: vec!["E is the error type or error set of the argument"],
-            ..method("Option.require", "require(_ error: E) -> T")
+            ..method("Option.require", "require(error: E) -> T")
         },
         Item {
             forbids: vec!["HeapAlloc"],
@@ -240,6 +234,6 @@ pub(super) fn add(out: &mut Vec<Item>) {
         method("String.graphemes", "graphemes() -> String.Graphemes"),
         method("String.Scalars.count", "count() -> Int"),
         method("String.Graphemes.count", "count() -> Int"),
-        method("String.contains?", "contains?(_ pattern: String) -> Bool"),
+        method("String.contains?", "contains?(pattern: String) -> Bool"),
     ]);
 }

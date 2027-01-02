@@ -15,7 +15,7 @@ type Operator
   DecimalDivide
   RoundedDivide
 
-fn integer(_ text: String) -> Int
+fn integer(text: String) -> Int
   fails ExpressionError, Overflow
 
   mut first = true
@@ -46,7 +46,7 @@ fn integer(_ text: String) -> Int
   else
     fail InvalidInteger
 
-fn operator(_ symbol: String) -> Operator
+fn operator(symbol: String) -> Operator
   fails ExpressionError
 
   loop
@@ -108,7 +108,7 @@ fn test_half_even()
     Ok(n) -> assert(n == 0.12d)
     Err(_) -> assert(false)
 
-fn test_mod_two(a: Int)
+fn test_mod_two(*, a: Int)
   match (a % 2)
     Ok(r) -> assert(r == 0 or r == 1)
     Err(_) -> assert(false)

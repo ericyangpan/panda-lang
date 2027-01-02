@@ -36,6 +36,23 @@ fn ty(t: T, at: Span) -> Result<Type> {
     })
 }
 
+fn default_literal(
+    expr: Option<&crate::ast::Expr>,
+    ty: T,
+    constants: &constant::Constants,
+) -> Result<Option<Literal>> {
+    let Some(expr) = expr else { return Ok(None) };
+    let value = constant::resolved(expr, constants)?.for_default(expr, ty)?;
+    Ok(Some(match value {
+        Constant::Int(x) => Literal::Int(x),
+        Constant::Bool(x) => Literal::Bool(x),
+        Constant::Float(x) => Literal::Float(x),
+        Constant::Text(x) => Literal::String(x.to_string()),
+        Constant::Unit => Literal::Unit,
+        _ => return Err(unsupported(expr.span, "this default")),
+    }))
+}
+
 impl Code {
     pub(super) fn compile(index: &Index<'_>, checked: &Checked) -> Result<Self> {
         let m = &checked.module;
@@ -89,22 +106,7 @@ impl Code {
             }
             let mut fields = vec![];
             for (field, cell) in record.fields.iter().zip(&layout.fields) {
-                let default = if let Some(value) = &field.default {
-                    Some(
-                        match constant::evaluate(value, &|n| {
-                            constants.get(&n.text).map(|(_, c)| c.clone())
-                        })? {
-                            Constant::Int(x) => Literal::Int(x),
-                            Constant::Bool(x) => Literal::Bool(x),
-                            Constant::Float(x) => Literal::Float(x),
-                            Constant::Text(x) => Literal::String(x.to_string()),
-                            Constant::Unit => Literal::Unit,
-                            _ => return Err(unsupported(value.span, "this default")),
-                        },
-                    )
-                } else {
-                    None
-                };
+                let default = default_literal(field.default.as_ref(), cell.ty, &constants)?;
                 fields.push(Field {
                     visibility: field.visibility,
                     name: exported(field.visibility, &field.name.text),
@@ -155,12 +157,22 @@ impl Code {
                 .params
                 .iter()
                 .zip(&f.locals)
-                .map(|(p, &t)| {
+                .enumerate()
+                .map(|(index, (p, &t))| {
                     if p.access == Access::Take {
                         return Err(unsupported(p.name.span, "take parameters"));
                     }
                     Ok(Param {
-                        label: p.label.as_ref().map(|n| n.text.clone()),
+                        // Calls to private helpers already bind slots in the compiled body.
+                        label: p.label.as_ref().map(|n| {
+                            if m.visibility(at) == Visibility::Public {
+                                n.text.clone()
+                            } else {
+                                format!("input{index}")
+                            }
+                        }),
+                        label_required: p.label_required,
+                        default: default_literal(p.default.as_ref(), t, &constants)?,
                         writable: p.access == Access::Mut,
                         ty: ty(t, p.name.span)?,
                     })

@@ -1,7 +1,7 @@
 errors ScanError = Bounds, Overflow, DivisionByZero
 
 # Source is already UTF-8. Only non-ASCII names need scalar values.
-fn width(_ lead: Int) -> Int
+fn width(lead: Int) -> Int
   if lead < 128
     1
   else
@@ -13,7 +13,7 @@ fn width(_ lead: Int) -> Int
       else
         4
 
-fn scalar(_ bytes: View[Byte], at start: Int) -> Int
+fn scalar(bytes: View[Byte], *, at start: Int) -> Int
   fails ScanError
 
   let lead = try bytes.get(start).require(Bounds)
@@ -36,7 +36,7 @@ fn scalar(_ bytes: View[Byte], at start: Int) -> Int
 
 # 0 = neither, 1 = continue only, 2 = start or continue.
 # Add 4 for Default_Ignorable_Code_Point, independently of XID membership.
-fn flags(_ ranges: View[Int], _ code: Int) -> Int
+fn flags(ranges: View[Int], code: Int) -> Int
   fails ScanError
 
   mut low = 0
@@ -51,13 +51,13 @@ fn flags(_ ranges: View[Int], _ code: Int) -> Int
     else
       low = middle
 
-fn letter?(_ byte: Int)
+fn letter?(byte: Int)
   byte == 95 or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
 
-fn digit?(_ byte: Int)
+fn digit?(byte: Int)
   byte >= 48 and byte <= 57
 
-fn word(_ bytes: View[Byte], _ ranges: View[Int], from start: Int, to end: Int) -> Token
+fn word(bytes: View[Byte], ranges: View[Int], *, from start: Int, to end: Int) -> Token
   fails ScanError
 
   mut cursor = start

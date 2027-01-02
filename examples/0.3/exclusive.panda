@@ -1,9 +1,9 @@
-fn write(mut samples: Buffer[Int], index: Int, value: Int)
+fn write(*, mut samples: Buffer[Int], index: Int, value: Int)
   fails Bounds
 
   try samples.set!(index, value)
 
-fn finish(take _ samples: Buffer[Int]) -> Array[Int]
+fn finish(take samples: Buffer[Int]) -> Array[Int]
   Array(take samples)
 
 fn main()

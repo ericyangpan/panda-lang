@@ -80,7 +80,7 @@ type Config
 extend type Config as json.Decodable
   derive
 
-fn caption(_ title: String) -> String
+fn caption(title: String) -> String
   fails json.EncodeError
 
   try json.encode([title])
@@ -193,7 +193,7 @@ fn gui_inspection_tracks_module_links_even_when_entry_calls_are_unchanged() {
         app.join("src/optional.panda"),
         r#"use zlib
 
-fn optional(_ input: String) -> Buffer[Byte]
+fn optional(input: String) -> Buffer[Byte]
   fails zlib.CompressionError
 
   try zlib.compress(input.bytes(), level: 1)

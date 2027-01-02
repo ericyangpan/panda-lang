@@ -14,16 +14,10 @@ impl Checker<'_, '_> {
         let reserve = args.len() == 1;
         for (i, arg) in args.iter().enumerate() {
             self.argument_access(arg, Access::Value, i)?;
-            let label = arg.label.as_ref().map(|n| n.text.as_str());
-            if label != reserve.then_some("capacity") {
-                return Err(arg.value.span.issue(
-                    Code::LABEL,
-                    if reserve {
-                        "expected 'capacity:'"
-                    } else {
-                        "expected a positional argument"
-                    },
-                ));
+            if reserve {
+                check_argument_label(i, arg, Some("capacity"), None)?;
+            } else {
+                check_ordinary_label(i, arg, ["count", "initial"][i])?;
             }
         }
         let length = self.expect(&args[0].value, Int)?;
@@ -127,11 +121,7 @@ impl Checker<'_, '_> {
         let freeze = name.text == "Array";
         let source =
             self.argument_access(arg, if freeze { Access::Take } else { Access::Value }, 0)?;
-        if let Some(label) = &arg.label {
-            return Err(label
-                .span
-                .issue(Code::LABEL, "expected a positional argument"));
-        }
+        check_ordinary_label(0, arg, if freeze { "buffer" } else { "items" })?;
         let dest = if type_args.is_empty() {
             hint.filter(|ty| {
                 if freeze {
@@ -355,7 +345,7 @@ impl Checker<'_, '_> {
                 failures: None,
                 effects: Effects::new(),
                 span: None,
-                labels: vec![],
+                rules: vec![],
                 param_spans: vec![],
             }));
         }
@@ -447,7 +437,16 @@ impl Checker<'_, '_> {
             result: failures.map_or(success, |id| self.types.outcome(success, id)),
             effects: Effects::new(),
             span: None,
-            labels: vec![],
+            rules: match op {
+                Collection::Read => vec![Rule::default(), Rule::ordinary("index")],
+                Collection::Write => vec![
+                    Rule::default(),
+                    Rule::ordinary("index"),
+                    Rule::ordinary("value"),
+                ],
+                Collection::Fill => vec![Rule::default(), Rule::ordinary("value")],
+                _ => vec![],
+            },
             param_spans: vec![],
         };
         sig.check_layout(self.types, name.span)?;

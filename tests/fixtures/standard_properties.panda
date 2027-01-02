@@ -1,6 +1,6 @@
 use std.math
 
-fn test_extrema(a: Int, b: Int)
+fn test_extrema(*, a: Int, b: Int)
   let low = math.min(a, b)
   let high = math.max(a, b)
   assert(low == a or low == b)
@@ -8,13 +8,13 @@ fn test_extrema(a: Int, b: Int)
   assert(low <= a and low <= b)
   assert(high >= a and high >= b)
 
-fn test_midpoint(a: Int, b: Int)
+fn test_midpoint(*, a: Int, b: Int)
   let middle = math.midpoint(a, b)
   assert(middle == math.midpoint(b, a))
   assert((a <= middle and middle <= b) or (b <= middle and middle <= a))
   assert(math.midpoint(a, a) == a)
 
-fn test_sign_and_magnitude(value: Int)
+fn test_sign_and_magnitude(*, value: Int)
   let sign = math.sign(value)
   assert(sign >= -1 and sign <= 1)
   assert((sign == 0) == (value == 0))

@@ -88,7 +88,7 @@ fn deeply_nested_modules_allow_groups_and_qualified_members_per_file() {
     )
     .unwrap();
     fs::write(module.join("view.panda"),"extend Sample\n  pkg fn number() -> Int => @count\n\npkg fn sample() -> Sample => Sample(count: total)\n").unwrap();
-    fs::write(src.join("main.panda"),"use tools.stats\n\nfn read(_ x: stats.Sample) -> Int => x.number()\n\nfn main()\n  uses Console\n\n  do print(read(stats.sample()))\n  do print(stats.total)\n  do print(value())\n").unwrap();
+    fs::write(src.join("main.panda"),"use tools.stats\n\nfn read(x: stats.Sample) -> Int => x.number()\n\nfn main()\n  uses Console\n\n  do print(read(stats.sample()))\n  do print(stats.total)\n  do print(value())\n").unwrap();
     let other = src.join("other.panda");
     fs::write(&other, "use tools.stats\n  sample\n  total\n\nfn value() -> Int\n  if total == 9\n    sample().number()\n  else\n    0\n").unwrap();
     assert_eq!(panda(&root, &["run"], 0).stdout, b"9\n9\n9\n");
@@ -291,16 +291,16 @@ fn generic_variants_cross_their_declared_module_boundary() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let data = module_path(&root, "data");
-    fs::write(&data, "pkg type Entry[T]\n  Found(_ item: T)\n  Empty\n").unwrap();
+    fs::write(&data, "pkg type Entry[T]\n  Found(item: T)\n  Empty\n").unwrap();
     let main = root.join("src/main.panda");
-    fs::write(&main,"use data.Entry\n\nfn label(_ item: Entry[String]) -> String\n  match item\n    Found(value) -> value\n    Empty -> \"empty\"\n\nfn main()\n  uses Console\n\n  do print(label(Found(\"ready\")))\n  do print(label(Empty))\n").unwrap();
+    fs::write(&main,"use data.Entry\n\nfn label(item: Entry[String]) -> String\n  match item\n    Found(value) -> value\n    Empty -> \"empty\"\n\nfn main()\n  uses Console\n\n  do print(label(Found(\"ready\")))\n  do print(label(Empty))\n").unwrap();
     assert_eq!(panda(&root, &["run"], 0).stdout, b"ready\nempty\n");
     panda(&root, &["verify"], 0);
     let info = json_output(&root, &["inspect", "Entry", "--json"], 0);
-    assert!(info.to_string().contains("Found(_: T)"), "{info}");
+    assert!(info.to_string().contains("Found(item: T)"), "{info}");
     fs::write(
         data,
-        "type Secret\n  value: String\n\npkg type Entry[T]\n  Found(_ item: Secret)\n  Empty\n",
+        "type Secret\n  value: String\n\npkg type Entry[T]\n  Found(item: Secret)\n  Empty\n",
     )
     .unwrap();
     check_error(&root, "E0203");
@@ -318,9 +318,9 @@ fn specialized_calls_retain_visibility_effects_and_test_boundaries() {
   pkg id: Int
 
 extend Box
-  fn private_value[T](_ x: T) -> T => x
+  fn private_value[T](x: T) -> T => x
 
-pkg fn announce[T](_ value: T) -> T
+pkg fn announce[T](value: T) -> T
   uses Console
 
   do print("hello")
@@ -333,7 +333,7 @@ pkg fn announce[T](_ value: T) -> T
   Box
   announce
 
-fn check_value[T](_ value: T)
+fn check_value[T](value: T)
   let saved: Option[T] = Some(value)
   match saved
     Some(_) -> assert(true)
@@ -372,18 +372,18 @@ fn exported_cache(main: &str) -> (Temp, PathBuf) {
     let api = r#"use std.collections
 use std.math
 
-fn value_or[T](_ item: Option[T], _ fallback: T) -> T
+fn value_or[T](item: Option[T], fallback: T) -> T
   forbids HeapAlloc
 
   item.value_or(fallback)
 
-pub fn power[T](_ items: Array[T], _ exponent: Option[Int]) -> Int
+pub fn power[T](items: Array[T], exponent: Option[Int]) -> Int
   fails DivisionByZero, InexactDivision, Overflow
   forbids HeapAlloc
 
   try math.pow(items.length(), value_or(exponent, 2))
 
-pub fn reset[T](mut _ items: Array[T], mut _ table: Map[T, Int]) -> Bool
+pub fn reset[T](mut items: Array[T], mut table: Map[T, Int]) -> Bool
   let separate = collections.disjoint?(items, table.keys())
   items.clear!()
   table.clear!()
@@ -402,13 +402,13 @@ pub fn reset[T](mut _ items: Array[T], mut _ table: Map[T, Int]) -> Bool
 fn exported_generics_keep_private_helpers_and_caller_contracts_distinct() {
     let source = r#"use cache
 
-fn value_or[T](_ item: Option[T], _ fallback: T) -> T
+fn value_or[T](item: Option[T], fallback: T) -> T
   uses Console
 
   do print("local")
   fallback
 
-fn cube(_ items: Array[String]) -> Int
+fn cube(items: Array[String]) -> Int
   fails DivisionByZero, InexactDivision, Overflow
   forbids HeapAlloc
 
@@ -471,7 +471,7 @@ type Color
   Red
   Blue
 
-fn disjoint_keys?[T](_ left: View[T], _ right: View[T])
+fn disjoint_keys?[T](left: View[T], right: View[T])
   uses Console
 
   do print("local")
@@ -516,7 +516,7 @@ fn main()
     assert_eq!(info["memory"]["counts"]["possibleAllocation"], 2);
 
     let restricted = r#"
-fn sealed(mut _ items: Array[Color], mut _ table: Map[Color, Int]) -> Bool
+fn sealed(mut items: Array[Color], mut table: Map[Color, Int]) -> Bool
   forbids HeapAlloc
 
   cache.reset(mut items, mut table)
@@ -538,7 +538,7 @@ fn source_pack_keeps_ordered_search_and_sdk_helpers_separate_from_app_helpers() 
 use std.math
 use std.time
 
-pub fn count[T: collections.Ordered](_ items: Array[T], _ key: T) -> Int
+pub fn count[T: collections.Ordered](items: Array[T], key: T) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -546,12 +546,12 @@ pub fn count[T: collections.Ordered](_ items: Array[T], _ key: T) -> Int
   let upper = collections.upper_bound(items, key)
   try (upper - lower)
 
-pub fn middle_day(_ start: Int, _ end: Int) -> Int
+pub fn middle_day(start: Int, end: Int) -> Int
   forbids HeapAlloc
 
   time.weekday(math.midpoint(start, end))
 
-pub fn repeated[T](_ items: Array[T]) -> Array[T]
+pub fn repeated[T](items: Array[T]) -> Array[T]
   collections.duplicates(items)
 "#,
     )
@@ -564,23 +564,19 @@ type Event
   rank: Int
 
 extend type Event as collections.Ordered
-  fn before?(_ left: Event, _ right: Event)
+  fn before?(left: Event, right: Event)
     left.rank > right.rank
 
-fn count_events(_ events: Array[Event], _ key: Event) -> Int
+fn count_events(events: Array[Event], key: Event) -> Int
   fails Overflow
   forbids HeapAlloc
 
   try ranges.count(events, key)
 
-fn insertion_index[T: collections.Ordered](
-  _ items: View[T],
-  _ value: T,
-  _ after_ties: Bool,
-) -> Int => 17
-fn selected_keys[T](_ table: Map[T, Bool], _ count: Int) -> Array[T] => []
-fn unix_days(_ millis: Int) -> Int => 99
-fn even?(_ value: Int) => true
+fn insertion_index[T: collections.Ordered](items: View[T], value: T, after_ties: Bool) -> Int => 17
+fn selected_keys[T](table: Map[T, Bool], count: Int) -> Array[T] => []
+fn unix_days(millis: Int) -> Int => 99
+fn even?(value: Int) => true
 
 fn main()
   fails Overflow
@@ -658,7 +654,7 @@ fn exported_error_groups_check_the_leaves_without_exporting_the_spelling() {
         &module,
         r#"pub errors Published = Issues
 
-pub fn twice(_ n: Int) -> Int
+pub fn twice(n: Int) -> Int
   fails Issues
 
   try (n + n)
@@ -735,8 +731,8 @@ fn nested_error_groups_cannot_publish_hidden_members() {
 fn error_groups_resolve_at_the_declaration_and_expand_in_public_contracts() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
-    fs::write(module_path(&root,"math"),"pub errors Division = InexactDivision, Overflow, DivisionByZero\n\npub fn quotient(_ n: Int) -> Int\n  fails Division\n\n  try (n / 2)\n").unwrap();
-    fs::write(root.join("src/main.panda"),"use math\n\npub errors All = math.Division, PrecisionLoss, Overflow\n\npub fn half(_ x: Int) -> Float\n  fails All\n\n  try Float(try math.quotient(x))\n\nfn main()\n  fails All\n  uses Console\n\n  do print(try half(8))\n").unwrap();
+    fs::write(module_path(&root,"math"),"pub errors Division = InexactDivision, Overflow, DivisionByZero\n\npub fn quotient(n: Int) -> Int\n  fails Division\n\n  try (n / 2)\n").unwrap();
+    fs::write(root.join("src/main.panda"),"use math\n\npub errors All = math.Division, PrecisionLoss, Overflow\n\npub fn half(x: Int) -> Float\n  fails All\n\n  try Float(try math.quotient(x))\n\nfn main()\n  fails All\n  uses Console\n\n  do print(try half(8))\n").unwrap();
     let expected = serde_json::json!([
         "DivisionByZero",
         "InexactDivision",
@@ -755,12 +751,12 @@ fn public_domains_have_distinct_contracts_and_cross_module_validation() {
     let temp = Temp::new();
     let root = temp.package("demo", false);
     let definition = module_path(&root, "identity");
-    fs::write(&definition,"pub alias Pixel = Int[0..=255]\n\npub type Email = String where valid?(@)\n\nfn valid?(_ text: String) => text.contains?(\"@\")\n").unwrap();
+    fs::write(&definition,"pub alias Pixel = Int[0..=255]\n\npub type Email = String where valid?(@)\n\nfn valid?(text: String) => text.contains?(\"@\")\n").unwrap();
     fs::write(
         root.join("src/main.panda"),
         r#"use identity
 
-fn parse(_ raw: String) -> identity.Email
+fn parse(raw: String) -> identity.Email
   fails Invalid[identity.Email]
 
   try identity.Email(raw)
@@ -794,15 +790,15 @@ fn restrictions_are_part_of_published_contracts_and_explain_unknown_calls() {
     let t = Temp::new();
     let root = t.package("demo", false);
     let api = module_path(&root, "api");
-    let published = "pub restrictions Fast = HeapAlloc\n\npub fn size(_ input: String) -> Int\n  forbids Fast\n\n  input.bytes().length()\n";
+    let published = "pub restrictions Fast = HeapAlloc\n\npub fn size(input: String) -> Int\n  forbids Fast\n\n  input.bytes().length()\n";
     fs::write(&api, published).unwrap();
     fs::write(
         root.join("src/main.panda"),
         r#"use api
 
-fn helper(_ text: String) -> Int => api.size(text)
+fn helper(text: String) -> Int => api.size(text)
 
-pub fn read(_ input: String) -> Int
+pub fn read(input: String) -> Int
   forbids api.Fast
 
   helper(input)
@@ -867,7 +863,7 @@ pub fn example() -> User => User(name: "panda")
         r#"use model.item.example
 use model.view
 
-fn render(_ value: view.Label) -> String => value.label()
+fn render(value: view.Label) -> String => value.label()
 
 fn main()
   uses Console
@@ -901,9 +897,9 @@ fn constrained_generics_and_type_interfaces_keep_qualified_public_contracts() {
     fs::write(
         module_path(&app, "build"),
         r#"pub interface type Factory
-  fn make(_ text: String) -> Self
+  fn make(text: String) -> Self
 
-pub fn from_text[T: Factory](_ text: String) -> T => T.make(text)
+pub fn from_text[T: Factory](text: String) -> T => T.make(text)
 "#,
     )
     .unwrap();
@@ -917,7 +913,7 @@ pub type Name
   pub text: String
 
 extend type Name as Factory
-  fn make(_ text: String) -> Name => Name(text: text)
+  fn make(text: String) -> Name => Name(text: text)
 
 fn main()
   uses Console
@@ -956,7 +952,7 @@ fn associated_values_keep_module_identity_and_publication_rules() {
   fn read() -> Item
     fails Error
 
-pub fn first[C: Source](_ source: C) -> C.Item
+pub fn first[C: Source](source: C) -> C.Item
   fails C.Error
 
   try source.read()
@@ -1031,7 +1027,7 @@ fn effect_projections_in_queries_and_concrete_calls() {
   fn read() -> Int
     uses Access
 
-pub fn fetch[S: Source](_ source: S) -> Int
+pub fn fetch[S: Source](source: S) -> Int
   uses S.Access
 
   do source.read()
@@ -1187,10 +1183,10 @@ fn type_only_imports_in_function_bodies_keep_precise_references() {
     for body in [
         "let result = identity[Token](make())",
         "let result: Token = make()",
-        "let read = fn(_ arg: Token) => arg\n  let result = read(make())",
+        "let read = fn(arg: Token) => arg\n  let result = read(make())",
     ] {
         let source = format!(
-            "use tools\n  Token\n  make\n\nfn identity[T](_ item: T) -> T => item\n\nfn main()\n  uses Console\n\n  {body}\n  do print(result.value)\n"
+            "use tools\n  Token\n  make\n\nfn identity[T](item: T) -> T => item\n\nfn main()\n  uses Console\n\n  {body}\n  do print(result.value)\n"
         );
         fs::write(&file, &source).unwrap();
         panda(&app, &["verify"], 0);
@@ -1221,9 +1217,9 @@ fn prelude_and_visible_imports_share_the_module_binding_rules() {
         "type Network\n  Offline",
         "fn f()\n  let print = 3",
         "use print\nfn f() => print.emit()",
-        "fn f(_ helper: Int) => ()",
+        "fn f(helper: Int) => ()",
         "use values.count\nfn f()\n  let count = 3",
-        "use std.fs\nfn f(_ fs: String) => ()",
+        "use std.fs\nfn f(fs: String) => ()",
     ] {
         fs::write(src.join("main.panda"), text).unwrap();
         let issue = check_error(&root, "E0202");
@@ -1297,14 +1293,14 @@ fn generic_extensions_have_distinct_receiver_and_method_arguments() {
   value: T
 
 extend type Item[T]
-  pkg fn make(_ value: T) -> Self
+  pkg fn make(value: T) -> Self
     Item(value: value)
 
 extend Item[T]
   pkg fn get() -> T
     @value
 
-  pkg fn with[U](_ value: U) -> Item[U]
+  pkg fn with[U](value: U) -> Item[U]
     Item(value: value)
 
   fn hidden() -> Int => 0
@@ -1403,7 +1399,7 @@ extend Secret as Encodable
   fn encode() -> String => "\"masked\""
 
 extend type Secret as Decodable
-  fn decode(_ text: String) -> Self => Secret("decoded")
+  fn decode(text: String) -> Self => Secret("decoded")
 "#,
     )
     .unwrap();
@@ -1494,7 +1490,7 @@ fn module_qualified_variants_respect_visibility_and_track_owner_references() {
     let main = app.join("src/main.panda");
     fs::write(
         module_path(&app, "data"),
-        "pkg type Entry[T]\n  Found(_ item: T)\n  Empty\n\ntype Secret\n  Hidden\n",
+        "pkg type Entry[T]\n  Found(item: T)\n  Empty\n\ntype Secret\n  Hidden\n",
     )
     .unwrap();
     let source = r#"use data
@@ -1604,7 +1600,7 @@ fn nested_missing_cases_keep_the_imported_module_prefixes() {
     let app = temp.package("demo", false);
     fs::write(
         module_path(&app, "data"),
-        "pkg type Entry[T]\n  Found(_ value: T)\n  Empty\n",
+        "pkg type Entry[T]\n  Found(value: T)\n  Empty\n",
     )
     .unwrap();
     fs::write(

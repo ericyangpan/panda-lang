@@ -1,4 +1,4 @@
-fn selected(_ text: String) -> String
+fn selected(text: String) -> String
   for word in text.words()
     if word == "skip"
       continue
@@ -6,7 +6,7 @@ fn selected(_ text: String) -> String
   else
     "-"
 
-fn reject(_ text: String)
+fn reject(text: String)
   fails Bounds
 
   for word in text.words()

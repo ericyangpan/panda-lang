@@ -1,11 +1,11 @@
-fn unix_days(_ millis: Int) -> Int
+fn unix_days(millis: Int) -> Int
   forbids HeapAlloc
 
   match millis // 86400000
     Ok(days) -> days
     Err(_) -> invariant_failed()
 
-fn weekday(_ millis: Int) -> Int
+fn weekday(millis: Int) -> Int
   forbids HeapAlloc
 
   # The epoch was a Thursday. Shift in days to keep both Int extremes safe.
@@ -20,7 +20,7 @@ fn weekday(_ millis: Int) -> Int
     Err(_) -> invariant_failed()
 
 ## The remainder is nonnegative even for pre-epoch instants.
-fn millis_of_day(_ millis: Int) -> Int
+fn millis_of_day(millis: Int) -> Int
   forbids HeapAlloc
 
   match millis % 86400000
@@ -29,7 +29,7 @@ fn millis_of_day(_ millis: Int) -> Int
 
 ## For negative days count back from the next midnight. The midnight at
 ## the start of Int.min's day is itself outside the signed range.
-fn compose_millis(_ days: Int, _ offset: Int) -> Int
+fn compose_millis(days: Int, offset: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -40,7 +40,7 @@ fn compose_millis(_ days: Int, _ offset: Int) -> Int
   else
     try (try (days * 86400000) + offset)
 
-fn from_unix_days(_ days: Int, millis_of_day offset: Int) -> Int
+fn from_unix_days(days: Int, *, millis_of_day offset: Int) -> Int
   fails Bounds, Overflow
   forbids HeapAlloc
 
@@ -48,7 +48,7 @@ fn from_unix_days(_ days: Int, millis_of_day offset: Int) -> Int
     fail Bounds
   try compose_millis(days, offset)
 
-fn add_days(_ millis: Int, _ days: Int) -> Int
+fn add_days(millis: Int, days: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -57,26 +57,26 @@ fn add_days(_ millis: Int, _ days: Int) -> Int
 
 # Calendar periods are fixed positive divisors. Floor division places the
 # last days before an era boundary in the preceding era, also for year 0.
-fn calendar_div(_ value: Int, _ period: Int) -> Int
+fn calendar_div(value: Int, period: Int) -> Int
   forbids HeapAlloc
 
   match value // period
     Ok(quotient) -> quotient
     Err(_) -> invariant_failed()
 
-fn calendar_mod(_ value: Int, _ period: Int) -> Int
+fn calendar_mod(value: Int, period: Int) -> Int
   forbids HeapAlloc
 
   match value % period
     Ok(remainder) -> remainder
     Err(_) -> invariant_failed()
 
-fn leap_year?(_ year: Int)
+fn leap_year?(year: Int)
   forbids HeapAlloc
 
   calendar_mod(year, 4) == 0 and (calendar_mod(year, 100) > 0 or calendar_mod(year, 400) == 0)
 
-fn days_in_month(year: Int, month: Int) -> Int
+fn days_in_month(*, year: Int, month: Int) -> Int
   fails Bounds
   forbids HeapAlloc
 
@@ -95,14 +95,14 @@ fn days_in_month(year: Int, month: Int) -> Int
 
 # March = 0 through February = 11 puts the leap day last. The first two
 # five-month blocks each have 153 days. Month starts count from March 1.
-fn march_start(_ index: Int) -> Int
+fn march_start(index: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
   let scaled = try (153 * index)
   calendar_div(try (scaled + 2), 5)
 
-fn from_date(year: Int, month: Int, day: Int, millis_of_day offset: Int) -> Int
+fn from_date(*, year: Int, month: Int, day: Int, millis_of_day offset: Int) -> Int
   fails Bounds, Overflow
   forbids HeapAlloc
 
@@ -127,7 +127,7 @@ fn from_date(year: Int, month: Int, day: Int, millis_of_day offset: Int) -> Int
 
 # Fields 1, 2 and 3 are year, month and day. Split the signed day number
 # into complete 400-year eras and a nonnegative day within the last era.
-fn calendar_part(_ millis: Int, _ field: Int) -> Int
+fn calendar_part(millis: Int, field: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -162,21 +162,21 @@ fn calendar_part(_ millis: Int, _ field: Int) -> Int
 
 # A signed millisecond is within 106751991168 days of the epoch. The era
 # contributes fewer than 293 million years and all local terms are smaller.
-fn year(_ millis: Int) -> Int
+fn year(millis: Int) -> Int
   forbids HeapAlloc
 
   match calendar_part(millis, 1)
     Ok(value) -> value
     Err(_) -> invariant_failed()
 
-fn month(_ millis: Int) -> Int
+fn month(millis: Int) -> Int
   forbids HeapAlloc
 
   match calendar_part(millis, 2)
     Ok(value) -> value
     Err(_) -> invariant_failed()
 
-fn day(_ millis: Int) -> Int
+fn day(millis: Int) -> Int
   forbids HeapAlloc
 
   match calendar_part(millis, 3)

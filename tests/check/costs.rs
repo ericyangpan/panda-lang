@@ -26,12 +26,12 @@ fn forbidden(source: &str, primary: &str, operation: &str, path: &[&str]) -> Val
 fn collection_allocations_point_to_the_restricted_call_and_public_name() {
     let declarations = r#"use std.collections
 
-fn earlier(mut _ old: Array[Int], mut _ table: Map[Int, Int])
+fn earlier(mut old: Array[Int], mut table: Map[Int, Int])
   old.append!(1)
   table.set!(1, 2)
   discard collections.sorted(old)
 
-fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
+fn restricted(mut items: Array[Int], mut data: Map[Int, Int])
   fails Bounds
   forbids HeapAlloc
 
@@ -230,13 +230,13 @@ fn restricted(mut _ items: Array[Int], mut _ data: Map[Int, Int])
 
 #[test]
 fn user_helpers_keep_their_real_call_chain_through_specialization() {
-    let source = r#"fn push[T](mut _ items: Array[T], _ value: T)
+    let source = r#"fn push[T](mut items: Array[T], value: T)
   items.append!(value)
 
-fn work(mut _ values: Array[Int])
+fn work(mut values: Array[Int])
   push(mut values, 42)
 
-fn restricted(mut _ values: Array[Int])
+fn restricted(mut values: Array[Int])
   forbids HeapAlloc
 
   work(mut values)
@@ -268,13 +268,13 @@ fn user_allocations_in_arguments_and_comparators_keep_their_locations() {
 type Entry
   rank: Int
 
-fn ordered?[T: collections.Ordered](_ left: T, _ right: T)
+fn ordered?[T: collections.Ordered](left: T, right: T)
   forbids HeapAlloc
 
   T.before?(left, right)
 
 extend type Entry as collections.Ordered
-  fn before?(_ left: Entry, _ right: Entry)
+  fn before?(left: Entry, right: Entry)
     let data = [left.rank]
     left.rank < right.rank
 
@@ -295,7 +295,7 @@ fn main()
 
 #[test]
 fn generated_codec_costs_use_the_call_instead_of_the_import() {
-    let source = "use std.json\nfn restricted(_ s: String)\n  fails json.DecodeError\n  forbids HeapAlloc\n  discard try json.decode[Int](s)";
+    let source = "use std.json\nfn restricted(s: String)\n  fails json.DecodeError\n  forbids HeapAlloc\n  discard try json.decode[Int](s)";
     forbidden(
         source,
         "json.decode",
@@ -304,7 +304,7 @@ fn generated_codec_costs_use_the_call_instead_of_the_import() {
     );
     let source = r#"use std.json
 
-fn show[T: json.Encodable](_ input: T) -> String
+fn show[T: json.Encodable](input: T) -> String
   fails json.EncodeError
   forbids HeapAlloc
 
@@ -339,16 +339,16 @@ fn sdk_calls_in_other_files_stay_behind_unpublished_guarantees() {
     create(&app, false).unwrap();
     let main = r#"use std.collections
 
-fn unrelated(_ items: Array[Int]) -> Array[Int] => collections.sorted(items)
+fn unrelated(items: Array[Int]) -> Array[Int] => collections.sorted(items)
 
-fn restricted(_ items: Array[Int]) -> Array[Int]
+fn restricted(items: Array[Int]) -> Array[Int]
   forbids HeapAlloc
 
   gather(items)
 
 fn main() => ()
 "#;
-    let helper = "use std.collections.unique\n\nfn gather(_ items: Array[Int]) -> Array[Int] => unique(items)\n";
+    let helper = "use std.collections.unique\n\nfn gather(items: Array[Int]) -> Array[Int] => unique(items)\n";
     fs::write(app.join("src/main.panda"), main).unwrap();
     let path = app.join("src/worker.panda");
     fs::write(&path, helper).unwrap();

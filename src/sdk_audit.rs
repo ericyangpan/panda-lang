@@ -336,7 +336,7 @@ fn emit() {
 #[test]
 fn decisions_count_both_exits_even_for_implicit_else_and_short_circuit() {
     let mut index = Index::default();
-    let src = "fn inspect(_ rows: Array[Int])\n  for item in rows\n    if item < 1 or item > 2\n      break\n";
+    let src = "fn inspect(rows: Array[Int])\n  for item in rows\n    if item < 1 or item > 2\n      break\n";
     index.add("demo.panda", src, BASE, false);
     let kinds: Vec<_> = index
         .sites

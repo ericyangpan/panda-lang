@@ -41,12 +41,12 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn checked[T](_ result: Result[T, text.TextError]) -> Option[T]
+fn checked[T](result: Result[T, text.TextError]) -> Option[T]
   match result
     Ok(value) -> Some(value)
     Err(_) -> None
 
-fn forms(_ value: String) -> Forms
+fn forms(value: String) -> Forms
   fails text.TextError
 
   let blank = text.blank?(value)
@@ -67,7 +67,7 @@ fn forms(_ value: String) -> Forms
     lines: try text.lines(value),
   )
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   fails text.TextError
 
   let value = request.value

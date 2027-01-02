@@ -5,13 +5,13 @@ fn strings_preserve_content_and_ownership_through_values() {
     let source = r#"type Message
   text: String
 
-fn choose(_ first: String, _ second: String) -> String
+fn choose(first: String, second: String) -> String
   if first.contains?("🐼")
     first
   else
     second
 
-fn replace(mut _ text: String)
+fn replace(mut text: String)
   text = "new"
 
 fn run()

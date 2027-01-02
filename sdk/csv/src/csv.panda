@@ -16,18 +16,18 @@ const cr = 13
 const lf = 10
 
 type Scan
-  Complete(_ rows: Array[Array[String]])
+  Complete(rows: Array[Array[String]])
   Rejected(kind: Error, offset: Int)
 
-fn byte_at(_ bytes: View[Byte], _ position: Int) -> Int
+fn byte_at(bytes: View[Byte], position: Int) -> Int
   bytes.get(position).value_or(-1)
 
-fn line_end?(_ byte: Int) => byte == cr or byte == lf
+fn line_end?(byte: Int) => byte == cr or byte == lf
 
-fn delimiter?(_ byte: Int) => byte == -1 or byte == comma or line_end?(byte)
+fn delimiter?(byte: Int) => byte == -1 or byte == comma or line_end?(byte)
 
 # Leave cursor at a delimiter, the first invalid byte or the end of input.
-fn scan_field(_ bytes: View[Byte], mut _ cursor: Int) -> Option[Error]
+fn scan_field(bytes: View[Byte], mut cursor: Int) -> Option[Error]
   fails Overflow
 
   if byte_at(bytes, cursor) == quote
@@ -53,7 +53,7 @@ fn scan_field(_ bytes: View[Byte], mut _ cursor: Int) -> Option[Error]
         break Some(UnexpectedQuote)
       try cursor += 1
 
-fn decode_field(_ bytes: View[Byte], from start: Int, to end: Int) -> String
+fn decode_field(bytes: View[Byte], *, from start: Int, to end: Int) -> String
   fails Bounds, Overflow, text.TextError
 
   if byte_at(bytes, start) == quote
@@ -66,7 +66,7 @@ fn decode_field(_ bytes: View[Byte], from start: Int, to end: Int) -> String
   else
     try text.from_utf8(try bytes.view(start..end))
 
-fn scan(_ bytes: View[Byte], collect: Bool) -> Scan
+fn scan(bytes: View[Byte], *, collect: Bool) -> Scan
   fails Bounds, Overflow, text.TextError
 
   mut rows: Array[Array[String]] = []
@@ -107,7 +107,7 @@ fn scan(_ bytes: View[Byte], collect: Bool) -> Scan
     if separator == cr and byte_at(bytes, cursor) == lf
       try cursor += 1
 
-fn read(_ input: String, collect: Bool) -> Scan
+fn read(input: String, *, collect: Bool) -> Scan
   let size = input.bytes().length()
   if size > max_bytes
     Rejected(kind: LimitExceeded, offset: max_bytes)
@@ -124,7 +124,7 @@ fn read(_ input: String, collect: Bool) -> Scan
 ##   Ok(rows) -> assert(rows.length() == 2)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn parse(_ input: String) -> Array[Array[String]]
+pub fn parse(input: String) -> Array[Array[String]]
   fails Error
 
   match read(input, collect: true)
@@ -137,12 +137,12 @@ pub fn parse(_ input: String) -> Array[Array[String]]
 ## ```panda
 ## assert(error_offset("a,\"b").value_or(-1) == 4)
 ## ```
-pub fn error_offset(_ input: String) -> Option[Int]
+pub fn error_offset(input: String) -> Option[Int]
   match read(input, collect: false)
     Complete(_) -> None
     Rejected(kind: _, offset: at) -> Some(at)
 
-fn escape(_ field: String, single: Bool) -> String
+fn escape(field: String, *, single: Bool) -> String
   fails text.TextError
 
   let quoted = field.contains?("\"")
@@ -156,7 +156,7 @@ fn escape(_ field: String, single: Bool) -> String
   else
     field
 
-fn write(_ rows: Array[Array[String]]) -> String
+fn write(rows: Array[Array[String]]) -> String
   fails Overflow, text.TextError, Error
 
   mut lines: Array[String] = []
@@ -197,7 +197,7 @@ fn write(_ rows: Array[Array[String]]) -> String
 ##   Ok(wire) -> assert(wire == "\"a,b\",\r\n")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn encode(_ rows: Array[Array[String]]) -> String
+pub fn encode(rows: Array[Array[String]]) -> String
   fails Error
 
   match write(rows)

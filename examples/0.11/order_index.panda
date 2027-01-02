@@ -3,7 +3,7 @@ type Order
   customer: String
   amount: Decimal
 
-fn upsert[K, V](mut _ table: Map[K, V], _ key: K, _ value: V)
+fn upsert[K, V](mut table: Map[K, V], key: K, value: V)
   table.set!(key, value)
 
 fn main()

@@ -7,22 +7,22 @@ extend type Stack[T]
   fn empty() -> Self
     Stack(items: [])
 
-  fn single(_ item: T) -> Self
+  fn single(item: T) -> Self
     Stack(items: [item])
 
   fn maybe() -> Option[Self]
     None
 
-  fn sized(capacity: Int) -> Self
+  fn sized(*, capacity: Int) -> Self
     fails Bounds
 
     Stack(items: try Array[T](capacity: capacity))
 
 extend Stack[T]
-  fn push!(_ value: T)
+  fn push!(value: T)
     @items.append!(value)
 
-  fn merge!(_ other: Self)
+  fn merge!(other: Self)
     @items.append_all!(other.items)
 
   fn last() -> Option[T]
@@ -31,17 +31,17 @@ extend Stack[T]
   fn copied() -> Self
     Stack(items: @items)
 
-  fn with[U](_ value: U) -> Stack[U]
+  fn with[U](value: U) -> Stack[U]
     Stack.single(value)
 
-fn echo[T](_ value: T) -> T
+fn echo[T](value: T) -> T
   fails Bounds
 
   mut stack: Stack[T] = try Stack.sized(capacity: 4)
   stack.push!(value)
   try stack.last().require(Bounds)
 
-fn reject(mut _ stack: Words)
+fn reject(mut stack: Words)
   fails Bounds
 
   stack.push!("rejected")

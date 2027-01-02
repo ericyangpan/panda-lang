@@ -113,7 +113,7 @@ alias Title = Label
 interface Label
   fn label() -> String
 interface type Factory
-  fn make(_ value: String) -> Self
+  fn make(value: String) -> Self
 alias Build = Factory
 interface Source
   alias Item
@@ -125,14 +125,14 @@ type Book
 extend Book as Face
   fn label() -> String => @name
 extend type Book as Build
-  fn make(_ value: String) -> Self => Book(name: value)
+  fn make(value: String) -> Self => Book(name: value)
 extend Book as Reader
   alias Item = String
   fn read() -> Item => @name
 
 fn create[T: Build]() -> T => T.make("Panda")
-fn show[T: Title](_ item: T) -> String => item.label()
-fn read[T: Reader](_ source: T) -> T.Item => source.read()
+fn show[T: Title](item: T) -> String => item.label()
+fn read[T: Reader](source: T) -> T.Item => source.read()
 
 fn main()
   uses Console
@@ -287,7 +287,7 @@ fn log_checker_acceptance_matrix() {
 
 #[test]
 fn dynamic_text_survives_partial_mutation_and_early_failure() {
-    let source = r#"fn update(mut _ saved: String)
+    let source = r#"fn update(mut saved: String)
   fails InputError
   uses Console
 
@@ -344,7 +344,7 @@ fn main()
 #[test]
 fn stdin_preserves_utf8_nul_and_snapshots() {
     let program = Program::new(
-        r#"fn replace(mut _ text: String)
+        r#"fn replace(mut text: String)
   text = "new"
 
 fn main()
@@ -947,7 +947,7 @@ type Incoming
   pub value: Int
 
 extend type Incoming as json.Decodable
-  fn decode(_ wire: String) -> Self
+  fn decode(text wire: String) -> Self
     fails json.DecodeError
 
     Incoming(value: try json.decode[Int](wire))
@@ -1049,7 +1049,7 @@ fn json_nested_wire_validation_and_nullable_fields_keep_exact_paths() {
     let program = Program::new(
         r#"use std.json
 
-fn acceptable?(_ s: String) => s.contains?("@")
+fn acceptable?(s: String) => s.contains?("@")
 type Email = String where acceptable?(@)
 type Port = Int[1..=65535]
 
@@ -1159,7 +1159,7 @@ extend Internal as json.Encodable
     try json.encode(Config(host: @host, port: @port))
 
 extend type Internal as json.Decodable
-  fn decode(_ text: String) -> Self
+  fn decode(text: String) -> Self
     fails json.DecodeError
 
     let value = try json.decode[Config](text)
@@ -1220,7 +1220,7 @@ fn main()
         "interface Encodable\n  fn encode() -> String\ntype Local\n  pub a: Int\nextend Local as Encodable\n  derive".to_owned(),
         JSON_CONFIG.replace(encoder,""),JSON_CONFIG.replace(decoder,""),
         format!("{decl}alias Other = Config\nextend Other as json.Encodable\n  derive"),
-        format!("{decl}fn denied(_ c: Config) -> String\n  fails json.EncodeError\n  forbids HeapAlloc\n\n  try json.encode(c)"),
+        format!("{decl}fn denied(c: Config) -> String\n  fails json.EncodeError\n  forbids HeapAlloc\n\n  try json.encode(c)"),
     ]{assert!(check(&bad).is_err(),"accepted {bad}");}
 }
 
@@ -1771,12 +1771,12 @@ extend Order as json.Encodable
 extend type Order as json.Decodable
   derive
 
-fn decode[T: json.Decodable](_ input: String) -> Array[T]
+fn decode[T: json.Decodable](input: String) -> Array[T]
   fails json.DecodeError
 
   try json.decode[Array[T]](input)
 
-fn encode[T: json.Encodable](_ item: T) -> String
+fn encode[T: json.Encodable](item: T) -> String
   fails json.EncodeError
 
   try item.encode()
@@ -1866,7 +1866,7 @@ fn main()
 
 #[test]
 fn loop_exit_hints_cover_nested_and_natural_exits_across_hosts() {
-    let source = r#"fn select(_ ready: Bool) -> Option[Int]
+    let source = r#"fn select(ready: Bool) -> Option[Int]
   loop
     let inner: Option[String] = while ready
       break None
@@ -1876,7 +1876,7 @@ fn loop_exit_hints_cover_nested_and_natural_exits_across_hosts() {
       Some(_) -> break None
       None -> break Some(42)
 
-fn sum(_ value: Int) -> Result[Int, Overflow]
+fn sum(value: Int) -> Result[Int, Overflow]
   loop
     break value + 1
 
@@ -1899,7 +1899,7 @@ fn main()
 fn utf8_from_a_byte_view_is_checked_and_owns_its_text() {
     let source = r#"use std.text
 
-fn show(_ bytes: View[Byte])
+fn show(bytes: View[Byte])
   uses Console
 
   match text.from_utf8(bytes)
@@ -1938,7 +1938,7 @@ fn main()
         "🐼\0\ninvalid\ninvalid\n\ninvalid\n\u{feff}A\ninvalid\ninvalid\n",
         Some("std.text.TextError"),
     );
-    let forbidden = "use std.text\nfn copy(_ data: View[Byte]) -> String\n  fails text.TextError\n  forbids HeapAlloc\n\n  try text.from_utf8(data)";
+    let forbidden = "use std.text\nfn copy(data: View[Byte]) -> String\n  fails text.TextError\n  forbids HeapAlloc\n\n  try text.from_utf8(data)";
     assert!(check(forbidden).unwrap_err().message.contains("HeapAlloc"));
 }
 
@@ -2489,7 +2489,7 @@ fn main()
 
 #[test]
 fn boolean_output_evaluates_once_and_skips_failed_values_on_all_hosts() {
-    let source = r#"fn tick?(mut _ count: Int)
+    let source = r#"fn tick?(mut count: Int)
   fails Overflow
   uses Console
 
@@ -2554,4 +2554,123 @@ fn boolean_output_respects_print_contracts_and_nominal_types() {
         assert_eq!(check(source).unwrap_err().code, code, "{source}");
     }
     check("alias Count = Int[0..=10]\nfn main()\n  uses Console\n  let count: Count = 1\n  do print(count)").unwrap();
+}
+
+#[test]
+fn ordered_arguments_and_default_omissions_agree_on_every_backend() {
+    let mut source = String::from(
+        r#"const first = 1
+
+fn report(a: Int = first, b: Int = 2, *, c: Int = 3, d: Int = 4)
+  uses Console
+
+  do print(a)
+  do print(b)
+  do print(c)
+  do print(d)
+
+fn mark(n: Int) -> Int
+  uses Console
+
+  do print(n)
+  n
+
+fn main()
+  uses Console
+
+"#,
+    );
+    let mut expected = String::new();
+    for mask in 0..16 {
+        let mut args = vec![];
+        for (i, key) in ["a", "b", "c", "d"].iter().enumerate() {
+            let value = if mask & (1 << i) != 0 {
+                args.push(format!("{key}: {}", 10 + i));
+                10 + i
+            } else {
+                i + 1
+            };
+            expected.push_str(&format!("{value}\n"));
+        }
+        source.push_str(&format!("  do report({})\n", args.join(", ")));
+    }
+    source.push_str("  do report(a: do mark(7), do mark(8), d: do mark(9))\n");
+    expected.push_str("7\n8\n9\n7\n8\n3\n9\n");
+    Program::new(&source).verify(b"", &expected, None);
+}
+
+#[test]
+fn default_binding_composes_with_generics_methods_closures_and_pipelines() {
+    let source = r#"fn choose[T](data: T, *, keep: Bool = true) -> T => data
+fn pick(index: Int = 5, *, text: String = "default") -> String => text
+
+type Item
+  number: Int
+
+extend type Item
+  fn make(*, value n: Int = 7) -> Self => Item(number: n)
+
+extend Item
+  fn read(offset: Int = 0, *, use_offset: Bool = false) -> Int
+    if use_offset
+      offset
+    else
+      @number
+
+fn grow(items: Array[Int] = [1, 2]) -> Int
+  mut copy = items
+  copy.append!(5)
+  copy.length()
+
+fn main()
+  uses Console
+
+  const base = 5
+  let offset = 9
+  let add = fn(x = base * 2, *, enabled = true)
+    if enabled
+      x
+    else
+      offset
+  let label = fn(value) => pick(text: value)
+  do print(add())
+  do print(add(enabled: false))
+  do print(label("hello"))
+  let outer = fn()
+    let inner = fn(length: Int = base) => length
+    inner()
+  do print(outer())
+  do print(choose(data: Item.make()).read())
+  let next = 8 |> Item.make(value: $)
+  do print(next.read())
+  do print(Item.make().read(4, use_offset: true))
+  do print(grow())
+  do print(grow())
+"#;
+    Program::new(source).verify(b"", "10\n9\nhello\n5\n7\n8\n4\n3\n3\n", None);
+}
+
+#[test]
+fn defaults_survive_static_and_interface_value_dispatch() {
+    let source = r#"interface Reader
+  fn read(*, at index: Int = 1 + 2) -> Int
+
+type Page
+  n: Int
+
+extend Page as Reader
+  fn read(*, at position: Int = 3) -> Int => position
+
+fn invoke[T: Reader](target: T) -> Int => target.read()
+
+fn main()
+  uses Console
+
+  let page = Page(n: 11)
+  let view: Reader = page as Reader
+  do print(view.read())
+  do print(view.read(at: 7))
+  do print(invoke(page))
+"#;
+    Program::new(source).verify(b"", "3\n7\n3\n", None);
 }

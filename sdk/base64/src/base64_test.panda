@@ -1,4 +1,4 @@
-fn compare(_ actual: View[Byte], _ expected: View[Byte])
+fn compare(actual: View[Byte], expected: View[Byte])
   assert(actual.length() == expected.length())
   mut index = 0
   for byte in actual
@@ -7,7 +7,7 @@ fn compare(_ actual: View[Byte], _ expected: View[Byte])
       Ok(next) -> index = next
       Err(_) -> assert(false)
 
-fn vector(_ raw: View[Byte], _ standard: String, _ url: String)
+fn vector(raw: View[Byte], standard: String, url: String)
   match encode(raw)
     Ok(encoded) -> assert(encoded == standard)
     Err(_) -> assert(false)

@@ -1,4 +1,4 @@
-fn fibonacci(_ n: Int) -> Int
+fn fibonacci(n: Int) -> Int
   fails Overflow
 
   if n < 2
@@ -8,7 +8,7 @@ fn fibonacci(_ n: Int) -> Int
     let b = try fibonacci(try (n - 2))
     try (a + b)
 
-fn show(_ n: Int)
+fn show(n: Int)
   uses Console
 
   match fibonacci(n)

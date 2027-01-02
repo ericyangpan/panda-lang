@@ -27,7 +27,7 @@ OUTSIDE = (
 PROGRAM = f"""use std.time
 use std.text
 
-fn show(_ ms: Int)
+fn show(ms: Int)
   fails Bounds, Overflow
   uses Console
 

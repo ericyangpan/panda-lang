@@ -5,12 +5,12 @@ type Order
   labels: Array[String]
   ok: Bool
 
-fn first[T](_ items: Array[T]) -> T
+fn first[T](items: Array[T]) -> T
   fails Bounds
 
   try items.get(0).require(Bounds)
 
-fn replace[T](mut _ items: Array[T], _ value: T)
+fn replace[T](mut items: Array[T], value: T)
   fails Bounds
 
   try items.set!(0, value)

@@ -3,17 +3,17 @@ type Row
   tags: Array[String]
   price: Decimal
 
-fn repeat[T](_ count: Int, _ value: T) -> Array[T]
+fn repeat[T](count: Int, value: T) -> Array[T]
   fails Bounds
 
   try Array(count, value)
 
-fn reserve(_ count: Int) -> Array[Row]
+fn reserve(count: Int) -> Array[Row]
   fails Bounds
 
   try Array[Row](capacity: count)
 
-fn allocate(_ n: Int, _ byte: Int) -> Buffer[Byte]
+fn allocate(n: Int, byte: Int) -> Buffer[Byte]
   fails Bounds
 
   try Buffer[Byte](n, byte)

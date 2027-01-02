@@ -5,7 +5,7 @@ root = "statement"
 name = "bank"
 version = "0.1.0"
 dependencies = []
-sha256 = "b712eaceaa0415a95c39433a3341d98bd37d961d50b4cb23f343cee898571095"
+sha256 = "3dd78a630c43cec8c39d114d3e3959b224eb2079b14c34560c7398b2575ddfd8"
 
 [[package]]
 name = "statement"

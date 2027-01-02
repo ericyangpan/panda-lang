@@ -31,7 +31,7 @@ type BatchError
   NegativeSample
   NegativeLimit
 
-fn median(_ sorted: Array[Int]) -> Option[Int]
+fn median(sorted: Array[Int]) -> Option[Int]
   fails Bounds, Overflow
 
   let count = sorted.length()
@@ -45,7 +45,7 @@ fn median(_ sorted: Array[Int]) -> Option[Int]
     let b = try sorted.get(right).require(Bounds)
     Some(math.midpoint(a, b))
 
-fn summarize(_ batch: Batch) -> Report
+fn summarize(batch: Batch) -> Report
   fails BatchError, Bounds, Overflow
 
   let samples = collections.sorted(batch.samples_ms)
@@ -84,7 +84,7 @@ fn test_even_median()
     Ok(result) -> assert(result.value_or(-1) == 9223372036854775806)
     Err(_) -> assert(false)
 
-fn test_rank(value: Int)
+fn test_rank(*, value: Int)
   let limit = math.max(0, value)
   let samples = [Int.max, limit, 0, limit, limit]
   match summarize(Batch(samples_ms: samples, limits_ms: [limit]))

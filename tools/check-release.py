@@ -424,11 +424,11 @@ def generate(cwd, cli):
 def upgrade(root, cli):
     old = root / "upgrade"
     shutil.copytree(ROOT / "tests/fixtures/0.4", old)
-    for name, diagnostic, start, end in (
-            ("report", "E0205", 18, 20), ("calibration", "E0307", 193, 196)):
+    for name, command, diagnostic, start, end in (
+            ("report", "check", "E0205", 18, 20), ("calibration", "test", "E1001", 170, 174)):
         cwd = old / name
         lock = (cwd / "Panda.lock").read_bytes()
-        issue = report(cwd, cli, "check", "--locked", code=1)["diagnostics"][0]
+        issue = report(cwd, cli, command, "--locked", code=1)["diagnostics"][0]
         span = issue["primary"]
         require((issue["code"], span["startByte"], span["endByte"]) ==
                 (diagnostic, start, end), f"unexpected legacy diagnostic: {issue}")

@@ -1,6 +1,6 @@
 # Unsigned lengths and signed i64 initializers both use seven payload bits
 # per byte. Floor division keeps the sign when shifting a negative value.
-fn leb(_ value: Int, signed: Bool) -> Array[Int]
+fn leb(value: Int, *, signed: Bool) -> Array[Int]
   fails ScanError
 
   if value < 0 and signed == false
@@ -19,7 +19,7 @@ fn leb(_ value: Int, signed: Bool) -> Array[Int]
   take encoded
 
 # Emit a standalone Wasm module with immutable exported i64 globals.
-fn encode_module(_ definitions: Array[Definition], _ values: Map[String, Int]) -> Buffer[Byte]
+fn encode_module(definitions: Array[Definition], values: Map[String, Int]) -> Buffer[Byte]
   fails ScanError
 
   let count = try leb(definitions.length(), signed: false)

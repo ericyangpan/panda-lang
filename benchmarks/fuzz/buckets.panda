@@ -31,7 +31,7 @@ extend Report as json.Encodable
 type Rejected
   Cancelled
 
-fn apply(mut _ table: Map[String, Array[Array[Int]]], _ edit: Edit) -> Option[Array[Int]]
+fn apply(mut table: Map[String, Array[Array[Int]]], edit: Edit) -> Option[Array[Int]]
   fails Bounds, Rejected
 
   # Every successful edit moves its bucket to the end of the key order.
@@ -66,7 +66,7 @@ fn apply(mut _ table: Map[String, Array[Array[Int]]], _ edit: Edit) -> Option[Ar
     fail Cancelled
   previous
 
-fn evaluate(_ edits: Array[Edit]) -> Report
+fn evaluate(edits: Array[Edit]) -> Report
   mut table = Map[String, Array[Array[Int]]]()
   mut outcomes: Array[Outcome] = []
   for edit in edits

@@ -1,7 +1,7 @@
-fn store[T](mut _ items: Array[T], take _ value: T)
+fn store[T](mut items: Array[T], take value: T)
   items.push!(take value)
 
-fn read_last[T](mut _ items: Array[Buffer[T]]) -> Option[Buffer[T]]
+fn read_last[T](mut items: Array[Buffer[T]]) -> Option[Buffer[T]]
   items.pop!()
 
 fn main()

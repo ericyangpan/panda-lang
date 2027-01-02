@@ -5,7 +5,7 @@
   "compiler": "panda-bridge-1",
   "package": "sqlite",
   "version": "0.1.0",
-  "implementationSha256": "1c6b2a8ffa54e871e7d2adfdaefe634dcc9bd63aeff23eb7894fcedc475e912c",
+  "implementationSha256": "b88e010c5fd67b9c82acaa02f9732eb4a39515db9995206aada779d4204de25b",
   "symbols": {
     "sqlite.frequencies": {
       "contract": {
@@ -19,11 +19,13 @@
         "parameters": [
           {
             "access": "value",
-            "name": "_",
+            "labelRequired": false,
+            "name": "input",
             "type": "String"
           },
           {
             "access": "value",
+            "labelRequired": true,
             "name": "minimum",
             "type": "Int"
           }

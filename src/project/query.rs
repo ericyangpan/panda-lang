@@ -78,18 +78,24 @@ impl Mutation {
 }
 
 fn parameters(items: &[Parameter]) -> String {
-    items
-        .iter()
-        .map(|p| {
-            let access = if p.access == "value" {
-                String::new()
-            } else {
-                format!("{} ", p.access)
-            };
-            format!("{access}{}: {}", p.name, p.ty)
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+    let mut parts = Vec::new();
+    let mut named = false;
+    for p in items {
+        if !named && p.label_required == Some(true) {
+            parts.push("*".to_string());
+            named = true;
+        }
+        let mut text = String::new();
+        if p.access != "value" {
+            write!(text, "{} ", p.access).unwrap();
+        }
+        write!(text, "{}: {}", p.name, p.ty).unwrap();
+        if let Some(default) = &p.default {
+            write!(text, " = {default}").unwrap();
+        }
+        parts.push(text);
+    }
+    parts.join(", ")
 }
 
 fn list(set: &BTreeSet<String>) -> String {

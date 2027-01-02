@@ -7,7 +7,7 @@ type Stock
 
 alias Quantity = Int[1..=Int.max]
 
-fn add(mut _ counts: Map[String, Int], _ name: String, _ amount: Int)
+fn add(mut counts: Map[String, Int], name: String, amount: Int)
   fails Bounds, Overflow
 
   let next = try (counts.get(name).value_or(0) + amount)
@@ -16,7 +16,7 @@ fn add(mut _ counts: Map[String, Int], _ name: String, _ amount: Int)
   counts.set!(name, next)
 
 extend Stock
-  fn increase!(_ name: String, _ amount: Quantity)
+  fn increase!(name: String, amount: Quantity)
     fails Bounds, Overflow, Rejection
 
     let next = try (@counts.get(name).value_or(0) + amount)
@@ -25,14 +25,14 @@ extend Stock
     if next > limit
       fail TooLarge
 
-  fn adjust!(_ name: String, _ delta: Int, _ reject: Bool)
+  fn adjust!(name: String, delta: Int, reject: Bool)
     fails Bounds, Overflow, Rejection
 
     try add(mut @counts, name, delta)
     if reject
       fail TooLarge
 
-fn attempt(mut _ stock: Stock) -> String
+fn attempt(mut stock: Stock) -> String
   match stock.increase!("A", 1)
     Ok(_) -> "ok"
     Err(Bounds) -> "negative"

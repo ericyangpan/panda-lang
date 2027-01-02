@@ -2,7 +2,7 @@ use gui
   Action
   Navigation
 
-fn navigation(_ host: String, port: Int, click: Bool, popup: Bool) -> Action
+fn navigation(host: String, *, port: Int, click: Bool, popup: Bool) -> Action
   let request = Navigation(
     scheme: "https",
     host: host,

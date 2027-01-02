@@ -5,4 +5,4 @@ pub type Account
 
 extend type Account
   ## Open an account for the named owner.
-  pub fn open(owner: String) -> Account => Account(owner: owner)
+  pub fn open(*, owner: String) -> Account => Account(owner: owner)

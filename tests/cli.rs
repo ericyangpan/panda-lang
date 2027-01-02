@@ -329,7 +329,7 @@ fn rejecting_a_deferred_store_preserves_validation_order_and_state() {
 #[test]
 fn string_literals_use_exact_utf8_on_all_hosts() {
     all_targets(
-        r#"fn describe(_ text: String) -> String
+        r#"fn describe(text: String) -> String
   if text.contains?("🐼\0")
     text
   else
@@ -467,7 +467,7 @@ fn first_positive_and_loop_results() {
         "4\n7\n7\n",
     );
     all_targets(
-        "fn first(_ values: Array[Int]) -> Int
+        "fn first(values: Array[Int]) -> Int
   for x in values
     if x < 0
       continue
@@ -521,7 +521,7 @@ fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
         "1\n-1\n1\n1\n2\n-1\n2\n1\n0\n",
     );
     all_targets(
-        "fn visit(_ items: Array[Int])\n  for i in items\n    ()\nfn main()\n  visit([])",
+        "fn visit(items: Array[Int])\n  for i in items\n    ()\nfn main()\n  visit([])",
         "",
     );
 }
@@ -529,12 +529,12 @@ fn iteration_uses_a_stable_input_and_distinct_nested_cursors() {
 #[test]
 fn mutable_parameters_commit_together_only_on_success() {
     all_targets(
-        "fn swap(mut _ a: Int, mut _ b: Int)
+        "fn swap(mut a: Int, mut b: Int)
   let previous = a
   a = b
   b = previous
 
-fn change(mut _ a: Int, mut _ b: Bool, _ n: Int) -> Int
+fn change(mut a: Int, mut b: Bool, n: Int) -> Int
   fails Overflow
   a = 5
   b = false
@@ -602,12 +602,12 @@ extend Pair
       do print(@x)
       do print(@y)
 
-fn swap(mut _ x: Int, mut _ y: Int)
+fn swap(mut x: Int, mut y: Int)
   let previous = x
   x = y
   y = previous
 
-fn wrap(_ p: Pair) -> Outer
+fn wrap(p: Pair) -> Outer
   Outer(pair: p, ready: true)
 
 fn main()
@@ -640,7 +640,7 @@ fn fallible_record_updates_and_returns() {
   mut a: Int
   mut b: Int
 extend Pair
-  fn scale!(_ n: Int) -> Pair
+  fn scale!(n: Int) -> Pair
     fails Overflow
     try @a *= n
     try @b *= n
@@ -700,18 +700,18 @@ fn exhaustive_enums_and_caught_failures() {
   Cancelled
 type Job
   status: Status
-fn code(_ status: Status) -> Int
+fn code(status: Status) -> Int
   match status
     Pending -> 10
     Done -> 20
     Cancelled -> 30
-fn result(_ s: Status) -> Int
+fn result(s: Status) -> Int
   fails Status
   match s
     Pending -> fail Pending
     Cancelled -> fail Cancelled
     Done -> 1
-fn forward(_ s: Status) -> Int
+fn forward(s: Status) -> Int
   fails Status, Overflow
   match result(s)
     Ok(n) -> try (n + 1)
@@ -743,7 +743,7 @@ fn nested_match_and_loop_exit_targets() {
         "type Flag
   Skip
   Hit
-fn flag(_ n: Int) -> Flag
+fn flag(n: Int) -> Flag
   if n < 2
     Skip
   else
@@ -767,7 +767,7 @@ fn redundant_effect_aliases_and_indirect_calls() {
     all_targets(
         "effects Show = Output, Console
 effects Output = Console
-fn echo(_ n: Int)
+fn echo(n: Int)
   uses Show, Output
   do print(n)
 fn start()
@@ -784,18 +784,18 @@ fn main()
 #[test]
 fn stored_results_preserve_a_single_evaluation() {
     all_targets(
-        "fn compute(_ n: Int) -> Int
+        "fn compute(n: Int) -> Int
   fails Overflow
   uses Console
   do print(7)
   try (n * n)
 
-fn unwrap(_ result: Result[Int, Overflow]) -> Int
+fn unwrap(result: Result[Int, Overflow]) -> Int
   match result
     Ok(x) -> x
     Err(_) -> -1
 
-fn stored(_ n: Int) -> Result[Int, Overflow]
+fn stored(n: Int) -> Result[Int, Overflow]
   if n > 0
     n + 1
   else
@@ -818,16 +818,16 @@ fn nested_results_are_distinct_from_call_failures() {
     all_targets(
         "type ReadError
   Unavailable
-fn read(_ ok: Bool, _ n: Int) -> Result[Int, Overflow]
+fn read(ok: Bool, n: Int) -> Result[Int, Overflow]
   fails ReadError
   if ok
     n + 1
   else
     fail Unavailable
-fn forward(_ ok: Bool, _ n: Int) -> Result[Int, Overflow]
+fn forward(ok: Bool, n: Int) -> Result[Int, Overflow]
   fails ReadError
   try read(ok, n)
-fn show(_ ok: Bool, _ n: Int)
+fn show(ok: Bool, n: Int)
   uses Console
   match forward(ok, n)
     Err(_) -> do print(-1)
@@ -850,15 +850,15 @@ fn result_error_sets_are_canonical_and_status_is_per_call() {
     all_targets(
         "type Domain
   Corrupt
-fn attempt(_ n: Int) -> Int
+fn attempt(n: Int) -> Int
   fails Overflow, Domain
   if n < 0
     fail Corrupt
   try (n + 1)
-fn saved(mut _ x: Int) -> Result[Int, Domain | Overflow]
+fn saved(mut x: Int) -> Result[Int, Domain | Overflow]
   x = 9
   attempt(-1)
-fn consume(_ result: Result[Int, Overflow | Domain]) -> Int
+fn consume(result: Result[Int, Overflow | Domain]) -> Int
   match result
     Ok(n) -> n
     Err(e) ->
@@ -1070,13 +1070,13 @@ fn native_errors_do_not_execute_or_replace_existing_artifacts() {
 #[test]
 fn native_and_wasm_agree_on_extreme_values_and_short_circuiting() {
     all_targets(
-        "fn emit(_ n: Int) -> Int
+        "fn emit(n: Int) -> Int
   uses Console
   do print(n)
   n
-fn pair(_ x: Int, _ y: Int) -> Int
+fn pair(x: Int, y: Int) -> Int
   x
-fn check(_ n: Int) -> Int
+fn check(n: Int) -> Int
   fails Overflow
   uses Console
   pair(try (n * -1), do emit(5))
@@ -1116,7 +1116,7 @@ fn overflow_rolls_back_each_operator_and_continues_on_all_targets() {
         i64::MAX,
     ];
     let program = format!(
-        "fn compute(mut _ dest: Int, _ a: Int, _ b: Int, _ op: Int)
+        "fn compute(mut dest: Int, a: Int, b: Int, op: Int)
   fails Overflow
   dest = a
   if op == 0
@@ -1163,12 +1163,12 @@ fn generated_updates_preserve_every_element_and_snapshot_on_every_target() {
     use std::fmt::Write;
     const LEN: usize = 13;
     let mut source = String::from(
-        "fn update(mut _ data: Array[Int], _ at: Int, _ value: Int, _ abort: Bool)
+        "fn update(mut data: Array[Int], at: Int, value: Int, abort: Bool)
   fails Bounds
   try data.set!(at, value)
   if abort
     fail Bounds
-fn show(_ values: View[Int])
+fn show(values: View[Int])
   uses Console
   for n in values
     do print(n)
@@ -1308,7 +1308,7 @@ extend Point
     do print(n)
     do print(@x)
     do print(@y)
-fn mark(_ n: Int) -> Int
+fn mark(n: Int) -> Int
   uses Console
   do print(n)
   n
@@ -1325,15 +1325,15 @@ fn main()
 #[test]
 fn pipeline_snapshots_before_other_arguments_and_runs_each_stage_once() {
     all_targets(
-        "fn mark(_ n: Int) -> Int
+        "fn mark(n: Int) -> Int
   uses Console
   do print(n)
   n
 fn choose(before x: Int, value y: Int) -> Int => y
-fn replace(mut _ n: Int) -> Int
+fn replace(mut n: Int) -> Int
   n = 9
   n
-fn increment(_ n: Int) -> Int
+fn increment(n: Int) -> Int
   fails Overflow
   try (n + 1)
 fn main()
@@ -1358,8 +1358,8 @@ fn closures_lift_only_referenced_snapshots_and_reuse_normal_value_semantics() {
         r#"type Limit
   n: Int
 extend Limit
-  fn allowed?(_ value: Int)
-    let above = fn(_ n) => n > @n
+  fn allowed?(value: Int)
+    let above = fn(n) => n > @n
     above(value)
 
 fn main()
@@ -1369,7 +1369,7 @@ fn main()
   mut text = "old"
   mut items = [1, 2, 3]
   let eligible = fn(n: Int) => n > minimum
-  let before = fn(_ count) => count == items.length()
+  let before = fn(count) => count == items.length()
   let read = fn() => text
   let predicate = eligible
   let indirect = fn(value x: Int)
@@ -1386,7 +1386,7 @@ fn main()
     do print(indirect(value: 5))
   if Limit(n: 2).allowed?(4)
     do print(indirect(value: 1))
-  let twice = fn(_ x: Int) => x + x
+  let twice = fn(x: Int) => x + x
   match twice(4)
     Ok(n) -> do print(n)
     Err(_) -> do print(-1)
@@ -1411,7 +1411,7 @@ type Line
   id: Int
 extend type Line
   fn make(id: Int) -> Line => Line(id: id)
-fn mark(_ n: Int) -> Int
+fn mark(n: Int) -> Int
   uses Console
   do print(n)
   n
@@ -1436,19 +1436,19 @@ fn payload_layouts_and_nested_matches_are_portable() {
     all_targets(
         r#"type Event[T]
   Idle
-  Received(_ data: T)
+  Received(data: T)
   Renamed(from: T, to: T)
 
 type User
   name: String
 
-fn describe(_ event: Event[String]) -> String
+fn describe(event: Event[String]) -> String
   match event
     Received(value) -> value
     Idle -> "idle"
     Renamed(from: _, to: name) -> name
 
-fn lookup(_ key: Int) -> Option[User]
+fn lookup(key: Int) -> Option[User]
   fails Bounds
 
   if key < 0
@@ -1458,7 +1458,7 @@ fn lookup(_ key: Int) -> Option[User]
   else
     Some(User(name: "熊猫"))
 
-fn display(_ response: Result[Option[User], Bounds]) -> String
+fn display(response: Result[Option[User], Bounds]) -> String
   match response
     Ok(Some(user)) -> user.name
     Ok(None) -> "missing"
@@ -1490,7 +1490,7 @@ fn payloads_project_only_the_active_fields_in_records_and_products() {
 type Envelope
   item: Packet[String]
 
-fn extract(_ envelope: Envelope) -> String
+fn extract(envelope: Envelope) -> String
   match envelope.item
     Empty -> "empty"
     Pair(first: Some(x), last: None) -> x
@@ -1513,11 +1513,11 @@ fn absence_and_required_values_agree_on_all_hosts() {
     let source = r#"type LookupError
   Missing
 
-fn reason(mut _ called: Int) -> LookupError
+fn reason(mut called: Int) -> LookupError
   called = 42
   Missing
 
-fn read(_ data: View[Int], _ index: Int) -> Int
+fn read(data: View[Int], index: Int) -> Int
   fails LookupError
 
   try data.get(index).require(Missing)
@@ -1550,14 +1550,14 @@ fn main()
 #[test]
 fn parametric_calls_share_source_but_specialize_value_layouts() {
     all_targets(
-        r#"fn identity[T](_ value: T) -> T => value
+        r#"fn identity[T](value: T) -> T => value
 
-fn select[T](_ item: Option[T], fallback: T) -> T
+fn select[T](item: Option[T], *, fallback: T) -> T
   match item
     Some(x) -> identity(x)
     None -> fallback
 
-fn swap[T](mut _ a: T, mut _ b: T)
+fn swap[T](mut a: T, mut b: T)
   let value = a
   a = b
   b = value
@@ -1607,7 +1607,7 @@ fn enum_equality_requires_a_single_payload_free_type() {
     all_targets(
         &format!(
             "{declarations}{}",
-            r#"fn same?(_ left: Level, _ right: Level)
+            r#"fn same?(left: Level, right: Level)
   forbids HeapAlloc
 
   left == right
@@ -1698,7 +1698,7 @@ fn typed_buffers_and_slices_preserve_snapshots_and_children_on_all_hosts() {
 #[test]
 fn arrays_of_strings_preserve_snapshots_while_iterating() {
     all_targets(
-        r#"fn fallback(_ text: String) -> String => text
+        r#"fn fallback(text: String) -> String => text
 
 fn main()
   fails Bounds
@@ -1728,7 +1728,7 @@ fn main()
 #[test]
 fn maps_distinguish_absent_keys_zero_and_stored_none() {
     all_targets(
-        r#"fn show(_ result: Option[Option[Int]]) -> Int
+        r#"fn show(result: Option[Option[Int]]) -> Int
   match result
     Some(Some(n)) -> n
     Some(None) -> -1
@@ -1783,14 +1783,14 @@ fn maps_rehash_without_reordering_keys_or_changing_snapshots() {
 #[test]
 fn byte_windows_use_raw_utf8_and_checked_exclusive_storage() {
     all_targets(
-        r#"fn show(_ bytes: View[Byte])
+        r#"fn show(bytes: View[Byte])
   uses Console
 
   do print(bytes.length())
   for byte in bytes
     do print(byte)
 
-fn consume(take _ data: Buffer[Byte])
+fn consume(take data: Buffer[Byte])
   uses Console
 
   do show(data.view())
@@ -1835,7 +1835,7 @@ fn utf8_views_count_their_own_units_and_iterate_exact_segments() {
         "क्षि",
         "a \u{3000}b\u{a0}三",
     ];
-    let mut source = r#"fn inspect(_ text: String)
+    let mut source = r#"fn inspect(text: String)
   uses Console
 
   do print(text.bytes().length())
@@ -1892,7 +1892,7 @@ fn division_matches_mathematical_integers_without_backend_traps() {
         r#"const quotient = -5 // 2
 const remainder = 5 % -2
 const exact = -6 / 2
-fn show(_ x: Int, _ y: Int)
+fn show(x: Int, y: Int)
   uses Console
 
   match x / y
@@ -1949,10 +1949,10 @@ fn binary64_literals_operations_and_contextual_integers_agree() {
         r#"type Point
   x: Float
   y: Float
-fn average(_ p: Point) -> Float
+fn average(p: Point) -> Float
   (p.x + p.y) / 2
 
-fn choose(_ left: Bool) -> Float
+fn choose(left: Bool) -> Float
   if left
     2
   else
@@ -1982,14 +1982,14 @@ fn main()
 #[test]
 fn binary64_conversions_check_full_int_range_and_round_only_on_request() {
     all_targets(
-        r#"fn as_float(_ n: Int)
+        r#"fn as_float(n: Int)
   uses Console
 
   match Float(n)
     Ok(value) -> do print(value)
     Err(PrecisionLoss) -> do print("precision")
 
-fn as_int(_ n: Float)
+fn as_int(n: Float)
   uses Console
 
   match Int(n)
@@ -2054,13 +2054,13 @@ fn decimal_arithmetic_remains_exact_in_records_branches_and_generic_payloads() {
 type Price
   amount: Decimal
   fee: Decimal = 0.05d
-fn get[T](_ item: T) -> T => item
-fn cost(_ price: Price, _ qty: Int) -> Decimal
+fn get[T](item: T) -> T => item
+fn cost(price: Price, qty: Int) -> Decimal
   fails Overflow, PrecisionLoss
 
   let subtotal = try (price.amount * qty)
   try (subtotal + price.fee)
-fn ratio(_ a: Decimal, _ b: Decimal)
+fn ratio(a: Decimal, b: Decimal)
   uses Console
 
   match a / b
@@ -2103,14 +2103,14 @@ fn main()
 #[test]
 fn decimal_conversion_uses_exact_binary_value_and_specific_error_tags() {
     all_targets(
-        r#"fn binary(_ n: Decimal)
+        r#"fn binary(n: Decimal)
   uses Console
 
   match Float(n)
     Ok(v) -> do print(v)
     Err(PrecisionLoss) -> do print("precision")
 
-fn decimal(_ n: Float)
+fn decimal(n: Float)
   uses Console
 
   match Decimal(n)
@@ -2119,7 +2119,7 @@ fn decimal(_ n: Float)
     Err(PrecisionLoss) -> do print("precision")
     Err(NonFinite) -> do print("nonfinite")
 
-fn integer(_ n: Decimal)
+fn integer(n: Decimal)
   uses Console
 
   match Int(n)
@@ -2166,16 +2166,16 @@ alias ContactEmail = Email
 type LoginName = String where valid_email?(@)
 errors ParseError = Invalid[Pixel], Invalid[Email]
 
-fn valid_email?(_ raw: String) => raw.contains?("@")
-fn as_contact(_ raw: String) -> Email
+fn valid_email?(raw: String) => raw.contains?("@")
+fn as_contact(raw: String) -> Email
   fails Invalid[Email]
   try ContactEmail(raw)
-fn invert(_ p: Pixel) -> Pixel => 255 - p
-fn normalize(_ p: Pixel) -> Float => p / 255.0
-fn brighten(_ a: Pixel, _ b: Pixel) -> Pixel
+fn invert(p: Pixel) -> Pixel => 255 - p
+fn normalize(p: Pixel) -> Float => p / 255.0
+fn brighten(a: Pixel, b: Pixel) -> Pixel
   fails Invalid[Pixel]
   try Shade(a + b)
-fn validate(_ raw: Int) -> Pixel
+fn validate(raw: Int) -> Pixel
   fails ParseError
 
   try Shade(raw)
@@ -2212,13 +2212,13 @@ fn checked_no_allocation_calls_execute_on_all_backends() {
     all_targets(
         r#"restrictions Realtime = HeapAlloc
 
-fn edit(mut _ data: Buffer[Int], _ index: Int)
+fn edit(mut data: Buffer[Int], index: Int)
   fails Bounds
   forbids Realtime
 
   try data.set!(index, 42)
 
-fn first(_ data: View[Int]) -> Int
+fn first(data: View[Int]) -> Int
   forbids HeapAlloc
 
   match data.get(0)
@@ -2241,7 +2241,7 @@ fn main()
 #[test]
 fn logical_operators_check_both_branches_but_short_circuit_on_all_hosts() {
     all_targets(
-        r#"fn trace?(_ x: Int)
+        r#"fn trace?(x: Int)
   uses Console
 
   do print(x)
@@ -2291,13 +2291,13 @@ extend Order as PartitionKey
 extend Customer as CacheKey
   fn key() -> String => @email
 
-fn choose(_ use_order: Bool, _ order: Order) -> CacheKey
+fn choose(use_order: Bool, order: Order) -> CacheKey
   if use_order
     order as CacheKey
   else
     Customer(email: "hello") as CacheKey
 
-fn render(_ value: CacheKey) -> String => value.key()
+fn render(value: CacheKey) -> String => value.key()
 
 fn main()
   uses Console
@@ -2359,7 +2359,7 @@ fn constrained_calls_keep_the_declared_view_and_use_static_factories() {
   fn text() -> String
 
 interface type Make
-  fn make(_ text: String) -> Self
+  fn make(text: String) -> Self
 
 type Item
   label: String
@@ -2371,11 +2371,11 @@ extend Item as Printable
   fn text() -> String => @label
 
 extend type Item as Make
-  fn make(_ text: String) -> Self => Item(label: text)
+  fn make(text: String) -> Self => Item(label: text)
 
-fn create[T: Make](_ name: String) -> T => T.make(name)
-fn show[T: Printable](_ value: T) -> String => value.text()
-fn nested[U: Printable](_ first: U) -> String => show(first)
+fn create[T: Make](name: String) -> T => T.make(name)
+fn show[T: Printable](value: T) -> String => value.text()
+fn nested[U: Printable](first: U) -> String => show(first)
 
 fn main()
   uses Console
@@ -2412,7 +2412,7 @@ extend Computed as Read
 
     try (@value + 1)
 
-fn read[T: Read](_ value: T) -> Int
+fn read[T: Read](value: T) -> Int
   fails Bounds, Overflow
 
   try value.load()
@@ -2450,12 +2450,12 @@ extend Names as Collection
 
   fn first() -> Option[Item] => Some(@name)
 
-fn pick[C: Collection](_ values: C) -> Option[C.Item] => values.first()
+fn pick[C: Collection](values: C) -> Option[C.Item] => values.first()
 
 interface type Parser
   errors Error
 
-  fn parse(_ text: String) -> Self
+  fn parse(text: String) -> Self
     fails Error
 
 type ParseError
@@ -2468,14 +2468,14 @@ type Color
 extend type Color as Parser
   errors Error = ParseError
 
-  fn parse(_ text: String) -> Self
+  fn parse(text: String) -> Self
     fails Error
 
     if text == ""
       fail Empty
     Color(name: text)
 
-fn parse_value[T: Parser](_ text: String) -> T
+fn parse_value[T: Parser](text: String) -> T
   fails T.Error
 
   try T.parse(text)
@@ -2517,17 +2517,17 @@ extend Wallet as Payment
 
     do process(amount)
 
-fn process(_ value: Int) -> Int
+fn process(value: Int) -> Int
   uses Network
 
   value
 
-fn checkout(_ account: Payment) -> Int
+fn checkout(account: Payment) -> Int
   uses Payment
 
   do account.charge(amount: 7)
 
-fn generic[T: Payment](_ account: T) -> Int
+fn generic[T: Payment](account: T) -> Int
   uses Payment
 
   do account.charge(amount: 8)
@@ -2573,12 +2573,12 @@ extend Remote as Source
     do print("external")
     @value
 
-fn fetch[S: Source](_ source: S) -> Int
+fn fetch[S: Source](source: S) -> Int
   uses S.Access
 
   do source.read()
 
-fn nested[T: Source](_ source: T) -> Int
+fn nested[T: Source](source: T) -> Int
   uses T.Access
 
   do fetch(source)
@@ -2611,19 +2611,19 @@ fn an_index_can_mutate_the_array_after_the_receiver_is_evaluated() {
 #[test]
 fn borrowed_view_arguments_survive_forwarding_and_unrelated_mutation() {
     all_targets(
-        r#"fn pair(_ source: View[String], mut _ out: Array[String])
+        r#"fn pair(source: View[String], mut out: Array[String])
   fails Bounds
 
   out.append!(try source.get(0).require(Bounds))
   out.append!(try source.get(1).require(Bounds))
 
-fn forward(_ input: View[String], mut _ out: Array[String])
+fn forward(input: View[String], mut out: Array[String])
   fails Bounds
 
   let nested = try input.view(1..3)
   try pair(nested, mut out)
 
-fn head(_ input: View[String]) -> String
+fn head(input: View[String]) -> String
   fails Bounds
 
   try input.get(0).require(Bounds)

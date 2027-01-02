@@ -10,7 +10,7 @@ pub type Error
 const max_encoded = 16777216
 const max_bytes = max_encoded // 2
 
-fn encode_pairs(_ bytes: View[Byte]) -> String
+fn encode_pairs(bytes: View[Byte]) -> String
   fails Bounds, Overflow, DivisionByZero, text.TextError
 
   let alphabet = "0123456789abcdef"
@@ -33,7 +33,7 @@ fn encode_pairs(_ bytes: View[Byte]) -> String
 ##   Ok(encoded) -> assert(encoded == "f09f90bc")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn encode(_ bytes: View[Byte]) -> String
+pub fn encode(bytes: View[Byte]) -> String
   fails Error
 
   if bytes.length() > max_bytes
@@ -43,7 +43,7 @@ pub fn encode(_ bytes: View[Byte]) -> String
     Ok(encoded) -> encoded
     Err(_) -> fail TooLarge
 
-fn digit(_ byte: Int) -> Int
+fn digit(byte: Int) -> Int
   fails Bounds, Overflow
   forbids HeapAlloc
 
@@ -56,7 +56,7 @@ fn digit(_ byte: Int) -> Int
       break try (byte - 87)
     fail Bounds
 
-fn decode_pairs(_ bytes: View[Byte]) -> Buffer[Byte]
+fn decode_pairs(bytes: View[Byte]) -> Buffer[Byte]
   fails Bounds, Overflow, DivisionByZero
 
   mut output = try Buffer[Byte](try (bytes.length() // 2), 0)
@@ -79,7 +79,7 @@ fn decode_pairs(_ bytes: View[Byte]) -> Buffer[Byte]
 ##     assert(bytes.get(1).value_or(-1) == 255)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn decode(_ encoded: String) -> Buffer[Byte]
+pub fn decode(encoded: String) -> Buffer[Byte]
   fails Error
 
   let bytes = encoded.bytes()

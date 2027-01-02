@@ -15,7 +15,7 @@ extend Row as json.Encodable
   derive
 
 extend type Row as collections.Ordered
-  fn before?(_ left: Row, _ right: Row)
+  fn before?(left: Row, right: Row)
     left.rank < right.rank
 
 type Request
@@ -44,14 +44,14 @@ type Reply
 extend Reply as json.Encodable
   derive
 
-fn sample[T](_ values: View[T], _ low: Int, _ high: Int, _ index: Int) -> Option[T]
+fn sample[T](values: View[T], low: Int, high: Int, index: Int) -> Option[T]
   forbids HeapAlloc
 
   match values.view(low..high)
     Err(_) -> None
     Ok(part) -> part.get(index)
 
-fn evaluate(_ request: Request) -> Reply
+fn evaluate(request: Request) -> Reply
   mut data = Buffer(request.rows)
   let selected = sample(data.view(), request.low, request.high, request.index)
   let changed = if request.fill

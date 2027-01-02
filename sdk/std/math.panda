@@ -1,4 +1,4 @@
-fn min(_ left: Int, _ right: Int) -> Int
+fn min(left: Int, right: Int) -> Int
   forbids HeapAlloc
 
   if left < right
@@ -6,7 +6,7 @@ fn min(_ left: Int, _ right: Int) -> Int
   else
     right
 
-fn max(_ left: Int, _ right: Int) -> Int
+fn max(left: Int, right: Int) -> Int
   forbids HeapAlloc
 
   if left > right
@@ -16,7 +16,7 @@ fn max(_ left: Int, _ right: Int) -> Int
 
 ## Each floor half is in [-2^62, 2^62 - 1]. Their sum fits in Int
 ## with room for the carry from two odd inputs.
-fn midpoint(_ a: Int, _ b: Int) -> Int
+fn midpoint(a: Int, b: Int) -> Int
   forbids HeapAlloc
 
   let left = match a // 2
@@ -35,7 +35,7 @@ fn midpoint(_ a: Int, _ b: Int) -> Int
       Ok(value) -> value
       Err(_) -> invariant_failed()
 
-fn clamp(_ value: Int, min: Int, max: Int) -> Int
+fn clamp(value: Int, *, min: Int, max: Int) -> Int
   fails Bounds
   forbids HeapAlloc
 
@@ -49,7 +49,7 @@ fn clamp(_ value: Int, min: Int, max: Int) -> Int
     else
       value
 
-fn abs(_ value: Int) -> Int
+fn abs(value: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -58,7 +58,7 @@ fn abs(_ value: Int) -> Int
   else
     value
 
-fn sign(_ value: Int) -> Int
+fn sign(value: Int) -> Int
   forbids HeapAlloc
 
   if value < 0
@@ -69,21 +69,21 @@ fn sign(_ value: Int) -> Int
     else
       0
 
-fn even?(_ value: Int)
+fn even?(value: Int)
   forbids HeapAlloc
 
   match value % 2
     Ok(remainder) -> remainder == 0
     Err(_) -> invariant_failed()
 
-fn odd?(_ value: Int)
+fn odd?(value: Int)
   forbids HeapAlloc
 
   even?(value) == false
 
 ## Signed remainders shrink in magnitude. Only the final divisor needs
 ## an absolute value, so Int.min is valid throughout the loop.
-fn gcd(_ left: Int, _ right: Int) -> Int
+fn gcd(left: Int, right: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -98,7 +98,7 @@ fn gcd(_ left: Int, _ right: Int) -> Int
     a = b
     b = remainder
 
-fn lcm(_ left: Int, _ right: Int) -> Int
+fn lcm(left: Int, right: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -113,7 +113,7 @@ fn lcm(_ left: Int, _ right: Int) -> Int
     try abs(try (reduced * right))
 
 ## The floor and ceiling of a noninteger quotient are adjacent.
-fn ceil_div(_ dividend: Int, _ divisor: Int) -> Int
+fn ceil_div(dividend: Int, divisor: Int) -> Int
   fails DivisionByZero, Overflow
   forbids HeapAlloc
 
@@ -125,7 +125,7 @@ fn ceil_div(_ dividend: Int, _ divisor: Int) -> Int
     try (lower + 1)
 
 ## Round to the nearest integer, choosing the even neighbor on a tie.
-fn round_div_even(_ dividend: Int, _ divisor: Int) -> Int
+fn round_div_even(dividend: Int, divisor: Int) -> Int
   fails DivisionByZero, Overflow
   forbids HeapAlloc
 
@@ -146,7 +146,7 @@ fn round_div_even(_ dividend: Int, _ divisor: Int) -> Int
   else
     try (lower + 1)
 
-fn pow(_ base: Int, _ exponent: Int) -> Int
+fn pow(base: Int, exponent: Int) -> Int
   fails DivisionByZero, InexactDivision, Overflow
   forbids HeapAlloc
 
@@ -170,7 +170,7 @@ fn pow(_ base: Int, _ exponent: Int) -> Int
         try factor *= factor
     result
 
-fn sum(_ items: Array[Int]) -> Int
+fn sum(items: Array[Int]) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -179,7 +179,7 @@ fn sum(_ items: Array[Int]) -> Int
     try total += item
   total
 
-fn product(_ items: Array[Int]) -> Int
+fn product(items: Array[Int]) -> Int
   fails Overflow
   forbids HeapAlloc
 
@@ -188,7 +188,7 @@ fn product(_ items: Array[Int]) -> Int
     try total *= item
   total
 
-fn minimum(_ items: Array[Int]) -> Option[Int]
+fn minimum(items: Array[Int]) -> Option[Int]
   forbids HeapAlloc
 
   if items.length() == 0
@@ -200,7 +200,7 @@ fn minimum(_ items: Array[Int]) -> Option[Int]
         least = item
     Some(least)
 
-fn maximum(_ items: Array[Int]) -> Option[Int]
+fn maximum(items: Array[Int]) -> Option[Int]
   forbids HeapAlloc
 
   if items.length() == 0

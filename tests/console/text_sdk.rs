@@ -89,13 +89,13 @@ fn ascii_classes_link_only_the_requested_pure_predicate() {
         let answer = capabilities(Some(&id));
         let item = &answer.json["symbols"][0];
         assert_eq!(item["name"], id);
-        assert_eq!(item["signature"], format!("{name}(_ text: String) -> Bool"));
+        assert_eq!(item["signature"], format!("{name}(text: String) -> Bool"));
         assert_eq!(item["fails"], json!([]));
         assert_eq!(item["uses"], json!([]));
         assert_eq!(item["forbids"], json!(["HeapAlloc"]));
 
         let source =
-            format!("use {id}\nfn probe(_ s: String) -> Bool\n  forbids HeapAlloc\n\n  {name}(s)");
+            format!("use {id}\nfn probe(s: String) -> Bool\n  forbids HeapAlloc\n\n  {name}(s)");
         let checked = check(&source).unwrap();
         assert!(checked.hosts.is_empty());
         assert_eq!(checked.functions.len(), 2);
@@ -103,7 +103,7 @@ fn ascii_classes_link_only_the_requested_pure_predicate() {
             ("", Code::ARITY),
             ("s, s", Code::ARITY),
             ("42", Code::TYPE),
-            ("text: s", Code::LABEL),
+            ("input: s", Code::LABEL),
         ] {
             let invalid = source.replace("(s)", &format!("({args})"));
             assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
@@ -152,7 +152,7 @@ fn text_predicates_and_trim_publish_the_checked_allocation_costs() {
         assert_eq!(single["name"], id);
         assert_eq!(
             single["signature"],
-            format!("{name}(_ arg1: String) -> {result}")
+            format!("{name}(text: String) -> {result}")
         );
         assert_eq!(single["fails"], json!([]));
         assert_eq!(single["uses"], json!([]));
@@ -172,7 +172,7 @@ fn text_removes_one_exact_prefix_or_suffix_on_all_hosts() {
     let program = Program::new(
         r#"use std.text
 
-fn show(_ value: String, _ pattern: String)
+fn show(value: String, pattern: String)
   uses Console
 
   do print(text.remove_prefix(value, pattern))
@@ -218,7 +218,7 @@ fn main()
 }
 
 #[test]
-fn text_removal_takes_two_positional_strings_and_can_allocate() {
+fn text_removal_takes_two_strings_and_can_allocate() {
     for (name, label) in [("remove_prefix", "prefix"), ("remove_suffix", "suffix")] {
         let id = format!("std.text.{name}");
         let answer = capabilities(Some(&id));
@@ -226,7 +226,7 @@ fn text_removal_takes_two_positional_strings_and_can_allocate() {
         assert_eq!(item["name"], id);
         assert_eq!(
             item["signature"],
-            format!("{name}(_ arg1: String, _ arg2: String) -> String")
+            format!("{name}(text: String, {label}: String) -> String")
         );
         for field in ["fails", "uses", "forbids"] {
             assert_eq!(item[field], json!([]));
@@ -242,7 +242,7 @@ fn text_removal_takes_two_positional_strings_and_can_allocate() {
             ("1, s", Code::TYPE),
             ("s, 1", Code::TYPE),
             ("s: s, s", Code::LABEL),
-            (&format!("s, {label}: s"), Code::LABEL),
+            (&format!("s, bad_{label}: s"), Code::LABEL),
         ] {
             let invalid = source.replace("(s, s)", &format!("({args})"));
             assert_eq!(check(&invalid).unwrap_err().code, code, "{invalid}");
@@ -257,7 +257,7 @@ fn text_replace_first_and_last_select_one_literal_match_on_every_host() {
     let program = Program::new(
         r#"use std.text
 
-fn show(_ s: String, _ pattern: String, _ replacement: String)
+fn show(s: String, pattern: String, replacement: String)
   uses Console
 
   match text.replace_first(s, pattern, with: replacement)
@@ -309,13 +309,13 @@ fn text_replace_calls_share_labels_failures_and_allocation_costs() {
         assert_eq!(item["name"], id);
         assert_eq!(
             item["signature"],
-            format!("{name}(_ arg1: String, _ arg2: String, with: String) -> String")
+            format!("{name}(text: String, pattern: String, *, with: String) -> String")
         );
         assert_eq!(item["fails"], json!(["std.text.TextError"]));
         assert_eq!(item["uses"], json!([]));
         assert_eq!(item["forbids"], json!([]));
         let source = format!(
-            "use std.text\n  TextError\n  {name}\nfn edit(_ s: String) -> String\n  fails TextError\n\n  try {name}(s, s, with: s)"
+            "use std.text\n  TextError\n  {name}\nfn edit(s: String) -> String\n  fails TextError\n\n  try {name}(s, s, with: s)"
         );
         check(&source).unwrap();
         let blocked = source.replace(
@@ -332,7 +332,7 @@ fn text_replace_calls_share_labels_failures_and_allocation_costs() {
             ("s, 1, with: s", Code::TYPE),
             ("s, s, with: 1", Code::TYPE),
             ("input: s, s, with: s", Code::LABEL),
-            ("s, pattern: s, with: s", Code::LABEL),
+            ("s, needle: s, with: s", Code::LABEL),
             ("s, s, s", Code::LABEL),
             ("s, s, by: s", Code::LABEL),
         ] {
@@ -347,14 +347,14 @@ fn text_transfer_limits_count_pieces_and_utf8_bytes_on_all_hosts() {
     let program = Program::new(
         r#"use std.text
 
-fn count(_ result: Result[Array[String], text.TextError])
+fn count(result: Result[Array[String], text.TextError])
   uses Console
 
   match result
     Ok(items) -> do print(items.length())
     Err(_) -> do print("too many")
 
-fn size(_ result: Result[String, text.TextError])
+fn size(result: Result[String, text.TextError])
   uses Console
 
   match result
@@ -399,7 +399,7 @@ fn main()
 fn text_boundaries_keep_scalars_fields_and_integer_signs_on_all_hosts() {
     let source = r#"use std.text
 
-fn show(_ pieces: Array[String])
+fn show(pieces: Array[String])
   fails text.TextError
   uses Console
 
@@ -518,13 +518,13 @@ fn literal_counts_and_bounded_repetition_handle_nul_and_extreme_sizes() {
     let program = Program::new(
         r#"use std.text
 
-fn occurrences(_ value: String, _ needle: String) -> Int
+fn occurrences(value: String, needle: String) -> Int
   fails text.TextError
   forbids HeapAlloc
 
   try text.count(value, needle)
 
-fn show(_ outcome: Result[String, text.TextError])
+fn show(outcome: Result[String, text.TextError])
   uses Console
 
   match outcome
@@ -568,12 +568,12 @@ fn text_operations_keep_argument_labels_and_failure_contracts() {
     for (name, expected, forbids) in [
         (
             "count",
-            "count(_ arg1: String, _ arg2: String) -> Int",
+            "count(text: String, pattern: String) -> Int",
             json!(["HeapAlloc"]),
         ),
         (
             "repeat",
-            "repeat(_ arg1: String, times: Int) -> String",
+            "repeat(text: String, *, times: Int) -> String",
             json!([]),
         ),
     ] {
@@ -611,7 +611,10 @@ fn text_int_radix_checks_base_label_failures_and_allocation() {
         assert_eq!(item["name"], id);
         assert_eq!(
             item["signature"],
-            format!("{name}(_ arg1: {input}, base: Int) -> {result}")
+            format!(
+                "{name}({}: {input}, *, base: Int) -> {result}",
+                if input == "String" { "text" } else { "value" }
+            )
         );
         assert_eq!(item["fails"], json!(["std.text.TextError"]));
         assert_eq!(item["uses"], json!([]));

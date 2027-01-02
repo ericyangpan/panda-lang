@@ -2,12 +2,12 @@ type Pair
   mut left: Array[Int]
   mut right: Array[Int]
 
-fn put(mut _ items: Array[Int], _ index: Int, _ value: Int)
+fn put(mut items: Array[Int], index: Int, value: Int)
   fails Bounds
 
   try items.set!(index, value)
 
-fn change(mut _ first: Array[Int], mut _ second: Array[Int], _ i: Int)
+fn change(mut first: Array[Int], mut second: Array[Int], i: Int)
   fails Bounds
 
   try put(mut first, 0, 7)
@@ -18,18 +18,18 @@ fn failed_index() -> Int
 
   fail Bounds
 
-fn early(mut _ items: Array[Int])
+fn early(mut items: Array[Int])
   fails Bounds
 
   try put(mut items, try failed_index(), 99)
 
-fn replace(mut _ items: Array[Int])
+fn replace(mut items: Array[Int])
   fails Bounds
 
   items = Array(2, 42)
   fail Bounds
 
-fn use_old(mut _ items: Array[Int], _ old: Array[Int]) -> Int
+fn use_old(mut items: Array[Int], old: Array[Int]) -> Int
   fails Bounds
 
   try put(mut items, 0, 9)

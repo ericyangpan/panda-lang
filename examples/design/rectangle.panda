@@ -11,7 +11,7 @@ extend Rectangle
   fn square?()
     @width == @height
 
-  fn scale!(factor: Int)
+  fn scale!(*, factor: Int)
     fails Overflow
 
     let w = try (@width * factor)

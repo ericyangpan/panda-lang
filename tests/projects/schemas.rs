@@ -289,7 +289,7 @@ fn impact_witnesses_exclude_imports_but_retain_calls_across_modules() {
 
     fs::write(
         app.join("src/math/square.panda"),
-        "pub fn square(_ n: Int) -> Int\n  true\n",
+        "pub fn square(n: Int) -> Int\n  true\n",
     )
     .unwrap();
     let mut check = json_output(&app, &["check", "--json"], 1);
@@ -509,7 +509,7 @@ fn command_errors_and_partial_queries_exclude_test_and_lint_diagnostics() {
 
 #[test]
 fn diff_schema_requires_checked_validator_and_host_evidence() {
-    let source = "pub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => n >= 18\n";
+    let source = "pub type Age = Int where valid?(@)\n\nfn valid?(n: Int) => n >= 18\n";
     let (temp, project) = program(&[("main", source)]);
     let app = project.directory();
     copy_sources(app, &temp.0.join("old"));
@@ -700,7 +700,7 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
     let result = json_output(&temp.0, &["capabilities", "std.fs.read", "--json"], 0);
     assert_eq!(
         result["symbols"][0]["signature"],
-        "read(_ path: String) -> String"
+        "read(path: String) -> String"
     );
     assert_eq!(result["symbols"][0]["uses"], json!(["FileSystem.Read"]));
     assert_eq!(result["symbols"][0]["fails"], json!(["std.fs.FileError"]));
@@ -722,7 +722,7 @@ fn capability_inventory_matches_imports_and_unsupported_diagnostics() {
         (
             "View",
             "Buffer[String]",
-            "fn show(_ a: View[Buffer[String]])\n  discard a\n\nfn main()\n  discard 1\n",
+            "fn show(a: View[Buffer[String]])\n  discard a\n\nfn main()\n  discard 1\n",
         ),
         (
             "Buffer",
@@ -776,7 +776,7 @@ fn collection_catalog_exposes_public_instance_calls() {
     assert_eq!(query["symbols"].as_array().unwrap().len(), 1);
     let get = &query["symbols"][0];
     assert_eq!(get["receiver"], "Array[T]");
-    assert_eq!(get["signature"], "get(_ index: Int) -> Option[T]");
+    assert_eq!(get["signature"], "get(index: Int) -> Option[T]");
 
     let forms = |name: &str| {
         symbols.iter().find(|s| s["name"] == name).unwrap()["additionalForms"]
@@ -786,7 +786,7 @@ fn collection_catalog_exposes_public_instance_calls() {
     };
     assert!(
         forms("Buffer.get").any(|form| form["receiver"] == "Buffer[Byte]"
-            && form["signature"] == "get(_ index: Int) -> Option[Int]")
+            && form["signature"] == "get(index: Int) -> Option[Int]")
     );
     assert!(
         forms("View.view").any(|form| form["signature"] == "view(start..end) -> View[T]"
@@ -798,10 +798,10 @@ fn collection_catalog_exposes_public_instance_calls() {
 fn map_edits_report_public_calls_and_distinguish_clear_from_copying() {
     let temp = Temp::new();
     let app = temp.package("deletion", false);
-    let source = r#"fn drop_key(mut _ table: Map[String, Int])
+    let source = r#"fn drop_key(mut table: Map[String, Int])
   discard table.remove!("x")
 
-fn empty(mut _ table: Map[String, Int])
+fn empty(mut table: Map[String, Int])
   table.clear!()
 
 fn main()
@@ -1069,31 +1069,31 @@ fn main()
 fn inspect_reports_mutation_from_checked_storage_and_result_types() {
     let source = r#"alias Rows = Array[Buffer[Byte]]
 
-fn empty(_ size: Int, mut _ rows: Rows, mut _ count: Int) -> Result[Int, Overflow]
+fn empty(size: Int, mut rows: Rows, mut count: Int) -> Result[Int, Overflow]
   fails Bounds
 
   try rows.truncate!(size)
   count = size
   Err(Overflow)
 
-fn set[T](mut _ values: Buffer[T], _ item: T)
+fn set[T](mut values: Buffer[T], item: T)
   fails Bounds
 
   try values.set!(0, item)
 
-fn reduce[T](mut _ items: Array[T])
+fn reduce[T](mut items: Array[T])
   fails Bounds
 
   try items.truncate!(0)
 
-fn forward[T](mut _ n: Int, _ item: T) -> T
+fn forward[T](mut n: Int, item: T) -> T
   n = 9
   item
 
-fn reset(mut _ count: Int)
+fn reset(mut count: Int)
   count = 0
 
-fn decline[T](mut _ value: T)
+fn decline[T](mut value: T)
   fails Bounds
 
   fail Bounds
@@ -1191,7 +1191,7 @@ fn main()
 fn inspect_exposes_checked_catalog_method_identities_by_call_site() {
     let temp = Temp::new();
     let app = temp.package("use_sites", false);
-    let source = r#"fn count[T](_ items: Array[T]) -> Int
+    let source = r#"fn count[T](items: Array[T]) -> Int
   items.length()
 
 fn main()

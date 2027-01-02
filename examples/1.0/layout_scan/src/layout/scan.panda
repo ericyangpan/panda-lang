@@ -35,7 +35,7 @@ extend type Scanner
 extend Scanner
   # One source per scanner. Closing several blocks can yield several tokens
   # for the same margin, without reading the line again.
-  pkg fn next!(_ bytes: View[Byte]) -> Token
+  pkg fn next!(bytes: View[Byte]) -> Token
     fails Bounds, Overflow, LayoutError
 
     loop

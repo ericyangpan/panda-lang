@@ -1,11 +1,11 @@
 use std.text
 
-fn expect_text(_ result: Result[String, Error], _ expected: String)
+fn expect_text(result: Result[String, Error], expected: String)
   match result
     Ok(value) -> assert(value == expected)
     Err(_) -> assert(false)
 
-fn expect_error[T](_ result: Result[T, Error], _ expected: Error)
+fn expect_error[T](result: Result[T, Error], expected: Error)
   match result
     Ok(_) -> assert(false)
     Err(problem) -> assert(problem == expected)
@@ -35,7 +35,7 @@ fn test_reject_malformed_escapes()
   expect_error(parse_query("%f0=ok"), InvalidUtf8)
   expect_error(parse_query("a=b&bad=%c0%af"), InvalidUtf8)
 
-fn expect_parameter(_ item: Option[Parameter], key: String, value: Option[String])
+fn expect_parameter(item: Option[Parameter], *, key: String, value: Option[String])
   match item
     Some(parameter) ->
       assert(parameter.key == key)
@@ -77,7 +77,7 @@ fn test_exact_encoding_budget()
   expect_error(checked(encode("abc", budget: 2)), TooLarge)
   expect_error(build_query(Array(65536, Parameter(key: "k", value: None))), TooLarge)
 
-fn test_query_round_trip(_ n: Int, _ present: Bool)
+fn test_query_round_trip(n: Int, present: Bool)
   let number = text.from_int(n)
   let value = if present
     Some(number)

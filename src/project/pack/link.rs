@@ -271,17 +271,37 @@ impl Bundle {
             cx.receiver = f.receiver;
             cx.slots = f.params.len();
             cx.writable_locals = &f.writable_locals;
+            let mut seen_labels = std::collections::BTreeSet::new();
+            let mut named = false;
+            let mut defaults = false;
             let params = f
                 .params
                 .iter()
                 .enumerate()
                 .map(|(i, p)| {
-                    if p.label.as_ref().is_some_and(|s| !word(s, false)) {
+                    let receiver = f.receiver && i == 0;
+                    if receiver != p.label.is_none()
+                        || p.label
+                            .as_ref()
+                            .is_some_and(|s| !word(s, false) || !seen_labels.insert(s))
+                        || receiver && (p.label_required || p.default.is_some())
+                        || named && !p.label_required
+                        || defaults && p.default.is_none()
+                        || p.default.is_some() && p.writable
+                    {
                         return Err(invalid(at));
                     }
+                    named |= p.label_required;
+                    defaults |= p.default.is_some();
                     Ok(a::Parameter {
                         name: name(local(f.receiver, i), at),
                         label: p.label.as_ref().map(|n| name(n, at)),
+                        label_required: p.label_required,
+                        default: p
+                            .default
+                            .as_ref()
+                            .map(|v| v.kind(at).map(|kind| a::Expr { kind, span: at }))
+                            .transpose()?,
                         access: if p.writable {
                             a::Access::Mut
                         } else {

@@ -60,9 +60,8 @@ impl Checker<'_, '_> {
         let [input, rest @ ..] = args else {
             return Err(at.issue(Code::ARITY, "conversion requires a value"));
         };
-        if input.label.is_some() || input.marker.is_some() || input.range_end {
-            return Err(at.issue(Code::TYPE, "conversion requires an unlabeled value"));
-        }
+        check_ordinary_label(0, input, "value")?;
+        self.argument_access(input, Access::Value, 0)?;
         let round = rounding(rest, at)?;
         let value = self.value(&input.value)?;
         let (op, success, errors): (ir::Numeric, _, &[i32]) = match (name.text.as_str(), value.ty) {
@@ -186,15 +185,11 @@ impl Checker<'_, '_> {
         let [rhs, places, policy] = args else {
             return Err(span.issue(
                 Code::ARITY,
-                "expected divide(value, scale: places, rounding: HalfEven)",
+                "expected divide(divisor, scale: places, rounding: HalfEven)",
             ));
         };
-        if rhs.label.is_some() || rhs.marker.is_some() || rhs.range_end {
-            return Err(rhs
-                .value
-                .span
-                .issue(Code::TYPE, "expected an unlabeled divisor"));
-        }
+        check_ordinary_label(0, rhs, "divisor")?;
+        self.argument_access(rhs, Access::Value, 0)?;
         let rhs = self.expect(&rhs.value, Decimal)?;
         let scale = match (&places.label, &places.value.kind) {
             (Some(label), ast::Kind::Int(n @ 0..=34))

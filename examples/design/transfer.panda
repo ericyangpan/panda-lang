@@ -8,7 +8,7 @@ type TransferError
   AccountFrozen
 
 extend Account
-  fn after_debit(amount: Int) -> Int
+  fn after_debit(*, amount: Int) -> Int
     fails TransferError, Overflow
 
     if amount <= 0
@@ -19,7 +19,7 @@ extend Account
 
     try (@balance - amount)
 
-  fn after_credit(amount: Int) -> Int
+  fn after_credit(*, amount: Int) -> Int
     fails TransferError, Overflow
 
     if @frozen
@@ -27,7 +27,7 @@ extend Account
 
     try (@balance + amount)
 
-fn transfer(mut from source: Account, mut to target: Account, amount: Int)
+fn transfer(*, mut from source: Account, mut to target: Account, amount: Int)
   fails TransferError, Overflow
 
   let debit = try source.after_debit(amount: amount)

@@ -34,7 +34,7 @@ fn inspect_distinguishes_propagated_failure_from_a_returned_err() {
 
   fail Bounds
 
-fn propagate(mut _ n: Int)
+fn propagate(mut n: Int)
   fails Bounds
   uses Console
 
@@ -42,7 +42,7 @@ fn propagate(mut _ n: Int)
   do print("visible")
   try decline()
 
-fn return_error(mut _ n: Int) -> Result[Int, Bounds]
+fn return_error(mut n: Int) -> Result[Int, Bounds]
   n = 7
   Err(Bounds)
 
@@ -121,32 +121,32 @@ fn capability_find_shows_source_imports_labels_and_receiver_types() {
     };
     assert_eq!(
         find("PARSE_Decimal"),
-        "use std.text  |  try text.parse_decimal(_ arg1: String) -> Decimal fails text.TextError forbids HeapAlloc\n"
+        "use std.text  |  try text.parse_decimal(text: String) -> Decimal fails text.TextError forbids HeapAlloc\n"
     );
     assert_eq!(
         find("join"),
         concat!(
-            "use std.path  |  try path.join(_ arg1: String, _ arg2: String) -> String fails path.PathError\n",
-            "use std.text  |  try text.join(_ arg1: Array[String], with: String) -> String fails text.TextError\n"
+            "use std.path  |  try path.join(base: String, part: String) -> String fails path.PathError\n",
+            "use std.text  |  try text.join(items: Array[String], *, with: String) -> String fails text.TextError\n"
         )
     );
     assert_eq!(
         find("decode"),
-        "use std.json  |  try json.decode[T: Decodable](_ text: String) -> T fails json.DecodeError\n"
+        "use std.json  |  try json.decode[T: Decodable](text: String) -> T fails json.DecodeError\n"
     );
     assert_eq!(
         find("merge_sorted"),
-        "use std.collections  |  collections.merge_sorted[T: Ordered](_ left: Array[T], _ right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]\n"
+        "use std.collections  |  collections.merge_sorted[T: Ordered](left: Array[T], right: Array[T]) -> Array[T]  [both inputs sorted by T.before?]\n"
     );
     assert_eq!(
         find("read"),
-        "use std.fs  |  try do fs.read(_ path: String) -> String fails fs.FileError uses FileSystem.Read\n"
+        "use std.fs  |  try do fs.read(path: String) -> String fails fs.FileError uses FileSystem.Read\n"
     );
     assert_eq!(
         find("read_bytes"),
-        "use std.fs  |  try do fs.read_bytes(_ path: String) -> Buffer[Byte] fails fs.FileError uses FileSystem.Read\n"
+        "use std.fs  |  try do fs.read_bytes(path: String) -> Buffer[Byte] fails fs.FileError uses FileSystem.Read\n"
     );
-    assert!(find("print").starts_with("do print[T](_ value: T) -> Unit uses Console"));
+    assert!(find("print").starts_with("do print[T](value: T) -> Unit uses Console"));
     assert!(find("SORTED?").contains("collections.sorted?["));
     assert!(!find("sorted").contains("sorted?"));
     let writes = find("set!");
@@ -249,13 +249,13 @@ fn inspect_keeps_sdk_helpers_out_of_names_and_reference_paths() {
   lower_bound
   duplicates
 
-pub fn insertion_index(_ rows: Array[Int]) -> Int
+pub fn insertion_index(rows: Array[Int]) -> Int
   lower_bound(rows, 2)
 
-pub fn selected_keys(_ rows: Array[Int]) -> Array[Int]
+pub fn selected_keys(rows: Array[Int]) -> Array[Int]
   duplicates(rows)
 
-pub fn earlier?[T: Ordered](_ left: T, _ right: T)
+pub fn earlier?[T: Ordered](left: T, right: T)
   T.before?(left, right)
 "#,
     )
@@ -321,7 +321,7 @@ fn inspect_locates_collection_members_at_their_respective_imports() {
         ),
         (
             "b",
-            "use std.collections\n  Ordered\nfn earlier?[T: Ordered](_ a: T, _ b: T) => T.before?(a, b)\n",
+            "use std.collections\n  Ordered\nfn earlier?[T: Ordered](a: T, b: T) => T.before?(a, b)\n",
         ),
         (
             "c",
@@ -372,7 +372,7 @@ fn inspect_reports_importable_sdk_declarations_as_public_without_exporting_them(
 use std.collections
 
 ## Find the first insertion point.
-pub fn find(_ rows: Array[Int]) -> Int
+pub fn find(rows: Array[Int]) -> Int
   collections.lower_bound(rows, 1)
 
 fn main()
@@ -417,7 +417,7 @@ pub type Book
 extend Book as Face
   fn label() -> String => @name
 
-pub fn show[T: Face](_ item: T) -> String => item.label()
+pub fn show[T: Face](item: T) -> String => item.label()
 
 fn main()
   uses Console
@@ -482,7 +482,7 @@ fn one_alias_change_reaches_an_unchanged_function_and_all_callers() {
     let app = temp.package("demo", false);
     let aliases = module_path(&app, "permissions");
     fs::write(&aliases, "pub effects Log = Console").unwrap();
-    fs::write(module_path(&app, "report"),"use permissions.Log\neffects Write = Log\npub fn show(_ n: Int)\n  uses Write\n  do print(n)").unwrap();
+    fs::write(module_path(&app, "report"),"use permissions.Log\neffects Write = Log\npub fn show(n: Int)\n  uses Write\n  do print(n)").unwrap();
     fs::write(
         app.join("src/main.panda"),
         "use report.show\nfn caller()\n  uses Console\n  do show(42)\nfn main()\n  uses Console\n\n  do caller()",
@@ -549,12 +549,12 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
     let original = fs::read_to_string(&math).unwrap();
     for (decl, kind) in [
         (
-            "pub fn square(mut _ n: Int) -> Int\n  fails Overflow\n  try (n * n)",
+            "pub fn square(mut n: Int) -> Int\n  fails Overflow\n  try (n * n)",
             "changed",
         ),
-        ("pub fn square(_ n: Int) -> Bool\n  n == 0", "changed"),
-        ("pub fn square(_ n: Int) -> Int\n  n", "changed"),
-        ("fn square(_ n: Int) -> Int\n  n", "removed"),
+        ("pub fn square(n: Int) -> Bool\n  n == 0", "changed"),
+        ("pub fn square(n: Int) -> Int\n  n", "changed"),
+        ("fn square(n: Int) -> Int\n  n", "removed"),
         ("fn helper() -> Int\n  0", "removed"),
     ] {
         fs::write(&math, decl).unwrap();
@@ -577,7 +577,14 @@ fn public_signature_changes_survive_incompatible_callers_and_visibility_changes(
                 "mut"
             );
             let direct = json_output(&app, &["inspect", "--callers", "math.square", "--json"], 0);
-            assert_eq!(field(&direct["references"], "from"), ["demo.main"]);
+            assert_eq!(
+                field(&direct["references"], "from"),
+                [
+                    "demo.main",
+                    "demo.math.test_square",
+                    "demo.math.test_overflow"
+                ]
+            );
         }
     }
     fs::write(&math, original.replace("n * n", "n + n")).unwrap();
@@ -591,7 +598,7 @@ fn imports_are_distinct_from_calls_and_recursion_terminates() {
     let (_temp, p) = program(&[
         (
             "left",
-            "pub fn walk(_ x: Int) -> Int\n  if x == 0\n    4\n  else\n    again()\nfn again() -> Int\n  walk(0)",
+            "pub fn walk(x: Int) -> Int\n  if x == 0\n    4\n  else\n    again()\nfn again() -> Int\n  walk(0)",
         ),
         ("right", "pub fn walk() -> Int\n  42"),
         (
@@ -760,7 +767,7 @@ fn broken_method_calls_keep_their_resolved_receiver_in_independent_bodies() {
     let original =
         "pub type Item\n  pub init\n  pub n: Int\nextend Item\n  pub fn value() -> Int\n    @n";
     fs::write(&data, original).unwrap();
-    fs::write(app.join("src/main.panda"),"use data.Item\nfn first(_ i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
+    fs::write(app.join("src/main.panda"),"use data.Item\nfn first(i: Item) -> Int\n  i.value()\nfn second() -> Int\n  Item(n: 2).value()\nfn main()\n  uses Console\n\n  do print(Item(n: 1).value())").unwrap();
     snapshot(&temp, &app);
     fs::write(&data, original.replace("value()", "value(x: Int)")).unwrap();
     let calls = json_output(&app, &["inspect", "--callers", "Item.value", "--json"], 0);
@@ -868,7 +875,7 @@ fn lint_distinguishes_member_imports_from_namespace_calls_in_scripts() {
     let path = temp.0.join("script.panda");
     let imports =
         "use std.collections\nuse std.collections\n  Ordered\n  lower_bound\n  duplicates\n\n";
-    let body = r#"fn index[T: collections.Ordered](_ values: Array[T], _ item: T) -> Int
+    let body = r#"fn index[T: collections.Ordered](values: Array[T], item: T) -> Int
   collections.lower_bound(values, item)
 
 fn main()
@@ -907,7 +914,7 @@ pub type State
 pub type Item
   pub init
   pub value: Int
-pub fn read(_ item: Item) -> Int => item.value
+pub fn read(item: Item) -> Int => item.value
 "#;
     let imports = "use api\nuse api\n  Output\n  limit\n  State\n  Item\n  read\n\n";
     let body = r#"fn main()
@@ -949,7 +956,7 @@ pub fn read(_ item: Item) -> Int => item.value
 
 #[test]
 fn lint_counts_a_domain_import_used_only_in_an_invalid_pattern() {
-    let identity = "pub type Email = String where valid?(@)\n\nfn valid?(_ text: String) => text.contains?(\"@\")\n";
+    let identity = "pub type Email = String where valid?(@)\n\nfn valid?(text: String) => text.contains?(\"@\")\n";
     let source = r#"use identity
 use identity.Email
 
@@ -1003,7 +1010,7 @@ fn lint_respects_implicit_variant_uses_and_limits_lint_errors_to_the_root() {
 
 #[test]
 fn permission_diagnostics_locate_inputs_and_provide_only_reviewable_edits() {
-    let set = "pub fn set(mut _ n: Int)\n  n = 4";
+    let set = "pub fn set(mut n: Int)\n  n = 4";
     for arg in ["n", "(n)", "((n))"] {
         let main = format!(
             "use ops.set\nfn work() -> Int\n  mut n = 0\n  set({arg})\n  n\nfn main()\n  uses Console\n\n  do print(work())"
@@ -1066,22 +1073,22 @@ fn main()
   discard try math.abs(12)
   discard collections.sorted(items)
   items.append!(true)
-  discard items.replace!(0, value: 3)
+  discard items.replace!(0, other_value: 3)
   discard table.get(false)
   table.set!(1, 8)
-  discard math.min(left: 1, 2)
-  discard collections.unique(items: items)
+  discard math.min(other_left: 1, 2)
+  discard collections.unique(other_items: items)
 "#;
     let (_temp, p) = program(&[("main", source)]);
     let result = json_output(p.directory(), &["check", "--json"], 1);
     let errors = result["diagnostics"].as_array().unwrap();
     let expected = [
         ("E0301", "true"),
-        ("E0307", "value"),
+        ("E0307", "other_value"),
         ("E0301", "false"),
         ("E0301", "8"),
-        ("E0307", "left"),
-        ("E0307", "items"),
+        ("E0307", "other_left"),
+        ("E0307", "other_items"),
     ];
     assert_eq!(errors.len(), expected.len(), "{result}");
     for (issue, (code, argument)) in errors.iter().zip(expected) {
@@ -1131,7 +1138,7 @@ extend bank_account
     @currentBalance == 0
   fn reset!()
     @currentBalance = 0
-fn readValue(_ rawValue: Int) -> Int
+fn readValue(rawValue: Int) -> Int
   mut myValue = rawValue
   myValue = rawValue
   myValue
@@ -1337,10 +1344,10 @@ fn public_labels_survive_local_parameter_renaming() {
 #[test]
 fn closure_implementation_is_private_and_its_calls_are_resolved() {
     let (_temp, p) = program(&[
-        ("helpers", "pub fn id(_ n: Int) -> Int => n\n"),
+        ("helpers", "pub fn id(n: Int) -> Int => n\n"),
         (
             "main",
-            "use helpers.id\n\nfn main()\n  uses Console\n\n  let plus = fn(_ n: Int) => id(n)\n  do print(plus(5))\n",
+            "use helpers.id\n\nfn main()\n  uses Console\n\n  let plus = fn(n: Int) => id(n)\n  do print(plus(5))\n",
         ),
     ]);
     let app = p.directory();
@@ -1436,12 +1443,12 @@ fn send() -> Int
 extend Wallet as Payment
   fn charge() -> Int => @amount
 
-pub fn checkout(_ p: Payment) -> Int
+pub fn checkout(p: Payment) -> Int
   uses Payment
 
   do p.charge()
 
-pub fn generic[T: Payment](_ p: T) -> Int
+pub fn generic[T: Payment](p: T) -> Int
   uses Payment
 
   do p.charge()
@@ -1573,9 +1580,9 @@ pub interface Label
 pub interface Title
   fn label() -> String
 
-pub fn show[T: Label](_ item: T) -> String => item.label()
+pub fn show[T: Label](item: T) -> String => item.label()
 
-pub fn size(_ input: String) -> Int
+pub fn size(input: String) -> Int
   forbids HeapAlloc
 
   input.bytes().length()
@@ -1646,9 +1653,9 @@ fn diff_tracks_checked_validators_and_private_dependencies() {
 
 const minimum = 18
 
-fn valid?(_ n: Int) => accept?(n)
+fn valid?(n: Int) => accept?(n)
 
-fn accept?(_ n: Int)
+fn accept?(n: Int)
   if n < 0
     false
   else
@@ -1658,7 +1665,7 @@ fn unrelated?() => false
 "#;
     let main = r#"use identity
 
-fn parse(_ raw: Int) -> identity.Age
+fn parse(raw: Int) -> identity.Age
   fails Invalid[identity.Age]
 
   try identity.Age(raw)
@@ -1750,7 +1757,7 @@ fn diff_follows_private_constructor_defaults_and_ignores_literal_wrapping() {
 type Rule
   prefix: String = "test"
 
-fn valid?(_ text: String) => text.contains?(Rule().prefix) and text.contains?("a#b")
+fn valid?(text: String) => text.contains?(Rule().prefix) and text.contains?("a#b")
 "#;
     let (temp, p) = program(&[("main", source)]);
     let app = p.directory();
@@ -1775,7 +1782,7 @@ fn valid?(_ text: String) => text.contains?(Rule().prefix) and text.contains?("a
 fn diff_tracks_the_specialized_validator_implementation_only() {
     let source = r#"pub type Age = Int where valid?(@)
 
-fn valid?(_ n: Int) => accept?(Candidate(score: n))
+fn valid?(n: Int) => accept?(Candidate(score: n))
 
 interface Within
   fn enough?()
@@ -1792,7 +1799,7 @@ type Other
 extend Other as Within
   fn enough?() => true
 
-fn accept?[T: Within](_ value: T) => value.enough?()
+fn accept?[T: Within](value: T) => value.enough?()
 "#;
     let (temp, p) = program(&[("main", source)]);
     let app = p.directory();
@@ -1815,17 +1822,17 @@ fn accept?[T: Within](_ value: T) => value.enough?()
 fn diff_follows_recursive_methods_and_wrapped_pipeline_stages() {
     let source = r#"pub type Level = Int where valid?(@)
 
-fn valid?(_ n: Int) => n
+fn valid?(n: Int) => n
   |> level?($, 10)
 
-fn level?(_ n: Int, _ limit: Int)
+fn level?(n: Int, limit: Int)
   Rule(limit: limit).allows?(n)
 
 type Rule
   limit: Int
 
 extend Rule
-  fn allows?(_ n: Int)
+  fn allows?(n: Int)
     if n < 0
       level?(0, @limit)
     else
@@ -1860,11 +1867,11 @@ extend Rule
 
 #[test]
 fn diff_tracks_resolved_validator_calls_when_imports_change() {
-    let source = "use initial.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(_ n: Int) => allow?(n)\n";
+    let source = "use initial.allow?\n\npub type Age = Int where valid?(@)\n\nfn valid?(n: Int) => allow?(n)\n";
     let (temp, p) = program(&[
         ("main", source),
-        ("initial", "pub fn allow?(_ n: Int) => n >= 18"),
-        ("later", "pub fn allow?(_ n: Int) => n > 18"),
+        ("initial", "pub fn allow?(n: Int) => n >= 18"),
+        ("later", "pub fn allow?(n: Int) => n > 18"),
     ]);
     let app = p.directory();
     snapshot(&temp, app);
@@ -2086,7 +2093,7 @@ fn variant_references_use_the_owner_in_scripts_and_modules() {
 
 #[test]
 fn unhandled_result_paths_identify_the_binding_and_the_branch_without_a_repair() {
-    let source = "fn check_path(_ ready: Bool)
+    let source = "fn check_path(ready: Bool)
   # 🐼
   let stored = 1 + 2
   if ready
@@ -2130,25 +2137,25 @@ fn math_calls_keep_contracts_across_module_boundaries() {
   pow
   sum
 
-pub fn interval(_ a: Int, _ b: Int) -> Int
+pub fn interval(a: Int, b: Int) -> Int
   fails Overflow
   forbids HeapAlloc
 
   try lcm(a, b)
 
-pub fn power(_ base: Int, _ exponent: Int) -> Int
+pub fn power(base: Int, exponent: Int) -> Int
   fails DivisionByZero, InexactDivision, Overflow
   forbids HeapAlloc
 
   try pow(base, exponent)
 
-pub fn total(_ items: Array[Int]) -> Int
+pub fn total(items: Array[Int]) -> Int
   fails Overflow
   forbids HeapAlloc
 
   try sum(items)
 
-pub fn least(_ items: Array[Int]) -> Option[Int]
+pub fn least(items: Array[Int]) -> Option[Int]
   forbids HeapAlloc
 
   minimum(items)
@@ -2203,7 +2210,7 @@ fn main()
 
 #[test]
 fn shortening_exclusive_rows_requires_no_heap_and_reports_only_exclusive_writes() {
-    let source = r#"fn trim(mut _ rows: Array[Buffer[Int]], _ size: Int)
+    let source = r#"fn trim(mut rows: Array[Buffer[Int]], size: Int)
   fails Bounds
   forbids HeapAlloc
 
@@ -2238,4 +2245,60 @@ fn main()
         assert_eq!(site["copiedBytes"], 0, "{measured}");
     }
     assert_eq!(measured["memory"]["liveBlocks"], 0);
+}
+
+#[test]
+fn diffs_track_parameter_defaults_and_required_labels_as_public_contracts() {
+    let api = "const step = 21\npub fn wait(*, delay timeout: Int = step * 2) -> Int => timeout\n";
+    let (temp, project) = program(&[
+        ("timer", api),
+        ("main", "use timer.wait\nfn main()\n  discard wait()\n"),
+    ]);
+    let app = project.directory();
+    let refs = json_output(app, &["inspect", "timer.step", "--refs", "--json"], 0);
+    assert_eq!(field(&refs["references"], "from"), ["demo.timer.wait"]);
+    snapshot(&temp, app);
+    let file = module_path(app, "timer");
+    fs::write(
+        &file,
+        api.replace("step * 2", "42").replace("timeout", "ms"),
+    )
+    .unwrap();
+    assert_eq!(change(app, false)["changes"], json!([]));
+    for (updated, path) in [
+        (api.replace("21", "22"), "/parameters/0/default"),
+        (api.replace("*, ", ""), "/parameters/0/labelRequired"),
+        (api.replace(" = step * 2", ""), "/parameters/0/default"),
+    ] {
+        fs::write(&file, updated).unwrap();
+        let diff = change(app, false);
+        let item = &diff["changes"][0];
+        assert_eq!(item["changedPaths"], json!([path]), "{diff}");
+        assert_eq!(item["name"], "demo.timer.wait");
+        assert_eq!(item["affected"], json!(["demo.main"]));
+        assert_eq!(item["before"]["parameters"][0]["default"], "42");
+    }
+}
+
+#[test]
+fn folded_defaults_follow_numeric_aliases_before_contract_comparison() {
+    let source = r#"pub alias Ratio = Fraction
+pub alias Fraction = Float
+pub alias Rate = Decimal
+
+pub fn read(factor: Ratio = 2, rate: Rate = 4) -> Ratio => factor
+"#;
+    let (temp, p) = program(&[("main", source)]);
+    let app = p.directory();
+    let report = json_output(app, &["inspect", "read", "--json"], 0);
+    let parameters = &report["symbol"]["contract"]["parameters"];
+    assert_eq!(parameters[0]["default"], "2.0");
+    assert_eq!(parameters[1]["default"], "4d");
+    snapshot(&temp, app);
+    fs::write(
+        app.join("src/main.panda"),
+        source.replace("= 2,", "= 2.0,").replace("= 4)", "= 4d)"),
+    )
+    .unwrap();
+    assert_eq!(change(app, false)["changes"], json!([]));
 }

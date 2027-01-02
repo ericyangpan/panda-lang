@@ -7,5 +7,5 @@ pub type Statement
   pub amount: Int
   pub currency: String = "CNY"
 
-pub fn statement(from account: Account) -> Statement
+pub fn statement(*, from account: Account) -> Statement
   Statement(owner: account.owner, amount: account.current())

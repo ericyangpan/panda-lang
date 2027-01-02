@@ -8,7 +8,7 @@ fn result_queries_handle_error_sets_and_leave_values_available_for_match() {
 
 errors Problem = Input, Bounds
 
-fn read?[T](_ item: Result[T, Problem])
+fn read?[T](item: Result[T, Problem])
   forbids HeapAlloc
 
   item.ok?()
@@ -47,14 +47,14 @@ fn main()
 
 #[test]
 fn result_queries_evaluate_the_receiver_once_and_preserve_failure_atomicity() {
-    let source = r#"fn write(mut _ n: Int, _ reject: Bool)
+    let source = r#"fn write(mut n: Int, reject: Bool)
   fails Bounds, Overflow
 
   n = try (n + 1)
   if reject
     fail Bounds
 
-fn stored(mut _ n: Int) -> Result[Int, Bounds]
+fn stored(mut n: Int) -> Result[Int, Bounds]
   n = 7
   Err(Bounds)
 
@@ -89,7 +89,7 @@ fn main()
 
 #[test]
 fn result_queries_do_not_allocate_copy_or_leak_managed_payloads() {
-    let source = r#"fn inspect?(_ item: Result[Array[String], Bounds])
+    let source = r#"fn inspect?(item: Result[Array[String], Bounds])
   forbids HeapAlloc
 
   item.err?() or item.ok?()
@@ -144,7 +144,7 @@ fn result_queries_leave_user_defined_predicates_and_receiver_effects_intact() {
   n: Int
 
 extend Reply
-  fn ok?(_ n: Int) => @n == n
+  fn ok?(n: Int) => @n == n
   fn err?() => @n == 0
 
 fn main()
@@ -192,7 +192,7 @@ fn result_queries_enforce_call_contracts_and_handling_on_every_path() {
         assert_eq!(issue.code, Code::UNHANDLED, "{issue:?}");
         assert!(issue.message.contains("nested Result"), "{issue:?}");
     }
-    let bad = "fn f?(_ n: Int)\n  forbids HeapAlloc\n\n  Array(n, 0).ok?()";
+    let bad = "fn f?(n: Int)\n  forbids HeapAlloc\n\n  Array(n, 0).ok?()";
     let issue = check(bad).unwrap_err();
     assert_eq!(issue.code, Code::ALLOCATION, "{issue:?}");
     assert_eq!(&bad[issue.span.start..issue.span.end], "Array");

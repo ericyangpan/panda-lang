@@ -10,7 +10,7 @@ type ConversionError
   WrongColumnCount
   OutputTooLarge
 
-fn objects(_ rows: Array[Array[String]]) -> Array[Map[String, String]]
+fn objects(rows: Array[Array[String]]) -> Array[Map[String, String]]
   fails ConversionError, Overflow
 
   let names = try rows.first().require(MissingHeader)
@@ -46,7 +46,7 @@ fn objects(_ rows: Array[Array[String]]) -> Array[Map[String, String]]
     result.push!(take record)
   result
 
-fn convert(_ input: String, header: Bool) -> String
+fn convert(input: String, *, header: Bool) -> String
   fails csv.Error, ConversionError, Overflow, json.EncodeError
 
   let rows = try csv.parse(input)

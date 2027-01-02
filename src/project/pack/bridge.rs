@@ -41,6 +41,8 @@ enum Mode {
 #[serde(deny_unknown_fields)]
 struct Parameter {
     label: String,
+    #[serde(default, rename = "labelRequired")]
+    label_required: bool,
     #[serde(rename = "type")]
     ty: Lane,
 }
@@ -111,14 +113,19 @@ impl Plan {
                 );
             }
             let mut labels = BTreeSet::new();
+            let mut named = false;
             for param in &op.parameters {
                 if param.ty == Lane::Unit
-                    || param.label != "_" && (!valid(&param.label) || !labels.insert(&param.label))
+                    || !valid(&param.label)
+                    || param.label == "_"
+                    || !labels.insert(&param.label)
+                    || named && !param.label_required
                 {
                     return Err(
-                        "expected Int or String parameters with distinct labels or _".into(),
+                        "expected Int or String parameters with distinct labels and a label-required suffix".into(),
                     );
                 }
+                named |= param.label_required;
             }
         }
         Ok(p)
@@ -140,7 +147,7 @@ impl Plan {
             let parameters: Vec<_> = op
                 .parameters
                 .iter()
-                .map(|p| json!({"name":p.label,"type":p.ty,"access":"value"}))
+                .map(|p| json!({"name":p.label,"type":p.ty,"access":"value","labelRequired":p.label_required}))
                 .collect();
             symbols.insert(
                 format!("{}.{}", self.package, op.name),
@@ -209,7 +216,9 @@ impl Plan {
                     value
                 });
                 params.push(a::Parameter {
-                    label: (p.label != "_").then(|| name(&p.label)),
+                    label: Some(name(&p.label)),
+                    label_required: p.label_required,
+                    default: None,
                     access: a::Access::Value,
                     name: internal,
                     ty: p.ty.ty(),

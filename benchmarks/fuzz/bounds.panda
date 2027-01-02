@@ -28,7 +28,7 @@ type Report
 extend Report as json.Encodable
   derive
 
-fn evaluate(_ request: Request) -> Report
+fn evaluate(request: Request) -> Report
   let unique = collections.unique?(request.items)
   let duplicates = collections.duplicates(request.items)
   let ordered = collections.sorted(request.items)

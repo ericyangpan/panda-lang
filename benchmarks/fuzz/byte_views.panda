@@ -39,7 +39,7 @@ type Outcome
 extend Outcome as json.Encodable
   derive
 
-fn sample(_ data: Buffer[Byte], _ edit: Edit) -> Window
+fn sample(data: Buffer[Byte], edit: Edit) -> Window
   fails Bounds
   forbids HeapAlloc
 
@@ -47,7 +47,7 @@ fn sample(_ data: Buffer[Byte], _ edit: Edit) -> Window
   let inner = try outer.view(edit.start..edit.end)
   Window(length: inner.length(), selected: inner.get(edit.probe))
 
-fn evaluate(_ request: Request) -> Array[Outcome]
+fn evaluate(request: Request) -> Array[Outcome]
   fails Bounds
 
   mut data = try Buffer[Byte](request.size, request.initial)

@@ -9,8 +9,8 @@
       "symbol": "sqlite_frequencies",
       "mode": "status",
       "parameters": [
-        {"label": "_", "type": "String"},
-        {"label": "minimum", "type": "Int"}
+        {"label": "input", "type": "String"},
+        {"label": "minimum", "labelRequired": true, "type": "Int"}
       ],
       "returns": "String"
     }

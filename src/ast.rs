@@ -370,7 +370,10 @@ pub enum Access {
 
 #[derive(Debug, Clone)]
 pub struct Parameter {
+    /// None for an implicit receiver or a compiler-generated input.
     pub label: Option<Name>,
+    pub label_required: bool,
+    pub default: Option<Expr>,
     pub access: Access,
     pub name: Name,
     pub ty: Type,
@@ -397,7 +400,13 @@ impl Expr {
         use Kind::*;
         visit(self);
         match &self.kind {
-            Closure { body, .. } | Sequence(body) | Elements(body) => block(body, visit),
+            Closure { params, body } => {
+                for default in params.iter().filter_map(|p| p.default.as_ref()) {
+                    default.visit(visit);
+                }
+                block(body, visit);
+            }
+            Sequence(body) | Elements(body) => block(body, visit),
             As(x, _) | Field(x, _) | Take(x) | Try(x) | Discard(x) | Fail(x) | Break(Some(x)) => {
                 x.visit(visit)
             }

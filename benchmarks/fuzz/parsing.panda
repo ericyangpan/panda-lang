@@ -9,7 +9,7 @@ type Parsed
 extend Parsed as json.Encodable
   derive
 
-fn parse(_ token: String) -> Parsed
+fn parse(token: String) -> Parsed
   let exact: Option[String] = match text.parse_decimal(token)
     Ok(n) -> Some(text.from_decimal(n))
     Err(text.TextError) -> None

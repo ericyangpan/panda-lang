@@ -144,7 +144,7 @@ fn rejecting_paths_cannot_write_through_a_direct_parameter() {
 #[test]
 fn locally_handled_failure_requires_the_old_binding() {
     let mut module = check(
-        "fn batch(mut _ rows: Array[Int])
+        "fn batch(mut rows: Array[Int])
   fails Bounds
   try rows.set!(0, 7)
   try rows.set!(2, 8)
@@ -204,7 +204,7 @@ fn check_ownership_again_after_last_use_rewrites() {
 #[test]
 fn a_shared_input_cannot_transfer_storage_even_with_a_matching_drop_list() {
     let mut m =
-        check("fn same(_ rows: Array[Int]) -> Array[Int] => rows\nfn main()\n  discard same([7])")
+        check("fn same(rows: Array[Int]) -> Array[Int] => rows\nfn main()\n  discard same([7])")
             .unwrap();
     let same = &mut m.functions[0];
     assert!(matches!(same.body[0].kind, Kind::Move(_)));
@@ -226,7 +226,7 @@ fn a_borrow_cannot_replace_an_owned_argument_or_return_value() {
     reject(&module, "owned value");
 
     let mut module = check(
-        "fn result(_ values: Array[Int]) -> Array[Int] => values
+        "fn result(values: Array[Int]) -> Array[Int] => values
 fn main()
   discard result([1])",
     )
@@ -258,7 +258,7 @@ fn projection_must_be_a_field_not_just_compatible_storage() {
 
 #[test]
 fn numeric_witnesses_and_switch_tags_are_checked() {
-    let mut module=check("alias Pixel = Int[0..=255]\nfn twice(_ a: Pixel) -> Int => a * 2\nfn main()\n  discard twice(1)\n").unwrap();
+    let mut module=check("alias Pixel = Int[0..=255]\nfn twice(a: Pixel) -> Int => a * 2\nfn main()\n  discard twice(1)\n").unwrap();
     let Kind::Call {
         target: panda_lang::ir::Target::Proven { upper, .. },
         ..
@@ -268,7 +268,7 @@ fn numeric_witnesses_and_switch_tags_are_checked() {
     };
     *upper = 255;
     reject(&module, "interval");
-    let mut module=check("type Flag\n  On\n  Off\nfn value(_ flag: Flag) -> Int\n  match flag\n    On -> 1\n    Off -> 0\nfn main()\n  discard value(On)\n").unwrap();
+    let mut module=check("type Flag\n  On\n  Off\nfn value(flag: Flag) -> Int\n  match flag\n    On -> 1\n    Off -> 0\nfn main()\n  discard value(On)\n").unwrap();
     let Kind::Switch { arms, .. } = &mut module.functions[0].body[0].kind else {
         panic!()
     };
@@ -303,7 +303,7 @@ fn file_read_bytes_cannot_be_substituted_for_text_in_pil() {
 
 #[test]
 fn allocations_and_host_calls_cannot_be_introduced_by_a_pass() {
-    let mut module=check("fn count(_ a: Array[Int]) -> Int\n  forbids HeapAlloc\n  a.length()\nfn main()\n  discard count([1])\n").unwrap();
+    let mut module=check("fn count(a: Array[Int]) -> Int\n  forbids HeapAlloc\n  a.length()\nfn main()\n  discard count([1])\n").unwrap();
     let Kind::Call { args, .. } = &mut module.functions[0].body[0].kind else {
         panic!()
     };
@@ -356,7 +356,7 @@ fn snapshots_are_readable_versioned_and_checked_against_a_trusted_module() {
 #[test]
 fn proof_snapshots_preserve_deep_control_flow_on_small_stacks() {
     let source = format!(
-        "fn id(_ n: Int) -> Int => n\nfn main()\n  discard {}1{}\n",
+        "fn id(n: Int) -> Int => n\nfn main()\n  discard {}1{}\n",
         "id(".repeat(63),
         ")".repeat(63)
     );
@@ -387,7 +387,7 @@ fn a_transformation_cannot_remove_the_only_result_consumer() {
 
 #[test]
 fn reads_cannot_borrow_across_an_index_that_can_change_the_array() {
-    let mut m = check("fn index(mut _ a: Array[Int]) -> Int\n  a.fill!(2)\n  0\nfn main()\n  mut a = Array(2, 1)\n  discard a.get(index(mut a))\n").unwrap();
+    let mut m = check("fn index(mut a: Array[Int]) -> Int\n  a.fill!(2)\n  0\nfn main()\n  mut a = Array(2, 1)\n  discard a.get(index(mut a))\n").unwrap();
     let Kind::Discard(read) = &mut m.functions[m.entry.unwrap()].body[1].kind else {
         panic!()
     };

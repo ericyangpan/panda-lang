@@ -1,7 +1,7 @@
 use calibration.sensor.calibrate
 use calibration.sensor.ReadingError
 
-pub fn normalize(mut readings: Array[Int])
+pub fn normalize(*, mut readings: Array[Int])
   fails Bounds, ReadingError, Overflow
 
   mut index = 0

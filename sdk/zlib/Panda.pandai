@@ -24,12 +24,14 @@
         "kind": "function",
         "parameters": [
           {
-            "name": "_",
+            "name": "data",
+            "labelRequired": false,
             "access": "value",
             "type": "View[Byte]"
           },
           {
             "name": "level",
+            "labelRequired": true,
             "access": "value",
             "type": "Int"
           }
@@ -47,12 +49,14 @@
         "kind": "function",
         "parameters": [
           {
-            "name": "_",
+            "name": "data",
+            "labelRequired": false,
             "access": "value",
             "type": "View[Byte]"
           },
           {
             "name": "capacity",
+            "labelRequired": true,
             "access": "value",
             "type": "Int"
           }

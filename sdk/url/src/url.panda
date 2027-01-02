@@ -18,7 +18,7 @@ pub type Error
 errors CodecError = Error, Bounds, Overflow, DivisionByZero, text.TextError
 
 # Keep bounded storage and arithmetic checks private to the codec.
-fn checked[T](_ result: Result[T, CodecError]) -> T
+fn checked[T](result: Result[T, CodecError]) -> T
   fails Error
 
   match result
@@ -34,12 +34,12 @@ fn checked[T](_ result: Result[T, CodecError]) -> T
         DivisionByZero -> fail TooLarge
         text.TextError -> fail TooLarge
 
-fn unreserved?(_ byte: Int)
+fn unreserved?(byte: Int)
   let letter = (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
   let digit = byte >= 48 and byte <= 57
   letter or digit or byte == 45 or byte == 46 or byte == 95 or byte == 126
 
-fn encode(_ input: String, budget: Int) -> String
+fn encode(input: String, *, budget: Int) -> String
   fails CodecError
 
   let bytes = input.bytes()
@@ -76,12 +76,12 @@ fn encode(_ input: String, budget: Int) -> String
 ##   Ok(value) -> assert(value == "a%20%2B%20b")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn encode_component(_ input: String) -> String
+pub fn encode_component(input: String) -> String
   fails Error
 
   try checked(encode(input, budget: max_bytes))
 
-fn hex_digit(_ byte: Int) -> Int
+fn hex_digit(byte: Int) -> Int
   fails Error, Overflow
 
   loop
@@ -93,7 +93,7 @@ fn hex_digit(_ byte: Int) -> Int
       break try (byte - 87)
     fail InvalidEscape
 
-fn decode(_ bytes: View[Byte]) -> String
+fn decode(bytes: View[Byte]) -> String
   fails CodecError
 
   mut output = try Buffer[Byte](bytes.length(), 0)
@@ -123,12 +123,12 @@ fn decode(_ bytes: View[Byte]) -> String
 ##   Ok(value) -> assert(value == "a+猫")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn decode_component(_ input: String) -> String
+pub fn decode_component(input: String) -> String
   fails Error
 
   try checked(decode(input.bytes()))
 
-fn parse(_ bytes: View[Byte]) -> Array[Parameter]
+fn parse(bytes: View[Byte]) -> Array[Parameter]
   fails CodecError
 
   let size = bytes.length()
@@ -167,12 +167,12 @@ fn parse(_ bytes: View[Byte]) -> Array[Parameter]
 ##   Ok(parameters) -> assert(parameters.length() == 3)
 ##   Err(_) -> assert(false)
 ## ```
-pub fn parse_query(_ query: String) -> Array[Parameter]
+pub fn parse_query(query: String) -> Array[Parameter]
   fails Error
 
   try checked(parse(query.bytes()))
 
-fn build(_ parameters: Array[Parameter]) -> String
+fn build(parameters: Array[Parameter]) -> String
   fails CodecError
 
   if parameters.length() > max_parameters
@@ -204,7 +204,7 @@ fn build(_ parameters: Array[Parameter]) -> String
 ##   Ok(query) -> assert(query == "all&q=a%20%26%20b")
 ##   Err(_) -> assert(false)
 ## ```
-pub fn build_query(_ parameters: Array[Parameter]) -> String
+pub fn build_query(parameters: Array[Parameter]) -> String
   fails Error
 
   try checked(build(parameters))

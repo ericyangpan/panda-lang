@@ -392,7 +392,7 @@ mod tests {
 use std.text
 use std.time
 
-fn check_host(_ value: String)
+fn check_host(value: String)
   fails NonFinite, time.ClockError
 
   discard text.ascii?(value)
@@ -468,10 +468,10 @@ fn check_host(_ value: String)
 
     #[test]
     fn sdk_selection_follows_cycles_once_in_source_order_and_respects_receivers() {
-        let source = "fn leaf(_ x: Int) -> Int => entry(x)
-fn external(_ x: Int) -> Int => x
-fn middle(_ x: Int) -> Int => leaf(x)
-fn entry(_ x: Int) -> Int => middle(x.external())";
+        let source = "fn leaf(x: Int) -> Int => entry(x)
+fn external(x: Int) -> Int => x
+fn middle(x: Int) -> Int => leaf(x)
+fn entry(x: Int) -> Int => middle(x.external())";
         let module = crate::parser::parse_at(source, 0, false).unwrap().module;
         let roots = BTreeMap::from([("entry".to_owned(), module.functions[3].name.span)]);
         for (methods, expected) in [

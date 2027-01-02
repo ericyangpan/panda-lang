@@ -103,6 +103,49 @@ impl<'a> Types<'a> {
         Ok(id)
     }
 
+    /// Field and parameter defaults share constant evaluation, exact numeric
+    /// conversions and the proof that a bounded integer fits its domain.
+    pub(crate) fn checked_default(
+        &self,
+        expr: &ast::Expr,
+        ty: Type,
+        name: &ast::Name,
+        kind: &str,
+        value: crate::constant::Constant,
+    ) -> Result<crate::constant::Constant> {
+        let value = value.for_default(expr, ty)?;
+        let actual = crate::ir::Ty::Value(value.ty());
+        let mut proven = false;
+        if let Some(d) = self.domain(ty)
+            && !d.nominal
+            && let Some((min, max)) = d.bounds
+            && let crate::constant::Constant::Int(n) = value
+        {
+            if n < min || n > max {
+                return Err(expr.span.issue(
+                    Code::LITERAL,
+                    format!("{n} is outside {}[{min}..={max}]", d.name),
+                ));
+            }
+            proven = true;
+        }
+        if !proven && actual != crate::ir::Ty::Value(ty) {
+            return Err(expr
+                .span
+                .issue(
+                    Code::TYPE,
+                    format!(
+                        "default for '{}' must be {}, found {}",
+                        name.text,
+                        self.label(ty),
+                        self.describe(actual)
+                    ),
+                )
+                .note(name.span, format!("{kind} declared here")));
+        }
+        Ok(value)
+    }
+
     fn fields(
         &mut self,
         i: usize,
@@ -138,58 +181,8 @@ impl<'a> Types<'a> {
                 ));
             }
             if let Some(expr) = &field.default {
-                let mut value = crate::constant::evaluate(expr, &|n| {
-                    self.constants.get(&n.text).map(|(_, v)| v.clone())
-                })?;
-                if ty == Type::Float
-                    && let ast::Kind::Int(n) = expr.kind
-                {
-                    value = crate::constant::Constant::Float(
-                        crate::numbers::exact_float(n)
-                            .map_err(|_| {
-                                expr.span.issue(
-                                    Code::LITERAL,
-                                    "integer literal cannot be represented exactly as Float",
-                                )
-                            })?
-                            .to_bits(),
-                    );
-                }
-                if ty == Type::Decimal
-                    && let crate::constant::Constant::Int(n) = value
-                {
-                    value =
-                        crate::constant::Constant::Decimal(crate::decimal::Decimal::from_int(n).0);
-                }
-                let actual = value.literal(expr.span).ty;
-                let mut proven = false;
-                if let Some(d) = self.domain(ty)
-                    && !d.nominal
-                    && let Some((min, max)) = d.bounds
-                    && let crate::constant::Constant::Int(n) = value
-                {
-                    if n < min || n > max {
-                        return Err(expr.span.issue(
-                            Code::LITERAL,
-                            format!("{n} is outside {}[{min}..={max}]", d.name),
-                        ));
-                    }
-                    proven = true;
-                }
-                if !proven && actual != crate::ir::Ty::Value(ty) {
-                    return Err(expr
-                        .span
-                        .issue(
-                            Code::TYPE,
-                            format!(
-                                "default for '{}' must be {}, found {}",
-                                name.text,
-                                self.label(ty),
-                                self.describe(actual)
-                            ),
-                        )
-                        .note(name.span, "field declared here"));
-                }
+                let value = crate::constant::resolved(expr, &self.constants)?;
+                let value = self.checked_default(expr, ty, name, "field", value)?;
                 self.defaults.insert((i, field_id), value);
             } else if decl.init > field.visibility {
                 return Err(name

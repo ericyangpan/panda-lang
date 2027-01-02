@@ -173,7 +173,7 @@ mod tests {
             "s.scalars().count()",
             "s.graphemes().count()",
         ] {
-            let mut m = crate::check(&format!("fn size(_ s: String) -> Int => {expr}")).unwrap();
+            let mut m = crate::check(&format!("fn size(s: String) -> Int => {expr}")).unwrap();
             assert!(m.unicode);
             assert_eq!(m.graphemes, expr.contains("graphemes"));
             m.graphemes = !m.graphemes;

@@ -15,7 +15,7 @@ PROGRAM = """use std.json
 use url
 use url.Error
 
-fn show_error(_ error: Error)
+fn show_error(error: Error)
   uses Console
 
   match error
@@ -24,7 +24,7 @@ fn show_error(_ error: Error)
     EmptyParameter -> do print("empty")
     TooLarge -> do print("limit")
 
-fn show(_ result: Result[String, Error])
+fn show(result: Result[String, Error])
   uses Console
 
   match result
@@ -60,7 +60,7 @@ LIMITS = """use std.text
 use url
 use url.Error
 
-fn size(_ result: Result[String, Error])
+fn size(result: Result[String, Error])
   uses Console
 
   match result

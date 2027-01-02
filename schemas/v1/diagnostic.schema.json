@@ -54,6 +54,8 @@
     "expected": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}]},
     "actual": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "integer", "minimum": 0}]},
     "argument": {"type": "integer", "minimum": 0},
+    "maximum": {"type": "integer", "minimum": 0},
+    "remainingLabels": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
     "contractClause": {"enum": ["fails", "uses", "forbids"]},
     "contractViolation": {"enum": ["duplicate", "order", "position"]},
     "contractOrder": {"const": ["fails", "uses", "forbids"]},

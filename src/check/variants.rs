@@ -2,20 +2,20 @@
 //! function parameter supplies type arguments that no payload can identify.
 use super::*;
 
-pub(super) fn label(expected: Option<&Name>, found: Option<&Name>, at: Span) -> Result<()> {
-    let text = |n: Option<&Name>| n.map(|n| n.text.clone()).unwrap_or_else(|| "_".into());
-    if text(expected) != text(found) {
+pub(super) fn result_label(variant: &str) -> &'static str {
+    if variant == "Ok" { "value" } else { "error" }
+}
+
+pub(super) fn label(expected: &str, found: Option<&Name>, at: Span) -> Result<()> {
+    let actual = found.map_or("_", |n| n.text.as_str());
+    if expected != actual {
         return Err(found
             .map_or(at, |n| n.span)
             .issue(
                 Code::LABEL,
-                format!(
-                    "expected payload label '{}', found '{}'",
-                    text(expected),
-                    text(found)
-                ),
+                format!("expected payload label '{expected}', found '{actual}'"),
             )
-            .with(json!({"expected":text(expected),"actual":text(found)})));
+            .with(json!({"expected":expected,"actual":actual})));
     }
     Ok(())
 }
@@ -28,7 +28,7 @@ impl Checker<'_, '_> {
         receiver: Expr,
         arg: &ast::Argument,
     ) -> Result<Expr> {
-        check_argument_label(0, arg, None, None)?;
+        check_ordinary_label(0, arg, "error")?;
         self.argument_access(arg, Access::Value, 0)?;
         let error = self.value(&arg.value)?;
         let set = match error.ty {
@@ -70,7 +70,7 @@ impl Checker<'_, '_> {
                 .span
                 .issue(Code::ARITY, "a Result variant requires one payload"));
         };
-        label(None, arg.label.as_ref(), arg.value.span)?;
+        check_ordinary_label(0, arg, result_label(&name.text))?;
         self.argument_access(arg, Access::Value, 0)?;
         let outcome = &self.types.outcomes[id];
         let success = outcome.success;
@@ -199,7 +199,13 @@ impl Checker<'_, '_> {
             return Err(name.span.issue(Code::ARITY, message));
         }
         for (i, (p, arg)) in params.iter().zip(args).enumerate() {
-            label(p.label.as_ref(), arg.label.as_ref(), arg.value.span)?;
+            if p.label_required || arg.label.is_some() {
+                label(
+                    p.label.as_ref().map_or("_", |n| n.text.as_str()),
+                    arg.label.as_ref(),
+                    arg.value.span,
+                )?;
+            }
             self.argument_access(arg, Access::Value, i)?;
         }
         let mut layout = hint.and_then(|t| {
