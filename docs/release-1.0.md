@@ -103,7 +103,7 @@ Each test link names a Cargo filter. Run `cargo test --locked labels_are_checked
 | [Compiler checks](compiler/pil.md) | PIL verification guards lowering, ownership transformations and emission. Wasm is emitted directly. Native compilation emits [LLVM IR](compiler/llvm.md) directly. Equivalent locked inputs rebuild to identical Wasm bytes under the same toolchain. | [`definitions_must`](../tests/pil.rs), [`check_ownership`](../tests/pil.rs), [`host_calls`](../tests/pil.rs), [`two_clean_projects`](../tests/projects.rs), [`llvm_ir_is_deterministic`](../tests/llvm.rs), [`native_optimization_modes`](../tests/cli.rs) |
 | [Bootstrap preparation](compiler/bootstrap.md#layout-scanner) | A Panda scanner emits layout tokens and UTF-8 byte spans for comparison with the Rust seed. The rest of the compiler is written in Rust. | [`panda_layout_scanner`](../src/lexer/layout_tests.rs) |
 
-### Development coverage through 0.25
+### Development coverage through 0.26
 
 These checks cover the 0.x development toolchain. The stable public profile remains a separate release decision.
 
@@ -183,9 +183,17 @@ The [candidate checks](tooling/ecosystem.md#verify-a-delivery) cover all three k
 | `.pandai` and `.pandao` | A portable library needs the pair from one build with the exact matching compiler version, target `panda-pil` and ABI `pil-values-1`. Repack it and refresh consumer locks when upgrading the compiler. Retain the producer sources. A digest checks content identity and cannot establish publisher trust. |
 | Executable artifacts | Rebuild native artifacts for each host. Pair Wasm with the matching Panda host. Byte identity applies to identical locked Wasm inputs and settings on a pinned revision. Native object layout, cross-version Wasm bytes and the platform ABI are outside the source guarantee. |
 
+### Upgrading to 0.26
+
+Panda 0.26.0 uses [ordered arguments](language/core.md#signatures-and-calls) for functions and methods. The published 0.25.3 installer and source tag use the older declarations. Some later 0.25.3 development snapshots already accept the new syntax.
+
+- Remove a standalone `_` before an ordinary parameter. The parameter accepts a positional argument or its label. Place a single `*,` before the first parameter that requires a label. Preserve external names, `mut`, `take` and declaration order. Keep record fields explicitly labeled.
+- Put [constant defaults](language/core.md#parameter-defaults) in a trailing suffix. For `fn connect(host: String, port: Int = 443, *, secure: Bool = true)`, use `connect(host, secure: false)` to keep the default port. Positional arguments precede labels. Empty slots and `_` cannot skip an argument.
+- Update interfaces and implementations together. Review published signatures with `panda diff`, rebuild library pairs and native adapters, and refresh dependency locks.
+- Check `panda --version` and the editor's target compiler. A mismatched server keeps syntax highlighting but cannot provide semantic queries. Use a [matching source revision or kit](tooling/ecosystem.md#find-the-matching-version).
+
 ### Upgrading within 0.25
 
-- **Parameter migration.** Remove the standalone `_` before ordinary parameter names. Insert a single `*,` before the first label that callers must write. Preserve `mut`, `take`, external labels and argument order. Update interface implementations together. Review the [default rules](language/core.md#parameter-defaults) and compare published contracts. Regenerate library interfaces and adapters, then refresh dependency locks.
 - **0.25.2** fixes [JSON field codec selection](language/derivation.md#field-codec-selection). Review wire fixtures for records containing nominal integers or strings. A handwritten encoder can change the field's output. A handwritten decoder can reject previously accepted input. Failure preserves the field path.
 - **0.25.3** rejects [same-name instance fields and methods](language/namespaces.md#name-resolution) with `E0202`. Rename the method and its callers to preserve field labels and JSON keys. A public method rename can require downstream edits.
 - [Interface aliases](language/interfaces.md#instance-behavior) now select the existing implementation in views, bounds and implementation headers. [Private error groups](language/contracts.md#aliases) may appear in public contracts when the expanded members are public. Inspect the expanded contract before changing membership.

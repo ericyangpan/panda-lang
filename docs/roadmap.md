@@ -29,6 +29,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 | 0.23 | Querying collections and processing JSON | The [latency report](../examples/README.md#023-latency-report) combines [binary searches](language/standard-library.md#searching-sorted-arrays) with [integer midpoints](language/standard-library.md#integer-midpoints-and-bounds). [JSON workloads](compiler/performance.md#cross-language-measurements) cover long and escaped strings. |
 | 0.24 | Joint verification | [Strict receipts and candidate manifests](tooling/ecosystem.md) bind three clean source revisions, installed kits and editor bundles to their actual contents. |
 | 0.25 | Version-aware documentation and clients | [Local compiler discovery](tooling/agent-interface.md#query-the-local-compiler), LSP handshakes and [pinned documentation](tooling/ecosystem.md#find-the-matching-version) keep examples, search and editor services aligned with the selected compiler. |
+| 0.26 | Ordered calls and development automation | [Required labels and constant defaults](language/core.md#signatures-and-calls) share a binding model across host targets. [Change impact](tooling/ecosystem.md#change-impact) selects checks for the affected parts of a release. |
 | 1.0 RC | Compatibility review | Independent projects, migration coverage and a reviewed list of stable contracts |
 | 1.0 | A stable, reproducible compiler and documented language subset | Clean installation, compatibility corpus and reproducible seed |
 | Future | The Panda compiler builds itself | Stage 2 and 3 agree and pass conformance tests |
@@ -41,7 +42,7 @@ The [project guide](compiler/projects.md) describes the compiler. The [supported
 
 **The standard library should have no special privileges.** Library authors should be able to express the same public contracts and implement the same algorithms as the SDK. Compiler and host primitives have a narrow role in representation, storage and external operations. Standard and user code must obey the same rules for implementation ownership, effects, failures and resource guarantees.
 
-See the [development conformance index](release-1.0.md#development-coverage-through-025) for executable checks through 0.25. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
+See the [development conformance index](release-1.0.md#development-coverage-through-026) for executable checks through 0.26. The 0.x series consists of development versions. The 1.0 profile describes the compatibility target. Full compiler self-hosting belongs to a later milestone.
 
 ## Continuous task through 1.0
 

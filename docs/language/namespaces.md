@@ -23,7 +23,7 @@ The three files in `payment/` share private declarations. `payment.audit` has no
 
 **One visible name, one binding. Resolve first. Check second.** A declaration or explicit import introduces one identity. Resolve a name before considering call syntax, type compatibility or the requested contract kind. Reject ambiguous imports and shadowing of visible locals. Qualified members belong to their owners. `order.id` and `user.id` can coexist.
 
-Fields and ordinary instance methods share a namespace on the same record. A field `count` and an instance method `count()` on `Meter` conflict even if one is private, unused or in a different file. Panda 0.25.3 reports `E0202` at the method and points to the field. Choose a distinct name for the operation, such as `total()`, or remove a redundant method. Renaming a public field may also change construction and JSON keys.
+Fields and ordinary instance methods share a namespace on the same record. A field `count` and an instance method `count()` on `Meter` conflict even if one is private, unused or in a different file. Panda reports `E0202` at the method and points to the field. Choose a distinct name for the operation, such as `total()`, or remove a redundant method. Renaming a public field may also change construction and JSON keys.
 
 The type itself and an explicit interface view select different declarations. A field `meter.count` can coexist with a type method `Meter.count()` and an interface implementation accessed as `(meter as Counter).count()`. Parentheses alone cannot select a different declaration on the same receiver.
 

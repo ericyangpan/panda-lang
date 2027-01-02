@@ -2,7 +2,7 @@
 
 **English** · [简体中文](json-literals.zh-Hans.md)
 
-Panda 0.25.3 accepts a fixed JSON object or array directly in source. The compiler validates the document and strips whitespace outside strings. The result is an ordinary `String`. The literal requires no import and constructs no JSON object tree at runtime.
+Panda accepts a fixed JSON object or array directly in source. The compiler validates the document and strips whitespace outside strings. The result is an ordinary `String`. The literal requires no import and constructs no JSON object tree at runtime.
 
 ## A request body, a string and a typed value
 
